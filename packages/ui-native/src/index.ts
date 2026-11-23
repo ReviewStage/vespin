@@ -136,6 +136,8 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
+export { DiffView } from "./diff-view.js";
+
 export { type DockChip, DockChips } from "./dock-chips.js";
 
 export {
