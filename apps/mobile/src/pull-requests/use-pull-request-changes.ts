@@ -47,7 +47,7 @@ export interface PullRequestChanges {
   readonly truncated: boolean;
   /** The pull request's address on GitHub, where a read gave it. */
   readonly url: string | undefined;
-  /** The head commit the files' patches were read at, where the read gave it. */
+  /** The head commit the files' patches were read at, which a comment on one of their lines names; none where the read gave none. */
   readonly headSha: string | undefined;
   /** Whether the last read did not answer with the files. */
   readonly failed: boolean;
