@@ -330,6 +330,7 @@ export function PullRequestFileScreen() {
         {bar}
         <DiffView
           patch={file.patch}
+          path={file.path}
           wrap={wrap}
           unreadable={
             <Screen>
