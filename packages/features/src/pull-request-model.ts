@@ -672,6 +672,24 @@ export function unresolvedWords(count: number): string {
 
 /* ----- A change's answer ----- */
 
+/** A review's summary field's prompt, by what the review says: changes asked for want their summary. */
+export function reviewPlaceholderOf(event: ReviewEvent): string {
+  return event === REVIEW_EVENT.REQUEST_CHANGES
+    ? REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER
+    : "Leave a summary comment (optional)";
+}
+
+/** What finishing a review says, on the desktop's panel and the phone's screen alike. */
+export const REVIEW_PANEL_WORDS = {
+  TITLE: "Finish your review",
+  CLOSE: "Close",
+  CANCEL: "Cancel",
+  DISCARD: "Discard",
+  BODY: "Review comment",
+  /** How many comments a review holds, as its lead says it. */
+  pending: (count: number) => `${count} pending ${count === 1 ? "comment" : "comments"}`,
+} as const;
+
 /** What a surface says of a change GitHub did not make. */
 export const PULL_REQUEST_WRITE_WORDS = {
   SIGN_IN: "Sign in with GitHub to make this change as you.",

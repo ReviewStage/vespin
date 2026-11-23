@@ -1,4 +1,9 @@
-import { REVIEW_EVENT_WORDS, REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
+import {
+  REVIEW_EVENT_WORDS,
+  REVIEW_PANEL_WORDS,
+  REVIEW_SUBMIT_WORDS,
+  reviewPlaceholderOf,
+} from "@repo/features/pull-request-model";
 import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_BOUNDS,
@@ -22,12 +27,7 @@ import { confirmFailure } from "../failure-report.js";
 import { overCommentBound } from "./comment-editor.js";
 import type { PendingReview } from "./line-comment.js";
 import { PullRequestWriteNote, type PullRequestWrites } from "./pull-request-writes.js";
-import {
-  type PendingItem,
-  REVIEW_PANEL_WORDS,
-  ReviewPress,
-  type ReviewWords,
-} from "./review-panel.js";
+import { type PendingItem, ReviewPress, type ReviewWords } from "./review-panel.js";
 import { TaskMentions } from "./task-mentions.js";
 
 /**
@@ -89,13 +89,6 @@ const EVENT_OPTIONS = [
   },
 ] as const satisfies readonly ChoiceOption<ReviewEvent>[];
 
-/** The field's prompt, by what the review says: changes asked for want their summary. */
-function placeholderOf(event: ReviewEvent): string {
-  return event === REVIEW_EVENT.REQUEST_CHANGES
-    ? REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER
-    : "Leave a summary comment (optional)";
-}
-
 /**
  * The tabs' row's Review press and the panel it opens, holding the review being
  * written for as long as the tab stands, so a panel closed by a stray
@@ -130,7 +123,7 @@ export function PullRequestReview({
     <TaskMentions value={undefined}>
       <ReviewPress
         className="pull-request-review"
-        words={{ ...REVIEW_WORDS, placeholder: placeholderOf(event) }}
+        words={{ ...REVIEW_WORDS, placeholder: reviewPlaceholderOf(event) }}
         count={pending?.comments ?? 0}
         open={open}
         onOpen={setOpen}
