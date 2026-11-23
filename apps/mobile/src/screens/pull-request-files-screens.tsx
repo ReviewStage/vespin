@@ -73,6 +73,7 @@ const FILES_WORDS = {
 const FILE_WORDS = {
   MORE: "More",
   VIEWED: "Viewed",
+  SPLIT: "Split view",
   PREVIOUS: "Previous file",
   NEXT: "Next file",
   WRAP: "Wrap lines",
@@ -240,6 +241,7 @@ export function PullRequestFileScreen() {
   const live = usePullRequestThreads(key);
   const onOwnTab = useOnOwnTab();
   const [wrap, setWrap] = useState(true);
+  const [split, setSplit] = useState(true);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
   const at = ordered.findIndex((file) => file.path === path);
@@ -284,6 +286,11 @@ export function PullRequestFileScreen() {
           >
             {FILE_WORDS.VIEWED}
           </Stack.Toolbar.MenuAction>
+          {regular ? (
+            <Stack.Toolbar.MenuAction isOn={split} onPress={() => setSplit(!split)}>
+              {FILE_WORDS.SPLIT}
+            </Stack.Toolbar.MenuAction>
+          ) : null}
           <Stack.Toolbar.MenuAction isOn={wrap} onPress={() => setWrap(!wrap)}>
             {FILE_WORDS.WRAP}
           </Stack.Toolbar.MenuAction>
@@ -336,6 +343,7 @@ export function PullRequestFileScreen() {
               />
             </Screen>
           }
+          split={regular && split}
           threads={threads}
           onThreadPress={(thread) => {
             const first = thread.comments[0]?.url;
