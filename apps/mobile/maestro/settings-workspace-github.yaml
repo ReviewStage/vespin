@@ -17,7 +17,7 @@ appId: dev.vespin.ios
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Manage"
+- tapOn: "Workspace settings"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "GitHub"
