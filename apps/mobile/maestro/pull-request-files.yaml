@@ -22,7 +22,7 @@ env:
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       pullRequest: "128"
 - extendedWaitUntil:
-    visible: "Ready to merge"
+    visible: "Ready to merge.*"
     timeout: 30000
 # Its Files changed row, beside Checks under the description, pushes them.
 - runFlow:
