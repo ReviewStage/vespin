@@ -27,6 +27,7 @@ import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
+import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import { keepSplitHost, SidebarStandsContext, useSplitSidebar } from "../split-columns.js";
@@ -143,8 +144,10 @@ function KeptScreens() {
 }
 
 /**
- * The root: the host, the one notice of a write that did not go, the voice
- * call, which outlives every screen, and the screens under them, in the
+ * The root: the host, the one notice of a write that did not go, whether
+ * the phone reaches the service, which every read that failed asks before it
+ * says so, the voice call, which outlives every screen, and the screens
+ * under them, in the
  * navigators' theme. Note that the theme's `dark` flag follows the system's
  * color scheme, because expo-router's stack sets every navigation bar's
  * style from it, and with no theme given it read the light default, so in
@@ -162,9 +165,11 @@ function RootLayout() {
       <HostProvider>
         <InboxAttentionProvider>
           <FailureNoticeProvider>
-            <VoiceCallProvider>
-              <KeptScreens />
-            </VoiceCallProvider>
+            <ServiceReachedByPhone>
+              <VoiceCallProvider>
+                <KeptScreens />
+              </VoiceCallProvider>
+            </ServiceReachedByPhone>
           </FailureNoticeProvider>
         </InboxAttentionProvider>
       </HostProvider>
