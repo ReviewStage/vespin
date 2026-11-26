@@ -32,23 +32,6 @@ const THREAD_PARTS = "\u001f";
 /** What a thread row says where it stands on no line the diff shows, before its detail. */
 const UNPLACED_WORDS = "On a line this diff doesn't show";
 
-/** How many columns apart a tab's stops stand, so a row's width is its length in characters, as the view counts it. */
-const TAB_COLUMNS = 4;
-
-/** A line's words with each tab spelled as the spaces that reach the next `TAB_COLUMNS` stop, as an editor draws it, so the code after it stands in line with the rows around it. */
-function withTabsExpanded(line: string): string {
-  if (!line.includes("\t")) return line;
-
-  let drawn = "";
-
-  for (const character of line) {
-    drawn +=
-      character === "\t" ? " ".repeat(TAB_COLUMNS - (drawn.length % TAB_COLUMNS)) : character;
-  }
-
-  return drawn;
-}
-
 /**
  * A line's words without the carriage return a CRLF file ends it with. Note
  * that we drop it here, because Swift reads "\r\n" as one character, so the
@@ -62,8 +45,9 @@ function withoutReturn(line: string): string {
  * A patch's rows as the view takes them, each column one value: the rows'
  * kinds, a letter each (`DRAWN_ROW`); their line numbers on the old side
  * and the new, `NO_LINE` where a row stands on no side of it; and their
- * words, a row to a line, a tab spelled as the spaces to its next stop, so every
- * character stands one column wide in the monospaced face.
+ * words, a row to a line, as the patch wrote them, tabs and all, so a
+ * line copied from the view is the file's own; the view draws a tab as
+ * spaces for its width.
  */
 export interface DiffColumns {
   readonly kinds: string;
@@ -158,13 +142,13 @@ export function drawnDiff(
     kinds.push(DRAWN_ROW.HUNK);
     oldLines.push(NO_LINE);
     newLines.push(NO_LINE);
-    lines.push(withTabsExpanded(withoutReturn(hunk.header)));
+    lines.push(withoutReturn(hunk.header));
 
     for (const row of hunk.rows) {
       kinds.push(ROW_LETTER[row.kind]);
       oldLines.push(row.oldLine ?? NO_LINE);
       newLines.push(row.newLine ?? NO_LINE);
-      lines.push(withTabsExpanded(withoutReturn(row.text)));
+      lines.push(withoutReturn(row.text));
 
       // A removed row stands the old side's threads under it, an added row the new side's, and a row of context both.
       const under = [
