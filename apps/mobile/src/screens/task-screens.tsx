@@ -89,6 +89,7 @@ import {
 } from "@repo/features/task-standing-words";
 import {
   NO_REPOSITORY_KEY,
+  PINNED_HEAD,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
   type TaskBranch,
@@ -238,7 +239,11 @@ import { useColorScheme } from "react-native";
 import { useManagerSort } from "../agents/manager-sort.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
-import { useManagersListed, useWorkspaceManagers } from "../agents/use-managers.js";
+import {
+  useManagersListed,
+  usePlacedManagers,
+  useWorkspaceManagers,
+} from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -1086,8 +1091,11 @@ function placeIn(
     };
   }
 
-  const sectionId = group.kind === TASK_TREE_GROUP.SECTION ? group.key : null;
+  return placeInto(group.kind === TASK_TREE_GROUP.SECTION ? group.key : null, listing);
+}
 
+/** A task dropped into the section `sectionId`, or under null out of every section and back among the reader's tasks, unpinned once the move is taken (`placeIn`). */
+function placeInto(sectionId: string | null, listing: ReadListing): (task: TaskSummary) => void {
   return (task) => {
     const newest = countDrop(task.id);
     void listing.place(task.id, sectionId).then((landed) => {
@@ -1096,17 +1104,20 @@ function placeIn(
   };
 }
 
-/** What a link dropped on a group, its header or its sidebar row, does: puts the task it names there (`placeIn`); none where nothing is dropped there. */
-function dropOnto(group: TaskTreeGroup, listing: ReadListing): ((url: string) => void) | undefined {
-  const place = placeIn(group, listing);
-
-  if (place === undefined) return undefined;
-
+/** What a link dropped somewhere does: `place` the task it names, where the list holds it. */
+function dropTask(place: (task: TaskSummary) => void, listing: ReadListing): (url: string) => void {
   return (url) => {
     const task = droppedTask(listing.tree, url);
 
     if (task !== undefined) place(task);
   };
+}
+
+/** What a link dropped on a group, its header or its sidebar row, does: puts the task it names there (`placeIn`); none where nothing is dropped there. */
+function dropOnto(group: TaskTreeGroup, listing: ReadListing): ((url: string) => void) | undefined {
+  const place = placeIn(group, listing);
+
+  return place === undefined ? undefined : dropTask(place, listing);
 }
 
 /** Which parents stand open, and the toggle a parent's chevron calls. */
@@ -1385,10 +1396,8 @@ type GroupMenuDoors = {
  * on one of the member's sections, New task, then Rename, Change icon (Add
  * icon where it wears none, `iconSubmenu`) and Mark all as read, then
  * Delete section, its Undo in the notice; on a repository's group, Keep at
- * top and Open on GitHub, then Mark all as read; and on My tasks, which
- * heads the reader's tasks where the list draws no repository headings,
- * New section first, as the panel's Tasks head offers it and the web's
- * phone holds it in its long press.
+ * top and Open on GitHub, then Mark all as read. My tasks, above them all,
+ * holds its own (`MyTasksSection`).
  */
 function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPressGroup[] {
   const { listing, newTaskIn, dark } = doors;
@@ -1450,24 +1459,8 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
     ];
   }
 
-  // Note that My tasks offers New section only where the workspace is read, since a section is made in it.
-  const make = placing.newSection;
-
-  const newSection: LongPressGroup =
-    group.title === undefined && make !== undefined
-      ? [
-          {
-            label: NEW_SECTION,
-            symbol: GLYPH.ADD_SECTION,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askNewSection({ newSection: make }),
-          },
-        ]
-      : [];
-
   if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
     return [
-      newSection,
       [
         keepAtTopAct(group.key, placing),
         {
@@ -1481,7 +1474,7 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
     ];
   }
 
-  return [newSection, read];
+  return [read];
 }
 
 /** Opens New task on one of the member's sections, which files the task in it once it starts, as the panel's section header's + and New task open its card. */
@@ -1527,6 +1520,67 @@ function groupAdd(
   return { label, acts: [{ label, symbol: GLYPH.ADD, onPress: opens }] };
 }
 
+/** No Manager in a group, the same array every render. */
+const NO_LISTED_MANAGERS: readonly ListedAgent[] = [];
+
+/** Pinned holding no task, where only Managers are pinned. */
+const NO_PINNED_TASKS: TaskTreeGroup = {
+  kind: TASK_TREE_GROUP.PINNED,
+  key: TASK_TREE_GROUP.PINNED,
+  title: PINNED_HEAD,
+  rows: [],
+};
+
+/**
+ * My tasks, the header the panel's sidebar heads the reader's own tasks
+ * with, drawn whatever the list's grouping, as the desktop's and the web's
+ * phone's Tasks head stands: over the member's sections and the groups of
+ * the rest, counting their tasks, and folding them all away together. Its
+ * + and its long press hold New section, as the head's button does on the
+ * desktop and its long press on the web's phone; neither stands before the
+ * workspace is read, since a section is made in it.
+ */
+function MyTasksSection({
+  listing,
+  hold,
+  count,
+  foldable,
+}: {
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+  /** How many tasks stand under it, its sections' and its groups'. */
+  readonly count: number;
+  /** Whether anything stands under it to fold away, an empty section of the member's included, so a fold shut while it counted nothing can still be opened. */
+  readonly foldable: boolean;
+}) {
+  const make = listing.placing.newSection;
+
+  const act =
+    make === undefined
+      ? undefined
+      : {
+          label: NEW_SECTION,
+          symbol: GLYPH.ADD_SECTION,
+          onPress: () => askNewSection({ newSection: make }),
+        };
+
+  return (
+    <ListSection
+      title={listing.tree.tasksHead}
+      menu={act === undefined ? undefined : [[{ ...act, tone: ROW_ACTION_TONE.NEUTRAL }]]}
+      count={count}
+      foldable={foldable}
+      folded={foldable && hold.tasksFolded}
+      onFold={(shut) => hold.setTasksFolded(shut)}
+      // Note that a task dropped on it, as an iPad drags, leaves its section and its pin for the reader's tasks, as a drop on one of their groups does.
+      onDropLink={dropTask(placeInto(null, listing), listing)}
+      add={act === undefined ? undefined : { label: NEW_SECTION, acts: [act] }}
+    >
+      {null}
+    </ListSection>
+  );
+}
+
 /**
  * One group of the tree as its section: Pinned, Following, a section of the
  * member's, or a repository, folding under its header and count; My tasks
@@ -1540,33 +1594,44 @@ function GroupSection({
   group,
   listing,
   hold,
+  managers = NO_LISTED_MANAGERS,
 }: {
   readonly group: TaskTreeGroup;
   readonly listing: TasksListing;
   readonly hold: TreeHold;
+  /** The Managers it holds after its tasks, Pinned's pinned and a section's kept there, each its Managers row; none elsewhere. */
+  readonly managers?: readonly ListedAgent[] | undefined;
 }) {
+  const asking = useAgentRowAsk();
   const newTaskIn = useNewTaskIn();
   const newTaskInRepository = useNewTaskInRepository();
   const dark = useColorScheme() === "dark";
 
+  // Note that a group the tree heads with nothing, the reader's tasks where no repository headings stand, draws its rows under My tasks with no header of its own, which nothing could unfold.
+  const headed = group.title !== undefined;
+
   return (
     <ListSection
-      menu={groupMenu(group, { listing, newTaskIn, dark })}
-      title={group.title ?? listing.tree.tasksHead}
-      glyph={group.title === undefined ? undefined : groupHeadGlyph(group)}
+      menu={headed ? groupMenu(group, { listing, newTaskIn, dark }) : undefined}
+      title={group.title}
+      glyph={headed ? groupHeadGlyph(group) : undefined}
       glyphColor={
         group.kind === TASK_TREE_GROUP.SECTION ? sectionGlyphColor(group.icon) : undefined
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
       repository={headPicture(group)}
-      count={group.rows.length}
-      foldable={group.rows.length > 0}
-      folded={hold.folded(group)}
+      leadColumn
+      count={group.rows.length + managers.length}
+      foldable={headed && group.rows.length + managers.length > 0}
+      folded={headed && hold.folded(group)}
       onFold={(shut) => hold.setFolded(group, shut)}
-      onDropLink={dropOnto(group, listing)}
+      onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={groupAdd(group, newTaskIn, newTaskInRepository)}
     >
       <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      {managers.map((agent) => (
+        <ManagerTaskRow key={agent.id} agent={agent} asking={asking} />
+      ))}
     </ListSection>
   );
 }
@@ -1628,8 +1693,8 @@ type TasksTreeProps = {
 
 /**
  * The Tasks list as the panel's phone Tasks draws it: Pinned, Following,
- * the member's sections, and the repository groups, each folding under its
- * header and count, a task's sub-tasks folded under it; or, while a search
+ * then My tasks heading the member's sections and the repository groups,
+ * each folding under its header and count, a task's sub-tasks folded under it; or, while a search
  * is typed, every task it finds. A pull reads it again.
  */
 function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh }: TasksTreeProps) {
@@ -1695,8 +1760,8 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 }
 
 /**
- * The tree's sections inside a list: Managers, Pinned, Following, the
- * member's sections, and the repository groups, as the Tasks list and an
+ * The tree's sections inside a list: Managers, Pinned, Following, then My
+ * tasks heading the member's sections and the repository groups, as the Tasks list and an
  * iPad's sidebar both draw them, as the panel's sidebar does.
  */
 function TreeSections({
@@ -1712,27 +1777,52 @@ function TreeSections({
   readonly managersListed: boolean;
 }) {
   const { tree } = listing;
+  const placed = usePlacedManagers(managers, listing.workspace?.id);
+
+  const sectionManagers = (group: TaskTreeGroup) =>
+    group.kind === TASK_TREE_GROUP.SECTION ? (placed.bySection.get(group.key) ?? []) : [];
+
+  const underMyTasks = [...tree.sections, ...tree.tasks].reduce(
+    (count, group) => count + group.rows.length + sectionManagers(group).length,
+    0,
+  );
+
+  const underMyTasksAny = tree.sections.length + tree.tasks.length > 0;
+  const myTasksFolded = underMyTasksAny && hold.tasksFolded;
+  // Note that a Manager pinned stands Pinned even where no task is pinned, as the panel's Pinned stands once anything is.
+  const pinned = tree.pinned ?? (placed.pinned.length > 0 ? NO_PINNED_TASKS : undefined);
 
   return (
     <>
       <ManagersSection
         workspaceId={listing.workspace?.id}
         listed={managersListed}
-        managers={managers}
+        managers={placed.rest}
         hold={hold}
       />
-      {tree.pinned === undefined ? null : (
-        <GroupSection group={tree.pinned} listing={listing} hold={hold} />
+      {pinned === undefined ? null : (
+        <GroupSection group={pinned} listing={listing} hold={hold} managers={placed.pinned} />
       )}
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
-      {tree.sections.map((group) => (
-        <GroupSection key={group.key} group={group} listing={listing} hold={hold} />
-      ))}
-      {tree.tasks.map((group) => (
-        <GroupSection key={group.key} group={group} listing={listing} hold={hold} />
-      ))}
+      <MyTasksSection
+        listing={listing}
+        hold={hold}
+        count={underMyTasks}
+        foldable={underMyTasksAny}
+      />
+      {myTasksFolded
+        ? null
+        : [...tree.sections, ...tree.tasks].map((group) => (
+            <GroupSection
+              key={group.key}
+              group={group}
+              listing={listing}
+              hold={hold}
+              managers={sectionManagers(group)}
+            />
+          ))}
     </>
   );
 }

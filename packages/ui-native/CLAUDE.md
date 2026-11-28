@@ -47,7 +47,9 @@ builds a control of its own.
   the agent page's own `Composer`, docked on the keyboard, with the + and
   the `MenuChip` capsule menus in a row under its field inside the same
   glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph or a model's harness mark),
+  panel's glyph or a model's harness mark, and over the glass, on the
+  page, what the desktop stands over its box, such as New task's
+  repository capsule (`over`)),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -64,9 +66,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
