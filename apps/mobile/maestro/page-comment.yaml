@@ -53,7 +53,8 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: page-comment-tinted
 # A long press on the paragraph's first word, "Invites", selects it, and the
-# menu over it offers Copy and Comment.
+# menu over it is WebKit's own, Copy, Look Up, Translate and Share, with
+# Comment leading them.
 # Note that the paragraph's words are pressed at points, each the device's,
 # where its word stands on the page (an iPad's beside its list, landscape),
 # since the web view hands the paragraph to accessibility as one run of

@@ -42,7 +42,6 @@ import {
   type WebViewNavigation,
   type WebViewProps,
 } from "react-native-webview";
-import { useKeeping } from "./held-menu.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
@@ -74,7 +73,6 @@ function startingDocument(title: string): string {
 
 /** The acts of the menu over words selected in a page its reader comments on, by the key the web view hands back. */
 const PAGE_MENU = {
-  COPY: "copy",
   COMMENT: "comment",
 } as const;
 
@@ -85,14 +83,12 @@ const PAGE_MENU_SET = {
 } as const;
 
 /**
- * The menu over words selected in a page its reader comments on: Copy, as
- * WebKit's own menu leads with it, and Comment. Note that react-native-webview
- * stands its items in place of WebKit's own, so Copy is offered again here.
+ * What the menu over words selected in a page its reader comments on adds to
+ * WebKit's own: Comment, inline before its Copy, Look Up, Translate and Share,
+ * as the app's patch of react-native-webview adds it
+ * (`patches/react-native-webview@14.0.1.patch`).
  */
-const PAGE_MENU_ITEMS = [
-  { label: "Copy", key: PAGE_MENU.COPY },
-  { label: "Comment", key: PAGE_MENU.COMMENT },
-];
+const PAGE_MENU_ITEMS = [{ label: "Comment", key: PAGE_MENU.COMMENT }];
 
 /** What the page's pick posts, read from the string its bridge hands over (`@repo/features/sealed-page`). */
 const decodePick = Schema.decodeUnknownOption(Schema.fromJsonString(pagePickAnswerSchema));
@@ -258,7 +254,7 @@ function PageLoading({
 /**
  * The page's comments, where it has any: the words selected in it, as its
  * pick last posted them, which Comment starts a thread on and lets go of;
- * Copy for those words; the marks posted to the pick on each load of the
+ * the marks posted to the pick on each load of the
  * page and each change of them; and a press on an element marked handed on.
  * Note that the page's own scripts share the web view with the pick, so
  * what it posts is read only in the pick's shape, and a page can at most
@@ -271,7 +267,6 @@ function usePageComments(
 ) {
   const view = useRef<PageView>(null);
   const selected = useRef<PagePicked | undefined>(undefined);
-  const keeping = useKeeping();
 
   const ask = useCallback(
     (message: PagePickAsk) => view.current?.injectJavaScript(askScript(message)),
@@ -297,12 +292,8 @@ function usePageComments(
     else if ("opened" in said) onOpenMark?.(said.opened);
   };
 
-  const menuPressed = (event: {
-    readonly nativeEvent: { readonly key: string; readonly selectedText: string };
-  }) => {
-    const { key, selectedText } = event.nativeEvent;
-
-    if (key === PAGE_MENU.COPY) keeping?.copyWords(selectedText);
+  const menuPressed = (event: { readonly nativeEvent: { readonly key: string } }) => {
+    const { key } = event.nativeEvent;
 
     if (key !== PAGE_MENU.COMMENT || selected.current === undefined) return;
     onComment?.(selected.current);
