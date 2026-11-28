@@ -60,9 +60,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -80,7 +79,8 @@ builds a control of its own.
   holds the model, effort, Fast and the permission mode, each once, a
   popover from the chip in a regular window, `ModelChoicePopover`),
   Dictate, and Send, a dictation under way standing its strip in the row's
-  place (✕, how long it has run, ✓, then Transcribing), as the desktop's;
+  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
+  Transcribing), as the desktop's;
   and its head, inside the same glass, holds an agent's
   `DeniesWaiting` (that a message sent now denies the call waiting, a press
   scrolling to the call's row, whose Deny and Allow alone answer it), a
@@ -131,7 +131,9 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
   Deny and Allow; its rows
@@ -302,7 +304,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style in a `DockRow`, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button
@@ -425,7 +427,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   photo's Delete stands under Change photo.
 - **Cards** are kept for what a person acts on: the ask (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, a "Recommended" tag and a detail line; `StepList`, a round check per step, as Reminders draws one,
+  checks one, a "Recommended" tag before the check, and a detail line, its
+  label and detail drawn as Markdown so a link of ours stands as its chip,
+  whose press opens it and picks nothing; `StepList`, a round check per step, as Reminders draws one,
   with Mark done and Couldn't do it under it, at the system's regular size,
   Mark done filled as the card's one act and Couldn't do it its words
   alone, the two stacked past the accessibility sizes; `AnswerFields`, a row per

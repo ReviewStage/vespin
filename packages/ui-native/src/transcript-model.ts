@@ -47,8 +47,10 @@ import {
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-view";
 import {
+  AGENT_BRIEF,
   AGENT_SENDER,
   type AgentAttachment,
+  type AgentBrief,
   type AgentOrigin,
   type AgentPullRequest,
   type AgentSender,
@@ -81,6 +83,7 @@ import {
   chatWorkWords,
   type ManagerChatLine,
   type ManagerChatView,
+  managerWorkingLine,
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -210,11 +213,11 @@ export interface TranscriptPlace {
   readonly row: string;
   readonly member: number | undefined;
   readonly piece: TranscriptPiece;
-  /** Which work of a Manager's chat it stands in, opened under a message or the working line (`managerChatView`); none for a row of the transcript's own. */
+  /** Which work of a Manager's chat it stands in, opened under a message or above the working line the chat ends on (`managerChatView`); none for a row of the transcript's own. */
   readonly work?: ChatWorkPlace | undefined;
 }
 
-/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, under its working line. */
+/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, above its working line. */
 const CHAT_WORK_PLACE = {
   MESSAGE: "message",
   LIVE: "live",
@@ -327,8 +330,18 @@ export interface SaidHead {
   readonly thread?: string | undefined;
 }
 
-/** The card a line stands folded in: its title, and whether the reader opened it. */
+/** What a transcript's opening card holds, as the panel's leads name it: an automation's prompt, the task's description the agent was handed, or the task a worker was. */
+export const CARD_LEAD = {
+  PROMPT: "prompt",
+  DESCRIPTION: "description",
+  WORKER: "worker",
+} as const;
+
+export type CardLead = (typeof CARD_LEAD)[keyof typeof CARD_LEAD];
+
+/** The card a line stands folded in: what it holds, its title, and whether the reader opened it. */
 export interface SaidCard {
+  readonly lead: CardLead;
   readonly title: string;
   readonly open: boolean;
 }
@@ -363,7 +376,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly from?: readonly OriginPart[] | undefined;
       /** A webhook call's body, which rode in with an automation's prompt. */
       readonly body?: string | undefined;
-      /** The card an automation's prompt stands folded in, as the panel's Prompt card stands: titled by its first line, its words drawn only while open; none for every other line. */
+      /** The card an automation's prompt or the description an agent was handed stands folded in, as the panel's Prompt and Description cards stand: titled by its first line, its words drawn only while open; none for every other line. */
       readonly card?: SaidCard | undefined;
       /** What a thread's, a comment's, a Slack message's, or a wakeup's line is headed by, its sender's name inside it; none for every other line. */
       readonly head?: SaidHead | undefined;
@@ -426,11 +439,9 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** Whether the agent waits on the reader's answer rather than working, which the line says in the attention ink with no spinner. */
       readonly waiting?: boolean | undefined;
-      /** Whether it is a Manager's chat's, which says it in a row of the Manager's, as a channel shows who is typing. */
+      /** Whether it is a Manager's chat's status line, which stands in its messages' column led by the Manager's face. */
       readonly chat?: boolean | undefined;
-      /** In a Manager's chat, the Manager, whose face and name head the line. */
-      readonly sender?: ChatSender | undefined;
-      /** Whether the turn under way's work stands open under it (Show work); none while it has done none since its last message. */
+      /** Whether the turn under way's work stands open above it (Show work); none while it has done none. */
       readonly workShown?: boolean | undefined;
     }
   | {
@@ -481,7 +492,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
 export interface TranscriptToggles {
   readonly folds: ReadonlyMap<string, ReadonlySet<string>>;
   readonly calls: ReadonlySet<string>;
-  /** Whether the reader opened the turn under way's work under its working line. */
+  /** Whether the reader opened the turn under way's work above a Manager's chat's working line (Show work). */
   readonly liveWork: boolean;
 }
 
@@ -507,6 +518,10 @@ interface TranscriptReading {
   readonly wholePart?: ((cut: AgentPartCut) => WholePartRead | undefined) | undefined;
   /** What the transcript opens on where an automation's run started the agent, drawn on its first line; none for any other agent, or while older pages are still unread. */
   readonly origin?: TranscriptOrigin | undefined;
+  /** What the agent was handed as its first line, which stands in its Description card where it is the task's description; none for an agent no list holds, or while older pages are still unread. */
+  readonly brief?: AgentBrief | undefined;
+  /** Whether the transcript is a worker's (`workerLines`), whose first line is the task it was handed, which stands as the panel's Subagent task card; none for an agent's own. */
+  readonly worker?: boolean | undefined;
   /** The address of a place of the agent's workspace, such as the agent a line was suggested by or a line's sender, which the line's head opens; none where the workspace can't be named, when the head names them alone. */
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
   /** The calls the agent holds for the reader's answer, by id, whose fold stands open until the reader folds it, so their rows and their answers stay drawn rather than standing in a banner over the composer. */
@@ -514,7 +529,7 @@ interface TranscriptReading {
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
-interface ChatReading extends Omit<TranscriptReading, "origin"> {
+interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker"> {
   /** The greeting a Manager's chat opens on, drawn as its first bubble (`managerGreeting`); none while older pages are still unread. */
   readonly greeting?: string | undefined;
   /** The reader's messages on their way to the chat, oldest sent first, as the host draws them until their rows land (`AppManagerChat.sending`). */
@@ -1011,7 +1026,38 @@ function originItem(
     from: origin.from,
     body: origin.body,
     // Note that the prompt stands closed under its first line, as the panel's Prompt card does, since it is there to be read rather than in the way of the agent's own words, and a prompt runs long.
-    card: { title: cardTitle(words), open: foldTurned(toggles, base.place) },
+    card: {
+      lead: CARD_LEAD.PROMPT,
+      title: cardTitle(words),
+      open: foldTurned(toggles, base.place),
+    },
+  };
+}
+
+/**
+ * The description an agent was handed, or the task a worker was, as its
+ * first line, as the panel's Description and Subagent task cards stand it:
+ * the line as sent, under whoever sent it, folded in its card under its
+ * first line until the reader opens it. A line GitHub sent keeps its own
+ * card.
+ */
+function briefItem(
+  line: AgentTranscriptMessage,
+  base: ItemBase,
+  reading: TranscriptReading,
+  lead: CardLead,
+): TranscriptItem {
+  const item = saidItem(line, base, reading);
+
+  if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
+
+  return {
+    ...item,
+    card: {
+      lead,
+      title: cardTitle(item.words),
+      open: foldTurned(reading.toggles, base.place),
+    },
   };
 }
 
@@ -1546,9 +1592,16 @@ export function transcriptItems(
   const { origin } = reading;
   const read: ItemsReading = { ...reading, computerApps: computerAppsOf(messages) };
 
-  // Note that an automation's prompt is the first line anyone sent, which the run's card stands in place of.
+  // Note that an automation's prompt, the description an agent was handed, and the task a worker was are each the first line anyone sent, which its card stands in place of.
+  const briefLead =
+    reading.worker === true
+      ? CARD_LEAD.WORKER
+      : reading.brief === AGENT_BRIEF.DESCRIPTION
+        ? CARD_LEAD.DESCRIPTION
+        : undefined;
+
   const head =
-    origin === undefined
+    origin === undefined && briefLead === undefined
       ? undefined
       : placed.find(({ message }) => message.role === MESSAGE_ROLE.USER)?.message.id;
 
@@ -1563,11 +1616,16 @@ export function transcriptItems(
     if (message.role === MESSAGE_ROLE.USER) {
       const base = { place: linePlace(message.id, message.id), depth: 0 };
 
+      // Note that a wakeup's head says how long it waited, which the turn before it that set it says, as the panel reads it.
+      if (message.id !== head)
+        return [saidItem(message, base, reading, placed[index - 1]?.message)];
+
       return [
-        origin !== undefined && message.id === head
+        origin !== undefined
           ? originItem(message, base, origin, reading.toggles)
-          : // Note that a wakeup's head says how long it waited, which the turn before it that set it says, as the panel reads it.
-            saidItem(message, base, reading, placed[index - 1]?.message),
+          : briefLead === undefined
+            ? saidItem(message, base, reading)
+            : briefItem(message, base, reading, briefLead),
       ];
     }
 
@@ -1906,8 +1964,9 @@ function newRuleItem(id: string): TranscriptItem {
  * it where it opens their run, in the runs the panel groups them in, each
  * offering its thread with its replies summed under it, with no turn's
  * foot; the reader's messages on their way to it after them; and while the
- * Manager may still write, its working line, the turn under way's work under
- * it once the reader opens it; and New over the first message after the
+ * Manager may still write, the quiet working line the chat ends on, which
+ * is no row of the Manager's (`managerWorkingLine`), and the turn under
+ * way's work above it once the reader opens it; and New over the first message after the
  * reader's mark where one is handed (`newAfter`). The transcript is read
  * only for the work its turns did. A thread's replies stand on its own page
  * (`managerThreadItems`).
@@ -1959,19 +2018,24 @@ export function managerChatItems(
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
+  const line = managerWorkingLine(view, {
+    working: true,
+    name: reading.managerName ?? "",
+    waiting: 0,
+  });
+
+  // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), and its work, once Show work there opens it, stands above it still moving.
   return [
     ...drawn,
+    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
       kind: TRANSCRIPT_ITEM.WORKING,
-      words: WORKING_LINE,
+      words: line?.words ?? WORKING_LINE,
       chat: true,
-      sender: { name: reading.managerName ?? "", manager: true, userId: undefined },
       workShown: view.live.length === 0 ? undefined : liveShown,
     },
-    // Note that the turn under way's work stands under its working line, still moving, as the panel opens it there.
-    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
   ];
 }
 
@@ -2055,9 +2119,9 @@ export function drawnCallIds(items: readonly TranscriptItem[]): ReadonlySet<stri
   );
 }
 
-/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work under a Manager's working line, turned the other way. */
+/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work above a Manager's chat's working line, turned the other way. */
 export function toggledAt(toggles: TranscriptToggles, item: TranscriptItem): TranscriptToggles {
-  // Note that a Manager's working line turns the turn under way's work (Show work).
+  // Note that a Manager's chat's working line turns the turn under way's work (Show work).
   if (item.kind === TRANSCRIPT_ITEM.WORKING) return { ...toggles, liveWork: !toggles.liveWork };
 
   if (item.kind === TRANSCRIPT_ITEM.CALL) {

@@ -30,7 +30,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { effortFor, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { modelLabel } from "@repo/features/model-label";
+import { modelSearchRows } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type MacOffer,
@@ -59,8 +59,14 @@ import {
   selectAgentDefault,
   selectModels,
   selectRepositoryList,
+  selectRunsOnPick,
 } from "@repo/host/app-state-reads";
-import { CHOICE_MARK, type PickOption } from "@repo/ui-native";
+import {
+  CHOICE_MARK,
+  type ModelOption,
+  type PickOption,
+  useServiceReached,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
@@ -102,7 +108,7 @@ export function startRefusalWords(refused: RefusedCall): string {
 /** The model and effort a sheet starts on, and the pickers that change them. */
 export interface ModelPick {
   /** The models offered, each once, its fast versions folded under it as the panel's menu folds them. */
-  readonly models: readonly PickOption[];
+  readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   /** What the pickers show: the pick, or the account's default where none was made. */
   readonly shown: ModelChoice | undefined;
@@ -130,19 +136,24 @@ function retryRefused(what: string): (cause: unknown) => void {
   return (cause) => console.error(`Reading ${what} again did not land.`, cause);
 }
 
-/** The models a picker offers, each once at standard speed, its fast versions folded under it as the panel's menu folds them, named as the panel names them (`modelLabel`). */
-export function modelOptions(catalog: readonly CatalogModel[]): readonly PickOption[] {
-  return catalog.flatMap((model) =>
-    modelSpeedOf(model.id) === MODEL_SPEED.STANDARD
-      ? [
-          {
-            id: model.id,
-            label: modelLabel(model.id, catalog),
-            lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
-          },
-        ]
-      : [],
-  );
+/**
+ * The models a picker offers, each once, its fast versions folded under it,
+ * in the order the panel's menu lists them and found as its search finds
+ * them (`modelSearchRows`), named as the panel names them; `chosen`, by its
+ * standard version's id, stays listed before a search however old.
+ */
+export function modelOptions(
+  catalog: readonly CatalogModel[],
+  chosen?: string,
+): readonly ModelOption[] {
+  return modelSearchRows(catalog, chosen).map(({ model, label, terms, searchOnly }) => ({
+    id: model.id,
+    label,
+    provider: model.provider,
+    terms,
+    searchOnly,
+    lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
+  }));
 }
 
 /** The catalog id a pick of a model names: its version at the speed `running` is, where the catalog offers one, else the model's own. */
@@ -211,13 +222,14 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
 export function useModelPick(seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
+  const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const catalog = read?.models ?? NO_MODELS;
   const shown = picked ?? fallback;
-  const models = useMemo(() => modelOptions(catalog), [catalog]);
   const model = shown === undefined ? undefined : standardModelIdOf(shown.model);
+  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
 
   const fastId =
     model === undefined ? undefined : `${model}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`;
@@ -252,7 +264,8 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
           },
     // Note that a device still setting itself up takes no agent, so it is not offered.
     devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
-    failed: held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing, since the app's one offline notice said why.
+    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
     },
@@ -265,6 +278,26 @@ export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption
     { id: CLOUD, label: RUNS_ON_WORDS.CLOUD },
     ...devices.map((device) => ({ id: device.deviceId, label: device.name })),
   ];
+}
+
+/**
+ * Runs on's pick: the account's last, the place its last Start named on any
+ * device (`selectRunsOnPick`), where that device is offered, else Cloud,
+ * until the sheet picks another.
+ */
+export function useRunsOnPick(
+  devices: readonly MacOffer[],
+): readonly [string, (place: string) => void] {
+  const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+
+  const lastRow =
+    last?.machine === AGENT_MACHINE.DEVICE &&
+    devices.some((device) => device.deviceId === last.deviceId)
+      ? last.deviceId
+      : CLOUD;
+
+  return [picked ?? lastRow, setPicked];
 }
 
 /** Where a start runs its agent, as it names it: the cloud, or a device by its id. */
@@ -354,6 +387,7 @@ export function useRepositoryPick(
   drafted?: string | undefined,
 ): RepositoryPick {
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
   const tasks = useListedTasks();
   const [picked, setPicked] = useState<string | undefined>(drafted);
@@ -377,7 +411,9 @@ export function useRepositoryPick(
     picked: kept ?? starting,
     pick: setPicked,
     read,
-    failed: failed ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
+    failed:
+      failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
     retry,
   };
 }
