@@ -174,9 +174,15 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
-  // Note that the working line stands in the messages' words column, as the turn's work it folds below it does, and the faces' column is left to who sent each message.
-  chatWorking: { paddingLeft: SPACE.EDGE + CHANNEL_SEAT, paddingVertical: SPACE.ROW },
-  chatWorkingHead: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
+  // Note that the working line's face stands centered in the messages' faces' column, and its chevron and words from the words column, where the turn's work it folds below them stands.
+  chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE.ROW },
+  // Note that the face stands centered where the messages' faces stand, and the seat as wide as theirs with its gap, so the chevron and words start from the words column.
+  chatWorkingSeat: {
+    width: CHANNEL_SEAT,
+    paddingRight: CHANNEL_SEAT - MARK_SIZE.AVATAR,
+    alignItems: "center",
+  },
+  chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
   list: { flex: 1 },
   content: { paddingVertical: SPACE.ROW },
   // Note that while there are no rows the content fills the list, so the empty state has room to center in.
@@ -1187,11 +1193,13 @@ function ShownMediaView({
 
 /**
  * The line a Manager's chat ends on while a turn runs, no row of the
- * Manager's, standing in the messages' words column: its face, working
- * while it works and at rest while it waits on the reader, then what it is
- * doing in the muted ink, or the attention ink while it waits. Once the
- * turn has done work, it is a fold as the transcript's are (`FoldRow`), its
- * chevron leading, which opens that work below the line.
+ * Manager's: its face centered in the messages' faces' column, working while
+ * it works and at rest while it waits on the reader, as an agent session
+ * stands its status's mark; then, from the words column, what it is doing in
+ * the muted ink, or the attention ink while it waits. Once the turn has done
+ * work, the words are a fold as the transcript's are (`FoldRow`), its chevron
+ * standing where the work's own folds stand theirs, which opens that work
+ * below the line.
  */
 function ChatWorkingRow({
   item,
@@ -1210,13 +1218,6 @@ function ChatWorkingRow({
   const head = (
     <>
       {open === undefined ? null : <FoldChevron open={open} />}
-      {manager === undefined ? null : (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <InlineHost style={{ width: face, height: face }}>
-            <ManagerFace face={manager} size={face} working={!waiting} />
-          </InlineHost>
-        </View>
-      )}
       <Text
         numberOfLines={large ? undefined : 1}
         style={{
@@ -1231,10 +1232,23 @@ function ChatWorkingRow({
   );
 
   // Note that at an accessibility size the words wrap rather than cut.
+  const headStyle = [styles.chatWorkingHead, large ? styles.wrapped : undefined];
+
   return (
     <View style={[styles.row, styles.chatWorking]}>
+      <View
+        style={styles.chatWorkingSeat}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {manager === undefined ? null : (
+          <InlineHost style={{ width: face, height: face }}>
+            <ManagerFace face={manager} size={face} working={!waiting} />
+          </InlineHost>
+        )}
+      </View>
       {open === undefined ? (
-        <View style={[styles.chatWorkingHead, large ? styles.wrapped : undefined]}>{head}</View>
+        <View style={headStyle}>{head}</View>
       ) : (
         <Press
           onPress={() => drawing.onToggle(item)}
@@ -1244,7 +1258,7 @@ function ChatWorkingRow({
           accessibilityValue={open ? undefined : { text: COLLAPSED_HEARD }}
           accessibilityHint={FOLD_HINT}
           hitSlop={LINE_REACH}
-          style={[styles.chatWorkingHead, large ? styles.wrapped : undefined]}
+          style={headStyle}
         >
           {head}
         </Press>
