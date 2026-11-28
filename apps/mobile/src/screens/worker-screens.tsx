@@ -3,7 +3,6 @@
 import { agentStateWords } from "@repo/features/glyph-state";
 import { cardTitle } from "@repo/features/plain-words";
 import { agentStillWriting } from "@repo/features/task-agents-model";
-import { workerLines } from "@repo/features/transcript-lines";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
@@ -15,13 +14,12 @@ import {
   openCuts,
   StackSubtitle,
   shownMediaIds,
-  type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
-  transcriptItems,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  workerTranscriptItems,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -41,9 +39,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** No row, while the worker's transcript is not read yet, the same array every render so nothing read off the rows reads again. */
-const NO_ROWS: readonly TranscriptItem[] = [];
-
 /** No pull request, which a worker never opens, the same array every render. */
 const NO_PULL_REQUESTS = [] as const;
 
@@ -59,8 +54,8 @@ const WORKER_WORDS = {
  * One of an agent's workers, named by the route's `id`, the agent, and
  * `call`, the delegation that started it: its transcript, read under the
  * agent and the call and followed while the page is in focus, drawn as an
- * agent's is (`transcriptItems`), opening on the task it was handed
- * (`workerLines`), with Working… at its end while it works; and no composer,
+ * agent's is, opening on the task it was handed (`workerTranscriptItems`),
+ * with Working… at its end while it works; and no composer,
  * dock, or menu, since nothing is sent to a worker, as the panel's subagent
  * tab stands it. Its bar names the job, as the delegation's row names it,
  * with where the worker stands and the pair it runs on under it, as an
@@ -80,7 +75,6 @@ export function WorkerScreen() {
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const held = useAgentTranscript(id, call);
   const transcript = held?.rows;
-  const messages = transcript?.messages;
   const owner = useHeldTranscript(id)?.rows;
   const standing = owner?.word?.subagents?.find((each) => each.callId === call);
 
@@ -99,21 +93,19 @@ export function WorkerScreen() {
   const retry = useTranscriptRetry(id, call);
   const older = useOlderPages(id, transcript?.before, call);
 
+  // Note that the rows wait for a page of the worker's to be read, so a first read that failed stands as the empty state with Try again rather than the task alone.
   const items = useMemo(
     () =>
-      messages === undefined
-        ? NO_ROWS
-        : transcriptItems(workerLines(delegated?.task ?? "", messages), {
-            writing,
-            readerId,
-            toggles,
-            now: Date.now(),
-            pullRequests: NO_PULL_REQUESTS,
-            wholePart: whole.read,
-            placeAddress,
-            worker: true,
-          }),
-    [messages, delegated?.task, writing, readerId, toggles, whole.read, placeAddress],
+      workerTranscriptItems(transcript, delegated?.task ?? "", {
+        writing,
+        readerId,
+        toggles,
+        now: Date.now(),
+        pullRequests: NO_PULL_REQUESTS,
+        wholePart: whole.read,
+        placeAddress,
+      }),
+    [transcript, delegated?.task, writing, readerId, toggles, whole.read, placeAddress],
   );
 
   // A call opened on an answer its page carried cut reads it whole, under the worker.

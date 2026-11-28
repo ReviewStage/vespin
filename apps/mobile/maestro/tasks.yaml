@@ -36,15 +36,33 @@ env:
 # opens again. Note that the header's title is pressed, as a child of the
 # header, because the iPad's floating sidebar stands over the header's
 # leading half, where a press at the whole header's middle folded nothing,
-# and the sidebar's own Launch row has no such parent.
+# and the sidebar's own Launch row has no such parent. The group's row is
+# scrolled clear of the tab bar first, and its header with it, since My
+# tasks' own header stands above them and carries the header down to the
+# bar's top edge, where a press opened Inbox. Note that the row is the one
+# looked for rather than the header, because the header's middle stands a
+# hair above the tabs' and so passes for clear of them while the bar covers
+# it.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Launch checklist"
 - tapOn:
     text: "Launch"
     childOf: "Launch, [0-9]+"
 - assertNotVisible: "Launch checklist"
+# Each fold is shot once it has settled, its fold chevron turned a quarter
+# to point at the title, and again once the rows stand back under it.
+- waitForAnimationToEnd
+- takeScreenshot: tasks-list-folded
 - tapOn:
     text: "Launch"
     childOf: "Launch, [0-9]+"
-- assertVisible: "Launch checklist"
+- extendedWaitUntil:
+    visible: "Launch checklist"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: tasks-list-unfolded
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
@@ -101,11 +119,11 @@ env:
     direction: UP
 - waitForAnimationToEnd
 # A swipe from the leading edge reveals Unpin, which a full swipe would
-# press at once, so the flow swipes partway across Pinned's row, under the
-# Managers group and Pinned's header, and a tap on the row's own words
-# closes it unpressed. Note that the swipe's height is the row's on the
-# iPhone 18 Pro since the Managers group stood above Pinned; at the old
-# height it ran over Release manager and opened its page (j10404).
+# press at once, so the flow swipes partway across the digest's row, and a
+# tap on the row's own words closes it unpressed. Note that the swipe starts
+# on the row itself rather than at a point of the window, because Pinned
+# stands Managers among its tasks by their pins, Docs manager above the
+# digest, and a point that once fell on the digest's row now falls on his.
 # Note that the row is closed before anything else is pressed, because a row
 # left open takes the next press on the list, the long press below among
 # them, only to close itself; and that a regular window, whose swipes read
@@ -115,9 +133,9 @@ env:
       notVisible: "No task selected"
     commands:
       - swipe:
-          start: "8%, 33%"
-          end: "38%, 33%"
-          duration: 900
+          from:
+            text: "Weekly digest email"
+          direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
@@ -495,8 +513,8 @@ env:
 - takeScreenshot: task-comment-reply
 - tapOn: "Send"
 - waitForAnimationToEnd
-- tapOn:
-    id: "BackButton"
+# The thread stands in the comment sheet over the task, which Close lets go.
+- tapOn: "Close"
 - waitForAnimationToEnd
 # Back on the list, a landscape window stands it as a split view: on an iPad
 # the system's tab sidebar beside the list and the task.
