@@ -1,5 +1,6 @@
 // markdown-model.ts -- a message's Markdown read into what the iOS app draws: blocks, and runs of words, links, and chips, each link read as the panel reads it.
 
+import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
@@ -10,6 +11,7 @@ import {
   entityWordHeard,
 } from "@repo/features/entity-kind";
 import { escapedMarkers, isPictureName, writtenMarkers } from "@repo/features/file-marker";
+import { githubAutolinks } from "@repo/features/github-autolinks";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   LINK_DESTINATION,
@@ -19,9 +21,11 @@ import {
   readLink,
 } from "@repo/features/link-grammar";
 import { githubPageAsked } from "@repo/features/link-standing-model";
+import { type AlertKind, alertMarkerOf } from "@repo/features/markdown-alert";
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { markdownTree } from "@repo/features/markdown-tree";
 import {
+  isBareLink,
   LINK_CHIP,
   linkChipOf,
   MENTION_KIND,
@@ -33,8 +37,10 @@ import { placeChipLook } from "@repo/features/place-chip-model";
 import { type ReplyButtonLink, readReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Match } from "effect";
 import type {
+  Blockquote,
   Code,
   Definition,
+  Html,
   ImageReference,
   LinkReference,
   List,
@@ -46,6 +52,7 @@ import type {
   Table,
   Text,
 } from "mdast";
+import { HTML_TOKEN, type HtmlToken, htmlTokens } from "./html-tokens.js";
 
 /**
  * The tree `@repo/features/markdown-tree` reads is the panel's own, so the
@@ -57,7 +64,9 @@ import type {
  * reads (`@repo/features/mention-link`'s `linkChipOf`): a mention's target
  * as its chip, a link to a place in the app as that place's chip, and any
  * other link as underlined words. Raw HTML is drawn as
- * the words it was written with, as a note draws it.
+ * the words it was written with, as a note draws it, but in GitHub's words,
+ * where it is read as GitHub's page reads it (`MarkdownReading`'s
+ * `githubWords`).
  */
 
 /** What a block is. */
@@ -72,6 +81,10 @@ export const MARKDOWN_BLOCK = {
   DIAGRAM: "diagram",
   RULE: "rule",
   PICTURE: "picture",
+  /** One of GitHub's alerts (`> [!NOTE]`), a quote headed by its kind. */
+  ALERT: "alert",
+  /** A folded section of GitHub's words (`<details>`), its summary standing over what it folds. */
+  DETAILS: "details",
 } as const;
 
 /** What a run inside a block is. */
@@ -132,8 +145,10 @@ export interface MarkdownChip {
   readonly target: LinkTarget;
   /** The GitHub pull request's or issue's page it names, by which its standing is read; none for any other chip. */
   readonly github?: string | undefined;
-  /** The entity it names, by its ids, by which the app finds its mark (`ChipMarkOf`); none for a date. */
+  /** The entity it names, by its ids, by which the app finds its mark (`ChipMarkOf`) and its name (`ChipNamesProvider`); none for a date. */
   readonly of?: Entity | undefined;
+  /** Whether its link was written bare, its address spelled out, so the name the app holds for it wins over the kind it is called by until then (`heldChipName`). */
+  readonly bare?: true | undefined;
 }
 
 /**
@@ -167,6 +182,14 @@ interface MarkdownListItem {
   readonly blocks: readonly MarkdownBlock[];
 }
 
+/** A picture standing as a block of its own: where it is drawn from, what it shows, and the line under it. */
+export interface PictureBlock {
+  readonly source: string;
+  readonly alt: string;
+  /** The words drawn under it, as its Markdown's title gives them (`![alt](address "caption")`); none where it gives none. */
+  readonly caption: string | undefined;
+}
+
 export type MarkdownBlock =
   | {
       readonly kind: typeof MARKDOWN_BLOCK.HEADING;
@@ -182,18 +205,36 @@ export type MarkdownBlock =
     }
   | { readonly kind: typeof MARKDOWN_BLOCK.QUOTE; readonly blocks: readonly MarkdownBlock[] }
   | {
+      readonly kind: typeof MARKDOWN_BLOCK.ALERT;
+      readonly alert: AlertKind;
+      readonly blocks: readonly MarkdownBlock[];
+    }
+  | {
       readonly kind: typeof MARKDOWN_BLOCK.TABLE;
       readonly align: readonly ColumnAlign[];
       /** The header row first, then the body's, each cell its runs, every row as wide as the header. */
       readonly rows: readonly (readonly (readonly MarkdownRun[])[])[];
     }
-  | { readonly kind: typeof MARKDOWN_BLOCK.CODE; readonly text: string }
+  | {
+      readonly kind: typeof MARKDOWN_BLOCK.CODE;
+      readonly text: string;
+      /** What its heading calls it, its language as a reader says it or "Suggested change" (`fenceTitle`); none for a fence that names no language. */
+      readonly title?: string | undefined;
+      /** Its lines as rows tinted by what each does, a suggestion's and a diff's (`fenceRows`); none for plain lines. */
+      readonly rows?: readonly FenceRow[] | undefined;
+    }
   /** Words an agent wrote to be sent elsewhere, fenced ```slack, ```email, or ```draft, read as the panel's draft card reads them. */
   | { readonly kind: typeof MARKDOWN_BLOCK.DRAFT; readonly draft: Draft }
   /** A Mermaid fence, drawn as its diagram where the words are read for diagrams (`MarkdownReading`'s `diagrams`). */
   | { readonly kind: typeof MARKDOWN_BLOCK.DIAGRAM; readonly code: string }
   | { readonly kind: typeof MARKDOWN_BLOCK.RULE }
-  | { readonly kind: typeof MARKDOWN_BLOCK.PICTURE; readonly source: string; readonly alt: string };
+  | ({ readonly kind: typeof MARKDOWN_BLOCK.PICTURE } & PictureBlock)
+  | {
+      readonly kind: typeof MARKDOWN_BLOCK.DETAILS;
+      /** What its summary says, standing while it is folded. */
+      readonly summary: readonly MarkdownRun[];
+      readonly blocks: readonly MarkdownBlock[];
+    };
 
 /** What the words are read against: the repository a GitHub page is a file of, and the moment and zone a date's chip counts from. */
 export interface MarkdownReading {
@@ -209,11 +250,16 @@ export interface MarkdownReading {
    */
   readonly typed?: boolean | undefined;
   /**
-   * Whether raw HTML in the words stays unseen, as GitHub's own page hides a
-   * pull request body's comments, templates and tags; elsewhere it is drawn
-   * as the words it was written with.
+   * Whether the words are GitHub's, a pull request's or a comment's, read
+   * as GitHub's own page draws them: the words GitHub links on its own
+   * (`@login`, `#123`, a commit's hash) drawn as links, and raw HTML read
+   * from an allowlist (a picture, a table, a folded section, a list, a
+   * heading, a line break, and words marked bold, italic, struck, as code or
+   * as a link, drawn as they would be written in Markdown), every other tag,
+   * comment and template left unseen, never printed. Elsewhere raw HTML is
+   * drawn as the words it was written with, and nothing links on its own.
    */
-  readonly hidesHtml?: boolean | undefined;
+  readonly githubWords?: boolean | undefined;
   /**
    * Whether a Mermaid fence is drawn as its diagram, as a description's are;
    * elsewhere, such as a transcript still being written, it stays its code,
@@ -252,6 +298,10 @@ interface Reader {
   readonly definitions: Definitions;
   /** Every marker spelled outside code in the words read, in order; none where no picture is drawn by its marker. */
   readonly spelled?: readonly SpelledMarker[] | undefined;
+  /** How many of GitHub's HTML tags stand around the pieces read (`MAX_HTML_DEPTH`); none outside any. */
+  readonly htmlDepth?: number | undefined;
+  /** Whether the words read are a link's own, which link nothing more inside them. */
+  readonly linked?: boolean | undefined;
 }
 
 function folded(identifier: string): string {
@@ -324,11 +374,13 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
 
   if (chip === undefined) return undefined;
 
+  const bare = isBareLink(label, href) ? ({ bare: true } as const) : {};
+
   if (chip.kind === LINK_CHIP.PLACE) {
     const look = placeChipLook(chip.link.place, chip.name, NO_NAMES);
     const entity = entityOfDestination(chip.link.place);
 
-    return chipOf(entity.kind, look.name, linkTarget(href), entity);
+    return { ...chipOf(entity.kind, look.name, linkTarget(href), entity), ...bare };
   }
 
   if (chip.mention.kind === MENTION_KIND.DATE) {
@@ -342,7 +394,7 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
   const drawn = chipOf(entity.kind, shown, linkTarget(href), entity);
   const github = githubAddressOf(chip.mention);
 
-  return github === undefined ? drawn : { ...drawn, github };
+  return github === undefined ? { ...drawn, ...bare } : { ...drawn, ...bare, github };
 }
 
 /** The GitHub pull request's or issue's page a mention names, as the panel's chip asks GitHub of it; none for any other. */
@@ -436,6 +488,17 @@ function linkRun(
   reader: Reader,
 ): MarkdownRun {
   const words = children.map(wordsOf).join("");
+
+  return linkRunOf(href, words, () => phrasingRuns(children, marks, inLink(reader)), reader);
+}
+
+/** A link to `href` whose words are `words`: a suggestion, a chip, or a link around its own runs, read only where it stays a link. */
+function linkRunOf(
+  href: string,
+  words: string,
+  runs: () => MarkdownRun[],
+  reader: Reader,
+): MarkdownRun {
   const button = readReplyButtonLink(href);
 
   if (button !== undefined) {
@@ -454,11 +517,7 @@ function linkRun(
 
   if (chip !== undefined) return { kind: MARKDOWN_RUN.CHIP, chip };
 
-  return {
-    kind: MARKDOWN_RUN.LINK,
-    target: linkTarget(href),
-    runs: children.flatMap((child) => runsOf(child, marks, reader)),
-  };
+  return { kind: MARKDOWN_RUN.LINK, target: linkTarget(href), runs: runs() };
 }
 
 /** A reference's definition, or nothing where none is written. */
@@ -469,6 +528,32 @@ function referenced(node: LinkReference | ImageReference, reader: Reader): Defin
 /** A run of words as written, where nothing reads it as more: a reference with no definition, raw HTML. */
 function wordsRun(text: string, marks: WordMarks): MarkdownRun[] {
   return text === "" ? [] : [{ kind: MARKDOWN_RUN.WORDS, text, ...marks }];
+}
+
+/** The reader for a link's own words. */
+function inLink(reader: Reader): Reader {
+  return { ...reader, linked: true };
+}
+
+/**
+ * Plain words of GitHub's with each word GitHub links on its own
+ * (`githubAutolinks`: `@login`, `#123`, a commit's hash) as the link or
+ * chip a link to its page draws, the words around it kept; inside a
+ * link's own words, and in any words but GitHub's, the words alone.
+ */
+function wordsOrLinks(text: string, marks: WordMarks, reader: Reader): MarkdownRun[] {
+  if (reader.reading.githubWords !== true || reader.linked === true) return wordsRun(text, marks);
+  const runs: MarkdownRun[] = [];
+  let at = 0;
+
+  for (const link of githubAutolinks(text, reader.reading.repository)) {
+    const written = text.slice(link.start, link.end);
+    runs.push(...wordsRun(text.slice(at, link.start), marks));
+    runs.push(linkRunOf(link.href, link.label, () => wordsRun(written, marks), reader));
+    at = link.end;
+  }
+
+  return [...runs, ...wordsRun(text.slice(at), marks)];
 }
 
 /** Every marker spelled outside code in the words, in order, each escaped where a backslash makes it words (`@repo/features/file-marker`). */
@@ -503,7 +588,8 @@ function escapedInWords(node: Text, count: number, reader: Reader): readonly boo
  * panel draws a sent message's. Note that words in code never come here, so
  * a marker in code stays the code's words, as `fileMarkers` reads it, and a
  * marker escaped into words, `\[Picture 1]`, stays its words too, as a
- * marker typed in a message box is sent.
+ * marker typed in a message box is sent. The words between markers link
+ * what GitHub links on its own where they are GitHub's (`wordsOrLinks`).
  */
 function wordsWithPictures(
   node: Text,
@@ -513,7 +599,7 @@ function wordsWithPictures(
 ): MarkdownRun[] {
   const { pictures } = reader.reading;
 
-  if (pictures === undefined) return wordsRun(text, marks);
+  if (pictures === undefined) return wordsOrLinks(text, marks, reader);
   const runs: MarkdownRun[] = [];
   const markers = writtenMarkers(text);
   const escaped = escapedInWords(node, markers.length, reader);
@@ -522,23 +608,26 @@ function wordsWithPictures(
   for (const [index, marker] of markers.entries()) {
     if (escaped[index] === true || !isPictureName(marker.name) || !pictures.has(marker.name))
       continue;
-    runs.push(...wordsRun(text.slice(at, marker.start), marks));
+    runs.push(...wordsOrLinks(text.slice(at, marker.start), marks, reader));
     runs.push({ kind: MARKDOWN_RUN.PICTURE, name: marker.name });
     at = marker.end;
   }
 
-  return [...runs, ...wordsRun(text.slice(at), marks)];
+  return [...runs, ...wordsOrLinks(text.slice(at), marks, reader)];
 }
 
 /** The runs an inline node draws, under the marks of the nodes around it. */
 function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): MarkdownRun[] {
   const inside = (children: readonly PhrasingContent[], more: Partial<WordMarks>) =>
-    children.flatMap((child) => runsOf(child, { ...marks, ...more }, reader));
+    phrasingRuns(children, { ...marks, ...more }, reader);
 
   switch (node.type) {
     case "text":
     case "html": {
-      if (node.type === "html" && reader.reading.hidesHtml === true) return [];
+      if (node.type === "html" && reader.reading.githubWords === true) {
+        return runsOnly(inlinesOf(piecesOf([node]), marks, reader));
+      }
+
       const text = reader.reading.typed === true ? node.value : node.value.replace(SOFT_BREAK, " ");
 
       return node.type === "html"
@@ -575,15 +664,22 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
   }
 }
 
-/** A picture's source, where it is one the app draws; nothing for any other. */
-function pictureSource(node: PhrasingContent, reader: Reader): string | undefined {
-  const url = Match.value(node).pipe(
-    Match.when({ type: "image" }, (image) => image.url),
-    Match.when({ type: "imageReference" }, (reference) => referenced(reference, reader)?.url),
+/** A caption as a picture block keeps it: its words, or none where they are missing or empty, as the panel draws none (`PictureBlock`). */
+function captionOf(title: string | null | undefined): string | undefined {
+  return title === null || title === undefined || title === "" ? undefined : title;
+}
+
+/** A picture as the block it stands as, where its source is one the app draws; nothing for any other. */
+function pictureOf(node: PhrasingContent, reader: Reader): PictureBlock | undefined {
+  const written = Match.value(node).pipe(
+    Match.when({ type: "image" }, (image) => ({ url: image.url, title: image.title })),
+    Match.when({ type: "imageReference" }, (reference) => referenced(reference, reader)),
     Match.orElse(() => undefined),
   );
 
-  return url !== undefined && PICTURE_SOURCE.test(url) ? url : undefined;
+  if (written === undefined || !PICTURE_SOURCE.test(written.url)) return undefined;
+
+  return { source: written.url, alt: wordsOf(node), caption: captionOf(written.title) };
 }
 
 /** Whether a run is only space, which a paragraph cut at a picture drops at its ends. */
@@ -595,6 +691,15 @@ function blank(run: MarkdownRun): boolean {
 
 /** A paragraph's words, each picture of its own standing as a block between them. */
 function paragraphBlocks(node: Paragraph, reader: Reader): MarkdownBlock[] {
+  const inlines = readsHtmlIn(node.children, reader)
+    ? inlinesOf(piecesOf(node.children), PLAIN, reader)
+    : node.children.flatMap((child) => nodeInlines(child, PLAIN, reader));
+
+  return inlineBlocks(inlines);
+}
+
+/** A paragraph's runs and pictures as blocks: its words, each picture standing as a block between them. */
+function inlineBlocks(inlines: readonly Inline[]): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
   let runs: MarkdownRun[] = [];
 
@@ -603,21 +708,40 @@ function paragraphBlocks(node: Paragraph, reader: Reader): MarkdownBlock[] {
     runs = [];
   };
 
-  for (const child of node.children) {
-    const source = pictureSource(child, reader);
-
-    if (source === undefined) {
-      runs.push(...runsOf(child, PLAIN, reader));
+  for (const inline of inlines) {
+    if (inline.picture === undefined) {
+      runs.push(inline.run);
       continue;
     }
 
     close();
-    blocks.push({ kind: MARKDOWN_BLOCK.PICTURE, source, alt: wordsOf(child) });
+    blocks.push({ kind: MARKDOWN_BLOCK.PICTURE, ...inline.picture });
   }
 
   close();
 
   return blocks;
+}
+
+/** An inline node as what it draws: a picture of its own, or its runs. */
+function nodeInlines(node: PhrasingContent, marks: WordMarks, reader: Reader): Inline[] {
+  const picture = pictureOf(node, reader);
+
+  if (picture !== undefined) return [{ picture }];
+
+  return runsOf(node, marks, reader).map((run) => ({ run }));
+}
+
+/** The runs inline nodes draw side by side, their raw HTML read as GitHub's where the words are GitHub's. */
+function phrasingRuns(
+  children: readonly PhrasingContent[],
+  marks: WordMarks,
+  reader: Reader,
+): MarkdownRun[] {
+  if (!readsHtmlIn(children, reader))
+    return children.flatMap((child) => runsOf(child, marks, reader));
+
+  return runsOnly(inlinesOf(piecesOf(children), marks, reader));
 }
 
 function listBlock(node: List, reader: Reader): MarkdownBlock {
@@ -647,23 +771,65 @@ function tableBlock(node: Table, reader: Reader): MarkdownBlock {
       columns.map((at) => {
         const cell = row.children[at];
 
-        return cell === undefined
-          ? []
-          : cell.children.flatMap((child) => runsOf(child, PLAIN, reader));
+        return cell === undefined ? [] : phrasingRuns(cell.children, PLAIN, reader);
       }),
     ),
   };
 }
 
-/** A fence: a diagram where it names Mermaid and the words are read for diagrams, a draft where it is named for where its words go, as the panel draws every rendered text's (`DraftFence`), and code otherwise. */
+/**
+ * A quote, or one of GitHub's alerts where its first line is an alert's
+ * marker alone (`> [!NOTE]`), as GitHub and the panel draw one: its kind,
+ * and its words with the marker taken out, the paragraph that held only the
+ * marker gone.
+ */
+function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
+  const [first, ...rest] = node.children;
+  const words = first?.type === "paragraph" ? first.children[0] : undefined;
+  const marker = words?.type === "text" ? alertMarkerOf(words.value) : undefined;
+
+  // Note that a plain quote's blocks are read only where it stays plain, so each nested quote is read once rather than twice at every depth.
+  const plain = (): MarkdownBlock => ({
+    kind: MARKDOWN_BLOCK.QUOTE,
+    blocks: blocksOf(node.children, reader),
+  });
+
+  if (first?.type !== "paragraph" || words?.type !== "text" || marker === undefined) return plain();
+  const after = first.children[1];
+
+  // Note that a marker matched up to its words' own end stands alone only where nothing follows it on its line.
+  const alone =
+    words.value.slice(0, marker.length).endsWith("\n") ||
+    after === undefined ||
+    after.type === "break";
+
+  if (!alone) return plain();
+  const left = words.value.slice(marker.length);
+  const kept = [...(left === "" ? [] : [{ ...words, value: left }]), ...first.children.slice(1)];
+  const opening = kept.findIndex((child) => child.type !== "break");
+  const children = opening === -1 ? [] : kept.slice(opening);
+  const opened = children.length === 0 ? rest : [{ ...first, children }, ...rest];
+
+  return { kind: MARKDOWN_BLOCK.ALERT, alert: marker.kind, blocks: blocksOf(opened, reader) };
+}
+
+/** A fence: a diagram where it names Mermaid and the words are read for diagrams, a draft where it is named for where its words go, as the panel draws every rendered text's (`DraftFence`), and code otherwise, headed by its language and, a suggestion's or a diff's, its lines tinted by what each does, as the panel's code card heads and tints one. */
 function codeBlock(node: Code, reading: MarkdownReading): MarkdownBlock {
   if (reading.diagrams === true && node.lang === DIAGRAM_LANGUAGE) {
     return { kind: MARKDOWN_BLOCK.DIAGRAM, code: node.value };
   }
 
-  const kind = draftKindOf(node.lang ?? "");
+  const language = node.lang ?? "";
+  const kind = draftKindOf(language);
 
-  if (kind === undefined) return { kind: MARKDOWN_BLOCK.CODE, text: node.value };
+  if (kind === undefined) {
+    return {
+      kind: MARKDOWN_BLOCK.CODE,
+      text: node.value,
+      title: language === "" ? undefined : fenceTitle(language),
+      rows: fenceRows(language, node.value),
+    };
+  }
 
   return { kind: MARKDOWN_BLOCK.DRAFT, draft: readDraft(kind, node.value) };
 }
@@ -675,7 +841,7 @@ function blockOf(node: RootContent, reader: Reader): MarkdownBlock[] {
         {
           kind: MARKDOWN_BLOCK.HEADING,
           level: node.depth,
-          runs: node.children.flatMap((child) => runsOf(child, PLAIN, reader)),
+          runs: phrasingRuns(node.children, PLAIN, reader),
         },
       ];
     case "paragraph":
@@ -683,7 +849,7 @@ function blockOf(node: RootContent, reader: Reader): MarkdownBlock[] {
     case "list":
       return [listBlock(node, reader)];
     case "blockquote":
-      return [{ kind: MARKDOWN_BLOCK.QUOTE, blocks: blocksOf(node.children, reader) }];
+      return [quoteBlock(node, reader)];
     case "table":
       return [tableBlock(node, reader)];
     case "code":
@@ -691,8 +857,8 @@ function blockOf(node: RootContent, reader: Reader): MarkdownBlock[] {
     case "thematicBreak":
       return [{ kind: MARKDOWN_BLOCK.RULE }];
     case "html":
-      return reader.reading.hidesHtml === true
-        ? []
+      return reader.reading.githubWords === true
+        ? htmlBlocksOf(piecesOf([node]), reader)
         : [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: wordsRun(node.value, PLAIN) }];
     case "footnoteDefinition":
       return blocksOf(node.children, reader);
@@ -720,7 +886,483 @@ function blockOf(node: RootContent, reader: Reader): MarkdownBlock[] {
 }
 
 function blocksOf(nodes: readonly RootContent[], reader: Reader): MarkdownBlock[] {
+  // Note that GitHub's raw HTML is read across the nodes it stands between, since a folded section opens in one node and closes nodes later, with Markdown between.
+  if (readsHtmlIn(nodes, reader)) return htmlBlocksOf(piecesOf(nodes), reader);
+
   return nodes.flatMap((node) => blockOf(node, reader));
+}
+
+/** A piece of words read in order: a node of the tree, or a tag or words of raw HTML written among its nodes. */
+type Piece<Node> =
+  | { readonly node: Node; readonly token?: undefined }
+  | { readonly token: HtmlToken; readonly node?: undefined };
+
+/** What an inline piece draws: a run, or a picture, which a paragraph stands as a block of its own. */
+type Inline =
+  | { readonly run: MarkdownRun; readonly picture?: undefined }
+  | { readonly picture: PictureBlock; readonly run?: undefined };
+
+/** The tags whose words GitHub marks, and how. */
+const MARK_TAGS: ReadonlyMap<string, Partial<WordMarks>> = new Map([
+  ["b", { strong: true }],
+  ["strong", { strong: true }],
+  ["i", { emphasis: true }],
+  ["em", { emphasis: true }],
+  ["s", { struck: true }],
+  ["del", { struck: true }],
+  ["strike", { struck: true }],
+]);
+
+/** The tags that end a paragraph's words where they open or close, their own words standing in the next. */
+const BOUNDARY_TAGS: ReadonlySet<string> = new Set([
+  "p",
+  "div",
+  "center",
+  "section",
+  "article",
+  "header",
+  "footer",
+  "figure",
+  "figcaption",
+  "dl",
+  "dt",
+  "dd",
+  "li",
+  "summary",
+  "tr",
+  "th",
+  "td",
+]);
+
+/** The tags whose words are never drawn, as a browser shows none of them. */
+const UNSEEN_TAGS: ReadonlySet<string> = new Set(["script", "style", "template", "head", "title"]);
+
+/** The heading tags, by the level each heads. */
+const HEADING_TAGS: ReadonlyMap<string, 1 | 2 | 3 | 4 | 5 | 6> = new Map([
+  ["h1", 1],
+  ["h2", 2],
+  ["h3", 3],
+  ["h4", 4],
+  ["h5", 5],
+  ["h6", 6],
+]);
+
+/** What a `<details>` says where it holds no summary, as GitHub's page says. */
+const DETAILS_WORDS = "Details";
+
+/**
+ * The most of GitHub's HTML tags read inside one another, past which a tag
+ * is left unseen, its words kept, so words that open tag after tag and
+ * close none cost no more to read than their length, and never a stack's
+ * depth. Note that GitHub's own words nest a few: a bot's folded section in
+ * a quote in a table's cell.
+ */
+const MAX_HTML_DEPTH = 8;
+
+/** The tags that draw blocks of their own (`htmlTagBlocks`), each read whole up to where it closes. */
+const BLOCK_TAGS: ReadonlySet<string> = new Set([
+  "details",
+  "table",
+  "ul",
+  "ol",
+  "blockquote",
+  "pre",
+  "hr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+
+/** The addresses a link or a picture written in GitHub's HTML may name: a page on the web. Any other, such as `javascript:` or `data:`, leaves its words alone. */
+const WEB_ADDRESS = /^https?:\/\//iu;
+
+/** Space as HTML folds it: a run of it is one space. Note that a no-break space is no such space. */
+const HTML_SPACE = /[ \t\n\r\f]+/gu;
+
+/** The reader for the pieces a tag of GitHub's wraps, one tag deeper. */
+function deeper(reader: Reader): Reader {
+  return { ...reader, htmlDepth: (reader.htmlDepth ?? 0) + 1 };
+}
+
+/** Whether a tag of GitHub's wrapping pieces is read here, rather than left unseen past `MAX_HTML_DEPTH`. */
+function withinDepth(reader: Reader): boolean {
+  return (reader.htmlDepth ?? 0) < MAX_HTML_DEPTH;
+}
+
+function isHtml(node: { readonly type: string }): node is Html {
+  return node.type === "html";
+}
+
+/** Whether `nodes` hold raw HTML to read as GitHub's, which only GitHub's words do. */
+function readsHtmlIn(nodes: readonly { readonly type: string }[], reader: Reader): boolean {
+  return reader.reading.githubWords === true && nodes.some(isHtml);
+}
+
+/** Nodes as pieces, each raw HTML node read as its tags and words. */
+function piecesOf<Node extends { readonly type: string }>(nodes: readonly Node[]): Piece<Node>[] {
+  return nodes.flatMap((node): Piece<Node>[] =>
+    isHtml(node) ? htmlTokens(node.value).map((token) => ({ token })) : [{ node }],
+  );
+}
+
+/** Where the tag opened at `from` closes among `pieces`, the same tags opened inside it counted; their end where it never closes. */
+function closeAt<Node>(pieces: readonly Piece<Node>[], from: number, name: string): number {
+  let depth = 0;
+
+  for (let at = from + 1; at < pieces.length; at += 1) {
+    const token = pieces[at]?.token;
+
+    if (token?.kind === HTML_TOKEN.OPEN && token.name === name && !token.alone) depth += 1;
+
+    if (token?.kind === HTML_TOKEN.CLOSE && token.name === name) {
+      if (depth === 0) return at;
+      depth -= 1;
+    }
+  }
+
+  return pieces.length;
+}
+
+/** Block pieces read inline, as a heading's or a cell's words: a paragraph's nodes as its own, and any other node as its words. */
+function asInline(pieces: readonly Piece<RootContent>[]): Piece<PhrasingContent>[] {
+  return pieces.flatMap((piece): Piece<PhrasingContent>[] => {
+    if (piece.token !== undefined) return [{ token: piece.token }];
+
+    if (piece.node.type === "paragraph") return piecesOf(piece.node.children);
+
+    return [{ token: { kind: HTML_TOKEN.TEXT, text: wordsOf(piece.node) } }];
+  });
+}
+
+/** The words pieces hold as written, tags dropped, as code's are. */
+function piecesWords(pieces: readonly Piece<PhrasingContent>[]): string {
+  return pieces
+    .map((piece) => {
+      if (piece.node !== undefined) return wordsOf(piece.node);
+
+      return piece.token.kind === HTML_TOKEN.TEXT ? piece.token.text : "";
+    })
+    .join("");
+}
+
+/** Inlines as runs alone, each picture as its words, where no picture can stand, as in a heading, a cell, or a link. */
+function runsOnly(inlines: readonly Inline[]): MarkdownRun[] {
+  return inlines.flatMap((inline) =>
+    inline.picture === undefined ? [inline.run] : wordsRun(inline.picture.alt, PLAIN),
+  );
+}
+
+/** Runs with the space at their ends cut, as HTML lays a block's words, and none left that holds nothing. */
+function trimmedRuns(runs: readonly MarkdownRun[]): MarkdownRun[] {
+  const last = runs.length - 1;
+
+  return runs.flatMap((run, at): MarkdownRun[] => {
+    if (run.kind !== MARKDOWN_RUN.WORDS) return [run];
+    const start = at === 0 ? run.text.trimStart() : run.text;
+    const text = at === last ? start.trimEnd() : start;
+
+    return text === "" ? [] : [{ ...run, text }];
+  });
+}
+
+/** A tag of GitHub's that stands alone in a line's words: a picture, drawn where its address is one the app draws and said by its words otherwise, and a line break. */
+function tagInlines(token: Extract<HtmlToken, { kind: "open" }>, marks: WordMarks): Inline[] {
+  if (token.name === "br") return [{ run: { kind: MARKDOWN_RUN.BREAK } }];
+
+  if (token.name !== "img") return [];
+  const source = (token.attributes.get("src") ?? "").trim();
+  const alt = token.attributes.get("alt") ?? "";
+
+  if (WEB_ADDRESS.test(source)) {
+    return [{ picture: { source, alt, caption: captionOf(token.attributes.get("title")) } }];
+  }
+
+  return wordsRun(alt, marks).map((run) => ({ run }));
+}
+
+/** A tag of GitHub's that wraps words in a line: code, as its words written, or a link around its words, as a Markdown link reads. */
+function spanInlines(
+  token: Extract<HtmlToken, { kind: "open" }>,
+  inner: readonly Piece<PhrasingContent>[],
+  marks: WordMarks,
+  reader: Reader,
+): Inline[] {
+  if (token.name === "code") {
+    return [
+      { run: { kind: MARKDOWN_RUN.CODE, text: piecesWords(inner).replace(HTML_SPACE, " ") } },
+    ];
+  }
+
+  const runs = () => runsOnly(inlinesOf(inner, marks, inLink(reader)));
+  const href = token.attributes.get("href")?.trim();
+
+  if (href === undefined || !WEB_ADDRESS.test(href)) return runs().map((run) => ({ run }));
+
+  return [{ run: linkRunOf(href, piecesWords(inner).trim(), runs, reader) }];
+}
+
+/**
+ * A line's pieces as what they draw, its raw HTML read as GitHub's page
+ * reads it: each node as it draws, words as they read with HTML's space
+ * folded, a bold, italic or struck tag marking the words it wraps until it
+ * closes, code and a link around the words they wrap, a picture and a line
+ * break where they stand, and every other tag unseen, its words kept.
+ */
+function inlinesOf(
+  pieces: readonly Piece<PhrasingContent>[],
+  marks: WordMarks,
+  reader: Reader,
+): Inline[] {
+  const inlines: Inline[] = [];
+  const open: { readonly name: string; readonly marks: Partial<WordMarks> }[] = [];
+  const marked = (): WordMarks => Object.assign({}, marks, ...open.map((each) => each.marks));
+
+  for (let at = 0; at < pieces.length; at += 1) {
+    const piece = pieces[at];
+
+    if (piece === undefined) continue;
+
+    if (piece.node !== undefined) {
+      inlines.push(...nodeInlines(piece.node, marked(), reader));
+      continue;
+    }
+
+    const { token } = piece;
+
+    if (token.kind === HTML_TOKEN.TEXT) {
+      inlines.push(
+        ...wordsOrLinks(token.text.replace(HTML_SPACE, " "), marked(), reader).map((run) => ({
+          run,
+        })),
+      );
+    } else if (token.kind === HTML_TOKEN.CLOSE) {
+      const last = open.findLastIndex((each) => each.name === token.name);
+
+      if (last !== -1) open.splice(last, 1);
+    } else if (MARK_TAGS.has(token.name)) {
+      if (!token.alone && open.length < MAX_HTML_DEPTH) {
+        open.push({ name: token.name, marks: MARK_TAGS.get(token.name) ?? {} });
+      }
+    } else if (
+      (token.name === "a" || token.name === "code") &&
+      !token.alone &&
+      withinDepth(reader)
+    ) {
+      const end = closeAt(pieces, at, token.name);
+      inlines.push(...spanInlines(token, pieces.slice(at + 1, end), marked(), deeper(reader)));
+      at = end;
+    } else if (UNSEEN_TAGS.has(token.name) && !token.alone) {
+      at = closeAt(pieces, at, token.name);
+    } else {
+      inlines.push(...tagInlines(token, marked()));
+    }
+  }
+
+  return inlines;
+}
+
+/** A line's pieces as the blocks they draw: one paragraph, its words' ends trimmed, each picture a block of its own between them. */
+function lineBlocks(pieces: readonly Piece<PhrasingContent>[], reader: Reader): MarkdownBlock[] {
+  return inlineBlocks(inlinesOf(pieces, PLAIN, reader)).map((block) =>
+    block.kind === MARKDOWN_BLOCK.PARAGRAPH ? { ...block, runs: trimmedRuns(block.runs) } : block,
+  );
+}
+
+/** A heading tag's or a cell's words, read inline, trimmed. */
+function htmlLine(inner: readonly Piece<RootContent>[], reader: Reader): MarkdownRun[] {
+  return trimmedRuns(runsOnly(inlinesOf(asInline(inner), PLAIN, reader)));
+}
+
+/** Each run of pieces a tag named `name` wraps among `pieces`, the tags of that name nested in one left inside it. */
+function wrapped<Node>(
+  pieces: readonly Piece<Node>[],
+  name: string,
+): readonly (readonly Piece<Node>[])[] {
+  const found: Piece<Node>[][] = [];
+
+  for (let at = 0; at < pieces.length; at += 1) {
+    const token = pieces[at]?.token;
+
+    if (token?.kind !== HTML_TOKEN.OPEN || token.name !== name || token.alone) continue;
+    const end = closeAt(pieces, at, name);
+    found.push(pieces.slice(at + 1, end));
+    at = end;
+  }
+
+  return found;
+}
+
+/** A `<details>` as its folded section: what its summary says, GitHub's word for it where it holds none, over the blocks it folds. */
+function detailsBlock(inner: readonly Piece<RootContent>[], reader: Reader): MarkdownBlock {
+  const at = inner.findIndex(
+    (piece) => piece.token?.kind === HTML_TOKEN.OPEN && piece.token.name === "summary",
+  );
+
+  if (at === -1) {
+    return {
+      kind: MARKDOWN_BLOCK.DETAILS,
+      summary: wordsRun(DETAILS_WORDS, PLAIN),
+      blocks: htmlBlocksOf(inner, reader),
+    };
+  }
+
+  const end = closeAt(inner, at, "summary");
+  const folded = [...inner.slice(0, at), ...inner.slice(end + 1)];
+  const summary = htmlLine(inner.slice(at + 1, end), reader);
+
+  return { kind: MARKDOWN_BLOCK.DETAILS, summary, blocks: htmlBlocksOf(folded, reader) };
+}
+
+/** A `<table>` as a table: each row's cells read inline, the first row its header, as the panel draws a table, every row as wide as the widest. */
+function htmlTableBlocks(inner: readonly Piece<RootContent>[], reader: Reader): MarkdownBlock[] {
+  const rows = wrapped(inner, "tr").map((row) =>
+    cellsOf(row).map((cell) => htmlLine(cell, reader)),
+  );
+
+  const width = Math.max(0, ...rows.map((row) => row.length));
+
+  if (width === 0) return [];
+  const columns = Array.from({ length: width }, (_, at) => at);
+
+  return [
+    {
+      kind: MARKDOWN_BLOCK.TABLE,
+      align: columns.map(() => COLUMN_ALIGN.START),
+      rows: rows.map((row) => columns.map((at) => row[at] ?? [])),
+    },
+  ];
+}
+
+/** A row's cells in the order they stand, a header's and a body's alike. */
+function cellsOf(row: readonly Piece<RootContent>[]): readonly (readonly Piece<RootContent>[])[] {
+  const cells: Piece<RootContent>[][] = [];
+
+  for (let at = 0; at < row.length; at += 1) {
+    const token = row[at]?.token;
+
+    if (token?.kind !== HTML_TOKEN.OPEN || (token.name !== "th" && token.name !== "td")) continue;
+    const end = closeAt(row, at, token.name);
+    cells.push(row.slice(at + 1, end));
+    at = end;
+  }
+
+  return cells;
+}
+
+/** A `<ul>` or an `<ol>` as a list, each `<li>` an item of its own blocks, a numbered one counting from its `start`. */
+function htmlListBlock(
+  token: Extract<HtmlToken, { kind: "open" }>,
+  inner: readonly Piece<RootContent>[],
+  reader: Reader,
+): MarkdownBlock {
+  const start = Number.parseInt(token.attributes.get("start") ?? "1", 10);
+
+  return {
+    kind: MARKDOWN_BLOCK.LIST,
+    start: token.name === "ol" ? (Number.isNaN(start) ? 1 : start) : undefined,
+    items: wrapped(inner, "li").map((item) => ({
+      checked: undefined,
+      blocks: htmlBlocksOf(item, reader),
+    })),
+  };
+}
+
+/** What a block tag of GitHub's draws from the pieces it wraps; none for a tag that is no block's. */
+function htmlTagBlocks(
+  token: Extract<HtmlToken, { kind: "open" }>,
+  inner: readonly Piece<RootContent>[],
+  reader: Reader,
+): MarkdownBlock[] | undefined {
+  const level = HEADING_TAGS.get(token.name);
+
+  if (level !== undefined) {
+    return [{ kind: MARKDOWN_BLOCK.HEADING, level, runs: htmlLine(inner, reader) }];
+  }
+
+  switch (token.name) {
+    case "details":
+      return [detailsBlock(inner, reader)];
+    case "table":
+      return htmlTableBlocks(inner, reader);
+    case "ul":
+    case "ol":
+      return [htmlListBlock(token, inner, reader)];
+    case "blockquote":
+      return [{ kind: MARKDOWN_BLOCK.QUOTE, blocks: htmlBlocksOf(inner, reader) }];
+    case "pre":
+      return [
+        { kind: MARKDOWN_BLOCK.CODE, text: piecesWords(asInline(inner)).replace(/^\n/u, "") },
+      ];
+    case "hr":
+      return [{ kind: MARKDOWN_BLOCK.RULE }];
+    default:
+      return UNSEEN_TAGS.has(token.name) ? [] : undefined;
+  }
+}
+
+/**
+ * Blocks of GitHub's words, read across the raw HTML among them as
+ * GitHub's page reads it: each Markdown node as it draws; a folded
+ * section, a table, a list, a quote, preformatted words, a heading and a
+ * rule from their tags; a paragraph's tag ending the words before it; and
+ * every other tag and its words read into the line around them
+ * (`inlinesOf`), so a tag the app draws nothing for is unseen, never
+ * printed.
+ */
+function htmlBlocksOf(pieces: readonly Piece<RootContent>[], reader: Reader): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = [];
+  let line: Piece<PhrasingContent>[] = [];
+
+  const close = () => {
+    blocks.push(...lineBlocks(line, reader));
+    line = [];
+  };
+
+  for (let at = 0; at < pieces.length; at += 1) {
+    const piece = pieces[at];
+
+    if (piece === undefined) continue;
+
+    if (piece.node !== undefined) {
+      close();
+      blocks.push(...blockOf(piece.node, reader));
+      continue;
+    }
+
+    const { token } = piece;
+
+    // Note that only a block's tag is matched to where it closes, and only within `MAX_HTML_DEPTH`, so tags left open never send the read back over the words after them again and again.
+    const block =
+      token.kind === HTML_TOKEN.OPEN &&
+      (BLOCK_TAGS.has(token.name) || UNSEEN_TAGS.has(token.name)) &&
+      withinDepth(reader)
+        ? token
+        : undefined;
+
+    const end = block === undefined || block.alone ? at : closeAt(pieces, at, block.name);
+
+    const drawn =
+      block === undefined
+        ? undefined
+        : htmlTagBlocks(block, pieces.slice(at + 1, end), deeper(reader));
+
+    if (drawn !== undefined) {
+      close();
+      blocks.push(...drawn);
+      at = end;
+    } else if (token.kind !== HTML_TOKEN.TEXT && BOUNDARY_TAGS.has(token.name)) {
+      close();
+    } else {
+      line.push({ token });
+    }
+  }
+
+  close();
+
+  return blocks;
 }
 
 /** A chip as VoiceOver hears it where nothing more is known of it: by its kind and name. */
@@ -787,6 +1429,13 @@ export function heardLine(
   return runs.some(holdsChip) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
 }
 
+/** A line's words as read aloud where nothing more is known of its chips: each link's words, each chip by its kind and name, and each line break as a new line, as a press's accessible name reads them whole. */
+export function lineWords(runs: readonly MarkdownRun[]): string {
+  const hearing = { chip: chipHeardAsWritten, suggestion: suggestionHeardAsWritten };
+
+  return runs.map((run) => heardRun(run, hearing)).join("");
+}
+
 /**
  * Whether Markdown draws anything at all once read, such as a pull request
  * body that holds only a template's HTML comments. Note that the reader's
@@ -795,9 +1444,9 @@ export function heardLine(
  */
 export function markdownShows(
   words: string,
-  { hidesHtml }: Pick<MarkdownReading, "hidesHtml">,
+  { githubWords }: Pick<MarkdownReading, "githubWords">,
 ): boolean {
-  return markdownBlocks(words, { repository: null, now: 0, zone: "UTC", hidesHtml }).length > 0;
+  return markdownBlocks(words, { repository: null, now: 0, zone: "UTC", githubWords }).length > 0;
 }
 
 /** Markdown as the blocks the app draws, read as the panel reads it; words nested too deep to parse safely are one block of plain text. */

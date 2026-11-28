@@ -6,6 +6,8 @@ export * from "./account-provider-key.js";
 
 export * from "./account-sound.js";
 
+export * from "./account-view-choice.js";
+
 export * from "./agent.js";
 
 export * from "./agent-approval.js";
@@ -91,6 +93,8 @@ export * from "./integration-installation.js";
 export * from "./journal-image-move.js";
 
 export * from "./live-activity.js";
+
+export * from "./mac-app-icon.js";
 
 export * from "./machine-command.js";
 

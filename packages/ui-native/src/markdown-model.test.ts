@@ -5,6 +5,7 @@ import {
   LINK_TARGET,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
+  type MarkdownBlock,
   markdownBlocks,
   markdownGithubPages,
   markdownReplyButtons,
@@ -129,7 +130,10 @@ describe("markdownBlocks", () => {
 
     expect(paragraph).toMatchObject({
       runs: [
-        { kind: MARKDOWN_RUN.CHIP, chip: { name: "Automation run", heard: "Automation run" } },
+        {
+          kind: MARKDOWN_RUN.CHIP,
+          chip: { name: "Automation run", heard: "Automation run", bare: true },
+        },
       ],
     });
   });
@@ -161,14 +165,231 @@ describe("markdownBlocks", () => {
     ]);
   });
 
-  it("hides raw HTML where the words are drawn as GitHub's page draws a pull request body", () => {
-    const body =
-      "<!-- What changed and why? -->\n\nAdds a row.\n\n<details><summary>Log</summary></details>";
+  // A picture's caption, its Markdown's title, was dropped, so a thread's or a description's picture stood with nothing under it where the panel draws its line.
+  it("keeps a picture's title as the caption under it, and none for a picture with no title", () => {
+    const written = [
+      '![Inbox, unread rows bold](https://example.com/inbox.png "The Inbox after the change")',
+      "",
+      "![Plain](https://example.com/plain.png)",
+    ].join("\n");
 
-    expect(markdownBlocks(body, { ...READING, hidesHtml: true })).toEqual([
-      { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("Adds a row.")] },
+    expect(markdownBlocks(written, READING)).toStrictEqual([
+      {
+        kind: MARKDOWN_BLOCK.PICTURE,
+        source: "https://example.com/inbox.png",
+        alt: "Inbox, unread rows bold",
+        caption: "The Inbox after the change",
+      },
+      {
+        kind: MARKDOWN_BLOCK.PICTURE,
+        source: "https://example.com/plain.png",
+        alt: "Plain",
+        caption: undefined,
+      },
     ]);
-    expect(markdownShows("<!-- What changed and why? -->\n", { hidesHtml: true })).toBe(false);
+  });
+
+  // A bot's table, a folded log, and a screenshot pasted on GitHub are raw HTML in a comment's Markdown, which the app hid in a row and printed as tags on a thread's screen.
+  it("reads GitHub's raw HTML as GitHub's page draws it, every other tag and comment unseen", () => {
+    const body = [
+      "<!-- What changed and why? -->",
+      "",
+      '<p align="center"><img src="https://example.com/shot.png" alt="Shot"></p>',
+      "",
+      '<table><tr><th>Name</th><th>Status</th></tr><tr><td><b>web</b></td><td><a href="https://example.com/preview">Visit</a></td></tr></table>',
+      "",
+      "<details>",
+      "<summary>Coverage &amp; lint</summary>",
+      "",
+      "All files are **covered**.",
+      "",
+      "</details>",
+      "",
+      "Done<br>now <blink>really</blink>.",
+    ].join("\n");
+
+    expect(markdownBlocks(body, { ...READING, githubWords: true })).toEqual([
+      { kind: MARKDOWN_BLOCK.PICTURE, source: "https://example.com/shot.png", alt: "Shot" },
+      {
+        kind: MARKDOWN_BLOCK.TABLE,
+        align: [COLUMN_ALIGN.START, COLUMN_ALIGN.START],
+        rows: [
+          [[words("Name")], [words("Status")]],
+          [
+            [{ ...words("web"), strong: true }],
+            [
+              {
+                kind: MARKDOWN_RUN.LINK,
+                target: { kind: LINK_TARGET.WEB, href: "https://example.com/preview" },
+                runs: [words("Visit")],
+              },
+            ],
+          ],
+        ],
+      },
+      {
+        kind: MARKDOWN_BLOCK.DETAILS,
+        summary: [words("Coverage & lint")],
+        blocks: [
+          {
+            kind: MARKDOWN_BLOCK.PARAGRAPH,
+            runs: [words("All files are "), { ...words("covered"), strong: true }, words(".")],
+          },
+        ],
+      },
+      {
+        kind: MARKDOWN_BLOCK.PARAGRAPH,
+        runs: [
+          words("Done"),
+          { kind: MARKDOWN_RUN.BREAK },
+          words("now "),
+          words("really"),
+          words("."),
+        ],
+      },
+    ]);
+    expect(markdownShows("<!-- What changed and why? -->\n", { githubWords: true })).toBe(false);
+  });
+
+  // A pull request's comments reach the app as GitHub's Markdown, in which `@ada` and `#126` are words GitHub links on its own page alone.
+  it("links the words GitHub links on its own in GitHub's words, but none inside a link's own words", () => {
+    const [paragraph] = markdownBlocks(
+      'cc @ada: #126, not [#9](https://example.com/9) or <a href="https://example.com/7">#7</a>',
+      { ...READING, githubWords: true },
+    );
+
+    expect(paragraph).toMatchObject({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        words("cc "),
+        {
+          kind: MARKDOWN_RUN.CHIP,
+          chip: { name: "ada", target: { kind: LINK_TARGET.WEB, href: "https://github.com/ada" } },
+        },
+        words(": "),
+        {
+          kind: MARKDOWN_RUN.CHIP,
+          chip: {
+            name: "#126",
+            target: { kind: LINK_TARGET.WEB, href: "https://github.com/acme/app/issues/126" },
+          },
+        },
+        words(", not "),
+        {
+          kind: MARKDOWN_RUN.LINK,
+          target: { kind: LINK_TARGET.WEB, href: "https://example.com/9" },
+          runs: [words("#9")],
+        },
+        words(" or "),
+        {
+          kind: MARKDOWN_RUN.LINK,
+          target: { kind: LINK_TARGET.WEB, href: "https://example.com/7" },
+          runs: [words("#7")],
+        },
+      ],
+    });
+    expect(markdownBlocks("cc @ada", READING)).toEqual([
+      { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("cc @ada")] },
+    ]);
+  });
+
+  // GitHub's words read for links dropped the pictures a message's markers name, which every other reading draws as their chips.
+  it("draws a picture's marker as its chip in GitHub's words too, linking the words around it", () => {
+    const [paragraph] = markdownBlocks("see [Picture 1] by @ada", {
+      ...READING,
+      githubWords: true,
+      pictures: new Set(["Picture 1"]),
+    });
+
+    expect(paragraph).toMatchObject({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        words("see "),
+        { kind: MARKDOWN_RUN.PICTURE, name: "Picture 1" },
+        words(" by "),
+        { kind: MARKDOWN_RUN.CHIP, chip: { name: "ada" } },
+      ],
+    });
+  });
+
+  it.each([
+    ['<a href="javascript:alert(1)">x</a>'],
+    ['<a href="data:text/html,<p>hi</p>">x</a>'],
+    ['<img src="data:image/png;base64,AAAA" alt="x">'],
+    ['<img src="javascript:alert(1)" alt="x">'],
+  ])("draws only the words of a link or picture GitHub's HTML names off the web: %s", (html) => {
+    expect(markdownBlocks(`<p>${html}</p>`, { ...READING, githubWords: true })).toEqual([
+      { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("x")] },
+    ]);
+  });
+
+  // A comment of tags opened and never closed read each one to the words' end and nested a block per tag, past the stack's depth.
+  it("reads 100 kB of GitHub's tags left open in one pass, nesting no deeper than a few", () => {
+    const blocks = markdownBlocks(`${"<details>".repeat(11_000)}end`, {
+      ...READING,
+      githubWords: true,
+    });
+
+    const detailsDepth = (within: readonly MarkdownBlock[]): number => {
+      const [first] = within;
+
+      return first?.kind === MARKDOWN_BLOCK.DETAILS ? 1 + detailsDepth(first.blocks) : 0;
+    };
+
+    const depth = detailsDepth(blocks);
+
+    expect(depth).toBeLessThanOrEqual(8);
+    expect(JSON.stringify(blocks)).toContain('"end"');
+  });
+
+  // A pull request's `> [!WARNING]` printed its marker inside a plain quote on iOS, where GitHub and the panel draw a callout headed by its kind.
+  it("draws a quote that opens on an alert's marker alone as that alert, and any other as a quote", () => {
+    const written = [
+      "> [!WARNING]",
+      "> The seventh day is still open.",
+      "",
+      "> [!tip]",
+      ">",
+      "> Read the clock once.",
+      "",
+      "> [!NOTE] and words on its line",
+    ].join("\n");
+
+    expect(markdownBlocks(written, READING)).toEqual([
+      {
+        kind: MARKDOWN_BLOCK.ALERT,
+        alert: "warning",
+        blocks: [
+          { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("The seventh day is still open.")] },
+        ],
+      },
+      {
+        kind: MARKDOWN_BLOCK.ALERT,
+        alert: "tip",
+        blocks: [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("Read the clock once.")] }],
+      },
+      {
+        kind: MARKDOWN_BLOCK.QUOTE,
+        blocks: [
+          { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("[!NOTE] and words on its line")] },
+        ],
+      },
+    ]);
+  });
+
+  // A quote read for an alert read its every nested quote twice, so alerts nested 22 deep took seconds on the iPhone's one thread.
+  it("reads alerts nested many deep once each", () => {
+    const depth = 22;
+
+    const written = Array.from(
+      { length: depth },
+      (_, at) => `${"> ".repeat(at + 1)}[!NOTE]\n${"> ".repeat(at + 1)}`,
+    ).join("\n");
+
+    // Note that read twice at each depth these took seconds, past the test's own time limit.
+    const [outer] = markdownBlocks(written, READING);
+
+    expect(outer?.kind).toBe(MARKDOWN_BLOCK.ALERT);
   });
 
   it("draws a table as rows as wide as its header, each column aligned as written", () => {
@@ -215,7 +436,48 @@ describe("markdownBlocks", () => {
           ],
         },
       },
-      { kind: MARKDOWN_BLOCK.CODE, text: "const a = 1;" },
+      { kind: MARKDOWN_BLOCK.CODE, text: "const a = 1;", title: "TypeScript" },
+    ]);
+  });
+
+  // A review comment's suggestion stood as a bare block of code on iOS, where the panel heads it "Suggested change" over its new lines on the added lines' tint.
+  it("heads a fence by its language, and draws a suggestion's and a diff's lines as tinted rows", () => {
+    const words = [
+      "```suggestion",
+      "const now = request.at;",
+      "```",
+      "",
+      "```diff",
+      "--- a/expiry.ts",
+      "-const now = Date.now();",
+      "+const now = request.at;",
+      " return now;",
+      "```",
+      "",
+      "```",
+      "plain",
+      "```",
+    ].join("\n");
+
+    expect(markdownBlocks(words, READING)).toEqual([
+      {
+        kind: MARKDOWN_BLOCK.CODE,
+        text: "const now = request.at;",
+        title: "Suggested change",
+        rows: [{ kind: "added", text: "const now = request.at;" }],
+      },
+      {
+        kind: MARKDOWN_BLOCK.CODE,
+        text: "--- a/expiry.ts\n-const now = Date.now();\n+const now = request.at;\n return now;",
+        title: "Diff",
+        rows: [
+          { kind: "context", text: "--- a/expiry.ts" },
+          { kind: "removed", text: "-const now = Date.now();" },
+          { kind: "added", text: "+const now = request.at;" },
+          { kind: "context", text: " return now;" },
+        ],
+      },
+      { kind: MARKDOWN_BLOCK.CODE, text: "plain" },
     ]);
   });
 
@@ -227,7 +489,7 @@ describe("markdownBlocks", () => {
       { kind: MARKDOWN_BLOCK.DIAGRAM, code: "flowchart LR\n  A --> B" },
     ]);
     expect(markdownBlocks(words, READING)).toEqual([
-      { kind: MARKDOWN_BLOCK.CODE, text: "flowchart LR\n  A --> B" },
+      { kind: MARKDOWN_BLOCK.CODE, text: "flowchart LR\n  A --> B", title: "mermaid" },
     ]);
   });
 

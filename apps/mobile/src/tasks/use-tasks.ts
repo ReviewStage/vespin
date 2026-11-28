@@ -26,6 +26,7 @@ import {
   type ChildTaskCount,
   childTaskCounts,
   NO_REPOSITORY,
+  type TaskListView,
   tasksHeadOf,
 } from "@repo/features/task-list-model";
 import {
@@ -51,7 +52,6 @@ import {
   type TaskRowFace,
   type TaskRowLook,
   type TaskTree,
-  type TaskTreeView,
   taskRowFace,
   taskRowLook,
   taskTree,
@@ -125,6 +125,7 @@ import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useSubTaskReads } from "./sub-task-reads.js";
 import { useTreeView } from "./tree-view.js";
 import { useFollowWrite } from "./use-following.js";
 import { useHeldTasksNamed } from "./use-found-task.js";
@@ -512,10 +513,12 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
 /** What the Tasks tab draws: the tree, what a search finds, each row's look, and the acts on a row. */
 export interface TasksListing {
   readonly tree: TaskTree;
-  /** How the tree stands the reader's tasks, as the tab's View options chose it for the workspace. */
-  readonly treeView: TaskTreeView;
-  /** Keeps another view for the workspace, which every screen reading the list draws at once. */
-  readonly setTreeView: (view: TaskTreeView) => void;
+  /** How the tree stands the reader's tasks: the sidebar's view of the workspace, as the account keeps it. */
+  readonly treeView: TaskListView;
+  /** Whether the account's choices are read, before which the View options stand dimmed. */
+  readonly treeViewReady: boolean;
+  /** Keeps the fields named over the workspace's view, which every screen and device reading it draws at once. */
+  readonly changeTreeView: (part: Partial<TaskListView>) => void;
   /** Whether the workspace is shared, which alone offers whose tasks the list holds. */
   readonly shared: boolean;
   /** The workspace's tasks the search finds, whatever their status; none while nothing is typed. */
@@ -793,11 +796,21 @@ export function useTasksListing(search: string): ReadListing {
     useMemo(() => members.map(({ userId }) => userId), [members]),
   );
 
-  const { view: treeView, setView: setTreeView } = useTreeView(workspace?.id);
-  const searching = useServiceTaskSearch(search, view?.listStatus === TASKS_READ.READY);
+  const {
+    view: treeView,
+    ready: treeViewReady,
+    change: changeTreeView,
+  } = useTreeView(workspace?.id);
+
+  const listRead = view?.listStatus === TASKS_READ.READY;
+  const searching = useServiceTaskSearch(search, listRead);
+  const tasks = useMemo(() => withHeld(listed, held), [listed, held]);
+
+  // Note that a parent's completed sub-tasks the list does not hold are asked for while the view shows them, as the sidebar asks.
+  useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
+
   // Note that the last tree is kept where the new one draws the same rows, because a group's new array resets every row it holds (`RowForEach`), and every delivery to the task list built the tree anew.
   const [keepTree] = useState(answerKeeper<TaskTree>);
-  const tasks = useMemo(() => withHeld(listed, held), [listed, held]);
 
   // Note that what a search finds is worked out apart from the rest, because a key typed would otherwise build the whole tree and every row's act anew.
   const found = useMemo(
@@ -823,8 +836,6 @@ export function useTasksListing(search: string): ReadListing {
         noRepository: NO_REPOSITORY,
         tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
         treeView,
-        personName,
-        now: Date.now(),
       }),
     );
 
@@ -862,7 +873,8 @@ export function useTasksListing(search: string): ReadListing {
     return {
       tree,
       treeView,
-      setTreeView,
+      treeViewReady,
+      changeTreeView,
       shared,
       workspace,
       lookOf,
@@ -909,7 +921,8 @@ export function useTasksListing(search: string): ReadListing {
     markRead,
     pin,
     treeView,
-    setTreeView,
+    treeViewReady,
+    changeTreeView,
   ]);
 
   return useMemo(() => ({ ...rest, found, searching }), [rest, found, searching]);
