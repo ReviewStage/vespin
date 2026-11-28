@@ -136,8 +136,10 @@ export function useAgentEndLine({
     undefined,
   );
 
-  // The key of a Try again no answer came back for, which the next press sends again under, so the service answers what the first did rather than taking the line twice.
-  const unheardKey = useRef<string | undefined>(undefined);
+  // The key of a Try again no answer came back for, by the failed turn it was sent past, which the next press on that turn sends again under, so the service answers what the first did rather than taking the line twice.
+  const unheard = useRef<
+    { readonly turnId: string | undefined; readonly clientKey: string } | undefined
+  >(undefined);
 
   const line = endLineOf({
     agent,
@@ -187,7 +189,12 @@ export function useAgentEndLine({
   const tryAgain = () => {
     if (sent) return;
     setRetried({ turnId });
-    const clientKey = unheardKey.current ?? randomUUID();
+
+    // Note that a key is sent again only on the turn it was sent past, since a newer failure is a turn of its own, which a key the service already took would answer as repeated.
+    const clientKey =
+      unheard.current !== undefined && unheard.current.turnId === turnId
+        ? unheard.current.clientKey
+        : randomUUID();
 
     // Note that the key is kept only where no answer came back, since one the service answered, taken or refused, is settled.
     const send = () =>
@@ -199,13 +206,13 @@ export function useAgentEndLine({
         ...(taskId === undefined ? undefined : { taskId }),
       }).then(
         (answer) => {
-          const unheard = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
-          unheardKey.current = unheard ? clientKey : undefined;
+          const lost = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
+          unheard.current = lost ? { turnId, clientKey } : undefined;
 
           return answer;
         },
         (cause: unknown) => {
-          unheardKey.current = clientKey;
+          unheard.current = { turnId, clientKey };
           throw cause;
         },
       );
