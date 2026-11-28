@@ -1,0 +1,95 @@
+built main 85ec049bcf + #11397 head (on its own base, main acebb59270 or later) #hvp 17da34ba71 as 17da34ba71
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 14:20:04 21321 MB
+curve 14:20:34 21474 MB
+curve 14:21:05 20037 MB
+curve 14:21:35 19105 MB
+curve 14:22:05 18956 MB
+curve 14:22:35 18849 MB
+curve 14:23:05 18448 MB
+curve 14:23:35 18444 MB
+curve 14:24:05 18375 MB
+curve 14:24:35 17906 MB
+curve 14:25:05 18475 MB
+curve 14:25:35 18452 MB
+curve 14:26:05 18431 MB
+curve 14:26:36 18403 MB
+curve 14:27:06 18271 MB
+curve 14:27:36 18180 MB
+curve 14:28:06 18106 MB
+curve 14:28:36 18074 MB
+curve 14:29:06 18055 MB
+curve 14:29:36 18035 MB
+curve 14:30:06 18001 MB
+curve 14:30:37 17999 MB
+curve 14:31:07 17974 MB
+curve 14:31:37 17970 MB
+curve 14:32:07 17955 MB
+curve 14:32:37 17940 MB
+curve 14:33:07 17935 MB
+curve 14:33:37 17923 MB
+curve 14:34:08 17901 MB
+curve 14:34:38 17895 MB
+curve 14:35:08 17870 MB
+curve 14:35:38 17907 MB
+curve 14:36:08 17892 MB
+curve 14:36:38 17976 MB
+curve 14:37:08 17851 MB
+curve 14:37:38 17833 MB
+curve 14:38:09 17822 MB
+curve 14:38:39 17794 MB
+curve 14:39:09 17801 MB
+curve 14:39:39 17785 MB
+curve 14:40:09 17758 MB
+curve 14:40:39 17830 MB
+curve 14:41:09 17819 MB
+curve 14:41:40 17794 MB
+curve 14:42:10 17771 MB
+curve 14:42:40 17755 MB
+curve 14:43:10 17715 MB
+curve 14:43:40 17633 MB
+curve 14:44:10 17599 MB
+curve 14:44:40 17504 MB
+curve 14:45:11 17143 MB
+curve 14:45:41 16974 MB
+curve 14:46:11 16927 MB
+curve 14:46:41 16806 MB
+curve 14:47:11 16655 MB
+curve 14:47:41 16590 MB
+curve 14:48:12 16547 MB
+curve 14:48:42 16467 MB
+curve 14:49:12 16431 MB
+curve 14:49:42 16355 MB
+curve 14:50:12 16336 MB
+curve 14:50:42 16318 MB
+curve 14:51:12 16235 MB
+curve 14:51:42 16195 MB
+curve 14:52:13 16136 MB
+curve 14:52:43 16080 MB
+curve 14:53:13 16038 MB
+curve 14:53:43 16009 MB
+curve 14:54:13 16017 MB
+curve 14:54:43 16260 MB
+curve 14:55:13 16224 MB
+curve 14:55:43 16028 MB
+curve 14:56:13 15816 MB
+curve 14:56:44 15768 MB
+curve 14:57:14 15672 MB
+curve 14:57:44 15524 MB
+curve 14:58:14 15516 MB
+curve 14:58:44 15531 MB
+curve 14:59:14 15473 MB
+curve 14:59:44 15425 MB
+curve 15:00:15 15367 MB
+BUILD EXIT 0 15:00:45
+sizes: Assets.car 25460936 bytes (main Vmain19.app 25470376), .app 129120 KB (main 127892 KB), zipped .app 48715316 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11397.app: replacing existing signature
+p11397-iphone-light-agent-run1: fails 1 shots 21 Assert that "Effort.*" is visible... FAILED
+p11397-iphone-light-agent-run2: fails 1 shots 21 Assert that "Effort.*" is visible... FAILED
+p11397-iphone-light-agent-run3: fails 1 shots 21 Assert that "Effort.*" is visible... FAILED
+p11397-iphone-light-description-scroll-11387: fails 2 shots 3   Swiping in UP direction on "Usage alerts", Below "Links"... FAILED
