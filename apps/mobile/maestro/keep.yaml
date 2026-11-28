@@ -19,8 +19,16 @@ env:
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
+# Note that a thread opens at its end, its newest message in view (#11181),
+# so the first message, the one with the picture, is scrolled back up to, as
+# `inbox.yaml` reaches it; on an iPad, inside the page beside the list.
 - tapOn: "Recorded the invite flow"
-- assertVisible: ".*walked the invite flow.*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*walked the invite flow.*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
 # The picture's menu, which the system opens over it lifted.
 - longPressOn: "The invite page"
