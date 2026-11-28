@@ -1,0 +1,102 @@
+# workspace-switch-lists.yaml -- the workspace switched from a tab's root to Relay and back, round after round, while the Tasks tree stands with a parent's sub-tasks open, and the app stands through every switch and through the lists drawn again after it.
+#
+# It lives under maestro/rig/ rather than maestro/, so the screenshot run,
+# which runs every flow at maestro/'s top, never runs it. It reproduces
+# Sentry VESPIN-DESKTOP-45: a SwiftUI List's ForEach read past its data's end
+# in UIKit's separator pass, a few seconds after three menu picks switched
+# the workspace away and back. Each lane varies one thing through `env`:
+#   RELAY  true   Relay holds copies of some of the account's tasks
+#                 (`-relayTasks true`), so each list changes in place; false
+#                 leaves Relay empty, so the Tasks list swaps for its empty view
+#   FROM   tasks  the switches are made from the Tasks root, its list on screen
+#          inbox  they are made from the Inbox root, the Tasks list rebuilt in
+#                 its hidden tab, and Tasks shown after them
+#   ROUNDS how many times the switch goes to Relay and back (3 by default)
+#   PAUSE  the milliseconds held after each pick (3000 by default, as the
+#          crash's picks came 3 s apart; a short one picks again at once)
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  RELAY: ${RELAY || 'true'}
+  FROM: ${FROM || 'tasks'}
+  ROUNDS: ${ROUNDS || '3'}
+  PAUSE: ${PAUSE || '3000'}
+---
+# Launched on the host's Inbox fixture, whose account is in its own workspace
+# and in Relay (`@repo/host/fixture-inbox`), which holds copies of some of its
+# tasks where RELAY asks (`relayTasksView` in `fixture-host.ts`) and no
+# threads; nothing reaches a server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      relayTasks: "${RELAY}"
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Teammate invitations"
+    timeout: 30000
+# The parent's sub-tasks stand open, so its disclosure's rows are rows of the
+# list inside its recycled slot, as a reader's tree holds them.
+- runFlow:
+    file: ../subflows/row-menu.yaml
+    env:
+      ROW: "Teammate invitations"
+      ITEM: "Show sub-tasks"
+- tapOn: "Show sub-tasks"
+- extendedWaitUntil:
+    visible: "Invite email copy"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: switch-lists-before
+- runFlow:
+    when:
+      true: ${FROM == 'inbox'}
+    commands:
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Inbox
+- repeat:
+    times: ${ROUNDS}
+    commands:
+      - runFlow:
+          file: ../subflows/switcher.yaml
+      - tapOn: "Relay, 6 members"
+      # Note that a wait on what never shows, left optional, holds the
+      # flow for PAUSE without failing it, since Maestro has no sleep.
+      - extendedWaitUntil:
+          visible: "never-drawn-pause-marker"
+          timeout: ${PAUSE}
+          optional: true
+      - runFlow:
+          file: ../subflows/switcher.yaml
+      - tapOn: "Ada Lovelace, Personal workspace"
+      - extendedWaitUntil:
+          visible: "never-drawn-pause-marker"
+          timeout: ${PAUSE}
+          optional: true
+# The Tasks list rebuilt in its hidden tab is drawn again.
+- runFlow:
+    when:
+      true: ${FROM == 'inbox'}
+    commands:
+      - runFlow:
+          file: ../subflows/tab.yaml
+          env:
+            TAB: Tasks
+- extendedWaitUntil:
+    visible: "Teammate invitations"
+    timeout: 30000
+- scroll
+- swipe:
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: switch-lists-after
+- assertVisible:
+    id: "tasks-tab"

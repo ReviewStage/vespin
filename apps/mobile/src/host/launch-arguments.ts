@@ -26,6 +26,7 @@ const LAUNCH_ARGUMENT = {
   INBOX_OFF: "inboxOff",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
+  RELAY_TASKS: "relayTasks",
   BUSY_ACCOUNT: "busyAccount",
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
@@ -144,6 +145,11 @@ export function launchPillField(): boolean {
 /** Whether this launch's fixture run refuses the writes a flow presses, as `-refuseWrites true` asks, so a flow shoots the failure notice (`maestro/failure-notice.yaml`). */
 export function launchRefusesWrites(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES);
+}
+
+/** Whether this launch's fixture run lays copies of some of the account's tasks in Relay, as `-relayTasks true` asks (`maestro/rig/workspace-switch-lists.yaml`). */
+export function launchRelayTasks(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.RELAY_TASKS);
 }
 
 /** Where a fixture run's agent recording is served over HTTP, as `-mediaOrigin <http://127.0.0.1:port>` names it on the rig, so its player takes the remote path a device's does; none where the launch names none, or a word that is no loopback HTTP origin. */

@@ -20,7 +20,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR, type TaskSummary } from "@repo/features/task-wire";
 import {
   FOLLOWER_CALL_FAILURE,
   type ListedApart,
@@ -83,9 +83,48 @@ import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate } from "effect";
+import { launchRelayTasks } from "./launch-arguments.js";
 
 /** The one workspace a fixture run's account is in. */
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
+
+/** The fixture's team, Relay, which holds tasks only where `-relayTasks true` asks (`relayTasksView`). */
+const RELAY_WORKSPACE_ID = "workspace-relay";
+
+/** A task's id as its copy in Relay holds it: its first four digits replaced, so it stays a UUID and apart from every task of the account's. */
+function relayId(id: string): string {
+  return `7e1a${id.slice(4)}`;
+}
+
+/** A task copied into Relay, under its parent's copy, and blocking and blocked by nothing. */
+function relayCopy(task: TaskSummary): TaskSummary {
+  const { blocks: _blocks, blockedBy: _blockedBy, parentTaskId, ...rest } = task;
+  const copy = { ...rest, id: relayId(task.id), workspaceId: RELAY_WORKSPACE_ID };
+
+  return parentTaskId === undefined ? copy : { ...copy, parentTaskId: relayId(parentTaskId) };
+}
+
+/**
+ * The list with a copy of every other one of the account's own top-level
+ * tasks, and every sub-task under one copied, laid in Relay, as
+ * `-relayTasks true` asks (`maestro/rig/workspace-switch-lists.yaml`), so a
+ * switch between the two workspaces changes the Tasks tree's groups and rows
+ * in place rather than swapping the list for its empty view; the list as it
+ * stands otherwise.
+ */
+function relayTasksView<List extends { readonly tasks: readonly TaskSummary[] }>(list: List): List {
+  if (!launchRelayTasks()) return list;
+
+  const own = list.tasks.filter((task) => task.workspaceId === FIXTURE_IDS.WORKSPACE);
+  const tops = own.filter((task) => task.parentTaskId === undefined);
+  const copied = new Set(tops.filter((_, place) => place % 2 === 0).map((task) => task.id));
+
+  const relay = own
+    .filter((task) => copied.has(task.parentTaskId ?? task.id))
+    .map((task) => relayCopy(task));
+
+  return { ...list, tasks: [...list.tasks, ...relay] };
+}
 
 /** Each task list as staged, so a list staged already is never staged twice, which would list its tasks twice. */
 const stagedLists = new WeakSet<TaskListParts>();
@@ -133,7 +172,11 @@ function stagedTasks(
   marks: KeptReadMarks,
 ): ListedApart {
   const view = { ...held.tasks, ...lists };
-  const listed = stagedLists.has(lists) ? view : inboxTasksView(held.run.profile, view);
+
+  const listed = stagedLists.has(lists)
+    ? view
+    : relayTasksView(inboxTasksView(held.run.profile, view));
+
   const apart = listedApart(markedTasksView(chosenTasksView(listed, choices), marks));
   stagedLists.add(apart.lists);
 
