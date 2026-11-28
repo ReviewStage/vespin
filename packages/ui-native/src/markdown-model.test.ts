@@ -227,6 +227,67 @@ describe("markdownBlocks", () => {
     expect(markdownShows("<!-- What changed and why? -->\n", { githubWords: true })).toBe(false);
   });
 
+  // A pull request's comments reach the app as GitHub's Markdown, in which `@ada` and `#126` are words GitHub links on its own page alone.
+  it("links the words GitHub links on its own in GitHub's words, but none inside a link's own words", () => {
+    const [paragraph] = markdownBlocks(
+      'cc @ada: #126, not [#9](https://example.com/9) or <a href="https://example.com/7">#7</a>',
+      { ...READING, githubWords: true },
+    );
+
+    expect(paragraph).toMatchObject({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        words("cc "),
+        {
+          kind: MARKDOWN_RUN.CHIP,
+          chip: { name: "ada", target: { kind: LINK_TARGET.WEB, href: "https://github.com/ada" } },
+        },
+        words(": "),
+        {
+          kind: MARKDOWN_RUN.CHIP,
+          chip: {
+            name: "#126",
+            target: { kind: LINK_TARGET.WEB, href: "https://github.com/acme/app/issues/126" },
+          },
+        },
+        words(", not "),
+        {
+          kind: MARKDOWN_RUN.LINK,
+          target: { kind: LINK_TARGET.WEB, href: "https://example.com/9" },
+          runs: [words("#9")],
+        },
+        words(" or "),
+        {
+          kind: MARKDOWN_RUN.LINK,
+          target: { kind: LINK_TARGET.WEB, href: "https://example.com/7" },
+          runs: [words("#7")],
+        },
+      ],
+    });
+    expect(markdownBlocks("cc @ada", READING)).toEqual([
+      { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("cc @ada")] },
+    ]);
+  });
+
+  // GitHub's words read for links dropped the pictures a message's markers name, which every other reading draws as their chips.
+  it("draws a picture's marker as its chip in GitHub's words too, linking the words around it", () => {
+    const [paragraph] = markdownBlocks("see [Picture 1] by @ada", {
+      ...READING,
+      githubWords: true,
+      pictures: new Set(["Picture 1"]),
+    });
+
+    expect(paragraph).toMatchObject({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        words("see "),
+        { kind: MARKDOWN_RUN.PICTURE, name: "Picture 1" },
+        words(" by "),
+        { kind: MARKDOWN_RUN.CHIP, chip: { name: "ada" } },
+      ],
+    });
+  });
+
   it.each([
     ['<a href="javascript:alert(1)">x</a>'],
     ['<a href="data:text/html,<p>hi</p>">x</a>'],
@@ -255,6 +316,56 @@ describe("markdownBlocks", () => {
 
     expect(depth).toBeLessThanOrEqual(8);
     expect(JSON.stringify(blocks)).toContain('"end"');
+  });
+
+  // A pull request's `> [!WARNING]` printed its marker inside a plain quote on iOS, where GitHub and the panel draw a callout headed by its kind.
+  it("draws a quote that opens on an alert's marker alone as that alert, and any other as a quote", () => {
+    const written = [
+      "> [!WARNING]",
+      "> The seventh day is still open.",
+      "",
+      "> [!tip]",
+      ">",
+      "> Read the clock once.",
+      "",
+      "> [!NOTE] and words on its line",
+    ].join("\n");
+
+    expect(markdownBlocks(written, READING)).toEqual([
+      {
+        kind: MARKDOWN_BLOCK.ALERT,
+        alert: "warning",
+        blocks: [
+          { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("The seventh day is still open.")] },
+        ],
+      },
+      {
+        kind: MARKDOWN_BLOCK.ALERT,
+        alert: "tip",
+        blocks: [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("Read the clock once.")] }],
+      },
+      {
+        kind: MARKDOWN_BLOCK.QUOTE,
+        blocks: [
+          { kind: MARKDOWN_BLOCK.PARAGRAPH, runs: [words("[!NOTE] and words on its line")] },
+        ],
+      },
+    ]);
+  });
+
+  // A quote read for an alert read its every nested quote twice, so alerts nested 22 deep took seconds on the iPhone's one thread.
+  it("reads alerts nested many deep once each", () => {
+    const depth = 22;
+
+    const written = Array.from(
+      { length: depth },
+      (_, at) => `${"> ".repeat(at + 1)}[!NOTE]\n${"> ".repeat(at + 1)}`,
+    ).join("\n");
+
+    // Note that read twice at each depth these took seconds, past the test's own time limit.
+    const [outer] = markdownBlocks(written, READING);
+
+    expect(outer?.kind).toBe(MARKDOWN_BLOCK.ALERT);
   });
 
   it("draws a table as rows as wide as its header, each column aligned as written", () => {

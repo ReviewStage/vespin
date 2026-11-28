@@ -81,6 +81,7 @@ export {
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  withKeptAppIcons,
 } from "./chip-mark-model.js";
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
@@ -106,6 +107,7 @@ export {
   type AttachedPicture,
   AttachedPictures,
   EditingLine,
+  HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
@@ -123,7 +125,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips, DockPanel } from "./dock-chips.js";
+export { type DockChip, DockChips } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -250,7 +252,14 @@ export { managerFaceMenu } from "./manager-face-menu.js";
 
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
 
-export { Markdown, type MarkdownFile, type MarkdownVideo, Picture } from "./markdown.js";
+export {
+  DiffExcerpt,
+  type ExcerptRow,
+  Markdown,
+  type MarkdownFile,
+  type MarkdownVideo,
+  Picture,
+} from "./markdown.js";
 
 export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
 
@@ -393,6 +402,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  managerPreview,
   type PreviewAgent,
   type PreviewMessage,
   previewMessages,

@@ -5,6 +5,7 @@ import { readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -41,7 +42,7 @@ import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
-import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { ALERT_GLYPH, GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
@@ -192,6 +193,7 @@ const styles = StyleSheet.create({
   wellTitle: { paddingHorizontal: SPACE.ROW, paddingBottom: SPACE.TIGHT },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
   codeRow: { paddingHorizontal: SPACE.ROW },
+  excerptRow: { borderLeftWidth: 3 },
   table: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
@@ -214,6 +216,7 @@ const styles = StyleSheet.create({
   pending: { alignItems: "center", justifyContent: "center" },
   pictureChip: { paddingLeft: 2, borderWidth: StyleSheet.hairlineWidth },
   measured: { alignSelf: "stretch" },
+  alertTitle: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT, marginBottom: 4 },
   summary: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT },
   summaryWords: { flexShrink: 1 },
 });
@@ -1319,6 +1322,59 @@ function CodeView({
   );
 }
 
+/** The mark a diff's row is written with, as a unified diff writes it. */
+const ROW_MARK = {
+  [CODE_ROW.ADDED]: "+",
+  [CODE_ROW.REMOVED]: "-",
+  [CODE_ROW.CONTEXT]: " ",
+} as const satisfies Record<CodeRow, string>;
+
+/** One line of a diff excerpt: what it does, its words without its mark, and whether it is one of the lines the excerpt is about, which stand lit. */
+export interface ExcerptRow {
+  readonly kind: CodeRow;
+  readonly text: string;
+  readonly lit: boolean;
+}
+
+/**
+ * The lines a review thread is on, as the panel's thread card draws its
+ * hunk: each line in the monospaced face with its mark, on the added and
+ * removed lines' tints, the thread's own lines lit by a rule in the accent
+ * at their leading edge, on a well that scrolls sideways rather than
+ * wrapping them.
+ */
+export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) {
+  const colors = useColors();
+  const face = { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT };
+
+  return (
+    <View style={[styles.well, { backgroundColor: colors.WELL }]}>
+      <SidewaysScroll ground={colors.WELL}>
+        <View style={styles.rows}>
+          {rows.map((row, at) => (
+            // Note that two rows may hold the same words, so each is keyed by its place.
+            <Text
+              key={`${at}`}
+              selectable
+              style={[
+                face,
+                styles.codeRow,
+                styles.excerptRow,
+                {
+                  backgroundColor: rowTint(row.kind, colors),
+                  borderLeftColor: row.lit ? colors.ACCENT : "transparent",
+                },
+              ]}
+            >
+              {`${ROW_MARK[row.kind]}${row.text}`}
+            </Text>
+          ))}
+        </View>
+      </SidewaysScroll>
+    </View>
+  );
+}
+
 /** What a picture that could not be read is heard as, its own words first, as the panel's stand-in says it. */
 function unreadWords(alt: string): string {
   return `${alt.trim() === "" ? "This picture" : alt} ${MEDIA_READ_WORDS.COULD_NOT_READ}`;
@@ -1502,6 +1558,54 @@ function PictureBlock({
   );
 }
 
+/** The ink each of GitHub's alerts draws its rule and title in, the panel's own (`prose.css`'s `--ui-markdown-alert-ink`). */
+const ALERT_INK = {
+  [ALERT_KIND.NOTE]: "WORKING",
+  [ALERT_KIND.TIP]: "COMPLETE",
+  [ALERT_KIND.IMPORTANT]: "MERGED",
+  [ALERT_KIND.WARNING]: "ATTENTION",
+  [ALERT_KIND.CAUTION]: "DANGER_TEXT",
+} as const satisfies Record<AlertKind, keyof BrandColors>;
+
+/**
+ * One of GitHub's alerts, as GitHub and the panel draw one: a quote whose
+ * rule stands in its kind's ink, headed by its kind's glyph and title in
+ * that ink ("Note", "Warning"), over its words. The title is heard as the
+ * alert's first words, its glyph left unheard.
+ */
+function AlertView({
+  block,
+  drawing,
+}: {
+  readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.ALERT }>;
+  readonly drawing: Drawing;
+}) {
+  const { colors, fontScale } = drawing;
+  const ink = colors[ALERT_INK[block.alert]];
+
+  return (
+    <View style={[styles.quote, { borderColor: ink }]}>
+      <View style={styles.alertTitle}>
+        <SymbolView
+          name={glyphSymbol(ALERT_GLYPH[block.alert])}
+          size={ROLE_SIZE.ROW_LINE * fontScale}
+          tintColor={ink}
+          accessibilityElementsHidden
+        />
+        <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "600", color: ink }}>
+          {ALERT_TITLE[block.alert]}
+        </Text>
+      </View>
+      {/* Note that an alert's chips are held to the width inside its rule and padding, as a quote's are. */}
+      <Blocks
+        blocks={block.blocks}
+        drawing={{ ...drawing, lineWidth: drawing.lineWidth - QUOTE_INSET }}
+        gap={NESTED_GAP}
+      />
+    </View>
+  );
+}
+
 /** What VoiceOver hears of a folded section's state, as a disclosure's. */
 const DETAILS_HEARD = { HINT: "Shows or hides what it folds" } as const;
 
@@ -1593,6 +1697,8 @@ function BlockView({
           />
         </View>
       );
+    case MARKDOWN_BLOCK.ALERT:
+      return <AlertView block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.TABLE:
       return <TableView key={drawing.fontScale} block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:

@@ -2,20 +2,26 @@
 
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ReviewThread } from "@repo/features/agent-wire";
+import { CODE_ROW } from "@repo/features/code-fence";
+import { DIFF_ROW } from "@repo/features/diff-hunks";
 import { withPendingReplies } from "@repo/features/pending-review";
 import {
+  moreRepliesWords,
   PULL_REQUEST_READ_WORDS,
   THREAD_ACT_WORDS,
   THREAD_STATE_WORDS,
   threadLineSpan,
 } from "@repo/features/pull-request-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
+import { threadLines } from "@repo/features/review-thread-lines";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
 import {
   AskNote,
   BAR_TITLE,
   Composer,
+  DiffExcerpt,
   EmptyState,
+  type ExcerptRow,
   GLYPH,
   GlassDock,
   githubFace,
@@ -30,7 +36,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useNewestNote } from "../newest-note.js";
-import { useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink } from "../open-link.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
@@ -95,6 +101,21 @@ function threadMessagesOf(
   }));
 }
 
+/** The lines a thread is on as its excerpt draws them, its own range lit, as the panel's card draws its hunk (`threadLines`); none where its hunk does not read as a diff. Note that git's note on the line above it stands as context. */
+function excerptRowsOf(thread: ReviewThread): readonly ExcerptRow[] | undefined {
+  const lines = threadLines(thread);
+
+  if (lines === undefined) return undefined;
+  const own = new Set(lines.own);
+
+  return lines.kept.map((row) => ({
+    kind:
+      row.kind === DIFF_ROW.ADDED || row.kind === DIFF_ROW.REMOVED ? row.kind : CODE_ROW.CONTEXT,
+    text: row.text,
+    lit: own.has(row),
+  }));
+}
+
 /** A field's words held while it is written, sent once by `send` as Send took them out of the field, and laid back, ahead of anything typed since, where the send did not go. */
 function useField(send: (body: string) => Promise<boolean>, busy: boolean) {
   const [words, setWords] = useState("");
@@ -149,6 +170,14 @@ export function PullRequestThreadScreen() {
   const pendingIds = new Set(drafts.map((draft) => draft.id));
 
   const lines = thread === undefined ? undefined : threadLineSpan(thread);
+  const excerpt = thread === undefined ? undefined : excerptRowsOf(thread);
+  // Note that the replies left on GitHub open there, in Safari, from the last comment it published, never the reader's pending one, which has no page there yet, since the app's own link reading would take a pull request's address back to its page here.
+  const lastComment = published?.comments.at(-1);
+
+  const more =
+    thread === undefined || thread.more === 0 || lastComment === undefined
+      ? undefined
+      : { words: moreRepliesWords(thread.more), onPress: () => openInSafari(lastComment.url) };
 
   const field = useField(
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
@@ -230,6 +259,8 @@ export function PullRequestThreadScreen() {
               path={path}
               title={lines === undefined ? thread.path : `${thread.path} ${lines}`}
               messages={threadMessagesOf(thread, writes, pendingIds)}
+              excerpt={excerpt === undefined ? undefined : <DiffExcerpt rows={excerpt} />}
+              more={more}
               repository={key.repository}
               githubWords
               onOpenLink={openLink}

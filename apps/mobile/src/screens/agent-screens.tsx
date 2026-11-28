@@ -1,5 +1,6 @@
 // agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, Continue in new agent over it where only a new agent goes on, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
+import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import {
   CONTINUE_AGAIN_LABEL,
   CONTINUE_LABEL,
@@ -9,6 +10,7 @@ import {
   failedLineWords,
   settledFailure,
 } from "@repo/features/agent-continue-model";
+import { computerAppsOf } from "@repo/features/agent-parts";
 import {
   AGENT_PORTS_WORDS,
   PORT_ACT,
@@ -74,6 +76,7 @@ import {
   type BarSubtitle,
   BUTTON_LOOK,
   CallCardRow,
+  ChipMarkProvider,
   COMPOSER_CALL,
   Composer,
   type ComposerCall,
@@ -89,6 +92,7 @@ import {
   GlassDock,
   type Glyph,
   glyphSymbol,
+  HeadNote,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -118,9 +122,11 @@ import {
   transcriptOriginOf,
   type UndeliveredLine,
   useAnnounced,
+  useChipMarkOf,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  withKeptAppIcons,
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
@@ -391,7 +397,7 @@ function continueOffer(
   };
 }
 
-/** The agent's composer at the page's foot: that a message denies the call waiting, a call waiting that no row draws, the queue, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
+/** The agent's composer at the page's foot: a call waiting that no row draws and that a message denies the calls waiting, inside it over the field, as the panel's box says it, the queue over it, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
 function AgentComposerBar({
   composer,
   approvals,
@@ -458,18 +464,25 @@ function AgentComposerBar({
     picking,
   );
 
+  // Note that the panel's line saying a message denies the calls waiting stands over the field, stepping aside with the call's banner while a `/` or an `@` offers its list.
+  const deniesLine = denies && !picking;
+
   const head =
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     otherCall === undefined &&
     ending === undefined &&
+    dock.held === undefined &&
+    !deniesLine &&
     note === undefined ? undefined : (
       <>
         {ending}
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
+        {dock.held}
+        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -508,7 +521,7 @@ function AgentComposerBar({
     stopping: composer.stopping,
     call,
     head,
-    above: dock ?? undefined,
+    above: dock.above ?? undefined,
     saving: composer.saving,
     focusAsk: composer.focusAsk,
     pills: composer.pills,
@@ -954,6 +967,9 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
+  // Whether the transcript is read back to its first line: a page read, and none older left.
+  const fromStart = (transcript?.pages ?? 0) > 0 && transcript?.before === undefined;
+
   // The member's messages on their way stand as their own lines at the end, as the host draws them.
   const transcriptRows = useMemo(
     () =>
@@ -967,6 +983,8 @@ const AgentConversation = memo(function AgentConversation({
             pullRequests,
             wholePart: whole.read,
             origin,
+            // Note that the description's card stands on the transcript's first line, so it waits until a page is read and no older one is left, as the panel's `fromStart` does, since a line sent before any page lands would stand first.
+            brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
           }),
@@ -981,6 +999,8 @@ const AgentConversation = memo(function AgentConversation({
       pullRequests,
       whole.read,
       origin,
+      fromStart,
+      shown?.brief,
       placeAddress,
     ],
   );
@@ -1094,6 +1114,16 @@ const AgentConversation = memo(function AgentConversation({
   const media = useAgentMedia(id, mediaIds);
   const dockFiles = useAgentPictureFiles(id, dockIds);
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
+  const markOf = useChipMarkOf();
+
+  // Note that a chip of an app on a Mac no machine of the reader's sent an icon for wears the icon a `computer` call kept for it in this conversation, as the panel's chip reads the conversation's calls.
+  const keptMarks = useMemo(
+    () =>
+      messages === undefined
+        ? markOf
+        : withKeptAppIcons(markOf, computerAppsOf(messages), pictures.refOf),
+    [markOf, messages, pictures.refOf],
+  );
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
   const barWords =
@@ -1357,52 +1387,54 @@ const AgentConversation = memo(function AgentConversation({
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <AgentTranscript
-        items={rows}
-        onRowsShown={showRows}
-        reveal={reveal}
-        head={null}
-        empty={{
-          title: failed ? TRANSCRIPT_WORDS.FAILED : TRANSCRIPT_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-          loading: !failed,
-          readFailed: failed,
-          action: failed
-            ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        heldCall={approvals.heldCall}
-        suggestion={suggestion}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-        onOpenPage={openPage}
-        mediaSource={(mediaId) =>
-          addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-        }
-        fileSource={sentFiles.source}
-        onRetryFile={sentFiles.retry}
-        onRetryMedia={(mediaId) =>
-          addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-        }
-        onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-        onOpenAddress={openInSafari}
-        messageLink={messageLink}
-        messageMore={messageActs.more}
-        channel={chatFaces?.faces}
-        onOpenChatThread={chat ? openChatThread : undefined}
-        onOpenThread={openThread}
-        undelivered={undelivered}
-        onOpenPullRequest={(item) => openPullRequest(item.url)}
-        pullRequestActs={(item) => {
-          const key = keyOf(item.url);
+      <ChipMarkProvider markOf={keptMarks}>
+        <AgentTranscript
+          items={rows}
+          onRowsShown={showRows}
+          reveal={reveal}
+          head={null}
+          empty={{
+            title: failed ? TRANSCRIPT_WORDS.FAILED : TRANSCRIPT_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+            loading: !failed,
+            readFailed: failed,
+            action: failed
+              ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          heldCall={approvals.heldCall}
+          suggestion={suggestion}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+          onOpenPage={openPage}
+          mediaSource={(mediaId) =>
+            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
+          }
+          fileSource={sentFiles.source}
+          onRetryFile={sentFiles.retry}
+          onRetryMedia={(mediaId) =>
+            addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+          }
+          onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+          onOpenAddress={openInSafari}
+          messageLink={messageLink}
+          messageMore={messageActs.more}
+          channel={chatFaces?.faces}
+          onOpenChatThread={chat ? openChatThread : undefined}
+          onOpenThread={openThread}
+          undelivered={undelivered}
+          onOpenPullRequest={(item) => openPullRequest(item.url)}
+          pullRequestActs={(item) => {
+            const key = keyOf(item.url);
 
-          return key === undefined || cardMergeOf(offers(key)) === undefined
-            ? []
-            : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-        }}
-      />
+            return key === undefined || cardMergeOf(offers(key)) === undefined
+              ? []
+              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+          }}
+        />
+      </ChipMarkProvider>
     </PicturesProvider>
   );
 
