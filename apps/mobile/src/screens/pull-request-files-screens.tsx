@@ -714,7 +714,7 @@ export function PullRequestReviewScreen() {
               words={draft.body}
               repository={key.repository}
               onOpenLink={openLink}
-              hidesHtml
+              githubWords
             />
           </ListSection>
         ))}
