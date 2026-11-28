@@ -12,8 +12,8 @@
  * by the app's own row for its kind and read from the snapshot the app left
  * (`ios-share-wire.ts`), so it says what names the place and never a live
  * state it cannot keep current. The system's search field narrows the list.
- * The composer stands in its box look, as a page that starts work does
- * (`COMPOSER_LOOK.BOX`), so its row holds the "To" capsule: the one place
+ * The composer stands its field over a row, as a page that starts work does,
+ * so its row holds the "To" capsule: the one place
  * ticked, or how many, in the ink, whose menu unticks one. What was shared
  * stands inside the field as its pills, a link as its chip and a picture as
  * its thumbnail's (`ComposerPills`), never in a block of its own. Send stands
@@ -37,7 +37,6 @@ import {
 import {
   AGENT_ROW_STATE,
   AgentRow,
-  COMPOSER_LOOK,
   Composer,
   type ComposerPills,
   EmptyState,
@@ -259,7 +258,6 @@ export function SharePage(props: SharePageProps) {
       <GlassDock
         bar={
           <Composer
-            look={COMPOSER_LOOK.BOX}
             placeholder={SHARE_PAGE_WORDS.PLACEHOLDER}
             words={words}
             onWords={onWords}
