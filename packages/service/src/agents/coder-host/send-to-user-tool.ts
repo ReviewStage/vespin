@@ -16,7 +16,8 @@
  * its message, and through which its answer, push, unread, and reminders
  * work as any thread's do. This door holds the input to its bound and
  * refuses what is not one, a caller that is no Manager, or a send on a
- * spoken turn, whose reply is its plain text the voice says.
+ * spoken turn, whose reply is its plain text the voice says, unless it
+ * carries an ask.
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
@@ -50,7 +51,8 @@ const SEND_TO_USER_REFUSAL = {
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
   NOT_MANAGER: "Not sent: only a Manager sends to its chat.",
-  SPOKEN: "You're on a call: answer in plain text; the voice will say it.",
+  SPOKEN:
+    "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
   UNKEPT: "Not sent: the message could not be kept just now. The call may be made again.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
@@ -208,8 +210,10 @@ export function runSendToUser(
   return Effect.gen(function* () {
     const handed = yield* readNativeTurnHanded(target);
 
-    // Note that a spoken turn's reply is its plain text, which the voice says, so it sends nothing (`turn-context.ts`).
-    if (handed.spoken === true) return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
+    // Note that a spoken turn's reply is its plain text, which the voice says, so it sends nothing but an ask, which waits on a person in their Inbox (`turn-context.ts`).
+    if (handed.spoken === true && ask === undefined) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
+    }
 
     if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
