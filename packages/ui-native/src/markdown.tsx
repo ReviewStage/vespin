@@ -34,7 +34,7 @@ import {
 } from "react-native";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
-import { type ChipMarkOf, entityFound } from "./chip-mark-model.js";
+import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
@@ -363,8 +363,8 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-/** A chip's name and what VoiceOver hears of it, and the entity its mark is read by. */
-type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of">;
+/** A chip's name and what VoiceOver hears of it, the entity its mark is read by, and the mark its link's workspace holds for it. */
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of"> & { readonly mark?: ChipMark };
 
 /**
  * A chip's name and what VoiceOver hears of it, by the name the app holds
@@ -376,16 +376,17 @@ type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of">;
  */
 function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const { names: known, foundTaskId } = useChipNames(chip.of, workspace);
+  const { names: known, foundTaskId, mark } = useChipNames(chip.of, workspace);
   const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
+  const held = mark === undefined ? { of } : { of, mark };
 
-  if (known === undefined || chip.of === undefined) return { ...chip, of };
+  if (known === undefined || chip.of === undefined) return { ...chip, ...held };
   const name = heldChipName(chip.of, chip.name, chip.bare === true, known);
 
-  if (name === chip.name) return { ...chip, of };
+  if (name === chip.name) return { ...chip, ...held };
   const word = entityWordHeard(chip.entity, name);
 
-  return { name, heard: word === undefined ? name : `${word} ${name}`, of };
+  return { name, heard: word === undefined ? name : `${word} ${name}`, ...held };
 }
 
 /** A mention as its chip, standing in the line of words: its kind's glyph and its name, pressed open where it goes anywhere, and held for Open link and Copy link (`useChipMenu`). */
@@ -413,7 +414,9 @@ function MentionChip({
 
   // Note that a GitHub page's standing wins over the entity's mark, since only the provider's answer says where it stands.
   const mark =
-    standing === undefined && named.of !== undefined ? drawing.markOf(named.of) : undefined;
+    standing === undefined && named.of !== undefined
+      ? (named.mark ?? drawing.markOf(named.of))
+      : undefined;
 
   const markSize = size * fontScale;
 

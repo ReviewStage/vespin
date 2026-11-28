@@ -12,7 +12,8 @@
  * A choice an earlier build kept in this device's `NSUserDefaults` moves up
  * once (`useDeviceKeptMovedUp`), as the panel's `useKeptMovedUp` moves a
  * window's: where the account keeps none in its place, the device's is kept
- * on the account, and the device's own is let go either way.
+ * on the account and let go once the account kept it; where the account
+ * keeps one, the device's is let go at once.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -120,12 +121,24 @@ export function deviceKept<Value>(
   return { name, left: heldValue(Option.getOrUndefined(Schema.decodeUnknownOption(schema)(kept))) };
 }
 
+/** The device copies this launch already tried to move up, by the name each is kept under, so a write that did not go is tried again only next launch. */
+const triedMoving = new Set<string>();
+
+/** Lets go of the choice an earlier build kept on this device, in its `NSUserDefaults` and in memory. */
+function forgetDeviceKept<Value>(kept: DeviceKept<Value>): void {
+  Settings.set({ [kept.name]: null });
+  kept.left.set(undefined);
+}
+
 /**
  * Moves the choice an earlier build kept on this device up to the account,
- * once the host has read the account's choices: kept there where the account
- * keeps none in its place, and let go here either way. Note that a choice
+ * once the host has read the account's choices. Where the account keeps
+ * none in its place, the device's is kept there, and let go here only once
+ * the account kept it, so a write that did not go is tried again next
+ * launch rather than lost; it is tried once a launch, so a write refused
+ * again and again never asks again while the app runs. Note that a choice
  * the account already keeps stands over the device's, since another device
- * made it since.
+ * made it since, and the device's is let go at once.
  */
 export function useDeviceKeptMovedUp<Key extends ViewChoiceKey>(
   choice: ViewChoiceControl<Key>,
@@ -136,10 +149,17 @@ export function useDeviceKeptMovedUp<Key extends ViewChoiceKey>(
   const unkept = Option.isNone(value);
 
   useEffect(() => {
-    if (!answered || left === undefined) return;
+    if (!answered || left === undefined || triedMoving.has(kept.name)) return;
 
-    if (unkept) choose(left);
-    Settings.set({ [kept.name]: null });
-    kept.left.set(undefined);
+    if (!unkept) {
+      forgetDeviceKept(kept);
+
+      return;
+    }
+
+    triedMoving.add(kept.name);
+    void choose(left).then((keptThere) => {
+      if (keptThere) forgetDeviceKept(kept);
+    });
   }, [answered, left, unkept, choose, kept]);
 }
