@@ -1,0 +1,52 @@
+# description-blank.yaml -- a task whose description is not written yet stands the field's own placeholder under Description, and a tap on the placeholder starts writing, as an empty Notion page's prompt does: the field stands in its place with the keyboard's bar over it, and Done in the bar takes it back.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture, as every flow is, so no server is
+# reached; the fixture's Weekly digest email holds a blank description.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- scrollUntilVisible:
+    element: "Weekly digest email"
+- tapOn: "Weekly digest email"
+- assertVisible: "Created by .*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Write the description"
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- takeScreenshot: description-blank
+- tapOn: "Write the description"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- assertVisible: "Bold"
+- waitForAnimationToEnd
+- takeScreenshot: description-blank-writing
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
+- assertVisible: "Write the description"

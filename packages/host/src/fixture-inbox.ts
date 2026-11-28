@@ -1300,6 +1300,32 @@ function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   };
 }
 
+/** The account's task in progress assigned to it, whose description is not written yet. */
+const DIGEST_TASK: TaskSummary = {
+  id: TASK.DIGEST,
+  workspaceId: FIXTURE_IDS.WORKSPACE,
+  name: "Weekly digest email",
+  createdAt: LANDED - 2 * DAY,
+  updatedAt: LANDED - 25 * MINUTE,
+  repository: "ada/relay",
+  status: TASK_STATUS.IN_PROGRESS,
+  priority: TASK_PRIORITY.MEDIUM,
+  number: 43,
+  ownerId: ADA.userId,
+  createdBy: ADA,
+  assignee: ADA,
+  pinnedAt: LANDED - 9 * DAY,
+  blockedBy: [],
+  blocks: [],
+  // Note that its followers are the account, its assignee, letting its agents use her machines, and both teammates, one letting them.
+  followers: [
+    { userId: ADA.userId, assignee: true, machines: true },
+    { userId: GRACE.userId, assignee: false, machines: true },
+    { userId: "user-alan", assignee: false, machines: false },
+  ],
+  ...agentsLine(TASK.DIGEST),
+};
+
 /**
  * The account's own tasks beside the reference journey's: one in progress
  * assigned to it, and one done it created. Note that each row carries both
@@ -1307,30 +1333,7 @@ function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
  * the row and never waits on a description the fixture does not hold.
  */
 const OWN_TASKS: readonly TaskSummary[] = [
-  {
-    id: TASK.DIGEST,
-    workspaceId: FIXTURE_IDS.WORKSPACE,
-    name: "Weekly digest email",
-    createdAt: LANDED - 2 * DAY,
-    updatedAt: LANDED - 25 * MINUTE,
-    repository: "ada/relay",
-    status: TASK_STATUS.IN_PROGRESS,
-    priority: TASK_PRIORITY.MEDIUM,
-    number: 43,
-    ownerId: ADA.userId,
-    createdBy: ADA,
-    assignee: ADA,
-    pinnedAt: LANDED - 9 * DAY,
-    blockedBy: [],
-    blocks: [],
-    // Note that its followers are the account, its assignee, letting its agents use her machines, and both teammates, one letting them.
-    followers: [
-      { userId: ADA.userId, assignee: true, machines: true },
-      { userId: GRACE.userId, assignee: false, machines: true },
-      { userId: "user-alan", assignee: false, machines: false },
-    ],
-    ...agentsLine(TASK.DIGEST),
-  },
+  DIGEST_TASK,
   {
     id: TASK.ROUNDING,
     workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -2147,6 +2150,13 @@ function invitesDocument(listed: TaskSummary): Task {
   };
 }
 
+/** The weekly digest's task as its page reads it: its row's fields and a description not written yet, so its page stands a blank description's placeholder. */
+function blankDocument(listed: TaskSummary): Task {
+  const { agents: _agents, ...task } = listed;
+
+  return { ...task, description: { body: "", assumptions: [] } };
+}
+
 /**
  * The reference journey's description history, newest first, as its
  * version history lists it: its agent's last revision, which is the
@@ -2241,7 +2251,8 @@ const STAGED_DOCUMENTS = new WeakMap<
 /**
  * The descriptions slice with the reference journey's laid over it, its
  * fields the task's as these profiles list it (`ownInvites` of the
- * stand-in, `inboxTasksView`), so its page and its row say the same.
+ * stand-in, `inboxTasksView`), so its page and its row say the same, and
+ * the weekly digest's, whose description is blank.
  */
 function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.HELD_TASK] {
   const held = state[LIVE_READ.HELD_TASK];
@@ -2252,6 +2263,7 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
   const laid = {
     ...held,
     [TASK.INVITES]: { rows: { task: invitesDocument(ownInvites(INVITES_TASK)) } },
+    [TASK.DIGEST]: { rows: { task: blankDocument(DIGEST_TASK) } },
   };
 
   STAGED_DOCUMENTS.set(held, laid);
