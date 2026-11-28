@@ -45,11 +45,11 @@ function heldChoices(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId]?.rows;
 }
 
-/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; and the press that keeps another, or forgets it with null. */
+/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; and the press that keeps another, or forgets it with null, answering whether the account kept it. */
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
-  readonly choose: (value: ViewChoiceValue<Key> | null) => void;
+  readonly choose: (value: ViewChoiceValue<Key> | null) => Promise<boolean>;
 }
 
 /** A choice an earlier build kept in this device's `NSUserDefaults`: the name it is kept under, and its value as read at launch, none where none reads. */
@@ -87,12 +87,12 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
   const rows = heldRows ?? NO_CHOICES;
 
-  const choose = (value: ViewChoiceValue<Key> | null) => {
-    if (workspaceId === undefined) return;
+  const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
+    if (workspaceId === undefined) return Promise.resolve(false);
 
     const chosen = viewChoiceWrite(rows, key, workspaceId, value, randomUUID());
 
-    void write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](chosen), {
+    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](chosen), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
     });
   };
