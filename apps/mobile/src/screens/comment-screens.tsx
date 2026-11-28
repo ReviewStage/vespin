@@ -3,7 +3,6 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type DescriptionBlock, descriptionBlocks } from "@repo/features/description-blocks";
 import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
-import { agentName, providerOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
@@ -32,6 +31,7 @@ import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import {
   type CommentReply,
+  commentAgents,
   threadMessages,
   threadOpen,
   useCommentMedia,
@@ -273,10 +273,11 @@ function quoteOf(quote: string, anchored: boolean): string {
 /**
  * One thread of a task's description, named by the route's `id` on the
  * task its `task` names: the words it stands on as its heading, Resolved
- * under them once it is, its comments, each by its writer, and the reply
- * field docked over its foot, which answers it whether it stands open or
- * resolved, as the panel's thread does, what a reply that did not land
- * said standing in the field's head. The task's path stands small in
+ * under them once it is, its comments, each by its writer, and, while it
+ * stands open, the reply field docked over its foot, what a reply that did
+ * not land said standing in the field's head. A resolved thread offers no
+ * reply, as the panel's resolved thread offers none, until Reopen stands it
+ * open again. The task's path stands small in
  * the bar, as a page of the task's does, and the bar's trailing button
  * resolves the thread, or reopens it once resolved, as the panel's check
  * on its first comment does. Opened from a split view's detail, it is
@@ -334,12 +335,7 @@ function CommentThread({
     };
   }, [standing, id, router]);
 
-  const agents = new Map(
-    (overview?.agents ?? []).map(
-      ({ agent }) =>
-        [agent.id, { name: agentName(agent), harness: providerOf(agent.model) }] as const,
-    ),
-  );
+  const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 
   const task = overview?.task;
   const path = commentPath(overview);
@@ -394,10 +390,12 @@ function CommentThread({
         <Screen clear={half}>
           <ThreadMissing taskId={taskId} overview={overview} />
         </Screen>
-      ) : (
+      ) : threadOpen(thread) ? (
         <GlassDock bar={<Composer {...composer} />}>
           <Screen clear={half}>{page}</Screen>
         </GlassDock>
+      ) : (
+        <Screen>{page}</Screen>
       )}
     </>
   );

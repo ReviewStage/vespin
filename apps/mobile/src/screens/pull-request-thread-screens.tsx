@@ -5,7 +5,6 @@ import type { ReviewThread } from "@repo/features/agent-wire";
 import { withPendingReplies } from "@repo/features/pending-review";
 import {
   PULL_REQUEST_READ_WORDS,
-  reactionsLine,
   THREAD_ACT_WORDS,
   THREAD_STATE_WORDS,
   threadLineSpan,
@@ -31,7 +30,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useOpenLink } from "../open-link.js";
-import { reactionMenu } from "../pull-requests/reaction-menu.js";
+import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -89,7 +88,7 @@ function threadMessagesOf(
     words: comment.markdown ?? comment.body,
     typed: false,
     media: [],
-    reactions: reactionsLine(comment.reactions ?? []),
+    reactions: reactionPills(comment.subject, comment.reactions, writes, true),
     menu: [reactionMenu(comment.subject, comment.reactions, writes)],
   }));
 }

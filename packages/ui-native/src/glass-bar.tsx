@@ -22,6 +22,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { useColors } from "./tokens/colors.js";
 import { PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
@@ -55,7 +56,7 @@ export const BAR_RADIUS = 24;
  */
 export const BAR_EDGE = 2;
 
-/** How far the bar stands in from its column's edges, so what stands over its end, such as Jump to latest, can stand over its last press. */
+/** How far the bar stands in from its column's edges, so what stands over its end, such as the row of capsules ending in Jump to latest, stands over its last press. */
 export const BAR_MARGIN = SPACE.ROW + 2;
 
 /** How far apart the row's pieces stand: not at all, since a press's frame holds the room around its mark that the row's spacing held before. */
@@ -387,26 +388,29 @@ export function GlassDock({ children, bar }: DockProps) {
   const [inset, setInset] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState(DOCK_ROOM_UNMEASURED);
 
+  // Note that the content's Jump to latest is handed to the bar through the dock (`DockLatestProvider`), so it stands in the row of capsules over the composer.
   return (
-    <KeyboardDockArea
-      style={styles.dock}
-      onOverlap={(event) => {
-        setOverlap(event.nativeEvent.overlap);
-        setInset(event.nativeEvent.inset);
-      }}
-    >
-      <DockKeyboard value={overlap}>
-        <DockRoom value={room}>{children}</DockRoom>
-      </DockKeyboard>
-      {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
-      <View style={styles.docked} collapsable={false}>
-        <DockLifted value={true}>
-          <DockInset value={inset}>
-            <DockColumn bar={bar} onRoom={setRoom} />
-          </DockInset>
-        </DockLifted>
-      </View>
-    </KeyboardDockArea>
+    <DockLatestProvider>
+      <KeyboardDockArea
+        style={styles.dock}
+        onOverlap={(event) => {
+          setOverlap(event.nativeEvent.overlap);
+          setInset(event.nativeEvent.inset);
+        }}
+      >
+        <DockKeyboard value={overlap}>
+          <DockRoom value={room}>{children}</DockRoom>
+        </DockKeyboard>
+        {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
+        <View style={styles.docked} collapsable={false}>
+          <DockLifted value={true}>
+            <DockInset value={inset}>
+              <DockColumn bar={bar} onRoom={setRoom} />
+            </DockInset>
+          </DockLifted>
+        </View>
+      </KeyboardDockArea>
+    </DockLatestProvider>
   );
 }
 

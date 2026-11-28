@@ -155,10 +155,14 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
-  Deny, Always allow and Allow; its rows
+  Deny, Always allow and Allow, Deny asking why first in the system's alert
+  with a field, which goes to the agent with the denial or is left empty, as
+  the panel's Deny opens its note; its rows
   are read by `transcript-model.ts` from the panel's own parts, folds, and
   call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
   the agent's thinking left out, and each call leads with the glyph for its
@@ -334,7 +338,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style, as the composer's `DockChips` stand, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button

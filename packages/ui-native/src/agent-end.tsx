@@ -5,6 +5,7 @@ import { font, foregroundStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import { useAccessibilitySize } from "./accessibility.js";
 import { AskNote } from "./ask-card.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { useDockAbove } from "./dock-chips.js";
 import { GlassBar } from "./glass-bar.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { Text } from "./text.js";
@@ -94,8 +95,11 @@ export function ArchivedBar({
   readonly note: string | undefined;
   readonly onUnarchive: () => void;
 }) {
+  // Note that an archived agent's transcript still offers Jump to latest, which stands over the bar in a row of its own, as it stands over a composer.
+  const above = useDockAbove(undefined);
+
   return (
-    <GlassBar head={note === undefined ? undefined : <AskNote words={note} />}>
+    <GlassBar head={note === undefined ? undefined : <AskNote words={note} />} above={above}>
       <WordsWithPress
         words={ARCHIVED_WORDS.SAYS}
         press={{

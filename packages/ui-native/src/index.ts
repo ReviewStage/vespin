@@ -48,6 +48,8 @@ export {
   LabelChip,
   type ListScopes,
   PriorityChip,
+  type ReactionPill,
+  ReactionPills,
   SCOPE_LOOK,
   type Scope,
   type ScopeLook,
@@ -80,7 +82,7 @@ export {
   chipMarkOf,
 } from "./chip-mark-model.js";
 
-export { ChipNamesProvider, type UseChipNames } from "./chip-names.js";
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
