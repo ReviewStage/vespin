@@ -27,6 +27,7 @@ import {
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMemberPictures } from "../member-pictures.js";
+import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import {
@@ -43,6 +44,7 @@ import {
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
+import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
 
@@ -214,6 +216,7 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
     <EmptyState
       title={DESCRIPTION_UNREAD}
       symbol={GLYPH.COMMENT}
+      readFailed
       action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
     />
   );
@@ -243,6 +246,7 @@ function ThreadMissing({
       <EmptyState
         title={COMMENTS_UNREAD}
         symbol={GLYPH.COMMENT}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -265,9 +269,14 @@ function commentPath(overview: TaskOverview | undefined): readonly string[] {
   return [task?.name, key].filter((step): step is string => step !== undefined);
 }
 
-/** The words a thread stands on, as its heading quotes them, or that they are gone where every one was deleted. */
-function quoteOf(quote: string, anchored: boolean): string {
-  return anchored && quote.trim() !== "" ? `“${quote.trim()}”` : WORDS.GONE;
+/** The words a thread stands on, as its heading quotes them, or that they are gone where it kept none of them. */
+function quoteOf(quote: string): string {
+  return quote.trim() === "" ? WORDS.GONE : `“${quote.trim()}”`;
+}
+
+/** That the words a thread stands on were deleted since, said over the quote it keeps of them, as the panel's thread says it; none while they stand, or where it kept no quote, which its heading says alone. */
+function goneOf(quote: string, anchored: boolean): string | undefined {
+  return anchored || quote.trim() === "" ? undefined : WORDS.GONE;
 }
 
 /**
@@ -340,20 +349,27 @@ function CommentThread({
   const task = overview?.task;
   const path = commentPath(overview);
 
+  const replyDictated = useDictation(reply.words, reply.onWords);
+  // Note that one pick holds the newest refusal, a send's or a dictation's, so an older one never hides why the last act did not go.
+  const replyNote = useNewestNote([reply.note, replyDictated.note]);
+
   const composer = {
     placeholder: WORDS.REPLY,
     words: reply.words,
     onWords: reply.onWords,
     sendable: reply.sendable,
     onSend: reply.send,
-    head: fieldHead(reply.pictures, reply.note),
+    head: fieldHead(reply.pictures, replyNote),
+    dictation: replyDictated.dictation,
     onAdd: reply.pictures.attach,
     onDropPictures: reply.pictures.drop,
   };
 
+  const drawn = thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media);
+
   // Note that each picture of the thread reads its own source where it is drawn, under the task it belongs to, so one landing draws that picture alone.
   const page =
-    thread === undefined || task === undefined ? undefined : (
+    thread === undefined || task === undefined || drawn === undefined ? undefined : (
       <PicturesProvider
         owner={PICTURE_OWNER.TASK}
         ownerId={task.id}
@@ -363,8 +379,10 @@ function CommentThread({
           quoted
           path={path}
           status={task.status}
-          title={quoteOf(thread.quote, thread.anchor !== undefined)}
-          messages={threadMessages(thread, agents, pictureOf, media)}
+          title={quoteOf(thread.quote)}
+          gone={goneOf(thread.quote, thread.anchor !== undefined)}
+          opening={drawn.opening}
+          messages={drawn.messages}
           repository={task.repository}
           onOpenLink={openLink}
           standing={threadOpen(thread) ? undefined : WORDS.RESOLVED}
@@ -514,6 +532,9 @@ function NewComment({
     return true;
   };
 
+  const startDictated = useDictation(start.words, start.onWords);
+  const startNote = useNewestNote([start.note, startDictated.note]);
+
   const composer = {
     placeholder: WORDS.ADD_COMMENT,
     autoFocus: true,
@@ -521,7 +542,8 @@ function NewComment({
     onWords: start.onWords,
     sendable: start.sendable,
     onSend: send,
-    head: fieldHead(start.pictures, start.note),
+    head: fieldHead(start.pictures, startNote),
+    dictation: startDictated.dictation,
     onAdd: start.pictures.attach,
     onDropPictures: start.pictures.drop,
   };
@@ -534,7 +556,7 @@ function NewComment({
         quoted
         path={path}
         status={overview?.task.status}
-        title={quoteOf(block.quote ?? "", true)}
+        title={quoteOf(block.quote ?? "")}
         messages={[]}
         repository={overview?.task.repository}
         onOpenLink={openLink}

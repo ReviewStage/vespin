@@ -603,6 +603,7 @@ function InboxEmpty({
       <EmptyState
         title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -1291,7 +1292,7 @@ function ThreadDetail({
                 item={item}
                 answer={answer}
                 agentName={agentName}
-                place={{ workspaceId, taskId: task?.id }}
+                place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
                 inColumn
               />
@@ -1349,7 +1350,7 @@ function ThreadDetail({
             item={item}
             answer={answer}
             agentName={agentName}
-            place={{ workspaceId, taskId: task?.id }}
+            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
             doors={askDoors}
           />
         }
@@ -1395,6 +1396,7 @@ function ThreadNotDrawn({
       <EmptyState
         title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );

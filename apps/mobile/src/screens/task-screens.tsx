@@ -1,6 +1,7 @@
 // task-screens.tsx -- the Tasks tab's tree and a task's Overview: the Stack's two screens in a compact window, and the tree and the task side by side in a regular one.
 
 import {
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentStatus,
@@ -115,7 +116,6 @@ import {
   repositoryPageUrl,
   type StopAgentsWords,
 } from "@repo/features/tasks-model";
-import { TASKS_GROUP } from "@repo/features/tasks-page-model";
 import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { provenanceText } from "@repo/features/time-format";
 import {
@@ -139,6 +139,7 @@ import {
 } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import {
+  selectAgentPinned,
   selectInboxReader,
   selectWorkspaceExperiment,
   selectWorkspaces,
@@ -170,6 +171,7 @@ import {
   GLYPH,
   type Glyph,
   glyphSymbol,
+  LEAD_COLUMN,
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
@@ -186,7 +188,6 @@ import {
   menuWithout,
   NoSelection,
   PATH_PART,
-  PRIORITY_MARK_SYMBOL,
   ProblemLine,
   personChoice,
   priorityChoice,
@@ -205,7 +206,6 @@ import {
   repositoryChoice,
   runsOnGlyph,
   Screen,
-  STATUS_MARK_SYMBOL,
   StackBarMenu,
   type StandingMenus,
   sectionEmoji,
@@ -1638,7 +1638,7 @@ function GroupSection({
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
       repository={headPicture(group)}
-      leadColumn
+      leadColumn={LEAD_COLUMN.ROW}
       count={group.rows.length + managers.length}
       foldable={headed && group.rows.length + managers.length > 0}
       folded={headed && hold.folded(group)}
@@ -1677,6 +1677,7 @@ function notRead(
       <EmptyState
         title={TASKS_UNREAD}
         symbol={GLYPH.TASK}
+        readFailed
         action={{
           label: TRY_AGAIN,
           onPress: () => {
@@ -1920,7 +1921,7 @@ function ManagersSection({
     <ListSection
       title={MANAGERS_WORDS.HEAD}
       glyph={GLYPH.MANAGER}
-      leadColumn
+      leadColumn={LEAD_COLUMN.ROW}
       count={managers.length}
       foldable={managers.length > 0}
       folded={hold.managersFolded}
@@ -1950,9 +1951,8 @@ function ManagersSection({
  * heads each: Pinned with the pin, Following with the eye, a section with
  * its own icon, a repository with the repository's mark, which stands in
  * until its owner's picture draws (`headPicture`), and the tasks with none
- * with no-repository's; under another grouping, as the Tasks page heads its
- * groups, a status or a priority with its mark, and an assignee with a
- * person, or no one's mark.
+ * with no-repository's; and the one run the view groups none in with the
+ * task's.
  */
 function groupHeadGlyph(group: TaskTreeGroup): Glyph {
   switch (group.kind) {
@@ -1964,16 +1964,6 @@ function groupHeadGlyph(group: TaskTreeGroup): Glyph {
       return sectionGlyph(group.icon);
     case TASK_TREE_GROUP.REPOSITORY:
       return group.key === NO_REPOSITORY_KEY ? GLYPH.NO_REPOSITORY : GLYPH.REPOSITORY;
-    case TASK_TREE_GROUP.STATUS:
-      return group.head?.kind === TASKS_GROUP.STATUS
-        ? STATUS_MARK_SYMBOL[group.head.status]
-        : GLYPH.STATUS;
-    case TASK_TREE_GROUP.PRIORITY:
-      return group.head?.kind === TASKS_GROUP.PRIORITY
-        ? PRIORITY_MARK_SYMBOL[group.head.priority]
-        : GLYPH.PRIORITY_BARS;
-    case TASK_TREE_GROUP.ASSIGNEE:
-      return group.key === NO_REPOSITORY_KEY ? GLYPH.UNASSIGNED : GLYPH.PERSON;
     case TASK_TREE_GROUP.ALL:
       return GLYPH.TASK;
   }
@@ -2914,11 +2904,37 @@ export function useAgentRowAsk(): AgentAsking {
 }
 
 /**
+ * A Manager's Pin or Unpin, whichever it is not, as a task row's leading
+ * swipe offers it (`rowActs`): orange, run by a full swipe. None for any
+ * other agent, or an archived Manager, whose pin stands nowhere, as the
+ * panel's agent row offers it (`pinGroups`).
+ */
+function useManagerPin(
+  agent: ListedAgent,
+  acts: ReturnType<typeof useAgentRowActs>,
+): RowAction | undefined {
+  const select = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
+  const { data: pinned = false } = useQuery({ ...appStateQuery, select });
+
+  if (agent.kind !== AGENT_KIND.MANAGER || agent.taskId !== null || agent.archivedAt !== undefined)
+    return undefined;
+
+  return {
+    label: pinned ? WORDS.UNPIN : WORDS.PIN,
+    symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
+    tone: ROW_ACTION_TONE.PIN,
+    onPress: () => acts.pin(agent.id, !pinned),
+  };
+}
+
+/**
  * What an agent's row does, whatever row draws it: its vespin.dev link, which
  * its menu copies and a row that drags carries, and its acts: its swipes,
  * which stop it while it works or ask to archive it once it rests, the
  * question they ask by it, and its long press menu, the panel's agent menu,
- * so a task's agent and a Manager on the Tasks list offer the same acts.
+ * so a task's agent and a Manager on the Tasks list offer the same acts. A
+ * Manager's row adds Pin or Unpin, behind its leading swipe as a task's row
+ * stands it and first in its menu as the panel's agent row stands it.
  */
 function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking | undefined) {
   const agentActs = useAgentRowActs();
@@ -2926,6 +2942,7 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
   const keeping = useKeeping();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const linkStep = linkWorkspaceStep(agent.workspaceId, workspaces);
+  const pin = useManagerPin(agent, agentActs);
 
   const link =
     linkStep === undefined
@@ -2947,25 +2964,29 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
         agentActs,
         asking === undefined ? undefined : (agentId) => asking.archive(agentId, asker),
       ),
+      leadingActions: pin === undefined ? undefined : [pin],
       question: asking?.question(agent.id, asker),
-      menu: agentMenu({
-        agent,
-        name,
-        link,
-        acts: agentActs,
-        asking:
-          asking === undefined
-            ? undefined
-            : {
-                archive: () => asking.archive(agent.id, asker),
-                remove: () =>
-                  asking.remove(
-                    { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
-                    asker,
-                  ),
-              },
-        onCopyLink: keeping.copyWords,
-      }),
+      menu: [
+        ...(pin === undefined ? [] : [[{ ...pin, tone: ROW_ACTION_TONE.NEUTRAL }]]),
+        ...agentMenu({
+          agent,
+          name,
+          link,
+          acts: agentActs,
+          asking:
+            asking === undefined
+              ? undefined
+              : {
+                  archive: () => asking.archive(agent.id, asker),
+                  remove: () =>
+                    asking.remove(
+                      { agentId: agent.id, name, archived: agent.archivedAt !== undefined },
+                      asker,
+                    ),
+                },
+          onCopyLink: keeping.copyWords,
+        }),
+      ],
     },
   };
 }
@@ -3894,7 +3915,7 @@ function useTasksScreen({ search, setSearch }: TasksSearch) {
 
 /** The list's View options, its members' photos read as files for the menu, built anew only as the view or the members change. */
 function useViewMenu(read: ReadListing): BarMenu {
-  const { treeView, setTreeView, shared, members } = read;
+  const { treeView, treeViewReady, changeTreeView, shared, members } = read;
   const pictureOf = useMemberPictures();
 
   const photoOf = useMenuPhotos(
@@ -3903,8 +3924,16 @@ function useViewMenu(read: ReadListing): BarMenu {
   );
 
   return useMemo(
-    () => tasksViewMenu({ view: treeView, setView: setTreeView, shared, members, photoOf }),
-    [treeView, setTreeView, shared, members, photoOf],
+    () =>
+      tasksViewMenu({
+        view: treeView,
+        ready: treeViewReady,
+        change: changeTreeView,
+        shared,
+        members,
+        photoOf,
+      }),
+    [treeView, treeViewReady, changeTreeView, shared, members, photoOf],
   );
 }
 

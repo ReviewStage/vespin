@@ -502,7 +502,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW]: panel(IOS.DESK_TOOLS),
   [PORT_ACT_KIND.TASKS_COLOR_CODE]: panel(IOS.CODE_COLOR),
   [PORT_ACT_KIND.TASKS_FIND]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: panel(IOS.HOVER),
+  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
   // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
   [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
