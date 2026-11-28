@@ -61,7 +61,12 @@ import {
   selectRepositoryList,
   selectRunsOnPick,
 } from "@repo/host/app-state-reads";
-import { CHOICE_MARK, type ModelOption, type PickOption } from "@repo/ui-native";
+import {
+  CHOICE_MARK,
+  type ModelOption,
+  type PickOption,
+  useServiceReached,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
@@ -217,6 +222,7 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
 export function useModelPick(seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
+  const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
@@ -258,7 +264,8 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
           },
     // Note that a device still setting itself up takes no agent, so it is not offered.
     devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
-    failed: held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing, since the app's one offline notice said why.
+    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
     },
@@ -380,6 +387,7 @@ export function useRepositoryPick(
   drafted?: string | undefined,
 ): RepositoryPick {
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
   const tasks = useListedTasks();
   const [picked, setPicked] = useState<string | undefined>(drafted);
@@ -403,7 +411,9 @@ export function useRepositoryPick(
     picked: kept ?? starting,
     pick: setPicked,
     read,
-    failed: failed ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
+    failed:
+      failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
     retry,
   };
 }

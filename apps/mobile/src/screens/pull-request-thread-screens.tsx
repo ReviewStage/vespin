@@ -4,10 +4,10 @@ import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ReviewThread } from "@repo/features/agent-wire";
 import { CODE_ROW } from "@repo/features/code-fence";
 import { DIFF_ROW } from "@repo/features/diff-hunks";
+import { withPendingReplies } from "@repo/features/pending-review";
 import {
   moreRepliesWords,
   PULL_REQUEST_READ_WORDS,
-  reactionsLine,
   THREAD_ACT_WORDS,
   THREAD_STATE_WORDS,
   threadLineSpan,
@@ -35,8 +35,9 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
+import { useNewestNote } from "../newest-note.js";
 import { useOpenLink } from "../open-link.js";
-import { reactionMenu } from "../pull-requests/reaction-menu.js";
+import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -44,6 +45,7 @@ import {
   usePullRequestRetry,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { useDictation } from "../use-dictation.js";
 
 /** The parts these screens hold live: the pull request, for its title, and its conversation, for its threads. */
 const THREAD_PARTS = [PULL_REQUEST_PART.PULL_REQUEST, PULL_REQUEST_PART.CONVERSATION] as const;
@@ -80,19 +82,21 @@ function threadById(
   return undefined;
 }
 
-/** A thread's comments as a thread's messages, oldest first: who wrote each by their GitHub face, when, their words as written, and the reactions each wears, with Add reaction in its long press menu. */
+/** A thread's comments as a thread's messages, oldest first: who wrote each by their GitHub face, when, the reader's own pending ones (`pendingIds`) tagged Pending, their words as written, and the reactions each wears, with Add reaction in its long press menu. */
 function threadMessagesOf(
   thread: ReviewThread,
   writes: PullRequestWrites,
+  pendingIds: ReadonlySet<string>,
 ): readonly ThreadMessage[] {
   return thread.comments.map((comment) => ({
+    pending: pendingIds.has(comment.url),
     id: comment.url,
     writer: { ...githubFace(comment.by), agent: false },
     at: comment.at,
     words: comment.markdown ?? comment.body,
     typed: false,
     media: [],
-    reactions: reactionsLine(comment.reactions ?? []),
+    reactions: reactionPills(comment.subject, comment.reactions, writes, true),
     menu: [reactionMenu(comment.subject, comment.reactions, writes)],
   }));
 }
@@ -156,12 +160,19 @@ export function PullRequestThreadScreen() {
   const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
   const path = [key.repository, `#${key.number}`];
 
-  const thread =
+  const drafts = conversation?.pendingReview?.drafts ?? [];
+
+  const published =
     conversation === undefined ? undefined : threadById(conversation.conversation, threadId);
+
+  // Note that the reader's pending replies on the thread stand last among its comments, tagged Pending, as the panel's card draws them.
+  const thread = published === undefined ? undefined : withPendingReplies(published, drafts);
+  const pendingIds = new Set(drafts.map((draft) => draft.id));
 
   const lines = thread === undefined ? undefined : threadLineSpan(thread);
   const excerpt = thread === undefined ? undefined : excerptRowsOf(thread);
-  const lastComment = thread?.comments.at(-1);
+  // Note that the replies left on GitHub open from the last comment it published, never the reader's pending one, which has no page there yet.
+  const lastComment = published?.comments.at(-1);
 
   const more =
     thread === undefined || thread.more === 0 || lastComment === undefined
@@ -172,6 +183,10 @@ export function PullRequestThreadScreen() {
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
     writes.pending !== undefined,
   );
+
+  const dictated = useDictation(field.words, field.onWords);
+  // Note that one pick holds the newest refusal, GitHub's or a dictation's, so an older one never hides why the last act did not go.
+  const note = useNewestNote([writes.note?.words, dictated.note]);
 
   const settle = () => {
     if (thread === undefined) return;
@@ -190,6 +205,7 @@ export function PullRequestThreadScreen() {
         <EmptyState
           title={PULL_REQUEST_READ_WORDS.CONVERSATION_FAILED}
           symbol={GLYPH.FAILED}
+          readFailed
           retry={() => void retry()}
         />
       ) : (
@@ -233,7 +249,8 @@ export function PullRequestThreadScreen() {
             <Composer
               placeholder={THREAD_ACT_WORDS.REPLY}
               {...field}
-              head={writes.note === undefined ? undefined : <AskNote words={writes.note.words} />}
+              dictation={dictated.dictation}
+              head={note === undefined ? undefined : <AskNote words={note} />}
             />
           }
         >
@@ -241,10 +258,11 @@ export function PullRequestThreadScreen() {
             <ThreadPage
               path={path}
               title={lines === undefined ? thread.path : `${thread.path} ${lines}`}
-              messages={threadMessagesOf(thread, writes)}
+              messages={threadMessagesOf(thread, writes, pendingIds)}
               excerpt={excerpt === undefined ? undefined : <DiffExcerpt rows={excerpt} />}
               more={more}
               repository={key.repository}
+              githubWords
               onOpenLink={openLink}
               standing={thread.resolved ? THREAD_STATE_WORDS.RESOLVED : undefined}
             />
@@ -284,6 +302,10 @@ export function PullRequestCommentScreen() {
     writes.pending !== undefined,
   );
 
+  const dictated = useDictation(field.words, field.onWords);
+  // Note that one pick holds the newest refusal, GitHub's or a dictation's, so an older one never hides why the last act did not go.
+  const note = useNewestNote([writes.note?.words, dictated.note]);
+
   return (
     <>
       <Stack.Screen
@@ -297,7 +319,8 @@ export function PullRequestCommentScreen() {
           <Composer
             placeholder={WORDS.COMMENT}
             {...field}
-            head={writes.note === undefined ? undefined : <AskNote words={writes.note.words} />}
+            dictation={dictated.dictation}
+            head={note === undefined ? undefined : <AskNote words={note} />}
           />
         }
       >

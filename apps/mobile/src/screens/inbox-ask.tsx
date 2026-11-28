@@ -457,7 +457,12 @@ export function ThreadComposer({
   /** What the open ask's option media is opened and drawn by. */
   readonly doors: OptionMediaDoors;
   /** The workspace and task the thread stands in, whose agents, tasks, people and pages an `@` offers. */
-  readonly place: { readonly workspaceId: string; readonly taskId: string | undefined };
+  readonly place: {
+    readonly workspaceId: string;
+    readonly taskId: string | undefined;
+    /** The repository the thread's holder works on, whose files a thread on no task offers, as a Manager's own page does. */
+    readonly repository: string | null;
+  };
   readonly answer: ThreadAnswer;
   /** The thread's agent's name, which the new thread's switch names. */
   readonly agentName: string;

@@ -64,6 +64,7 @@ import { dropLink, headerMenu, rowHeard, sideMargins, stackScrollEdge } from "./
 import { useRowInset } from "./layout-margin.js";
 import type { LongPressGroup } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
+import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
@@ -73,12 +74,13 @@ import {
   RowPickContext,
   RowSearchedContext,
   RowSelectedContext,
+  RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { type LeadColumn, MARK_SIZE, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
@@ -145,6 +147,8 @@ type RowListProps = {
   readonly lead?: ReactNode | undefined;
   /** The scopes it lists under, standing as its first row so they scroll away with the rows; none where it has none. */
   readonly scopes?: ListScopes | undefined;
+  /** A second row of scopes under its first, narrowing what the scope chosen there lists, as the panel's Automations page stands Runs shown beside its tabs; none where nothing narrows it. */
+  readonly narrowing?: ListScopes | undefined;
   /** What the list says while it holds no rows, such as an `EmptyState` saying why; none while it holds rows. */
   readonly empty?: ReactNode | undefined;
   /**
@@ -280,6 +284,7 @@ export function RowList({
   searched,
   lead,
   scopes,
+  narrowing,
   empty,
   onChooseStart,
   children,
@@ -373,14 +378,21 @@ export function RowList({
         <RowSystemLookContext value={sidebar}>
           <RowOpenContext value={onSelect}>
             <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-              {/* Note that Select mode leaves the lead out too, since the rows chosen are what the screen acts on then. */}
-              {lead === undefined || choosing !== undefined ? null : lead}
-              {/* Note that Select mode leaves the scopes out, since the rows chosen are the scope's and the edit mode would lead the scopes' row with a check of its own. */}
-              {scopes === undefined || choosing !== undefined ? null : <ScopeRow scopes={scopes} />}
-              <RowSearchedContext value={searchedWords}>
-                <RowChoosingContext value={choosing !== undefined}>{children}</RowChoosingContext>
-              </RowSearchedContext>
-              {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+              <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                {/* Note that Select mode leaves the lead out too, since the rows chosen are what the screen acts on then. */}
+                {lead === undefined || choosing !== undefined ? null : lead}
+                {/* Note that Select mode leaves the scopes out, since the rows chosen are the scope's and the edit mode would lead the scopes' row with a check of its own. */}
+                {scopes === undefined || choosing !== undefined ? null : (
+                  <ScopeRow scopes={scopes} />
+                )}
+                {narrowing === undefined || choosing !== undefined ? null : (
+                  <ScopeRow scopes={narrowing} />
+                )}
+                <RowSearchedContext value={searchedWords}>
+                  <RowChoosingContext value={choosing !== undefined}>{children}</RowChoosingContext>
+                </RowSearchedContext>
+                {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+              </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
         </RowSystemLookContext>
@@ -450,8 +462,8 @@ type ListSectionProps = {
   readonly repository?: string | undefined;
   /** Whose the group's rows are, their picture in the glyph's place: a workspace's tile, or a person's photo or letter, as the panel's Automations groups lead with their owner. */
   readonly owner?: SectionOwner | undefined;
-  /** Whether its rows stand on a row's lead column (`TaskRow`'s, `MARK_SIZE.LEAD` wide past `inset.lead`), so its header's glyph stands centered in the same column and its title where theirs start; a section of rows laid out otherwise, such as a form's or an automation's, keeps its glyph beside its title. */
-  readonly leadColumn?: boolean | undefined;
+  /** The lead column its rows' marks stand in (`LEAD_COLUMN`: a task's row's, or a form's row's such as an automation's), so its header's mark stands at their size centered in the same column and its title where theirs start; none for rows laid out otherwise, whose header keeps its glyph beside its title. */
+  readonly leadColumn?: LeadColumn | undefined;
   /** Whether a press on its header folds it in place, a chevron leading the header. */
   readonly foldable?: boolean | undefined;
   /** Whether a foldable section stands folded, where its screen holds that across a change of layout; it holds its own where none is given. */
@@ -543,14 +555,14 @@ function GroupHeader({
   readonly emoji: string | undefined;
   readonly repository: string | undefined;
   readonly owner: SectionOwner | undefined;
-  readonly leadColumn: boolean;
+  readonly leadColumn: LeadColumn | undefined;
   readonly folded: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const chevron = useScaledSize(CHEVRON_SIZE);
-  const glyphSize = useScaledSize(MARK_SIZE.GLYPH - 2);
-  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+  const glyphSize = useScaledSize(leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
+  const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
 
   const lead =
@@ -590,8 +602,8 @@ function GroupHeader({
       ]}
     >
       {/* Note that over rows on a row's lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size. */}
-      <HStack spacing={leadColumn ? SPACE.ROW : SPACE.TIGHT + 2}>
-        {lead === null || !leadColumn ? (
+      <HStack spacing={leadColumn === undefined ? SPACE.TIGHT + 2 : SPACE.ROW}>
+        {lead === null || leadColumn === undefined ? (
           lead
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
@@ -692,10 +704,17 @@ function SectionAddButton({ add }: { readonly add: SectionAdd }) {
   );
 }
 
-/** What a section's footer says: a note on it, or a failure, as a form says a send that did not go under its field. */
+/**
+ * What a section's footer says: a note on it, a failure, as a form says a
+ * send that did not go under its field, or a read that failed, said as a
+ * failure while the phone reaches the service and, while it does not, as
+ * the quiet note that the section is there once back online, since the
+ * app's one offline notice already said why (`ServiceReached`).
+ */
 export const FOOTER_TONE = {
   NOTE: "note",
   FAILURE: "failure",
+  READ_FAILED: "read-failed",
 } as const;
 
 export type FooterTone = (typeof FOOTER_TONE)[keyof typeof FOOTER_TONE];
@@ -711,7 +730,7 @@ export function footerToneOf(refusal: string | undefined): FooterTone {
   return refusal === undefined ? FOOTER_TONE.NOTE : FOOTER_TONE.FAILURE;
 }
 
-/** A section's footer: a note in the system's footnote ink, or a failure as every refusal reads, muted words led by the alert glyph in the attention ink rather than red words (`ProblemLine`), told to VoiceOver as it stands since it stands because something did not go. */
+/** A section's footer: a note in the system's footnote ink, a read that failed while offline as that note (`FOOTER_TONE.READ_FAILED`), or a failure as every refusal reads, muted words led by the alert glyph in the attention ink rather than red words (`ProblemLine`), told to VoiceOver as it stands since it stands because something did not go. */
 export function SectionFooter({
   words,
   tone,
@@ -722,8 +741,12 @@ export function SectionFooter({
   readonly link?: FooterLink | undefined;
 }) {
   const colors = useColors();
-  const failure = tone === FOOTER_TONE.FAILURE;
+  const reached = useServiceReached();
+  const offline = tone === FOOTER_TONE.READ_FAILED && !reached;
+  const failure = tone === FOOTER_TONE.FAILURE || (tone === FOOTER_TONE.READ_FAILED && reached);
   useAnnounced(failure ? words : undefined, true);
+
+  if (offline) return <Text>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
 
@@ -795,7 +818,7 @@ export function ListSection({
   emoji,
   repository,
   owner,
-  leadColumn = false,
+  leadColumn,
   foldable = false,
   folded: held,
   onFold,
@@ -816,6 +839,8 @@ export function ListSection({
   const inset = useRowInset();
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  // Note that a header over rows on a lead column starts where that column does, so its mark stands centered on theirs; any other starts where a task's mark does.
+  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
@@ -933,7 +958,7 @@ export function ListSection({
       <HStack
         modifiers={[
           listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          padding({ leading: inset.lead, trailing: inset.margin, vertical: HEADER_VERTICAL }),
+          padding({ leading: headerLead, trailing: inset.margin, vertical: HEADER_VERTICAL }),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ]}
       >
