@@ -44,6 +44,34 @@ export function ChipMarkProvider({
   return <ChipMarkContext value={markOf}>{children}</ChipMarkContext>;
 }
 
+/**
+ * How the app reads an app's icon of the reader's own Macs by its bundle id,
+ * as a hook: none for no app, none until a Mac answers, and none where none
+ * can; the same function for the app's life.
+ */
+export type UseAskedAppIcon = (app: string | undefined) => string | undefined;
+
+const noAskedIcon: UseAskedAppIcon = () => undefined;
+
+const AppIconAskContext = createContext<UseAskedAppIcon>(noAskedIcon);
+
+/**
+ * Hands every chip under it the app's read of an app's icon as one of the
+ * reader's own Macs answers for it, which a chip of an app the app holds no
+ * icon for asks as it draws, so only an app a chip names is ever asked
+ * after. It stands at the app's root and is never swapped, since a chip
+ * calls what it hands as a hook.
+ */
+export function AppIconAskProvider({
+  useAsked,
+  children,
+}: {
+  readonly useAsked: UseAskedAppIcon;
+  readonly children: ReactNode;
+}) {
+  return <AppIconAskContext value={useAsked}>{children}</AppIconAskContext>;
+}
+
 /** The marks the app holds for the entities chips name; none outside a `ChipMarkProvider`. */
 export function useChipMarkOf(): ChipMarkOf {
   return useContext(ChipMarkContext);
@@ -147,19 +175,26 @@ function ProviderMarkImage({
 
 /**
  * An app on a Mac by its own icon, read where it is drawn so its landing
- * draws the mark alone; an app's glyph holds its seat while it is read or
- * where it could not be, as the panel's `AppIcon` stands a screen there.
+ * draws the mark alone: the one a Mac posted or a call kept, else as the
+ * reader's own Macs answer when asked (`AppIconAskProvider`); an app's
+ * glyph holds its seat while it is read or where none can be, as the
+ * panel's `AppIcon` stands a screen there.
  */
 function AppIconMark({
+  app,
   icon,
   size,
   colors,
 }: {
-  readonly icon: PictureRef;
+  readonly app: string;
+  readonly icon: PictureRef | undefined;
   readonly size: number;
   readonly colors: BrandColors;
 }) {
-  const drawn = usePictureRef(icon) ?? undefined;
+  const useAsked = useContext(AppIconAskContext);
+  // Note that a Mac is asked only for an app the app holds no icon for, so a chip it already draws asks nothing.
+  const asked = useAsked(icon === undefined ? app : undefined);
+  const drawn = usePictureRef(icon ?? asked) ?? undefined;
 
   if (drawn === undefined)
     return <ChipSymbol glyph={GLYPH.APP} size={size} color={colors.TEXT_MUTED} />;
@@ -319,7 +354,7 @@ export function ChipMarkView({
         />
       );
     case CHIP_MARK.APP_ICON:
-      return <AppIconMark icon={mark.icon} size={size} colors={colors} />;
+      return <AppIconMark app={mark.app} icon={mark.icon} size={size} colors={colors} />;
     case CHIP_MARK.TILE:
       return (
         <PictureOverLetters

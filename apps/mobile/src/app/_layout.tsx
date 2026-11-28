@@ -4,6 +4,7 @@
 import "../host/polyfills.js";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  AppIconAskProvider,
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
@@ -31,7 +32,7 @@ import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import { keepSplitHost, SidebarStandsContext, useSplitSidebar } from "../split-columns.js";
-import { useChipMarks } from "../tasks/chip-marks.js";
+import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { VoiceCallProvider } from "../voice-call.js";
@@ -168,11 +169,13 @@ function KeptScreens() {
   return (
     <KeepingProvider keeping={useKeeping()}>
       <ChipMarkProvider markOf={useChipMarks()}>
-        <ChipNamesProvider useNames={useChipNames}>
-          <RowPickContext value={notePick}>
-            <AppFrame />
-          </RowPickContext>
-        </ChipNamesProvider>
+        <AppIconAskProvider useAsked={useAskedAppIcon}>
+          <ChipNamesProvider useNames={useChipNames}>
+            <RowPickContext value={notePick}>
+              <AppFrame />
+            </RowPickContext>
+          </ChipNamesProvider>
+        </AppIconAskProvider>
       </ChipMarkProvider>
     </KeepingProvider>
   );
