@@ -327,6 +327,7 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
       ...picture.place,
       title: picture.title,
       subtitle: picture.subtitle ?? null,
+      caption: picture.caption ?? null,
     })),
     index,
   );

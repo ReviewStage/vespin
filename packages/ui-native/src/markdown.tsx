@@ -737,7 +737,17 @@ function collectOpenings(
             const source = peekPicture(ref);
 
             if (source != null) {
-              view([{ source: pictureUri(source), title: run.name, subtitle: undefined }], 0);
+              view(
+                [
+                  {
+                    source: pictureUri(source),
+                    title: run.name,
+                    subtitle: undefined,
+                    caption: undefined,
+                  },
+                ],
+                0,
+              );
             }
           },
         });
@@ -1272,6 +1282,8 @@ type PictureProps = {
   readonly source: PictureRef | null | undefined;
   /** What the picture shows, heard in its place. */
   readonly alt: string;
+  /** The words drawn under it, which its viewer stands over its foot; none where it has none. */
+  readonly caption?: string | undefined;
   /** A tile's fixed shape, width over height, the picture standing whole inside it, as wide as its tile; the picture's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
   /** Reads the picture again where it could not be read; none offers nothing. */
@@ -1298,6 +1310,7 @@ type PictureProps = {
 export function Picture({
   source: ref,
   alt,
+  caption,
   tileAspect,
   onRetry,
   fill = false,
@@ -1318,7 +1331,7 @@ export function Picture({
 
   const acts = useKeptActs(kept);
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn);
+  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
   // Note that a tile fills its tile at the tile's shape, and any other picture stands at its own shape and size, held to the one rule every message's media keeps (`mediaFrame`) in its box (`MediaBox`).
   const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;

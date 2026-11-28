@@ -112,7 +112,15 @@ function appChips(apps: AppsDock | undefined, view: PicturesView): readonly Dock
 
     return drawn == null
       ? []
-      : [{ app: app.id, source: drawn, title: appWords(app, inUse.apps), subtitle: undefined }];
+      : [
+          {
+            app: app.id,
+            source: drawn,
+            title: appWords(app, inUse.apps),
+            subtitle: undefined,
+            caption: undefined,
+          },
+        ];
   });
 
   return inUse.apps.map((app, at) => {

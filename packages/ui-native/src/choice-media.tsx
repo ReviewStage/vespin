@@ -28,6 +28,8 @@ export type ChoiceMedia = {
   readonly kind: ChoiceMediaKind;
   /** Its caption, a page's title, or an address's words, under its tile. */
   readonly title: string;
+  /** The caption its agent gave it, which a picture's viewer stands over its foot; none where it gave none, as `title` then names its kind. */
+  readonly caption?: string | undefined;
   /** The file a picture, a recording, or a sound clip is drawn from; none while its bytes are on their way, and `null` where they could not be read. */
   readonly source?: string | null | undefined;
   /** Reads a picture, a recording, or a sound clip whose bytes could not be read again. */
@@ -106,6 +108,7 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
         <Picture
           source={piece.source}
           alt={piece.title}
+          caption={piece.caption}
           tileAspect={TILE_ASPECT}
           onRetry={piece.onRetry}
         />

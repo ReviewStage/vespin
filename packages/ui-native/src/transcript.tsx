@@ -1146,7 +1146,9 @@ function ShownMediaView({
     case SHOWN_MEDIA.AUDIO:
       return <AudioClip source={played} label={shown.label} onRetry={onRetry} />;
     case SHOWN_MEDIA.PICTURE:
-      return <Picture source={source} alt={shown.label} onRetry={onRetry} />;
+      return (
+        <Picture source={source} alt={shown.label} caption={shown.caption} onRetry={onRetry} />
+      );
   }
 }
 

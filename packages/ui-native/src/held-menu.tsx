@@ -68,6 +68,8 @@ export interface ViewedPicture {
   readonly title: string;
   /** When it was shown, under the title; none where nothing says. */
   readonly subtitle: string | undefined;
+  /** The words under it where it is drawn, standing over the viewer's foot; none where it has none. */
+  readonly caption: string | undefined;
   readonly place: PicturePlace;
 }
 
@@ -227,6 +229,7 @@ export function usePictureView(
   source: string | null | undefined,
   name: string,
   drawn: ThumbnailRef,
+  caption?: string | undefined,
 ): (() => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -237,13 +240,13 @@ export function usePictureView(
   // Note that each picture stands in its set while it is drawn, as it is drawn now, so a press reads the set as the page stands.
   useEffect(() => {
     if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle }, drawn };
+    const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, drawn]);
+  }, [set, source, title, subtitle, caption, drawn]);
 
   if (keeping === undefined || source == null) return undefined;
 
@@ -251,7 +254,7 @@ export function usePictureView(
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle },
+      picture: { source, title, subtitle, caption },
       drawn,
     };
 

@@ -17,6 +17,8 @@ interface ShownPicture {
   readonly height: number;
   readonly title: string;
   readonly subtitle: string | null;
+  /** The words under it where it is drawn, standing over the viewer's foot and fading with its bars; none where it has none. */
+  readonly caption: string | null;
 }
 
 declare class PictureViewerModule extends NativeModule {
