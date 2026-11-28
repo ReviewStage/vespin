@@ -692,6 +692,14 @@ function NewComment({
 
   if (held === undefined && found !== undefined) setHeld({ text: body, block: found });
   const block = held?.block;
+
+  // Note that the words selected are let go of as this screen goes, sent, closed, or replaced by their thread, since it took them into its own state as it stood; a refused send reopens on `refusedBlocks` instead.
+  useEffect(
+    () => () => {
+      if (selected !== undefined) selectedSpans.delete(selected);
+    },
+    [selected],
+  );
   const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
   const path = commentPath(overview);
