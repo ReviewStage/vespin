@@ -36,7 +36,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useNewestNote } from "../newest-note.js";
-import { useOpenLink } from "../open-link.js";
+import { openInSafari, useOpenLink } from "../open-link.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
@@ -171,13 +171,13 @@ export function PullRequestThreadScreen() {
 
   const lines = thread === undefined ? undefined : threadLineSpan(thread);
   const excerpt = thread === undefined ? undefined : excerptRowsOf(thread);
-  // Note that the replies left on GitHub open from the last comment it published, never the reader's pending one, which has no page there yet.
+  // Note that the replies left on GitHub open there, in Safari, from the last comment it published, never the reader's pending one, which has no page there yet, since the app's own link reading would take a pull request's address back to its page here.
   const lastComment = published?.comments.at(-1);
 
   const more =
     thread === undefined || thread.more === 0 || lastComment === undefined
       ? undefined
-      : { words: moreRepliesWords(thread.more), onPress: () => openLink(lastComment.url) };
+      : { words: moreRepliesWords(thread.more), onPress: () => openInSafari(lastComment.url) };
 
   const field = useField(
     (body) => writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }),
