@@ -70,7 +70,7 @@ import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { SYSTEM_COLOR, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -117,9 +117,6 @@ const ROW_MORE_REACH = 12;
 
 /** The size of the glyph leading a `MenuRow`, as a list's leading mark stands. */
 const GLYPH_SIZE = 15;
-
-/** The size of the glyph leading a `PushRow` or a `NoteRow`, before Dynamic Type scales it. */
-const LEAD_GLYPH_SIZE = 17;
 
 /**
  * A row's value at its end, and the mark that says where a press goes, in
@@ -504,7 +501,7 @@ type PushRowProps = {
  */
 export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRowProps) {
   const colors = useColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   return (
     <PressedRow label={label} value={[detail]} onPress={onPress} testId={testId}>
@@ -1391,7 +1388,7 @@ export function NoteRow({
   remove,
 }: NoteRowProps) {
   const colors = useColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const lines = (
     <VStack alignment="leading" spacing={SPACE.TIGHT}>
@@ -1776,7 +1773,8 @@ export function AutomationRow({
 }: AutomationRowProps) {
   const colors = useColors();
   const fills = useSystemColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const leadWidth = useScaledSize(LEAD_COLUMN.FORM.width);
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
 
@@ -1802,7 +1800,8 @@ export function AutomationRow({
       spacing={SPACE.ROW}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      <HStack modifiers={[frame({ width: leadSize })]}>{lead}</HStack>
+      {/* Note that the lead stands in the form's lead column, the one its section's header stands its own mark in (`ListSection`'s `leadColumn`), so the two line up. */}
+      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.TIGHT}>

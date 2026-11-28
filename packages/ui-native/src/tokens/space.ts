@@ -30,6 +30,8 @@ export const MARK_SIZE = {
   GLYPH: 16,
   /** The column a row's leading mark stands centered in. */
   LEAD: 20,
+  /** A form's row's leading glyph, such as a Settings page's or an automation's, filling its own column, a little over the body style's words, as Settings' icons stand. */
+  FORM_GLYPH: 17,
   /** A writer's face or tile beside a message's name. */
   WRITER: 20,
   /** An avatar on its own, such as a person's on their page. */
@@ -112,3 +114,21 @@ export const ROW_INSET = {
    */
   FILL: SPACE.TIGHT / 2,
 } as const;
+
+/**
+ * The columns a row's leading mark stands in, which a section's header over
+ * such rows stands its own lead in (`ListSection`'s `leadColumn`), so the
+ * header's mark is the rows' size, centered on theirs, and its title starts
+ * where theirs do: how far past the layout margin the column starts, how wide
+ * it is, and how large a header's mark in it is drawn, each before Dynamic
+ * Type scales it. A row and its header read the same column, so neither
+ * holds an offset of its own.
+ */
+export const LEAD_COLUMN = {
+  /** A task's or a thread's row: past the unread dot's gutter (`useRowInset`'s `lead`), its 16 pt mark centered in a 20 pt column, a header's a little smaller beside its small words. */
+  ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.GLYPH - 2 },
+  /** A form's row, such as an automation's: at the layout margin, the row's 17 pt glyph filling its column. */
+  FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
+} as const;
+
+export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];

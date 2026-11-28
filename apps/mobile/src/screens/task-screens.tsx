@@ -170,6 +170,7 @@ import {
   GLYPH,
   type Glyph,
   glyphSymbol,
+  LEAD_COLUMN,
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
@@ -1638,7 +1639,7 @@ function GroupSection({
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
       repository={headPicture(group)}
-      leadColumn
+      leadColumn={LEAD_COLUMN.ROW}
       count={group.rows.length + managers.length}
       foldable={headed && group.rows.length + managers.length > 0}
       folded={headed && hold.folded(group)}
@@ -1921,7 +1922,7 @@ function ManagersSection({
     <ListSection
       title={MANAGERS_WORDS.HEAD}
       glyph={GLYPH.MANAGER}
-      leadColumn
+      leadColumn={LEAD_COLUMN.ROW}
       count={managers.length}
       foldable={managers.length > 0}
       folded={hold.managersFolded}

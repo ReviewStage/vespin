@@ -79,7 +79,7 @@ import {
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { type LeadColumn, MARK_SIZE, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
@@ -457,8 +457,8 @@ type ListSectionProps = {
   readonly repository?: string | undefined;
   /** Whose the group's rows are, their picture in the glyph's place: a workspace's tile, or a person's photo or letter, as the panel's Automations groups lead with their owner. */
   readonly owner?: SectionOwner | undefined;
-  /** Whether its rows stand on a row's lead column (`TaskRow`'s, `MARK_SIZE.LEAD` wide past `inset.lead`), so its header's glyph stands centered in the same column and its title where theirs start; a section of rows laid out otherwise, such as a form's or an automation's, keeps its glyph beside its title. */
-  readonly leadColumn?: boolean | undefined;
+  /** The lead column its rows' marks stand in (`LEAD_COLUMN`: a task's row's, or a form's row's such as an automation's), so its header's mark stands at their size centered in the same column and its title where theirs start; none for rows laid out otherwise, whose header keeps its glyph beside its title. */
+  readonly leadColumn?: LeadColumn | undefined;
   /** Whether a press on its header folds it in place, a chevron leading the header. */
   readonly foldable?: boolean | undefined;
   /** Whether a foldable section stands folded, where its screen holds that across a change of layout; it holds its own where none is given. */
@@ -550,14 +550,14 @@ function GroupHeader({
   readonly emoji: string | undefined;
   readonly repository: string | undefined;
   readonly owner: SectionOwner | undefined;
-  readonly leadColumn: boolean;
+  readonly leadColumn: LeadColumn | undefined;
   readonly folded: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
   const chevron = useScaledSize(CHEVRON_SIZE);
-  const glyphSize = useScaledSize(MARK_SIZE.GLYPH - 2);
-  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+  const glyphSize = useScaledSize(leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
+  const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
 
   const lead =
@@ -597,8 +597,8 @@ function GroupHeader({
       ]}
     >
       {/* Note that over rows on a row's lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size. */}
-      <HStack spacing={leadColumn ? SPACE.ROW : SPACE.TIGHT + 2}>
-        {lead === null || !leadColumn ? (
+      <HStack spacing={leadColumn === undefined ? SPACE.TIGHT + 2 : SPACE.ROW}>
+        {lead === null || leadColumn === undefined ? (
           lead
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
@@ -813,7 +813,7 @@ export function ListSection({
   emoji,
   repository,
   owner,
-  leadColumn = false,
+  leadColumn,
   foldable = false,
   folded: held,
   onFold,
@@ -834,6 +834,8 @@ export function ListSection({
   const inset = useRowInset();
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  // Note that a header over rows on a lead column starts where that column does, so its mark stands centered on theirs; any other starts where a task's mark does.
+  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
@@ -951,7 +953,7 @@ export function ListSection({
       <HStack
         modifiers={[
           listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          padding({ leading: inset.lead, trailing: inset.margin, vertical: HEADER_VERTICAL }),
+          padding({ leading: headerLead, trailing: inset.margin, vertical: HEADER_VERTICAL }),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ]}
       >
