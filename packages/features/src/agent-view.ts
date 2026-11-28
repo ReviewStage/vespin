@@ -26,6 +26,7 @@ import {
   agentStartRequestFields,
   agentSummarySchema,
   localAgentRefusalSchema,
+  type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
@@ -809,6 +810,8 @@ export interface SendingMessage {
   readonly taskId?: string;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
+  /** The line drawn in place of its words, where they are notes on a page (`messageCommentSchema`); none for a typed message. */
+  readonly comment?: MessageComment;
   /** Why the service did not take it, where it did not; none while it is on its way. */
   readonly refused?: AgentMessageRefusal;
 }

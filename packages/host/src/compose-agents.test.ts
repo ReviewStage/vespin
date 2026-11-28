@@ -1084,20 +1084,25 @@ const refusedSent = Effect.gen(function* () {
 });
 
 it.effect(
-  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under",
+  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under and the comment line it carried",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
       const before = yield* queueFollowed();
       const first = yield* signedInLocal(stateRoot, before);
+      const comment = { title: "Checkout", words: '> button "Place order"\n\nMake it primary' };
       before.answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      yield* before.acts.AGENTS_MESSAGE(SENT);
+      yield* before.acts.AGENTS_MESSAGE({ ...SENT, comment });
       yield* settled;
       yield* first.quit;
 
       const after = yield* queueFollowed();
       yield* (yield* signedInLocal(stateRoot, after)).quit;
       assert.deepEqual(refusedDrawn(after), [SENT_REFUSED]);
+      assert.deepEqual(
+        (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
+        [comment],
+      );
     }).pipe(Effect.provide(localPlatform)),
 );
 

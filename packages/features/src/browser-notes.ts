@@ -1,5 +1,5 @@
 /**
- * browser-notes.ts -- notes a member wrote on elements they picked in an agent's Browser tab, as the one message the agent is sent: words that say where each element is, and a crop of each.
+ * browser-notes.ts -- notes a member wrote on elements they picked in an agent's Browser tab, as the one message the agent is sent: words that say where each element is, a crop of each, and the comment line the transcript draws in their place.
  *
  * The message lists the notes in the order they were picked. Each is the
  * member's words, the page it was picked on by its title and address, since
@@ -10,11 +10,21 @@
  * the name of its picture, attached after the words as a JPEG in the order
  * the notes are listed. A message is a member's message like any other, so
  * it is bounded as one: as many notes as a message has files, and words and
- * pictures that fit one message (`notesFit`).
+ * pictures that fit one message (`notesFit`). The transcript draws the
+ * message as a page comment's line, never as the words the agent reads:
+ * the page's title, then each note's element quoted over the member's own
+ * words (`MessageComment`).
  */
 
-import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS, type AgentAttachment } from "./agent-wire.js";
+import { COMMENT_LINE_BOUNDS } from "@repo/wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  type AgentAttachment,
+  type MessageComment,
+} from "./agent-wire.js";
 import type { BrowserLivePickedElement } from "./browser-live-wire.js";
+import { cutReply, MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 
 /** The most characters of one note's words. */
 export const BROWSER_NOTE_MAX_CHARS = 1_000;
@@ -32,10 +42,11 @@ export interface BrowserNote {
   readonly page: BrowserNotePage;
 }
 
-/** The message the notes make: its words, and each note's picture. */
+/** The message the notes make: its words, each note's picture, and the line the transcript draws in their place. */
 export interface BrowserNotesMessage {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
+  readonly comment: MessageComment;
 }
 
 /** A JSON string's quoting, which escapes a quote or a line break inside the words. */
@@ -72,6 +83,24 @@ function noteLines(note: BrowserNote, place: number): readonly string[] {
   ];
 }
 
+/** The words the notes' line draws: each note's element quoted over its words. */
+function commentWords(notes: readonly BrowserNote[]): string {
+  return messageText(
+    notes.flatMap((note) => [
+      { kind: MESSAGE_BLOCK.QUOTE, words: browserNoteElement(note.element) },
+      { kind: MESSAGE_BLOCK.WORDS, lines: note.words.trim().split("\n") },
+    ]),
+  );
+}
+
+/** The notes as their line draws them: the first note's page by its title, and their words, which `notesFit` holds within the line's bound. */
+function notesComment(notes: readonly BrowserNote[]): MessageComment {
+  return {
+    title: cutReply(notes[0]?.page.title ?? "", COMMENT_LINE_BOUNDS.TITLE_CHARS),
+    words: commentWords(notes),
+  };
+}
+
 /** The notes as the one message the agent is sent. */
 export function browserNotesMessage(notes: readonly BrowserNote[]): BrowserNotesMessage {
   const text = [
@@ -85,7 +114,7 @@ export function browserNotesMessage(notes: readonly BrowserNote[]): BrowserNotes
     data: note.element.crop,
   }));
 
-  return { text, attachments };
+  return { text, attachments, comment: notesComment(notes) };
 }
 
 /** How many bytes a base64 text spells: three in every four characters. */
@@ -93,7 +122,7 @@ function bytesOf(base64: string): number {
   return Math.floor((base64.length * 3) / 4);
 }
 
-/** Whether the notes fit one message: as many as it has files, words within its bound, and pictures within its bytes. */
+/** Whether the notes fit one message: as many as it has files, words within its bound and within its line's, so the member's words are drawn whole, and pictures within its bytes. */
 export function notesFit(notes: readonly BrowserNote[]): boolean {
   const { text, attachments } = browserNotesMessage(notes);
   const bytes = attachments.reduce((sum, attachment) => sum + bytesOf(attachment.data), 0);
@@ -101,6 +130,7 @@ export function notesFit(notes: readonly BrowserNote[]): boolean {
   return (
     notes.length <= AGENT_BOUNDS.MAX_ATTACHMENTS &&
     text.length <= AGENT_BOUNDS.MAX_MESSAGE_CHARS &&
+    commentWords(notes).length <= COMMENT_LINE_BOUNDS.WORDS_CHARS &&
     bytes <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES
   );
 }

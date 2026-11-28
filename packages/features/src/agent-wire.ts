@@ -1,4 +1,5 @@
 import {
+  COMMENT_LINE_BOUNDS,
   keepIdentity,
   LEGACY_APP_WORD,
   literalsReadingLegacy,
@@ -997,6 +998,20 @@ export const agentVoiceLineAnswerSchema = EffectSchema.Struct({
 });
 
 /**
+ * What a message's line draws in place of its words where the words are the
+ * agent's: notes the member wrote on a page, as a page comment's line draws
+ * them (`@repo/wire`'s comment line), by the page's title and the member's
+ * own words, each note opening with what it is on. The agent reads the
+ * message's words; the transcript draws these.
+ */
+export const messageCommentSchema = EffectSchema.Struct({
+  title: EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.TITLE_CHARS)),
+  words: trimmedText(COMMENT_LINE_BOUNDS.WORDS_CHARS),
+});
+
+export type MessageComment = typeof messageCommentSchema.Type;
+
+/**
  * Messaging an agent (POST): the developer's words, trimmed and bounded,
  * the files they attached, words or files or both but never neither, and
  * the client's own key for
@@ -1015,6 +1030,8 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /** The line the transcript draws in place of the words, where they are notes on a page (`messageCommentSchema`); absent for a typed or spoken message. */
+  comment: EffectSchema.optionalKey(messageCommentSchema),
   ...spokenFields,
 }).check(
   EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),

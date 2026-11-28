@@ -897,6 +897,7 @@ export function CloudBrowserPane({
       text: message.text,
       clientKey: crypto.randomUUID(),
       attachments: [...message.attachments],
+      comment: message.comment,
     });
   };
 
