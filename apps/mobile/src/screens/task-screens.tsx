@@ -4131,13 +4131,6 @@ function useTaskDetail(
   useTaskReadOnOpen(overview?.task.id);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
-  // Note that Edit description edits a description in place, its caret at the words' start, so VoiceOver, which never presses the words, has a way in; one too long to edit in place opens in the sheet.
-  const inPlace =
-    overview?.document !== undefined &&
-    overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
-
-  const editDescription = editDoor === undefined || !inPlace ? editDoor : () => chrome.start();
-
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
@@ -4172,7 +4165,8 @@ function useTaskDetail(
               descriptions,
               newSubTask,
               history,
-              editDescription,
+              // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.
+              editDescription: editDoor,
               openRelation,
               moveDoor,
             }),
@@ -4439,13 +4433,6 @@ export function TaskScreen() {
   // What the page holds of its description edited in place, its section editing it, so its Done stands in the bar and what an `@` offers docks over the keyboard.
   const chrome = useInlineChrome();
 
-  // Note that Edit description edits a description in place, its caret at the words' start, so VoiceOver, which never presses the words, has a way in; one too long to edit in place opens in the sheet.
-  const inPlace =
-    overview?.document !== undefined &&
-    overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
-
-  const editDescription = editDoor === undefined || !inPlace ? editDoor : () => chrome.start();
-
   const menu =
     overview === undefined
       ? undefined
@@ -4455,7 +4442,8 @@ export function TaskScreen() {
           descriptions,
           newSubTask,
           history,
-          editDescription,
+          // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.
+          editDescription: editDoor,
           openRelation,
           moveDoor,
         });
