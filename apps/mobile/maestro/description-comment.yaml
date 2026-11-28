@@ -61,9 +61,26 @@ env:
 # the resolved ones, as the panel's Resolved toggle does; a thread's bar
 # offers Resolve while it stands open and Reopen once resolved, and a
 # resolved thread stands no reply field, as the panel's resolved thread.
-- scrollUntilVisible:
-    element: "Show resolved comments"
-    direction: DOWN
+# Note that an
+# iPad scrolls its task beside the list, at 85% across the window
+# (`scroll-to.yaml`'s `BESIDE`), since a swipe at the window's middle lands
+# in the list column, which never holds the Comments section.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Show resolved comments"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Show resolved comments"
+            BESIDE: "true"
 - waitForAnimationToEnd
 - takeScreenshot: comments-open
 - tapOn: "Show resolved comments"
