@@ -152,6 +152,7 @@ const DECLARED_TABLES = [
   "task_read",
   "task_section",
   "task_section_entry",
+  "thread_read",
   "turns",
   "usage_charge",
   "user",
