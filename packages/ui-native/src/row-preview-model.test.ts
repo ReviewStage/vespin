@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import { latestStep, managerPreview, previewMessages, previewTree } from "./row-preview-model.js";
 import {
   CALL_STANDING,
+  NOTICE_MARK,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
   TRANSCRIPT_PIECE,
   type TranscriptItem,
 } from "./transcript-model.js";
@@ -48,7 +50,7 @@ describe("previewMessages", () => {
 });
 
 describe("latestStep", () => {
-  it("says the agent's last call, passing over the working line and a line sent to it", () => {
+  it("says the agent's last call, passing over a notice, the working line and a line sent to it", () => {
     const items: readonly TranscriptItem[] = [
       { place: PLACE, depth: 0, kind: TRANSCRIPT_ITEM.WORDS, words: "Reading the code." },
       {
@@ -81,6 +83,16 @@ describe("latestStep", () => {
         stamp: undefined,
         joinsAbove: false,
         joinsBelow: false,
+      },
+      {
+        place: PLACE,
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.NOTICE,
+        notice: {
+          kind: TRANSCRIPT_NOTICE.LINE,
+          mark: NOTICE_MARK.COMPACTED,
+          words: "Compacted the conversation",
+        },
       },
       { place: PLACE, depth: 0, kind: TRANSCRIPT_ITEM.WORKING, words: "Working" },
     ];

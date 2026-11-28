@@ -235,6 +235,11 @@ import {
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
 import {
+  FIXTURE_NOTICES_AGENT_ID,
+  fixtureNoticesAgent,
+  fixtureNoticesTranscript,
+} from "./fixture-notices-agent.js";
+import {
   FIXTURE_PULL_REQUEST,
   fixtureChanges,
   fixtureGeneratedChapters,
@@ -305,11 +310,12 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, and Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
+/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}), and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.SKILLS]: true,
   [EXPERIMENT.MOVE_AGENTS]: true,
   [EXPERIMENT.MERGE_QUEUE]: true,
+  [EXPERIMENT.GOALS]: true,
 } as const;
 
 /** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
@@ -1195,6 +1201,13 @@ const STEERED_AGENT_AGO = 2 * DAY;
 
 const STEERED_AGENT = fixtureSteeredAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, STEERED_AGENT_AGO),
+);
+
+/** The agent whose transcript holds one of each quiet notice, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-notices-agent.ts`). */
+const NOTICES_AGENT_AGO = 2 * DAY;
+
+const NOTICES_AGENT = fixtureNoticesAgent(
+  agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, NOTICES_AGENT_AGO),
 );
 
 /** When the release Manager was started, which its chat counts from. */
@@ -2446,6 +2459,9 @@ const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION
 /** The steered agent's run, whose lines each stand under the head the panel draws. */
 const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, ADA);
 
+/** The notices agent's run, one of each quiet notice in it. */
+const NOTICES_TRANSCRIPT = fixtureNoticesTranscript(LANDED - NOTICES_AGENT_AGO, ADA);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2634,6 +2650,10 @@ function stagedTranscripts(
     [FIXTURE_STEERED_AGENT_ID]: {
       ...held[FIXTURE_STEERED_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: STEERED_TRANSCRIPT },
+    },
+    [FIXTURE_NOTICES_AGENT_ID]: {
+      ...held[FIXTURE_NOTICES_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: NOTICES_TRANSCRIPT },
     },
   };
 
@@ -3609,9 +3629,14 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return [...AGENTS.values(), MANAGER, ...PLACED_MANAGERS, DESCRIPTION_AGENT, STEERED_AGENT].find(
-    (each) => each.id === agentId,
-  );
+  return [
+    ...AGENTS.values(),
+    MANAGER,
+    ...PLACED_MANAGERS,
+    DESCRIPTION_AGENT,
+    STEERED_AGENT,
+    NOTICES_AGENT,
+  ].find((each) => each.id === agentId);
 }
 
 /* ----- The automations ----- */

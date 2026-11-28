@@ -112,6 +112,9 @@ function stepOf(item: TranscriptItem): string | undefined {
       return `${madeCallLine(CALL_KIND.SHOW_PAGE).verb} ${item.title}`;
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return `${madeCallLine(CALL_KIND.OPEN_PULL_REQUEST).verb} ${item.title}`;
+    // Note that a quiet notice, such as the conversation compacted, is no step of the agent's, so the step before it is said, as the panel's card passes it over (`latestActivity`).
+    case TRANSCRIPT_ITEM.NOTICE:
+      return undefined;
     default:
       return undefined;
   }

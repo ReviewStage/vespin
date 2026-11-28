@@ -241,6 +241,16 @@ export const GLYPH = {
   ARCHIVE: system("archivebox"),
   UNARCHIVE: system("tray.and.arrow.up"),
   MOVE: system("folder"),
+  // A transcript's quiet notices, as the panel leads each, among every glyph the catalog holds: the conversation compacted, a new session, the agent moved to another machine, a lost connection, and the goal, its end once met, its verdict that it can never hold, and its pause and resume; the record of an agent's work is ours, so these stay Lucide where a menu's act is the system's.
+  COMPACTED: catalogLucide("FoldVertical"),
+  NEW_SESSION: catalogLucide("Eraser"),
+  MOVED: lucide(LUCIDE_SYMBOL.FOLDER_INPUT),
+  CONNECTION_LOST: catalogLucide("Unplug"),
+  GOAL: catalogLucide("Target"),
+  GOAL_MET: lucide(LUCIDE_SYMBOL.CIRCLE_CHECK),
+  GOAL_BLOCKED: lucide(LUCIDE_SYMBOL.CIRCLE_SLASH),
+  GOAL_PAUSED: lucide(LUCIDE_SYMBOL.PAUSE),
+  GOAL_RESUMED: lucide(LUCIDE_SYMBOL.PLAY),
   SUGGEST: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   // A queued message's acts, as the panel's queue dock draws Steer; Move Up and Move Down are its drag's reorder as a long press offers it.
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
