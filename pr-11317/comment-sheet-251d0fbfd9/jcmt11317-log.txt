@@ -1,0 +1,30 @@
+pinned to 251d0fbfd9
+== bundle PJjcmt11317 base 251d0fbfd9
+  built 251d0fbfd9 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after/iphone-light-description-comment: fails 0 shots 9 
+after/iphone-light-tasks: fails TIMEOUT (watchdog; steps 307, shots 31) 
+after/iphone-dark-description-comment: fails 0 shots 9 
+after/iphone-dark-tasks: fails TIMEOUT (watchdog; steps 302, shots 31) 
+after/ipad-light-description-comment: fails 1 shots 5 Scrolling DOWN until "Show resolved comments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disable
+after/ipad-light-tasks: fails TIMEOUT (watchdog; steps 259, shots 24) 
+after/ipad-dark-description-comment: fails 1 shots 5 Scrolling DOWN until "Show resolved comments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disable
+after/ipad-dark-tasks: fails TIMEOUT (watchdog; steps 262, shots 24) 
+== bundle PJcmt11317b base 83fc2c9e9c
+  built 83fc2c9e9c base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== before bundle 83fc2c9e9c over Vmain-current.app
+before/iphone-light-description-comment: fails 1 shots 6 Tap on "Show resolved comments"... FAILED
+before/iphone-light-tasks: fails TIMEOUT (watchdog; steps 316, shots 32) 
+before/iphone-dark-description-comment: fails 1 shots 6 Tap on "Show resolved comments"... FAILED
+before/iphone-dark-tasks: fails TIMEOUT (watchdog; steps 305, shots 31) 
+before/ipad-light-description-comment: fails 1 shots 5 Scrolling DOWN until "Show resolved comments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disable
+before/ipad-light-tasks: fails TIMEOUT (watchdog; steps 229, shots 20) 
+before/ipad-dark-description-comment: fails 1 shots 5 Scrolling DOWN until "Show resolved comments" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disable
+before/ipad-dark-tasks: fails TIMEOUT (watchdog; steps 262, shots 24) 
