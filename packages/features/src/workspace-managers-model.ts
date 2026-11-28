@@ -209,14 +209,19 @@ export function managersAmongRows<
   ];
 
   const runs: PlacedRun<Row, Agent>[] = [];
+  // Note that a run of task rows is gathered into one array it owns, appended to in place, since copying it for every top row would be quadratic in a long group.
+  let gathering: Row[] | undefined;
 
   for (const item of ordered) {
-    const last = runs.at(-1);
-
-    if ("agent" in item) runs.push({ kind: PLACED_RUN.MANAGER, agent: item.agent });
-    else if (last?.kind === PLACED_RUN.ROWS)
-      runs[runs.length - 1] = { ...last, rows: [...last.rows, ...item.rows] };
-    else runs.push({ kind: PLACED_RUN.ROWS, rows: item.rows });
+    if ("agent" in item) {
+      gathering = undefined;
+      runs.push({ kind: PLACED_RUN.MANAGER, agent: item.agent });
+    } else if (gathering === undefined) {
+      gathering = [...item.rows];
+      runs.push({ kind: PLACED_RUN.ROWS, rows: gathering });
+    } else {
+      gathering.push(...item.rows);
+    }
   }
 
   return runs;

@@ -1638,16 +1638,12 @@ function GroupSection({
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={groupAdd(group, newTaskIn, newTaskInRepository)}
     >
-      {managersAmongRows(group.rows, managers, placeOf).map((run) =>
+      {/* Note that a run of task rows is keyed by its place among the runs, not by its first task, so a task added at its top keeps its rows, and a row's question open, mounted. */}
+      {managersAmongRows(group.rows, managers, placeOf).map((run, at) =>
         run.kind === PLACED_RUN.MANAGER ? (
           <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
         ) : (
-          <FoldedRows
-            key={run.rows[0]?.task.id}
-            rows={run.rows}
-            listing={listing}
-            parents={treeParents(hold)}
-          />
+          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
         ),
       )}
     </ListSection>
