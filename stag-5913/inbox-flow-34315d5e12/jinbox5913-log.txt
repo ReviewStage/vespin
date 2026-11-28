@@ -1,0 +1,24 @@
+pinned to 34315d5e12
+== bundle PJjinbox5913 base 34315d5e12
+  built 34315d5e12 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-inbox: fails 1 shots 13 Assert that "Recorded the invite flow" is visible... FAILED
+  iphone-light-inbox failing step step-169-assertCondition-Recorded_the_invite_flow.json:
+    hits:
+    text='' ax='More' id='' bounds=[235,68][267,100] enabled=true focused=false selected=false
+    text='' ax='More' id='ellipsis' bounds=[244,82][259,85] enabled=true focused=false selected=false
+    menu-like elements:
+    none (no menu open)
+ipad27-light-inbox: fails 1 shots 4 Assert that id: picture-viewer-close is visible... FAILED
+  ipad27-light-inbox failing step step-043-assertCondition-picture-viewer-close.json:
+    hits:
+    text='' ax='Show Sidebar' id='' bounds=[14,36][50,72] enabled=true focused=false selected=false
+    text='' ax='More' id='' bounds=[296,104][320,112] enabled=true focused=false selected=false
+    text='' ax='More' id='' bounds=[298,106][318,110] enabled=true focused=false selected=false
+    text='' ax='More' id='' bounds=[618,92][650,124] enabled=true focused=false selected=false
+    text='' ax='More' id='ellipsis' bounds=[627,106][642,110] enabled=true focused=false selected=false
+    menu-like elements:
+    none (no menu open)
