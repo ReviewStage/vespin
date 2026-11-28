@@ -349,6 +349,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   hosts: {
     // The apps a member's machines always allow are offered in an agent's `@` list; a member's agent reads its own machine's with `computer`.
     allowedApps: SCREEN_ONLY,
+    // An app's icon is drawn on a chip that names the app, which an agent never draws.
+    appIcon: SCREEN_ONLY,
     remove: INTERNAL,
     // How far agents may reach into a member's machine is the member's own choice in the app, never an agent's.
     changeMachine: MEMBER_ONLY,
