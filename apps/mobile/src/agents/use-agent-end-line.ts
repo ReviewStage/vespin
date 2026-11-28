@@ -22,7 +22,10 @@ import {
   endLineParts,
   endLinePress,
   RETRY_LINE,
+  retryKey,
   TRY_AGAIN_LABEL,
+  type UnheardRetry,
+  unheardAfter,
 } from "@repo/features/agent-end-line";
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
@@ -137,9 +140,7 @@ export function useAgentEndLine({
   );
 
   // The key of a Try again no answer came back for, by the failed turn it was sent past, which the next press on that turn sends again under, so the service answers what the first did rather than taking the line twice.
-  const unheard = useRef<
-    { readonly turnId: string | undefined; readonly clientKey: string } | undefined
-  >(undefined);
+  const unheard = useRef<UnheardRetry | undefined>(undefined);
 
   const line = endLineOf({
     agent,
@@ -190,13 +191,9 @@ export function useAgentEndLine({
     if (sent) return;
     setRetried({ turnId });
 
-    // Note that a key is sent again only on the turn it was sent past, since a newer failure is a turn of its own, which a key the service already took would answer as repeated.
-    const clientKey =
-      unheard.current !== undefined && unheard.current.turnId === turnId
-        ? unheard.current.clientKey
-        : randomUUID();
+    const attempt = { turnId, clientKey: retryKey(unheard.current, turnId, randomUUID()) };
+    const { clientKey } = attempt;
 
-    // Note that the key is kept only where no answer came back, since one the service answered, taken or refused, is settled.
     const send = () =>
       acts[ACT_KIND.AGENTS_MESSAGE]({
         agentId,
@@ -206,13 +203,13 @@ export function useAgentEndLine({
         ...(taskId === undefined ? undefined : { taskId }),
       }).then(
         (answer) => {
-          const lost = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
-          unheard.current = lost ? { turnId, clientKey } : undefined;
+          unheard.current = unheardAfter(attempt, "failure" in answer ? answer.failure : undefined);
 
           return answer;
         },
         (cause: unknown) => {
-          unheard.current = { turnId, clientKey };
+          // Note that a send rejected is one no answer came back for.
+          unheard.current = unheardAfter(attempt, AGENT_CALL_FAILURE.UNANSWERED);
           throw cause;
         },
       );

@@ -8,6 +8,7 @@ import {
   failedLineWords,
 } from "./agent-continue-model.js";
 import { hostLostWords, launchStoppedWords, mendedByNewAgent } from "./agent-failure-words.js";
+import { AGENT_CALL_FAILURE, type AgentCallFailure } from "./agent-view.js";
 import {
   AGENT_FAILURE,
   AGENT_STATUS,
@@ -167,4 +168,33 @@ export function endLinePress(ending: {
     return END_LINE_PRESS.KEY;
 
   return endLineOffersTryAgain(ending) ? END_LINE_PRESS.TRY_AGAIN : undefined;
+}
+
+/** A Try again no answer came back for: the failed turn it was sent past, and the key it went under. */
+export interface UnheardRetry {
+  readonly turnId: string | undefined;
+  readonly clientKey: string;
+}
+
+/**
+ * The key a Try again on `turnId` goes under: the key of one no answer came
+ * back for on that same turn, so the service answers what the first did
+ * rather than taking the line twice; else `fresh`, since a newer failure is
+ * a turn of its own, which a key the service already took would answer as
+ * repeated without opening one.
+ */
+export function retryKey(
+  unheard: UnheardRetry | undefined,
+  turnId: string | undefined,
+  fresh: string,
+): string {
+  return unheard !== undefined && unheard.turnId === turnId ? unheard.clientKey : fresh;
+}
+
+/** What a Try again leaves kept once its send settled, by the service's `failure` word, none where it took the send: itself where no answer came back, nothing once the service answered, taken or refused. */
+export function unheardAfter(
+  sent: UnheardRetry,
+  failure: AgentCallFailure | undefined,
+): UnheardRetry | undefined {
+  return failure === AGENT_CALL_FAILURE.UNANSWERED ? sent : undefined;
 }
