@@ -3,11 +3,7 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import {
-  CHAT_EDIT_WORDS,
-  CHAT_THREAD_WORDS,
-  chatWorkWords,
-} from "@repo/features/manager-chat-view";
+import { CHAT_EDIT_WORDS, CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
 import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
@@ -114,6 +110,16 @@ const DEPTH_INSET = 18;
 /** How near its newest row, as a share of the list's height, the reader stands for a row that lands to be scrolled into view, as FlashList's chat lists keep their end. */
 const AUTOSCROLL_SHARE = 0.1;
 
+/** How the list keeps its place as rows land while it follows its end: opening at its newest row, keeping it in view as rows land while the reader stands near it, and leaving the row the reader reads where it stood as an older page lands before the oldest row, as FlashList's chat lists do. */
+const FOLLOWING_END = {
+  startRenderingFromBottom: true,
+  autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
+  animateAutoScrollToBottom: false,
+} as const;
+
+/** The same without scrolling to the end as rows land, while a row the reader opened stands where they pressed it. */
+const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
@@ -172,15 +178,15 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
-  // Note that the working line stands in the messages' words column, as the turn's work Show work opens above it does, and the faces' column is left to who sent each message.
-  chatWorking: {
-    paddingLeft: SPACE.EDGE + CHANNEL_SEAT,
-    paddingVertical: SPACE.ROW,
-    flexDirection: "row",
+  // Note that the working line's face stands centered in the messages' faces' column, and its chevron and words from the words column, where the turn's work it folds below them stands.
+  chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE.ROW },
+  // Note that the face stands centered where the messages' faces stand, and the seat as wide as theirs with its gap, so the chevron and words start from the words column.
+  chatWorkingSeat: {
+    width: CHANNEL_SEAT,
+    paddingRight: CHANNEL_SEAT - MARK_SIZE.AVATAR,
     alignItems: "center",
-    gap: SPACE.TIGHT * 2,
   },
-  chatWorkingLarge: { flexWrap: "wrap" },
+  chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
   list: { flex: 1 },
   content: { paddingVertical: SPACE.ROW },
   // Note that while there are no rows the content fills the list, so the empty state has room to center in.
@@ -1247,6 +1253,23 @@ function OpeningCard({
   );
 }
 
+/** A fold's chevron, leading its line: down while it stands open, else toward its words; never heard, since its line says whether it is open. */
+function FoldChevron({ open }: { readonly open: boolean }) {
+  const colors = useColors();
+  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
+  const column = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <SymbolView
+      name={glyphSymbol(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+      size={chevron}
+      tintColor={colors.TEXT_MUTED}
+      style={{ width: column, height: column }}
+      accessibilityElementsHidden
+    />
+  );
+}
+
 /** A fold's or a group's line: what it holds, counted, with the disclosure chevron iOS opens a row by. */
 function FoldRow({
   item,
@@ -1259,8 +1282,6 @@ function FoldRow({
   readonly inset: InsetResult;
 }) {
   const colors = useColors();
-  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
-  const column = useScaledSize(MARK_SIZE.GLYPH);
   const large = useAccessibilitySize();
 
   const heard = [
@@ -1280,13 +1301,7 @@ function FoldRow({
         hitSlop={LINE_REACH}
         style={styles.callLine}
       >
-        <SymbolView
-          name={glyphSymbol(item.open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
-          size={chevron}
-          tintColor={colors.TEXT_MUTED}
-          style={{ width: column, height: column }}
-          accessibilityElementsHidden
-        />
+        <FoldChevron open={item.open} />
         <Text
           numberOfLines={large ? undefined : 1}
           style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
@@ -1513,11 +1528,13 @@ function ShownMediaView({
 
 /**
  * The line a Manager's chat ends on while a turn runs, no row of the
- * Manager's, standing in the messages' words column: its face, working
- * while it works and at rest while it waits on the reader; then what it is
- * doing in the muted ink, or the attention ink while it waits; and Show
- * work after it where the turn has done work, which opens that work above
- * the line.
+ * Manager's: its face centered in the messages' faces' column, working while
+ * it works and at rest while it waits on the reader, as an agent session
+ * stands its status's mark; then, from the words column, what it is doing in
+ * the muted ink, or the attention ink while it waits. Once the turn has done
+ * work, the words are a fold as the transcript's are (`FoldRow`), its chevron
+ * standing where the work's own folds stand theirs, which opens that work
+ * below the line.
  */
 function ChatWorkingRow({
   item,
@@ -1531,17 +1548,11 @@ function ChatWorkingRow({
   const large = useAccessibilitySize();
   const manager = drawing.channel?.manager;
   const waiting = item.waiting === true;
+  const open = item.workShown;
 
-  // Note that at an accessibility size the words wrap rather than cut, and Show work steps under them where the line leaves it no room.
-  return (
-    <View style={[styles.row, styles.chatWorking, large ? styles.chatWorkingLarge : undefined]}>
-      {manager === undefined ? null : (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <InlineHost style={{ width: face, height: face }}>
-            <ManagerFace face={manager} size={face} working={!waiting} />
-          </InlineHost>
-        </View>
-      )}
+  const head = (
+    <>
+      {open === undefined ? null : <FoldChevron open={open} />}
       <Text
         numberOfLines={large ? undefined : 1}
         style={{
@@ -1552,16 +1563,39 @@ function ChatWorkingRow({
       >
         {item.words}
       </Text>
-      {item.workShown === undefined ? null : (
+    </>
+  );
+
+  // Note that at an accessibility size the words wrap rather than cut.
+  const headStyle = [styles.chatWorkingHead, large ? styles.wrapped : undefined];
+
+  return (
+    <View style={[styles.row, styles.chatWorking]}>
+      <View
+        style={styles.chatWorkingSeat}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {manager === undefined ? null : (
+          <InlineHost style={{ width: face, height: face }}>
+            <ManagerFace face={manager} size={face} working={!waiting} />
+          </InlineHost>
+        )}
+      </View>
+      {open === undefined ? (
+        <View style={headStyle}>{head}</View>
+      ) : (
         <Press
           onPress={() => drawing.onToggle(item)}
           accessibilityRole="button"
-          accessibilityState={{ expanded: item.workShown }}
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={item.words}
+          accessibilityValue={open ? undefined : { text: COLLAPSED_HEARD }}
+          accessibilityHint={FOLD_HINT}
           hitSlop={LINE_REACH}
+          style={headStyle}
         >
-          <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500", color: colors.TEXT }}>
-            {chatWorkWords(item.workShown)}
-          </Text>
+          {head}
         </Press>
       )}
     </View>
@@ -2151,6 +2185,8 @@ export function AgentTranscript({
   const list = useRef<FlashListRef<TranscriptItem>>(null);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
+  // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
+  const [followsEnd, setFollowsEnd] = useState(true);
   const [away, setAway] = useState(false);
   // The list's own width, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
@@ -2199,6 +2235,7 @@ export function AgentTranscript({
     placeCall,
     onToggle: (item) => {
       anchored.current = false;
+      setFollowsEnd(false);
       drawing.onToggle(item);
     },
   };
@@ -2224,12 +2261,14 @@ export function AgentTranscript({
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
     anchored.current = true;
+    setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
   // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
   const jumpToLatest = useCallback(() => {
     anchored.current = true;
+    setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   }, [reduceMotion]);
 
@@ -2251,6 +2290,7 @@ export function AgentTranscript({
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
     anchored.current = false;
+    setFollowsEnd(true);
   }, []);
 
   // The older pages as they stand now, which the scroll reads without being made anew for each.
@@ -2392,12 +2432,8 @@ export function AgentTranscript({
           initialScrollIndexParams={
             revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
           }
-          // Note that the list opens at its newest row, keeps it in view as rows land while the reader stands near it, and, as an older page lands before the oldest row, leaves the row the reader reads where it stood, as FlashList's chat lists do.
-          maintainVisibleContentPosition={{
-            startRenderingFromBottom: true,
-            autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
-            animateAutoScrollToBottom: false,
-          }}
+          // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+          maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
           // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
           automaticallyAdjustKeyboardInsets
           // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.

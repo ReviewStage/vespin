@@ -1568,6 +1568,71 @@ describe("managerChatItems", () => {
       [TRANSCRIPT_ITEM.SAID, 0],
     ]);
   });
+
+  it("ends the chat on the working line while the Manager works, a fold over the turn under way's work that opens it below the line", () => {
+    const asked = row("a1", 1, {
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: "u1",
+      text: "Go.",
+    });
+
+    const turn = {
+      id: "turn",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-list_tasks",
+          toolCallId: "look",
+          state: "output-available",
+          input: {},
+          output: { tasks: [] },
+        },
+      ],
+      startedAt: 0,
+    };
+
+    const read = (toggles: typeof NO_TOGGLES) =>
+      managerChatItems(
+        {
+          messages: [{ message: asked, place: run(true, true) }],
+          top: [{ message: asked, place: run(true, true) }],
+          threads: new Map(),
+          sending: { messages: new Map(), channel: new Map() },
+          work: new Map(),
+          live: agentParts(turn),
+        },
+        [turn],
+        {
+          writing: true,
+          readerId: "u1",
+          toggles,
+          now: minute,
+          pullRequests: [],
+          managerName: "Pat",
+        },
+      );
+
+    const closed = read(NO_TOGGLES);
+    const line = closed.at(-1);
+
+    expect(closed.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.WORKING,
+    ]);
+    expect(line).toMatchObject({ words: "Pat is working…", workShown: false });
+
+    const opened = read(line === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, line));
+
+    // Note that the turn's calls stand in their own fold below the line, open while they run.
+    expect(opened.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.WORKING,
+      TRANSCRIPT_ITEM.FOLD,
+      TRANSCRIPT_ITEM.CALL,
+    ]);
+    expect(opened[1]).toMatchObject({ workShown: true });
+  });
+
   it("opens a thought in a finished turn's work apart from one in the turn under way's, though both stand under the same message", () => {
     const said = row("m1", 1, {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
@@ -1599,7 +1664,7 @@ describe("managerChatItems", () => {
         { writing: true, readerId: "u1", toggles, now: 2 * minute, pullRequests: [] },
       );
 
-    // Both works opened, the finished one's fold and the turn under way's Show work.
+    // Both works opened, the finished one's fold and the turn under way's, below its working line.
     const folded = read({ ...NO_TOGGLES, liveWork: true });
     const unfolded = pressed({ ...NO_TOGGLES, liveWork: true }, folded, TRANSCRIPT_ITEM.FOLD);
     const both = read(unfolded);
