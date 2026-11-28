@@ -26,6 +26,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type KeptMacAppIcon,
   keepMacAppIcon,
+  keepMacAppIconUnlessMoved,
   readMacAppIcon,
 } from "@repo/database/models/mac-app-icon-store";
 import { MAC_APP_ICON_STANDING } from "@repo/database/schemas/mac-app-icon";
@@ -111,19 +112,18 @@ export function macAppIconFor(
     );
 
     const heard = heardOf(result);
-    const stale = Option.getOrUndefined(kept);
 
-    if (
-      heard.standing === MAC_APP_ICON_STANDING.UNHEARD &&
-      stale?.standing === MAC_APP_ICON_STANDING.DRAWN
-    ) {
-      yield* keepMacAppIcon(userId, app, stale);
+    if (heard.standing !== MAC_APP_ICON_STANDING.UNHEARD) {
+      yield* keepMacAppIcon(userId, app, heard);
 
-      return { iconPng: stale.iconPng };
+      return heard.standing === MAC_APP_ICON_STANDING.DRAWN ? { iconPng: heard.iconPng } : {};
     }
 
-    yield* keepMacAppIcon(userId, app, heard);
+    // Note that no answer is kept only over the row this read found, since another read's Mac may have answered meanwhile, and what is kept then is answered.
+    const stale = Option.getOrUndefined(kept);
+    const standing = stale?.standing === MAC_APP_ICON_STANDING.DRAWN ? stale : heard;
+    yield* keepMacAppIconUnlessMoved(userId, app, standing, stale?.readAt);
 
-    return heard.standing === MAC_APP_ICON_STANDING.DRAWN ? { iconPng: heard.iconPng } : {};
+    return answerOf(yield* readMacAppIcon(userId, app));
   });
 }

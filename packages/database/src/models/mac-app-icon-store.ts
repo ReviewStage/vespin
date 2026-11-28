@@ -4,7 +4,10 @@
  * Every statement is keyed by the caller's own account, so no account reads
  * or writes another's icons (`../schemas/mac-app-icon.ts`): an app another
  * account kept answers as one never asked for. A keep writes over what the
- * account held for the app, so the newest answer stands.
+ * account held for the app, so the newest answer stands; a keep of what a
+ * read decided on its own, rather than a Mac's answer, writes only where
+ * nothing was kept since that read, so it never undoes an answer another
+ * read kept meanwhile.
  */
 
 import { and, eq } from "drizzle-orm";
@@ -55,6 +58,47 @@ const upsertIcon = SqlSchema.void({
     ),
 });
 
+const insertIconIfNone = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    app: Schema.String,
+    standing: StandingSchema,
+    iconPng: Schema.NullOr(Schema.String),
+    now: Schema.Date,
+  }),
+  execute: ({ userId, app, standing, iconPng, now }) =>
+    Database.use((db) =>
+      db
+        .insert(macAppIcon)
+        .values({ userId, app, standing, iconPng, readAt: now })
+        .onConflictDoNothing({ target: [macAppIcon.userId, macAppIcon.app] }),
+    ),
+});
+
+const updateIconIfRead = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    app: Schema.String,
+    standing: StandingSchema,
+    iconPng: Schema.NullOr(Schema.String),
+    readAt: Schema.Date,
+    now: Schema.Date,
+  }),
+  execute: ({ userId, app, standing, iconPng, readAt, now }) =>
+    Database.use((db) =>
+      db
+        .update(macAppIcon)
+        .set({ standing, iconPng, readAt: now })
+        .where(
+          and(
+            eq(macAppIcon.userId, userId),
+            eq(macAppIcon.app, app),
+            eq(macAppIcon.readAt, readAt),
+          ),
+        ),
+    ),
+});
+
 const findIcon = SqlSchema.findOneOption({
   Request: KeySchema,
   Result: Schema.Struct({
@@ -90,6 +134,33 @@ export function keepMacAppIcon(
       now,
     }),
   );
+}
+
+/**
+ * What a read decided for an app on its own, such as that no Mac answered,
+ * kept only where the account's row still stands as that read found it:
+ * none where `found` is none, or last kept at `found`; otherwise another
+ * read kept a newer answer meanwhile, which stands.
+ */
+export function keepMacAppIconUnlessMoved(
+  userId: string,
+  app: string,
+  kept: { readonly standing: MacAppIconStanding; readonly iconPng?: string },
+  found: Date | undefined,
+): IconEffect<void> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) => {
+    const row = {
+      userId,
+      app,
+      standing: kept.standing,
+      iconPng: kept.standing === MAC_APP_ICON_STANDING.DRAWN ? (kept.iconPng ?? null) : null,
+      now,
+    };
+
+    return found === undefined
+      ? insertIconIfNone(row)
+      : updateIconIfRead({ ...row, readAt: found });
+  });
 }
 
 /** What the account's Macs last answered for an app; none where none was ever asked. */
