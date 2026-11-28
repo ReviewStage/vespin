@@ -1916,6 +1916,7 @@ function ManagersSection({
     <ListSection
       title={MANAGERS_WORDS.HEAD}
       glyph={GLYPH.MANAGER}
+      leadColumn
       count={managers.length}
       foldable={managers.length > 0}
       folded={hold.managersFolded}
