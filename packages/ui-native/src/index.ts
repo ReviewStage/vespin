@@ -246,6 +246,7 @@ export {
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
+  THREAD_ROW_LOOK,
 } from "./list-row.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";

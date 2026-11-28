@@ -50,6 +50,7 @@ import {
   RowList,
   Screen,
   TaskRow,
+  THREAD_ROW_LOOK,
   useColors,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
@@ -153,6 +154,7 @@ function DestinationRow({ row }: { readonly row: ShareDestination }) {
         <ListRow
           id={row.id}
           title={row.title}
+          look={THREAD_ROW_LOOK.PLACE}
           task={
             row.holderFace === undefined
               ? { name: row.holder, status: row.holderStatus }
