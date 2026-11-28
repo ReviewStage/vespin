@@ -87,24 +87,50 @@ function useIdsOf(rows: readonly { readonly id: string }[]): readonly string[] {
   return same ? held : ids;
 }
 
-/** A kept kind's rows as they stand, read again each time they move. */
+/** Whether two standings name the same collection and the same keys a write stands over, all a window reads of them beside its queries. */
+function samePending<Row extends object>(
+  one: StandingRows<Row> | undefined,
+  other: StandingRows<Row> | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  if (one.collection !== other.collection || one.pending.size !== other.pending.size) return false;
+
+  for (const key of one.pending.keys()) if (!other.pending.has(key)) return false;
+
+  return true;
+}
+
+/**
+ * A kept kind's rows as they stand, read again only as the keys a write
+ * stands over move. Note that the pool tells each moving of a kind's
+ * collection, every step of a working agent's turn among them, which a
+ * window's live queries hear for themselves, and the rows the writes draw
+ * reach it through the query over their own collection, so a screen draws
+ * again for neither through here, only where a write comes or goes.
+ */
 function useStanding<Row extends object>(
   source: TaskListRowsSource,
   read: () => StandingRows<Row> | undefined,
 ): StandingRows<Row> | undefined {
-  const [moves, moved] = useReducer((count: number) => count + 1, 0);
+  const [standing, setStanding] = useState(() => (source.stored ? read() : undefined));
 
   // Note that the rows are read again once the watch stands, since a move between the render's read and the watch is told nobody.
   useEffect(() => {
     if (!source.stored) return undefined;
-    const stop = source.watch(moved);
-    moved();
+    let held = read();
+    setStanding(held);
 
-    return stop;
-  }, [source]);
+    return source.watch(() => {
+      const next = read();
 
-  // Note that `moves` is read only to read the rows again each time they move.
-  return useMemo(() => (moves >= 0 && source.stored ? read() : undefined), [source, read, moves]);
+      if (samePending(held, next)) return;
+      held = next;
+      setStanding(next);
+    });
+  }, [source, read]);
+
+  return standing;
 }
 
 /**
@@ -761,10 +787,11 @@ export function useTaskListMarks(): TaskListMarks {
       };
     }
 
+    // Note that each read takes the kinds as they stand at the moment it asks, the rows a write draws among them.
     return {
-      taskStatus: (taskId) => heldRowOf(plans, coldPlans, taskId)?.status,
+      taskStatus: (taskId) => heldRowOf(source.plans(), coldPlans, taskId)?.status,
       agent: (agentId) => {
-        const row = heldRowOf(keptAgents, coldAgents, agentId);
+        const row = heldRowOf(source.agents(), coldAgents, agentId);
 
         return row === undefined ? undefined : listedAgentNow(row, Date.now());
       },
