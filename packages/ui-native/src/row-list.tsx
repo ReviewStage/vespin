@@ -171,6 +171,9 @@ export type RowChoosing = {
   readonly onChoose: (ids: readonly string[]) => void;
 };
 
+/** What a pick list hands the native list between taps: no row, one array kept so a render that hands it again changes nothing. */
+const NO_PICK_ECHO: readonly string[] = [];
+
 /**
  * A list a tap picks rows in rather than opening them, as iOS's own pick
  * lists check choices: the rows picked, by their ids, and what a tap on a
@@ -357,6 +360,13 @@ export function RowList({
   const sidebar = look === LIST_LOOK.SIDEBAR;
   const picked = useContext(RowPickContext);
 
+  // Note that a pick list hands the list the row just tapped for one render and then none, because the native list keeps its own selection and lets it go only when the selection it is handed changes, so a second tap on the same row, or a tap on a row unpicked elsewhere, never reached the holder while it was handed none throughout.
+  const [pickEcho, setPickEcho] = useState<readonly string[]>(NO_PICK_ECHO);
+
+  useEffect(() => {
+    if (pickEcho !== NO_PICK_ECHO) setPickEcho(NO_PICK_ECHO);
+  }, [pickEcho]);
+
   const pickedIds = useMemo(
     () => (picking === undefined ? undefined : new Set(picking.picked)),
     [picking],
@@ -370,7 +380,13 @@ export function RowList({
   return (
     <List
       selection={
-        choosing !== undefined ? [...choosing.chosen] : selected === undefined ? [] : [selected]
+        choosing !== undefined
+          ? [...choosing.chosen]
+          : picking !== undefined
+            ? [...pickEcho]
+            : selected === undefined
+              ? []
+              : [selected]
       }
       // Note that the edit mode stands as a binding only where a drag may start Select mode, so a list without one keeps the plain environment value below.
       {...(onChooseStart === undefined
@@ -395,7 +411,9 @@ export function RowList({
         if (picking !== undefined) {
           const id = selectedId(selection);
 
-          if (id !== undefined) picking.onPick(id);
+          if (id === undefined) return;
+          setPickEcho([id]);
+          picking.onPick(id);
 
           return;
         }
