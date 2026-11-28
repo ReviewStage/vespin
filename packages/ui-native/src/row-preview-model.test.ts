@@ -64,6 +64,9 @@ describe("latestStep", () => {
         line: { verb: "Read", subject: "list-row.tsx", code: true },
         chip: undefined,
         thread: undefined,
+        agent: undefined,
+        sent: undefined,
+        opensAgent: false,
         runOn: undefined,
         standing: CALL_STANDING.DONE,
         open: false,
@@ -98,6 +101,34 @@ describe("latestStep", () => {
     ];
 
     expect(latestStep(items)).toBe("Read list-row.tsx");
+  });
+
+  it("says a call's chip between its verb and its subject, as the agent it messaged", () => {
+    const message: TranscriptItem = {
+      place: PLACE,
+      depth: 0,
+      kind: TRANSCRIPT_ITEM.CALL,
+      callId: "message",
+      callKind: CALL_KIND.MESSAGE_AGENT,
+      provider: undefined,
+      appIcon: undefined,
+      line: { verb: "Messaged", subject: "Does a resent invite keep its id?", code: false },
+      chip: "Build teammate invitations",
+      thread: undefined,
+      agent: undefined,
+      sent: { words: "Does a resent invite keep its id?", note: undefined },
+      opensAgent: false,
+      runOn: undefined,
+      standing: CALL_STANDING.DONE,
+      open: false,
+      body: [],
+      cut: undefined,
+      answered: [],
+    };
+
+    expect(latestStep([message])).toBe(
+      "Messaged Build teammate invitations Does a resent invite keep its id?",
+    );
   });
 
   const WORDS_FIRST: TranscriptItem = {

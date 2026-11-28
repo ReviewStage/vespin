@@ -99,11 +99,11 @@ function stepOf(item: TranscriptItem): string | undefined {
   switch (item.kind) {
     case TRANSCRIPT_ITEM.WORDS:
       return plainWords(item.words);
-    case TRANSCRIPT_ITEM.CALL: {
-      const { verb, subject } = item.line;
-
-      return subject === undefined || subject === "" ? verb : `${verb} ${subject}`;
-    }
+    // Note that a call says its verb, then what its chip names, such as the agent it messaged, then its subject, joined as the panel's copy of a call's line joins them (`transcript-copy.ts`'s `drawnLead`).
+    case TRANSCRIPT_ITEM.CALL:
+      return [item.line.verb, item.chip, item.line.subject]
+        .filter((words) => words !== undefined && words !== "")
+        .join(" ");
 
     case TRANSCRIPT_ITEM.FOLD:
       return item.summary;

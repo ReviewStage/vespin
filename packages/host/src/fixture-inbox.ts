@@ -240,6 +240,11 @@ import {
   fixtureNoticesTranscript,
 } from "./fixture-notices-agent.js";
 import {
+  FIXTURE_ORCHESTRATOR_AGENT_ID,
+  fixtureOrchestratorAgent,
+  fixtureOrchestratorTranscript,
+} from "./fixture-orchestrator-agent.js";
+import {
   FIXTURE_PULL_REQUEST,
   fixtureChanges,
   fixtureGeneratedChapters,
@@ -1242,6 +1247,13 @@ const THINKING_AGENT_AGO = 2 * DAY;
 
 const THINKING_AGENT = fixtureThinkingAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, THINKING_AGENT_AGO),
+);
+
+/** How long before the fixture landed the orchestrating agent ran, whose page draws its calls to the fixture's other agents: staged for its page and its transcript alone, in no task's list (`fixture-orchestrator-agent.ts`). */
+const ORCHESTRATOR_AGO = 5 * HOUR;
+
+const ORCHESTRATOR = fixtureOrchestratorAgent(
+  agentOn(AGENT.DIGEST, TASK.DIGEST, "", AGENT_STATUS.COMPLETED, ORCHESTRATOR_AGO),
 );
 
 /** When the release Manager was started, which its chat counts from. */
@@ -2529,6 +2541,9 @@ const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AG
 /** The to-dos agent's run, its to-do lists drawn as the panel draws them (`fixture-todos-agent.ts`). */
 const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
 
+/** The orchestrating agent's finished run, its calls to the invitations and digest agents. */
+const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2733,6 +2748,10 @@ function stagedTranscripts(
     [FIXTURE_TODOS_AGENT_ID]: {
       ...held[FIXTURE_TODOS_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: TODOS_TRANSCRIPT },
+    },
+    [FIXTURE_ORCHESTRATOR_AGENT_ID]: {
+      ...held[FIXTURE_ORCHESTRATOR_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: ORCHESTRATOR_TRANSCRIPT },
     },
   };
 
@@ -3718,6 +3737,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     USAGE_LIMIT_AGENT,
     THINKING_AGENT,
     TODOS_AGENT,
+    ORCHESTRATOR,
   ].find((each) => each.id === agentId);
 }
 
