@@ -1,0 +1,3 @@
+busy-a: maestro exit 1
+busy-b: maestro exit 1
+busy rig exit 0

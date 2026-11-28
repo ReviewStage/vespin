@@ -1,0 +1,12 @@
+-- jglitch1b: main pinned to 15ef22811e: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 0a4b1bae25
+== bundle PJjglitch1b base 0a4b1bae25
+  built 0a4b1bae25 base app Vmain19.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain19.app refused (head 0a4b1bae25 changes native files since Vmain19.app (built from 11b558b398): apps/mobile/live-activity/AgentsLiveActivity.swift patches/@shopify__flash-list@2.3.2.patch ); built over kept base Vmain18.app (natsrc f495478520), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+busy prof: no tasks-tab timestamp in debug-a/commands-*.json
+glitch busy: busy-a: maestro exit 1 busy-b: maestro exit 1 busy rig exit 0  cfr60 ok raw 266946815 bytes
+glitch zz-none: zz-none: maestro exit 1  cfr60 ok raw 82765 bytes

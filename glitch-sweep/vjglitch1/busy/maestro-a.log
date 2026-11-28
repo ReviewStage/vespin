@@ -1,0 +1,77 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow busy-a
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Assert that id: inbox-tab is visible... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Run _flick.yaml...
+  Run flow when ${DIR == 'down'} is true...
+    Swipe from (50%, 78%) to (50%, 28%) in 220 ms... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${DIR == 'up'} is true...
+  Run flow when false is true... SKIPPED
+Run _flick.yaml... COMPLETED
+Run _flick.yaml...
+  Run flow when ${DIR == 'down'} is true...
+    Swipe from (50%, 78%) to (50%, 28%) in 220 ms... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${DIR == 'up'} is true...
+  Run flow when false is true... SKIPPED
+Run _flick.yaml... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Run _flick.yaml...
+  Run flow when ${DIR == 'down'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${DIR == 'up'} is true...
+    Swipe from (50%, 28%) to (50%, 78%) in 220 ms... COMPLETED
+  Run flow when true is true... COMPLETED
+Run _flick.yaml... COMPLETED
+Run _flick.yaml...
+  Run flow when ${DIR == 'down'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${DIR == 'up'} is true...
+    Swipe from (50%, 28%) to (50%, 78%) in 220 ms... COMPLETED
+  Run flow when true is true... COMPLETED
+Run _flick.yaml... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Tap on point (50%, 34%)... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Tap on (Optional) id: BackButton... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Tap on point (50%, 46%)... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Tap on (Optional) id: BackButton... COMPLETED
+Run _pause.yaml...
+  Assert that (Optional) "zz-glitch-sweep-never-drawn" is visible... WARNED
+Run _pause.yaml... COMPLETED
+Tap on id: tasks-tab... FAILED
+
+Element not found: Id matching regex: tasks-tab
+
+Element with Id matching regex: tasks-tab not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/vespin-ipad-agent/out/sjglitch1b/vjglitch1/busy/debug-a/.maestro/tests/2026-11-28_153736
