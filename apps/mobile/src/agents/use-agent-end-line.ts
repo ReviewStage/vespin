@@ -34,7 +34,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { BUZZ, type EndPress, type TranscriptEnd } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 
@@ -136,6 +136,9 @@ export function useAgentEndLine({
     undefined,
   );
 
+  // The key of a Try again no answer came back for, which the next press sends again under, so the service answers what the first did rather than taking the line twice.
+  const unheardKey = useRef<string | undefined>(undefined);
+
   const line = endLineOf({
     agent,
     status,
@@ -184,22 +187,34 @@ export function useAgentEndLine({
   const tryAgain = () => {
     if (sent) return;
     setRetried({ turnId });
-    void write(
-      () =>
-        acts[ACT_KIND.AGENTS_MESSAGE]({
-          agentId,
-          text: RETRY_LINE,
-          clientKey: randomUUID(),
-          retry: true,
-          ...(taskId === undefined ? undefined : { taskId }),
-        }),
-      {
-        went: BUZZ.SUCCESS,
-        refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
-      },
-    ).then((went) => {
+    const clientKey = unheardKey.current ?? randomUUID();
+
+    // Note that the key is kept only where no answer came back, since one the service answered, taken or refused, is settled.
+    const send = () =>
+      acts[ACT_KIND.AGENTS_MESSAGE]({
+        agentId,
+        text: RETRY_LINE,
+        clientKey,
+        retry: true,
+        ...(taskId === undefined ? undefined : { taskId }),
+      }).then(
+        (answer) => {
+          const unheard = "failure" in answer && answer.failure === AGENT_CALL_FAILURE.UNANSWERED;
+          unheardKey.current = unheard ? clientKey : undefined;
+
+          return answer;
+        },
+        (cause: unknown) => {
+          unheardKey.current = clientKey;
+          throw cause;
+        },
+      );
+
+    void write(send, {
+      went: BUZZ.SUCCESS,
+      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
+      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+    }).then((went) => {
       if (!went) setRetried(undefined);
     });
   };
