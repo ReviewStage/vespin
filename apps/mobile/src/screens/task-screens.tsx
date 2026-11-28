@@ -4131,12 +4131,12 @@ function useTaskDetail(
   useTaskReadOnOpen(overview?.task.id);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
-  // Note that a description edited in place offers no Edit description, since its words are the way in, a press on them taking the keyboard there, as Notion's and Linear's are; one too long to stands read as its rows, and the menu opens it in the sheet.
+  // Note that Edit description edits a description in place, its caret at the words' start, so VoiceOver, which never presses the words, has a way in; one too long to edit in place opens in the sheet.
   const inPlace =
     overview?.document !== undefined &&
     overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
 
-  const editDescription = inPlace ? undefined : editDoor;
+  const editDescription = editDoor === undefined || !inPlace ? editDoor : () => chrome.start();
 
   const detail =
     overview !== undefined ? (
@@ -4439,12 +4439,12 @@ export function TaskScreen() {
   // What the page holds of its description edited in place, its section editing it, so its Done stands in the bar and what an `@` offers docks over the keyboard.
   const chrome = useInlineChrome();
 
-  // Note that a description edited in place offers no Edit description, since its words are the way in, a press on them taking the keyboard there, as Notion's and Linear's are; one too long to stands read as its rows, and the menu opens it in the sheet.
+  // Note that Edit description edits a description in place, its caret at the words' start, so VoiceOver, which never presses the words, has a way in; one too long to edit in place opens in the sheet.
   const inPlace =
     overview?.document !== undefined &&
     overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
 
-  const editDescription = inPlace ? undefined : editDoor;
+  const editDescription = editDoor === undefined || !inPlace ? editDoor : () => chrome.start();
 
   const menu =
     overview === undefined
