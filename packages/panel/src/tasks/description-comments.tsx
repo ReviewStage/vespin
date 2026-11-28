@@ -134,6 +134,7 @@ import { ActorMark, ActorRef, commentAuthor } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { coarsePointerNow, FINGER_SELECTION_GAP } from "../coarse-pointer.js";
 import {
+  type BrowserNotePlace,
   type DescriptionCommentPlace,
   DRAFT_PLACE,
   type DraftPageElement,
@@ -167,7 +168,13 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
-import { type HeldComment, PAGE_REVIEW_WORDS, type PageReviewControl } from "./page-review.js";
+import {
+  type HeldComment,
+  PAGE_REVIEW_WORDS,
+  type PageReviewControl,
+  type PendingComment,
+  type ReviewControl,
+} from "./page-review.js";
 import { PendingWords } from "./pending-comments.js";
 import { pressPlace, ReplyPress, roomAround } from "./reply-to-selection.js";
 import { useMentionLink } from "./task-mentions.js";
@@ -912,8 +919,7 @@ function CommentEntry({
           </>
         ) : (
           <CommentEditField
-            taskId={doors.control.taskId}
-            files={entry.files ?? NO_FILES}
+            kept={{ taskId: doors.control.taskId, files: entry.files ?? NO_FILES }}
             changes={editFiles}
             value={editing}
             onChange={write}
@@ -938,8 +944,7 @@ function CommentEntry({
  * the ids it took off and the files it added.
  */
 function CommentEditField({
-  taskId,
-  files,
+  kept,
   attached = NO_ATTACHMENTS,
   changes: handed,
   value,
@@ -947,9 +952,8 @@ function CommentEditField({
   onSave,
   onCancel,
 }: {
-  taskId: string;
-  /** The files the service keeps for the comment. */
-  files: readonly DescriptionCommentFile[];
+  /** The files the service keeps for the comment, by its task; none for a held comment, which the service keeps nothing of. */
+  kept: { readonly taskId: string; readonly files: readonly DescriptionCommentFile[] } | undefined;
   /** The files the window holds for it as the edit opens, a held comment's not yet sent; none for a posted one's. */
   attached?: readonly AgentAttachment[];
   /** Where what the edit changes of the files is kept, as its words are, so Cancel, Esc, or a save refused finds them as the edit opens again; the field keeps its own where none is handed. */
@@ -962,7 +966,8 @@ function CommentEditField({
 }): React.JSX.Element {
   const [own, setOwn] = useState<EditFiles>({ dropped: [], attachments: attached });
   const changes = handed ?? { files: own, update: setOwn };
-  const { entries, idOf } = useCommentFileEntries(taskId, files);
+  const files = kept?.files ?? NO_FILES;
+  const { entries, idOf } = useCommentFileEntries(kept?.taskId ?? "", files);
 
   /** The box's files for what the edit changed: the comment's own it keeps, then those added. */
   const held = (edit: EditFiles) => [
@@ -1219,7 +1224,7 @@ function ReplyField({
 }: {
   label: string;
   /** Where the words are kept unsent, so Esc, a press away, or the thread closing finds them as the field opens again. */
-  place: DescriptionCommentPlace;
+  place: CommentPlace;
   /** Sends the words and the files under a key that stays the same while they do, so a send tried again after a lost answer is taken once; answers whether they landed. */
   onSend: (
     words: string,
@@ -1456,6 +1461,9 @@ function writtenOn(place: DraftPlace, threadId: string, entryId: string | undefi
   return entryId === undefined || ("entryId" in place.on && place.on.entryId === entryId);
 }
 
+/** Where a comment's words are kept unsent: a thread's of the description or a page, or a note's on a Browser tab. */
+type CommentPlace = DescriptionCommentPlace | BrowserNotePlace;
+
 /** One comment's words and files as they are sent, under the key a send tried again goes under. */
 interface CommentSend {
   readonly words: string;
@@ -1473,7 +1481,7 @@ interface CommentSend {
  * each window holds its own.
  */
 const unsentLines = heldLines<{
-  readonly place: DescriptionCommentPlace;
+  readonly place: CommentPlace;
   readonly send: CommentSend;
 }>();
 
@@ -1835,6 +1843,68 @@ interface FirstComment {
 }
 
 /**
+ * A comment being started, its field focused, in a card of its own: the
+ * quote line of what it is on over the field, whose words are kept unsent
+ * under `draft`, and its send, or, where a review may hold it, Start a
+ * review beside the send, which holds it and closes the card. The card a
+ * thread of the description or a page is started in (`PendingCard`), and
+ * the card a note on an element picked in a Browser tab is written in.
+ */
+export function NewCommentCard({
+  draft,
+  place = THREAD_PLACE.FLOAT,
+  head,
+  onSend,
+  onCancel,
+  review,
+}: {
+  /** Where its unsent words are kept. */
+  draft: CommentPlace;
+  place?: ThreadPlace;
+  /** What stands over the field, the quote where its words are not beside it. */
+  head?: ReactNode;
+  /** Sends its first comment under a key that stays the same while it is retried; answers whether it landed. */
+  onSend: (
+    words: string,
+    clientKey: string,
+    attachments: readonly AgentAttachment[],
+  ) => Promise<boolean>;
+  onCancel: () => void;
+  /** Where it may be held in the writer's review rather than sent; the card closes once it is. */
+  review?: CommentReview | undefined;
+}): React.JSX.Element {
+  return (
+    <CommentCard place={place} open data-thread={PENDING_THREAD}>
+      {head}
+      <ReplyField
+        label={COMMENT_WORDS.ADD}
+        place={draft}
+        autoFocus
+        onCancel={onCancel}
+        variant={REPLY_VARIANT.FIRST}
+        review={
+          review === undefined
+            ? undefined
+            : {
+                open: review.open,
+                onHold: (words, attachments) => {
+                  review.onHold(words, attachments);
+                  onCancel();
+                },
+              }
+        }
+        onSend={onSend}
+      />
+    </CommentCard>
+  );
+}
+
+/** A note's quote line over the field it is written in: the words of what it is on. */
+export function NoteQuote({ words }: { words: string }): React.JSX.Element {
+  return <QuoteLine words={words} label={COMMENT_WORDS.SHOW_ELEMENT} />;
+}
+
+/**
  * The thread being started, its field focused, which posts its first
  * comment: on the description's words, or on a page or one of its elements, as
  * `begin` makes the start of it. The thread is started under the key its
@@ -1866,41 +1936,27 @@ function PendingCard({
   review?: CommentReview | undefined;
 }): React.JSX.Element {
   return (
-    <CommentCard place={place} open data-thread={PENDING_THREAD}>
-      {head}
-      <ReplyField
-        label={COMMENT_WORDS.ADD}
-        place={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: doors.control.taskId, on }}
-        autoFocus
-        onCancel={onCancel}
-        variant={REPLY_VARIANT.FIRST}
-        review={
-          review === undefined
-            ? undefined
-            : {
-                open: review.open,
-                onHold: (words, attachments) => {
-                  review.onHold(words, attachments);
-                  onCancel();
-                },
-              }
-        }
-        onSend={(words, clientKey, attachments) => {
-          const started = doors.control.start(
-            begin({
-              id: clientKey,
-              clientKey,
-              words,
-              ...(attachments.length === 0 ? undefined : { attachments }),
-            }),
-          );
+    <NewCommentCard
+      draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: doors.control.taskId, on }}
+      place={place}
+      head={head}
+      onCancel={onCancel}
+      review={review}
+      onSend={(words, clientKey, attachments) => {
+        const started = doors.control.start(
+          begin({
+            id: clientKey,
+            clientKey,
+            words,
+            ...(attachments.length === 0 ? undefined : { attachments }),
+          }),
+        );
 
-          onStarted(clientKey);
+        onStarted(clientKey);
 
-          return started.then((answer) => !("note" in answer));
-        }}
-      />
-    </CommentCard>
+        return started.then((answer) => !("note" in answer));
+      }}
+    />
   );
 }
 
@@ -3792,7 +3848,7 @@ function inWindow(room: HTMLElement | null, box: FrameBox | undefined): FrameBox
 const PIN_ROOM = 48;
 
 /** Where an element's pin stands: beside it, or inside its corner where the room left of it is too narrow, as a phone's page inset is. */
-function pinStands(box: FrameBox): CommentPinStands {
+export function pinStands(box: FrameBox): CommentPinStands {
   return box.left < PIN_ROOM ? COMMENT_PIN_STANDS.INSIDE : COMMENT_PIN_STANDS.BESIDE;
 }
 
@@ -4020,7 +4076,7 @@ function useReaderWriter(): UseReaderWriterResult {
 }
 
 /** A held comment's words as drawn: without its element's words it opens with, which its quote line says. */
-function heldWords(comment: HeldComment): string {
+function heldWords(comment: PendingComment): string {
   return comment.element === undefined
     ? comment.words
     : leadQuoteDropped(comment.words, comment.element.quote);
@@ -4045,8 +4101,8 @@ export function PendingPageComment({
   title,
   onShow,
 }: {
-  comment: HeldComment;
-  review: Pick<PageReviewControl, "edit" | "remove" | "markEditing">;
+  comment: PendingComment;
+  review: Pick<ReviewControl, "edit" | "remove" | "markEditing">;
   /** Whether the review is on its way, which offers no Edit or Delete. */
   busy: boolean;
   /** The page's title, the quote line of a comment on the whole page; none where it stands by its element, which draws the words selected alone. */
@@ -4136,8 +4192,7 @@ export function PendingPageComment({
           <CommentBody chips={attachmentChips(comment.attachments)} words={words} />
         ) : (
           <CommentEditField
-            taskId={comment.taskId}
-            files={NO_FILES}
+            kept={undefined}
             attached={comment.attachments}
             value={editing}
             onChange={setEditing}
@@ -4146,6 +4201,34 @@ export function PendingPageComment({
           />
         )}
       </Comment>
+    </div>
+  );
+}
+
+/** The comments held on one element, in a card under it, each drawn as the Review panel draws it, as a pin of held comments opens them. */
+export function HeldComments({
+  held,
+  review,
+}: {
+  held: readonly PendingComment[];
+  review: Pick<ReviewControl, "edit" | "remove" | "markEditing" | "sending">;
+}): React.JSX.Element {
+  return (
+    <div className="page-comment-float page-comment-threads">
+      <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
+        <div className="comment-float-cards">
+          <CommentCard place={THREAD_PLACE.FLOAT} open>
+            {held.map((comment) => (
+              <PendingPageComment
+                key={comment.clientKey}
+                comment={comment}
+                review={review}
+                busy={review.sending}
+              />
+            ))}
+          </CommentCard>
+        </div>
+      </ScrollArea>
     </div>
   );
 }
@@ -4159,7 +4242,7 @@ const HELD_PIN_STEP = 28;
  * first whole, Pending where the time would stand; a press opens them under
  * the pin, as a posted pin opens its threads.
  */
-function HeldPin({
+export function HeldPin({
   held,
   open,
   stands,
@@ -4167,7 +4250,7 @@ function HeldPin({
   onHint,
   cardAt,
 }: {
-  held: readonly HeldComment[];
+  held: readonly PendingComment[];
   open: boolean;
   stands: CommentPinStands;
   onOpen: () => void;
@@ -4572,24 +4655,7 @@ export function PageCommentLayer({
         }}
         holds={keepsPageCardOpen}
       >
-        {review === undefined ? null : (
-          <div className="page-comment-float page-comment-threads">
-            <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
-              <div className="comment-float-cards">
-                <CommentCard place={THREAD_PLACE.FLOAT} open>
-                  {heldThere.map((comment) => (
-                    <PendingPageComment
-                      key={comment.clientKey}
-                      comment={comment}
-                      review={review}
-                      busy={review.sending}
-                    />
-                  ))}
-                </CommentCard>
-              </div>
-            </ScrollArea>
-          </div>
-        )}
+        {review === undefined ? null : <HeldComments held={heldThere} review={review} />}
       </RectFloat>
       <RectFloat
         open={pending !== undefined}

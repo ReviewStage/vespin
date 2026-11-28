@@ -300,7 +300,7 @@ export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
 export * from "./components/photo-pick/photo-pick.js";
 
-export * from "./components/pick-notes/pick-notes.js";
+export * from "./components/pick-outline/pick-outline.js";
 
 export * from "./components/picture-set/picture-set.js";
 

@@ -41,6 +41,7 @@ import {
   writeExperiments,
 } from "../testing/app-state.js";
 import { browserOwner } from "../testing/browser-owner.js";
+import { installEditorLayout, writeInComposer } from "../testing/composer.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { restOn } from "../testing/hint-rest.js";
 import { onPhone } from "../testing/phone-tab.js";
@@ -245,10 +246,23 @@ const PICKED_BUTTON = {
   crop: "QUJD",
 } as const;
 
-type SentNotes = { text: string; attachments?: readonly { name: string; data: string }[] };
+type SentNotes = {
+  text: string;
+  attachments?: readonly { name: string; data: string }[];
+  comment?: { title: string; words: string };
+};
 
-/** A live tab's pane picking, its agent's messages answered by `answer`, with what the panel sent and the steps a member takes. */
+/** The button named `name` by its words or its label. */
+function buttonNamed(name: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll("button")].find(
+    (each) => each.textContent?.trim() === name || each.getAttribute("aria-label") === name,
+  );
+
+  return button ?? assert.fail(`a ${name} button`);
+}
+
 async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryInput>) {
+  installEditorLayout();
   const sent: { type: string }[] = [];
   let listener: BrowserLiveListener | undefined;
   fakeAppPlatform({
@@ -269,11 +283,7 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   };
 
   const press = async (name: string) => {
-    const button = [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === name,
-    );
-
-    assert.ok(button, `a ${name} button`);
+    const button = buttonNamed(name);
     await act(async () => button.click());
     await settle();
   };
@@ -293,24 +303,26 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
     pageWidth: 1280,
     pageHeight: 800,
   });
-  await press("Pick");
+  await press("Comment on the page");
   const canvas = document.querySelector("canvas");
   assert.ok(canvas);
 
-  // Picks the button and writes a note on it.
-  const note = async (words: string) => {
+  // Picks the button and holds a comment on it in the review, as `holds` names the press.
+  const note = async (words: string, holds: string) => {
     act(() => {
       canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     });
     await say({ type: BROWSER_LIVE_SERVER.PICKED, element: PICKED_BUTTON });
-    const field = document.querySelector("textarea");
-    assert.ok(field, "a card opened for the note");
-    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    act(() => {
-      setValue?.call(field, words);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await press("Add note");
+
+    // The card's editor stands once its bundle has loaded, a turn after the card opens.
+    const field = await vi.waitFor(
+      () =>
+        document.querySelector<HTMLElement>('.composer-editor[aria-label="Add a comment"]') ??
+        assert.fail("a comment's card opened by the element"),
+    );
+
+    writeInComposer(field, words);
+    await press(holds);
   };
 
   return { sent, say, press, note, canvas };
@@ -330,7 +342,13 @@ const TOOK = {
   },
 };
 
-test("a member picks an element, notes it, and sends the notes to the agent as one message with the element's crop and the page it was picked on", async () => {
+/** Sends the review from its panel, opened from the Review press named `review`. */
+async function sendReview(press: (name: string) => Promise<void>, review: string) {
+  await press(review);
+  await press("Send review");
+}
+
+test("a member comments on an element picked and holds it in a review, whose Send review sends the agent one message with the element's crop and the page it was picked on, drawn as their comment", async () => {
   const messages: SentNotes[] = [];
 
   const { sent, say, press, note, canvas } = await notingPane((payload) => {
@@ -348,38 +366,46 @@ test("a member picks an element, notes it, and sends the notes to the agent as o
     label: "button.btn · 92×30",
   });
   assert.ok(document.body.textContent?.includes("button.btn · 92×30"), "the element is outlined");
-  await note("Make this the primary action");
+  await note("Make this the primary action", "Start a review");
   assert.deepEqual(
     sent.flatMap(({ type }) => (type === BROWSER_LIVE_CLIENT.VIEWPORT ? [] : [type])),
     [BROWSER_LIVE_CLIENT.INSPECT, BROWSER_LIVE_CLIENT.PICK],
     "picking takes nothing over",
   );
-  // The agent moves the tab elsewhere before the notes go.
+  // The agent moves the tab elsewhere before the review goes.
   await say({
     type: BROWSER_LIVE_SERVER.PAGE,
     address: "https://example.com/settings",
     title: "Settings",
     loading: false,
   });
-  await press("Send to Invite expiry");
+  await sendReview(press, "Review, 1 pending comment");
 
-  assert.equal(messages.length, 1);
+  await vi.waitFor(() => assert.equal(messages.length, 1));
   assert.ok(messages[0]?.text.includes('1. "Make this the primary action"'));
   assert.ok(messages[0]?.text.includes('Page: "Sign in", https://example.com/sign-in'));
   assert.ok(!messages[0]?.text.includes("settings"), "the note keeps the page it was picked on");
   assert.ok(messages[0]?.text.includes('Element: button "Place order", button.btn'));
   assert.deepEqual(
     messages[0]?.attachments?.map(({ name, data }) => [name, data]),
-    [["note-1.jpg", "QUJD"]],
+    [["note-1-element.jpg", "QUJD"]],
   );
-  assert.equal(
-    document.querySelector('[aria-label="Notes"]'),
-    null,
-    "the tray emptied as they went",
+  assert.deepEqual(messages[0]?.comment, {
+    title: "Sign in",
+    words: '> button "Place order"\n\nMake this the primary action',
+  });
+  await vi.waitFor(() =>
+    assert.equal(
+      [...document.querySelectorAll("button")].some((each) =>
+        each.getAttribute("aria-label")?.startsWith("Review, "),
+      ),
+      false,
+      "the review emptied as it went",
+    ),
   );
 });
 
-test("a note added while the notes before it are being sent stays in the tray once they go", async () => {
+test("a note held while the review before it is being sent stays held once it goes", async () => {
   let took: (answer: WireBoundaryInput) => void = () => undefined;
   const messages: SentNotes[] = [];
 
@@ -391,17 +417,15 @@ test("a note added while the notes before it are being sent stays in the tray on
     });
   });
 
-  await note("Make this the primary action");
-  await press("Send to Invite expiry");
-  await note("And this one too");
+  await note("Make this the primary action", "Start a review");
+  await sendReview(press, "Review, 1 pending comment");
+  await note("And this one too", "Add to review");
   await act(async () => took(TOOK));
   await settle();
 
   assert.equal(messages.length, 1);
   assert.ok(!messages[0]?.text.includes("And this one too"));
-  const tray = document.querySelector('[aria-label="Notes"]');
-  assert.ok(tray?.textContent?.includes("And this one too"), "the later note still waits");
-  assert.ok(!tray?.textContent?.includes("Make this the primary action"), "the sent note went");
+  buttonNamed("Review, 1 pending comment");
 });
 
 test("a pane's view closes while its window's page is hidden, and a new one opens once it is shown again", async () => {

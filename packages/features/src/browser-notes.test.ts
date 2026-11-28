@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import type { BrowserLivePickedElement } from "./browser-live-wire.js";
-import { browserNotesMessage, notesFit } from "./browser-notes.js";
+import { browserNoteCrop, browserNotesMessage, notesFit } from "./browser-notes.js";
 
 /**
  * browser-notes.test.ts -- notes picked in a Browser tab make one message
  * of each note's words, the page it was picked on, and how the agent finds
- * its element, with its crop attached by the name the words give it, and
+ * its element, with its files attached by the names the words give them, and
  * the line the transcript draws of each element and its words; and they
  * fit a message only while its files, words, and bytes do.
  */
@@ -41,11 +41,17 @@ const SUMMARY: BrowserLivePickedElement = {
 describe("browserNotesMessage", () => {
   it("lists each note's words, the page it was picked on, and its element, its crop attached in order", () => {
     const message = browserNotesMessage([
-      { words: "Make this the primary action ", element: BUTTON, page: CHECKOUT },
+      {
+        words: "Make this the primary action ",
+        element: BUTTON,
+        page: CHECKOUT,
+        attachments: [browserNoteCrop(BUTTON)],
+      },
       {
         words: 'Say "ships" once',
         element: SUMMARY,
         page: { title: "Order placed", address: "https://localhost:3000/done" },
+        attachments: [browserNoteCrop(SUMMARY)],
       },
     ]);
 
@@ -59,7 +65,7 @@ describe("browserNotesMessage", () => {
         "   Ref: e4182 on tab page-1, until the page reloads",
         '   Tag: <button class="btn btn-secondary" type="submit">',
         "   Box: 136,130 92×30 (CSS pixels of the visible page)",
-        "   Picture: note-1.jpg",
+        "   Files: note-1-element.jpg",
         "",
         '2. "Say \\"ships\\" once"',
         '   Page: "Order placed", https://localhost:3000/done',
@@ -68,12 +74,12 @@ describe("browserNotesMessage", () => {
         '   Tag: <p class="summary">',
         '   Text: "Your order ships in 3 days"',
         "   Box: 24,96 612×58 (CSS pixels of the visible page)",
-        "   Picture: note-2.jpg",
+        "   Files: note-2-element.jpg",
       ].join("\n"),
     );
     expect(message.attachments).toEqual([
-      { name: "note-1.jpg", mediaType: "image/jpeg", data: "QUJD" },
-      { name: "note-2.jpg", mediaType: "image/jpeg", data: "REVG" },
+      { name: "note-1-element.jpg", mediaType: "image/jpeg", data: "QUJD" },
+      { name: "note-2-element.jpg", mediaType: "image/jpeg", data: "REVG" },
     ]);
     // The transcript draws the member's own words under each element, never the words above.
     expect(message.comment).toEqual({
@@ -93,7 +99,13 @@ describe("browserNotesMessage", () => {
 
 describe("notesFit", () => {
   it("holds no more notes than a message has files", () => {
-    const note = { words: "Tighten", element: SUMMARY, page: CHECKOUT };
+    const note = {
+      words: "Tighten",
+      element: SUMMARY,
+      page: CHECKOUT,
+      attachments: [browserNoteCrop(SUMMARY)],
+    };
+
     const most = Array.from({ length: AGENT_BOUNDS.MAX_ATTACHMENTS }, () => note);
 
     expect(notesFit(most)).toBe(true);
