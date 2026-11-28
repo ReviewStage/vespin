@@ -180,7 +180,7 @@ import {
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useNewestNote } from "../newest-note.js";
@@ -197,6 +197,7 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
+import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
@@ -684,7 +685,7 @@ export function AgentScreen() {
     message?: string;
   }>();
 
-  const listed = useTaskListRow(useTaskListCollections().agents, id || undefined);
+  const listed = useAgentRow(id || undefined);
   useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined);
 
   return (
@@ -1188,7 +1189,7 @@ const AgentConversation = memo(function AgentConversation({
   const copiable = held !== undefined;
   const taskId = shown?.taskId ?? undefined;
   // Note that Open task leads with the task's status ring, as its rows do, read from the listed tasks.
-  const taskStatus = useTaskListRow(useTaskListCollections().tasks, taskId)?.status;
+  const taskStatus = useTaskRow(taskId)?.status;
 
   // Note that the agent's task opens as a page pushed over it on the stack the reader stands in, as a thread's path opens its task and the panel's crumbs do. A compact stack's title holds no menu, so Open task leads the ⋯ menu.
   const openTask =

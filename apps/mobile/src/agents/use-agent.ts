@@ -76,13 +76,9 @@ import {
   keptMedia,
 } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useHostActs,
-  useHostFollow,
-  useTaskListCollections,
-  useTaskListRow,
-} from "../host/host-provider.js";
+import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
+import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
 /** What an agent's recordings are named under among the app's caches. */
@@ -146,7 +142,7 @@ function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
 
 /** The agent as the task list follows it, by its id; none until the list holds it. */
 export function useFollowedAgent(agentId: string): FollowedAgent | undefined {
-  return useTaskListRow(useTaskListCollections().agents, agentId);
+  return useAgentRow(agentId);
 }
 
 /**
@@ -195,7 +191,7 @@ const NO_PULL_REQUESTS: readonly AgentPullRequest[] = [];
 
 /** The pull requests the agent opened, as the task list holds them now; none before it holds them. */
 export function useAgentPullRequests(agentId: string): readonly AgentPullRequest[] {
-  const listed = useTaskListRow(useTaskListCollections().agentPullRequests, agentId);
+  const listed = useAgentPullRequestRow(agentId);
 
   return useMemo(() => (listed === undefined ? NO_PULL_REQUESTS : [listed.pullRequest]), [listed]);
 }

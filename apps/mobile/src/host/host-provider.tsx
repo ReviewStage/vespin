@@ -4,6 +4,7 @@ import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { listenToRow } from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -73,6 +74,7 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
@@ -90,6 +92,19 @@ const TaskListCollectionsContext = createContext<TaskListCollections | undefined
 
 /** The pool's Inbox kind, which the screens read where its items are kept on disk, once the host stands. */
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, which the screens read where its plans and agents are kept on disk, once the host stands. */
+const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, for a live query over its kept plans and agents, for a screen drawn under `HostProvider`. */
+export function useTaskListRowsSource(): TaskListRowsSource {
+  const source = useContext(TaskListRowsContext);
+
+  if (source === undefined)
+    throw new Error("A screen read the task list outside the host's provider.");
+
+  return source;
+}
 
 /** The pool's Inbox kind, for a live query over its kept items, for a screen drawn under `HostProvider`. */
 export function useInboxRowsSource(): InboxRowsSource {
@@ -344,6 +359,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
             follow: host.follow,
             count: host.bridge.recordSurfaceEvent,
             inboxRows: host.inboxRows,
+            taskListRows: host.taskListRows,
           });
         } else void host.close();
       },
@@ -377,7 +393,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                {children}
+                <TaskListRowsContext.Provider value={standing.taskListRows}>
+                  {children}
+                </TaskListRowsContext.Provider>
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

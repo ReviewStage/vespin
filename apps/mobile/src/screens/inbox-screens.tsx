@@ -147,7 +147,7 @@ import {
 } from "react";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
@@ -199,6 +199,7 @@ import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
@@ -867,7 +868,7 @@ function useAgentLabel(agentId: string): {
   /** A Manager's face, which a menu naming it leads with; none for a coder. */
   readonly face: ManagerFace | undefined;
 } {
-  const agent = useTaskListRow(useTaskListCollections().agents, agentId);
+  const agent = useAgentRow(agentId);
 
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }

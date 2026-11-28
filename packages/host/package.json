@@ -45,6 +45,7 @@
     "./local-queues": "./src/local-queues.js",
     "./local-rows": "./src/local-rows.js",
     "./task-list-following": "./src/task-list-following.js",
+    "./task-list-kept-rows": "./src/task-list-kept-rows.js",
     "./task-list-row-readers": "./src/task-list-row-readers.js",
     "./task-list-windows": "./src/task-list-windows.js"
   },

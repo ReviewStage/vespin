@@ -64,8 +64,9 @@ import {
   useState,
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRowsOf } from "../host/host-provider.js";
+
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useInboxRows } from "./inbox-rows.js";
 import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
@@ -98,8 +99,6 @@ function useHoldersListed(
     | { readonly tasks: readonly { readonly taskId: string }[]; readonly agents: object }
     | undefined,
 ) {
-  const { tasks, agents } = useTaskListCollections();
-
   const holders = useMemo(
     () => holdings?.tasks.map(({ taskId }) => taskId) ?? NO_HOLDERS,
     [holdings],
@@ -112,8 +111,8 @@ function useHoldersListed(
 
   // Note that only the tasks holding items are read, which is all the grouping looks up, so a task that holds none moving, as a working agent's turn moves its task, groups nothing again.
   return {
-    listed: useTaskListRowsOf(tasks, holders),
-    listedAgents: useTaskListRowsOf(agents, agentHolders),
+    listed: useTaskRowsOf(holders),
+    listedAgents: useAgentRowsOf(agentHolders),
   };
 }
 

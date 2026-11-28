@@ -27,8 +27,8 @@ import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useTaskWindowRead } from "./task-windows.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 /** The key a number's find is held under, by the account, the workspace and the number. */
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -85,12 +85,10 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
  * three times over in the commit its push waited on.
  */
 export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
-  const { tasks } = useTaskListCollections();
-
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
 
-  const byId = useTaskListRow(tasks, number === undefined ? named : undefined);
+  const byId = useTaskRow(number === undefined ? named : undefined);
   const byIdId = byId?.id;
   const byIdWorkspace = byId?.workspaceId;
 

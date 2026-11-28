@@ -104,6 +104,7 @@ import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
+import { taskListRowsSource } from "./task-list-kept-rows.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -968,6 +969,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
+      taskListRows: taskListRowsSource(pool, listKinds),
       /**
        * The launch's own arming: where the account's capabilities already
        * stand open, the launch opens the gate exactly as a sign-in does; and

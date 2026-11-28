@@ -11,9 +11,9 @@ import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRowsOf } from "../host/host-provider.js";
+
 import { useMemberFaces } from "../member-pictures.js";
-import { useTaskWindow } from "../tasks/task-windows.js";
+import { useAgentRowsOf, useTaskRowsOf, useTaskWindow } from "../tasks/task-windows.js";
 
 /** No names of a kind. */
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -57,10 +57,9 @@ function lineIdsOf(places: readonly ReadLink[]): LineIds {
  * kind, as the panel's row says one.
  */
 export function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefined {
-  const { tasks, agents } = useTaskListCollections();
   const ids = useMemo(() => lineIdsOf(places), [places]);
-  const byId = useTaskListRowsOf(tasks, ids.tasks);
-  const agentRows = useTaskListRowsOf(agents, ids.agents);
+  const byId = useTaskRowsOf(ids.tasks);
+  const agentRows = useAgentRowsOf(ids.agents);
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const member = useMemberFaces();
 
