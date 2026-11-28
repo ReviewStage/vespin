@@ -299,12 +299,11 @@ export const PAGE_PICK_SCRIPT = `(() => {
     return "#ffffff";
   };
 
-  // A picture of an element as the page draws it, a base64 JPEG; none where it draws no box.
+  // A picture of an element as the page draws it, a base64 JPEG, of an element drawing a box.
   const cropOf = async (element) => {
     const rect = element.getBoundingClientRect();
     const width = Math.ceil(rect.width);
     const height = Math.ceil(rect.height);
-    if (width < 1 || height < 1) return undefined;
     const copy = styled(element);
     if (copy === null) return undefined;
     copy.style.setProperty("margin", "0");
@@ -493,10 +492,15 @@ export const PAGE_PICK_SCRIPT = `(() => {
       const element = target(event);
       if (name !== "click" || element === null) return;
       stop();
-      const picked = { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(element.getBoundingClientRect()) };
+      const rect = element.getBoundingClientRect();
+      const picked = { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(rect) };
+      // Note that an element drawing no box has nothing to crop, so it goes at once.
+      if (rect.width < 1 || rect.height < 1) return post({ picked });
       // Note that a crop not drawn within a second is left out, so the comment's card never waits on it longer.
-      const late = new Promise((resolve) => setTimeout(() => resolve(undefined), 1000));
+      let timer;
+      const late = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), 1000); });
       Promise.race([cropOf(element), late]).catch(() => undefined).then((crop) => {
+        clearTimeout(timer);
         post({ picked: crop === undefined ? picked : Object.assign({ crop }, picked) });
       });
     }, true);
