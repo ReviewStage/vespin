@@ -101,6 +101,7 @@ const DECLARED_TABLES = [
   "journal_image_rewrite",
   "jwks",
   "live_activity",
+  "mac_app_icon",
   "machine_command",
   "machine_command_ask",
   "machine_command_device_listener",
