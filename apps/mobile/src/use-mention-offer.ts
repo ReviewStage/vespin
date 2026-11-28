@@ -67,7 +67,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   buzz,
@@ -91,7 +91,7 @@ import { useLiveFollow } from "./host/live-follow.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useTaskPullRequestsRow, useTaskWindow } from "./tasks/task-windows.js";
+import { useAgentWindow, useFoundTasks, useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
@@ -284,11 +284,7 @@ export function useMentionOffer(
       : { kind: AGENT_WINDOW.WORKSPACE, workspaceId: readWorkspace, archived: false },
   );
 
-  const tasks = useTaskWindow(
-    readWorkspace === undefined
-      ? undefined
-      : { kind: TASK_WINDOW.WORKSPACE, workspaceId: readWorkspace },
-  );
+  const tasks = useFoundTasks(readWorkspace);
 
   useLiveFollow(reading ? taskId : undefined, (id) =>
     acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }),

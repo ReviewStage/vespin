@@ -28,15 +28,14 @@ import { taskListDelivery } from "./app-state.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { DRAW_TICK, rowWriteOn } from "./live-collection.js";
 import { heldApart } from "./task-list-archived.js";
+import { type LiveTaskList, taskListCollections } from "./task-list-collections.js";
 import {
   AGENT,
-  type LiveTaskList,
   PLAN,
   TASK_LIST_KEEPING,
   type TaskListKinds,
-  taskListCollections,
   taskListKinds,
-} from "./task-list-collections.js";
+} from "./task-list-kinds.js";
 import { taskListMoved } from "./task-list-moved.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
@@ -881,6 +880,7 @@ function storedLaunch<Out>(
           txWait: () => undefined,
           readAgain: () => Effect.undefined,
           kinds,
+          moved: () => undefined,
         });
 
         return yield* run(collections, pool, kinds);
@@ -1010,5 +1010,45 @@ it.effect(
       );
 
       assert.deepEqual(left, { plans: [BILLING], agents: [] });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "where the account's database keeps the task list, a task read outside it stands in memory alone and never enters what is kept, and the database says which tasks it keeps",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-cold-");
+      const file = join(root, "collections.sqlite");
+      const invites = planListRow(INVITES, "Invites");
+      const outside = { ...planListRow(BILLING, "Billing"), status: TASK_STATUS.DONE };
+
+      const first = yield* storedLaunch(file, (collections, pool) =>
+        Effect.gen(function* () {
+          yield* collections.answer(
+            { tasks: [invites], agents: [] },
+            { past: undefined, next: "5", gone: [] },
+            undefined,
+            { at: "5" },
+          );
+          yield* collections.cold({ tasks: [outside], agents: [] }, collections.mark());
+
+          return {
+            held: collections.holds(BILLING),
+            inMemory: pool.row(PLAN, BILLING)?.name,
+            keepsKept: yield* collections.keeps?.(INVITES) ?? Effect.succeed(undefined),
+            keepsOutside: yield* collections.keeps?.(BILLING) ?? Effect.succeed(undefined),
+          };
+        }),
+      );
+
+      const kept = yield* storedLaunch(file, (_, pool, kinds) => keptIds(pool, kinds.plan));
+
+      assert.deepEqual(
+        { first, kept },
+        {
+          first: { held: true, inMemory: "Billing", keepsKept: true, keepsOutside: false },
+          kept: [INVITES],
+        },
+      );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

@@ -664,7 +664,8 @@ function SentrySections({
 
 /** The agents of the workspace the app lists, by name, as the `@` offer lists them, which a same-agent automation's runs may go to. */
 function useWorkspaceAgents(workspaceId: string): readonly { id: string; label: string }[] {
-  const agents = useAgentWindow({ kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: true });
+  // Note that the workspace's agents not archived are offered, which a run can go to, so the editor never reads the workspace's archived agents, most of its rows.
+  const agents = useAgentWindow({ kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: false });
 
   return agents.map((agent) => ({ id: agent.id, label: agentName(agent) }));
 }

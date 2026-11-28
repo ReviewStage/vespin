@@ -104,8 +104,8 @@ import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
 import { taskListRowsSource } from "./task-list-kept-rows.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-kinds.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -432,8 +432,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     /** The words the kept Inbox messages say, as the follow writes them and a search reads them: the local copy's, or one held in memory where none stands, the same store for both. */
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
-    // Note that the task list's plans and agents stand in memory on every platform until the iPhone's screens read them where they are kept on disk.
-    const listKinds = taskListKinds(TASK_LIST_KEEPING.WHOLE);
+
+    // Note that a platform keeping collections on disk keeps the task list's plans and agents there, which its screens read window by window, but on a run that reads no service, as a fixture run, whose list the document stages and the client's copy holds.
+    const listKinds = taskListKinds(
+      local?.keepsCollections === true && kernel.runMode.sendsNetwork
+        ? TASK_LIST_KEEPING.STORED
+        : TASK_LIST_KEEPING.WHOLE,
+    );
 
     /**
      * Every row the composers' reads hold, once, and the writes drawn over
@@ -530,8 +535,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     );
 
     /** An agent as the task list holds it now; none where it lists no such agent. */
-    const agentListed = (agentId: string) =>
-      tasks.agentsListed()?.find((agent) => agent.id === agentId);
+    const agentListed = (agentId: string) => tasks.agentListed(agentId);
 
     /** The tasks of `taskIds` the task list holds now, as it sums them up; none before it is drawn. */
     const tasksListed = (taskIds: readonly string[]) => {

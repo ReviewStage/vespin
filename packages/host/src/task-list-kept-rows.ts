@@ -40,7 +40,7 @@ import {
   rowOf,
   type StandingRows,
 } from "@repo/sync";
-import { AGENT, PLAN, type TaskListKinds } from "./task-list-collections.js";
+import { AGENT, PLAN, type TaskListKinds } from "./task-list-kinds.js";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
 export type { StandingRows } from "@repo/sync";

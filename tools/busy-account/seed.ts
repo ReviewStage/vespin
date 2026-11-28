@@ -71,12 +71,12 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { INBOX_THREAD, placedRow } from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import {
   type KeptWordsDatabase,
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-kinds.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
