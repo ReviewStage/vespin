@@ -701,9 +701,7 @@ function selectPinnedRepositories(state: AppStateSnapshot): readonly string[] {
 
 /** The ids of `tasks`, the same array while they name the same tasks in the same order, so a window over them is not read again. */
 function useIdsOf(tasks: readonly { readonly id: string }[]): readonly string[] {
-  const [keep] = useState(answerKeeper<readonly string[]>);
-
-  return useMemo(() => keep(tasks.map(({ id }) => id)), [keep, tasks]);
+  return useSameIds(tasks.map(({ id }) => id));
 }
 
 /** Each row of `lists` once, by its id, the first list's first. */
@@ -718,46 +716,104 @@ function uniqueTasks(...lists: readonly (readonly TaskSummary[])[]): readonly Ta
   });
 }
 
+/** Every id reached from `from` through `next`, `from` among them, sorted, each once. */
+function reached(
+  from: Iterable<string>,
+  next: (id: string) => readonly string[],
+): readonly string[] {
+  const seen = new Set<string>();
+  const waiting = [...from];
+
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    waiting.push(...next(id));
+  }
+
+  return [...seen].toSorted();
+}
+
+/** `ids` held as the same array while they name the same ids, in state set while rendering, so a window over them is asked again only where they moved. */
+function useSameIds(ids: readonly string[]): readonly string[] {
+  const [held, hold] = useState<readonly string[]>(NO_TASK_IDS);
+  const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
+
+  if (!same) hold(ids);
+
+  return same ? held : ids;
+}
+
 /**
  * The tasks the Tasks tab's tree is built over, in `workspaceId`, each a
- * window of the list
- * (`@repo/host/task-list-windows`) rather than the whole of it, so a
- * delivery moving a task the tree does not show draws it nothing again, and
- * the tree is built over the work it shows rather than every task the list
- * holds: the open work and the pinned (`TASK_WINDOW.OPEN`), which the tree
- * stands; the children of those, whatever their status, which a parent's
- * finished sub-tasks and its count read (`TASK_WINDOW.CHILDREN`); and the
- * parents of either the window holds not, a settled parent an open child
- * is walked through to the ancestor the tree stands it under. None while
- * `reading` is false (`useWholeListRead`).
+ * window of the list (`@repo/host/task-list-windows`) rather than the whole
+ * of it, so a delivery moving a task the tree does not show draws it nothing
+ * again, and the tree is built over the work it shows rather than every task
+ * the list holds: the open work and the pinned (`TASK_WINDOW.OPEN`), which
+ * the tree stands; every task below those, whatever its status, which a
+ * parent's finished sub-tasks and its count read (`TASK_WINDOW.CHILDREN`);
+ * and every settled task above either, which an open child is walked through
+ * to the ancestor the tree stands it under. Note that the tasks below and
+ * above are each read a level a pass, the ids each pass found asked of the
+ * next, until a pass finds none new, so a settled chain stands to any depth
+ * as it did over the whole list. None while `reading` is false
+ * (`useWholeListRead`).
  */
 function useTreeRows(reading: boolean, workspaceId: string | undefined): readonly TaskSummary[] {
   const open = useTaskWindow(reading ? { kind: TASK_WINDOW.OPEN, workspaceId } : undefined);
   const openIds = useIdsOf(open);
+  // Note that the parents asked for are the open work and every task found below it so far, which the next render asks the children of in turn.
+  const [below, setBelow] = useState<readonly string[]>(NO_TASK_IDS);
+  const parentIds = useSameIds([...new Set([...openIds, ...below])].toSorted());
 
   const children = useTaskWindow(
-    openIds.length === 0 ? undefined : { kind: TASK_WINDOW.CHILDREN, parentIds: openIds },
+    parentIds.length === 0 ? undefined : { kind: TASK_WINDOW.CHILDREN, parentIds },
   );
 
   const held = useMemo(() => uniqueTasks(open, children), [open, children]);
-
-  const parents = useMemo(() => {
-    const ids = new Set(held.map(({ id }) => id));
-
-    return [
-      ...new Set(
-        held.flatMap(({ parentTaskId }) =>
-          parentTaskId === undefined || ids.has(parentTaskId) ? [] : [parentTaskId],
-        ),
-      ),
-    ].toSorted();
-  }, [held]);
+  const [above, setAbove] = useState<readonly string[]>(NO_TASK_IDS);
+  const askedAbove = useSameIds(above);
 
   const ancestors = useTaskWindow(
-    parents.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: parents },
+    askedAbove.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: askedAbove },
   );
 
+  // Note that each pass keeps only what it reaches from the open work, so a task that left the tree, or a parent closed, stops being asked of.
+  useEffect(() => {
+    const byParent = new Map<string, string[]>();
+
+    for (const { id, parentTaskId } of children) {
+      if (parentTaskId !== undefined)
+        byParent.set(parentTaskId, [...(byParent.get(parentTaskId) ?? []), id]);
+    }
+
+    const descendants = reached(openIds, (id) => byParent.get(id) ?? []).filter(
+      (id) => !openIds.includes(id),
+    );
+
+    setBelow((was) => (sameIds(was, descendants) ? was : descendants));
+
+    const heldIds = new Set(held.map(({ id }) => id));
+    const parentOf = new Map(ancestors.map(({ id, parentTaskId }) => [id, parentTaskId]));
+
+    const missing = held.flatMap(({ parentTaskId }) =>
+      parentTaskId === undefined || heldIds.has(parentTaskId) ? [] : [parentTaskId],
+    );
+
+    const settledAbove = reached(missing, (id) => {
+      const parent = parentOf.get(id);
+
+      return parent === undefined || heldIds.has(parent) ? [] : [parent];
+    });
+
+    setAbove((was) => (sameIds(was, settledAbove) ? was : settledAbove));
+  }, [openIds, children, held, ancestors]);
+
   return useMemo(() => uniqueTasks(held, ancestors), [held, ancestors]);
+}
+
+/** Whether `one` and `other` name the same ids in the same order. */
+function sameIds(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((id, at) => id === other[at]);
 }
 
 /** A task row's mark and pin, as every list of tasks and a task page's related rows write them. */
@@ -913,8 +969,8 @@ export function useTasksListing(search: string): ReadListing {
     // Note that the agents are grouped by task once, since every row's preview reads its own.
     const byTask = agentsByTask(listedAgents);
 
-    // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is.
-    const counts = childTaskCounts(tasks);
+    // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is, a task the search found outside the tree among them.
+    const counts = childTaskCounts(uniqueTasks(tasks, found));
     const soleMember = workspace?.memberCount === 1;
 
     const glanceOf = (taskId: string): TaskGlance => ({
@@ -955,6 +1011,7 @@ export function useTasksListing(search: string): ReadListing {
     acts,
     write,
     tasks,
+    found,
     listedAgents,
     taskPullRequests,
     view,
