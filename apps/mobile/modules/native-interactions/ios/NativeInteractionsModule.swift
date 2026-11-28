@@ -198,17 +198,18 @@ internal struct ColumnSubtitleModifier: ViewModifier, Record {
 /// Where it names a `titleMark`, a picture of the asset catalog such as a
 /// Manager's face, it leads `title` with it as the item's attributed title
 /// (iOS 26), the picture standing as tall as the title's line, drawn for the
-/// screen's appearance and again as it changes; it clears that title as it
-/// clears its subtitle.
+/// screen's appearance and again as it changes, `titleGap` points clear of
+/// the words; it clears that title as it clears its subtitle.
 internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var subtitle: String = ""
   @Field var leading: Bool = false
   @Field var title: String = ""
   @Field var titleMark: String = ""
+  @Field var titleGap: Double = 0
 
   func body(content: Content) -> some View {
     content.background(
-      StackSubtitleProbe(subtitle: subtitle, leading: leading, title: title, titleMark: titleMark)
+      StackSubtitleProbe(subtitle: subtitle, leading: leading, title: title, titleMark: titleMark, titleGap: titleGap)
     )
   }
 }
@@ -219,6 +220,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   let leading: Bool
   let title: String
   let titleMark: String
+  let titleGap: Double
 
   func makeUIView(context: Context) -> StackSubtitleView {
     StackSubtitleView()
@@ -226,7 +228,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
 
   func updateUIView(_ view: StackSubtitleView, context: Context) {
     view.leading = leading
-    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark)
+    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
     view.subtitle = subtitle
   }
 
@@ -251,10 +253,10 @@ private final class StackSubtitleView: UIView {
     didSet { write() }
   }
 
-  /// The title to lead with a picture, and the picture's name in the asset catalog; none for a plain title.
-  var marked: (title: String, mark: String)? {
+  /// The title to lead with a picture, the picture's name in the asset catalog, and the points between them; none for a plain title.
+  var marked: (title: String, mark: String, gap: Double)? {
     didSet {
-      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark { write() }
+      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark || marked?.gap != oldValue?.gap { write() }
     }
   }
 
@@ -319,11 +321,15 @@ private final class StackSubtitleView: UIView {
     }
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
-    let attachment = NSTextAttachment(image: picture)
+    // Note that the bar's title drops kerning, so the gap is blank canvas on the picture's trailing side.
+    let gap = CGFloat(marked.gap)
+    let spaced = UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
+      picture.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    let attachment = NSTextAttachment(image: spaced.withRenderingMode(picture.renderingMode))
     // Note that a bound's origin is measured up from the baseline, so the picture's middle stands on the middle of the title's capitals.
-    attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side, height: side)
+    attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + gap, height: side)
     let built = NSMutableAttributedString(attachment: attachment)
-    built.addAttribute(.kern, value: font.pointSize / 3, range: NSRange(location: 0, length: built.length))
     built.append(NSAttributedString(string: marked.title))
     // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
     guard let title = try? AttributedString(built, including: \.uiKit) else { return }

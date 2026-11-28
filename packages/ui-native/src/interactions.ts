@@ -6,6 +6,7 @@ import {
   type ModifierConfig,
 } from "@expo/ui/swift-ui/modifiers";
 import { flow, Option, Schema } from "effect";
+import { ROW_INSET } from "./tokens/space.js";
 
 /** The names the native module registers each modifier under, which its Swift names too. */
 const MODIFIER = {
@@ -54,10 +55,12 @@ export function barSubtitle(
     leading,
     title: titleMark?.title ?? "",
     titleMark: titleMark?.asset ?? "",
+    // Mail's gap between a row's mark and its words.
+    titleGap: ROW_INSET.GUTTER,
   });
 }
 
-/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, and the title it leads. */
+/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads. */
 export type BarTitleMark = { readonly title: string; readonly asset: string };
 
 /**
