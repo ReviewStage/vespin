@@ -76,6 +76,7 @@ import {
   chaptersProviderWriteParamsSchema,
   hostDoneAnswerViewSchema,
   hostIdParamsSchema,
+  macAppIconAnswerViewSchema,
   machineAllowedAppsAnswerViewSchema,
   machineAskAnsweredViewSchema,
   machineAskAnswerParamsSchema,
@@ -100,6 +101,7 @@ import {
   hostPairingParamsSchema,
   hostPairingViewSchema,
 } from "@repo/features/host-pairing-view";
+import { macAppIconRequestSchema } from "@repo/features/host-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import {
@@ -213,6 +215,14 @@ export const AGENT_ACTS = declaredActs({
     input: EffectSchema.Struct({}),
     output: machineAllowedAppsAnswerViewSchema,
     refusal: "Could not read the apps your machines allow on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  HOSTS_APP_ICON: hostAct({
+    input: macAppIconRequestSchema,
+    output: macAppIconAnswerViewSchema,
+    refusal: "Could not read the app's icon on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,

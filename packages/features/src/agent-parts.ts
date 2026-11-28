@@ -51,6 +51,8 @@ import {
 } from "./agent-tools.js";
 import {
   AGENT_DELEGATE_TOOL,
+  AGENT_STATUS,
+  type AgentStatus,
   type AgentTranscriptMessage,
   PART_CUT_FIELD,
   type PartCut,
@@ -59,6 +61,7 @@ import { type KeptPicture, keptPicturesOf } from "./conversation-picture-wire.js
 import { drawnCall } from "./native-tool-calls.js";
 import { formatBytes } from "./number-format.js";
 import { type OutOfMemory, outOfMemoryOf } from "./out-of-memory-wire.js";
+import { cardTitle } from "./plain-words.js";
 import { TOOL_STATE, type ToolState } from "./tool-call-block.js";
 import {
   type CallMachine,
@@ -127,6 +130,44 @@ export const CUT_PART_WORDS = {
 /** A cut part's two ends, the middle that could not be read said between them, as a part whose whole read failed draws. */
 export function cutPartText(cut: Pick<AgentPartCut, "head" | "tail" | "bytes">): string {
   return `${cut.head}\n\n… ${formatBytes(cut.bytes)} in all; only its start and end could be read …\n\n${cut.tail}`;
+}
+
+/** What a transcript read whole says where none of its messages draws a row, as a brand-new agent's before its first; the panel's own empty lines say what the agent waits on instead (`AgentBootLine`). */
+export const TRANSCRIPT_EMPTY_LINE = "No messages yet";
+
+/** What a thought's folded line says, before its preview. */
+export const THOUGHT_LINE = "Thought";
+
+/** The blank lines a thought may open on, up to the first line with words. */
+const LEADING_BLANK_LINES = /^(?:[^\S\n]*\n)+/u;
+
+/**
+ * How many characters of a thought its closed line is handed: more than the
+ * widest column shows, since the line cuts the rest itself. Note that the
+ * words are cut here as well, because a transcript holds hundreds of closed
+ * thoughts, and a long first paragraph whole in each line would put back in
+ * the page what the fold keeps out of it.
+ */
+const THOUGHT_PREVIEW_LENGTH = 400;
+
+/**
+ * A thought's closed line's preview: its first line of words, as plain
+ * words, as a task is named on its card, since a model's thought often opens
+ * on a bold title of its own, which a preview of every paragraph would run
+ * into the sentence after it.
+ */
+export function thoughtPreview(text: string): string {
+  return cardTitle(text).slice(0, THOUGHT_PREVIEW_LENGTH);
+}
+
+/**
+ * A thought's words as its open body draws them, as they are but for the
+ * blank lines a model leaves around them. Note that only whole blank lines
+ * go at the start, because the words keep their line breaks and indents, and
+ * a trailing break would draw as an empty line under the last.
+ */
+export function thoughtWords(text: string): string {
+  return text.replace(LEADING_BLANK_LINES, "").trimEnd();
 }
 
 /** One part of a stored message as the tab draws it. */
@@ -622,6 +663,31 @@ export function nativeSubagent(
   part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
 ): boolean {
   return part.tool === CLAUDE_CODE_TOOL.AGENT;
+}
+
+/**
+ * How a worker's row marks where it stands, as its own session reads: still
+ * running while it starts or works, at rest once it completed or was
+ * stopped, whose own page says which, and failed where it failed.
+ */
+export function workerToolState(status: AgentStatus): ToolState {
+  switch (status) {
+    case AGENT_STATUS.STARTING:
+    case AGENT_STATUS.RUNNING:
+      return TOOL_STATE.INPUT_AVAILABLE;
+    case AGENT_STATUS.FAILED:
+      return TOOL_STATE.OUTPUT_ERROR;
+    case AGENT_STATUS.COMPLETED:
+    case AGENT_STATUS.CANCELED:
+      return TOOL_STATE.OUTPUT_AVAILABLE;
+  }
+}
+
+/** Where a worker stands, read from its delegation's part: running until the call answers, then completed, or failed where the call ended in an error. */
+export function workerStatusOf(state: ToolState): AgentStatus {
+  if (state === TOOL_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
+
+  return state === TOOL_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
 }
 
 /** The usage limit's notice a worker's call answered with where the plan's limit ended it, which its row draws in its answer's place; none for any other answer. */

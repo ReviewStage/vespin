@@ -1,0 +1,70 @@
+# description-blank.yaml -- a task whose description is not written yet stands the field's own placeholder under Description, and a tap on the placeholder starts writing, as an empty Notion page's prompt does: the field stands in its place with the keyboard's bar over it; the bar's Link prompt, whose own field takes the keyboard, leaves the description in its field, the keyboard back over it as the prompt goes; and putting the keyboard away leaves the field, as Notes' and Notion's editing ends with the keyboard.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture, as every flow is, so no server is
+# reached; the fixture's Weekly digest email holds a blank description.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- scrollUntilVisible:
+    element: "Weekly digest email"
+- tapOn: "Weekly digest email"
+- assertVisible: "Created by .*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Write the description"
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- takeScreenshot: description-blank
+- tapOn: "Write the description"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- assertVisible: "Bold"
+- waitForAnimationToEnd
+- takeScreenshot: description-blank-writing
+# A word typed and selected as `description-edit.yaml` selects one: a tap
+# stands the caret at it, a tap on the caret opens the edit menu, and its
+# Select takes the word. Link asks for its address in UIKit's alert, whose
+# field holds the keyboard meanwhile; Cancel lets it go, and the description
+# still stands in its field with the keyboard's bar back over it.
+- inputText: "Spec"
+- tapOn:
+    id: "description-words"
+    point: "3%,50%"
+- waitForAnimationToEnd
+- tapOn:
+    id: "description-words"
+    point: "3%,50%"
+- tapOn: "Select"
+- waitForAnimationToEnd
+- tapOn: "Link"
+- waitForAnimationToEnd
+- takeScreenshot: description-blank-link
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "description-words"
+- assertVisible: "Bold"
+# Putting the keyboard away leaves the field and saves what is typed. Note
+# that the fixture answers the save without changing the description it
+# serves, so the placeholder stands again once the words are read anew.
+- hideKeyboard
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: description-blank-left

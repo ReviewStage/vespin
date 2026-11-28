@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { machinesQuery } from "../live-reads.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useComputerApps, useKeptPicture } from "./agent-pictures.js";
-import { useAllowedAppIcon, useMacAppIcon } from "./mac-apps.js";
+import { useAllowedAppIcon, useAskedAppIcon, useMacAppIcon } from "./mac-apps.js";
 import { OnMachine } from "./transcript-blocks.js";
 import { useWorkspaceMachines } from "./workspace-machines.js";
 
@@ -48,15 +48,20 @@ function useAlwaysAllowed(
 /**
  * The address of an app's icon, by its bundle id or its name: as this Mac
  * draws it, else as one of the reader's machines that allows it posted it,
- * else the icon a `computer` call kept for it (`kept`); none until one lands.
+ * else the icon a `computer` call kept for it (`kept`), else as one of the
+ * reader's own Macs answers for it when asked; none until one lands. Note
+ * that a Mac is asked only where nothing else could draw it, so a chip the
+ * reader's machines or the conversation already draw asks nothing.
  */
 export function useMacAppIconAddress(app: string, kept: string | undefined): string | undefined {
   const onMac = useMacAppIcon(app);
   const posted = useAllowedAppIcon(app);
   const own = onMac ?? posted;
   const keptState = useKeptPicture(own === undefined ? kept : undefined);
+  const keptUrl = keptState.kind === PICTURE_STATE.READY ? keptState.url : undefined;
+  const asked = useAskedAppIcon(app, own === undefined && kept === undefined);
 
-  return own ?? (keptState.kind === PICTURE_STATE.READY ? keptState.url : undefined);
+  return own ?? keptUrl ?? asked;
 }
 
 /** An app's card as the window fills it in: its machine's chip where its machine is known, and whether that machine always allows it where it is the reader's own. */

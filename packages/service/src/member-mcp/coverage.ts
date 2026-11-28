@@ -272,6 +272,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     renameSound: SCREEN_ONLY,
     removeSound: SCREEN_ONLY,
     chooseSound: SCREEN_ONLY,
+    writeViewChoice: SCREEN_ONLY,
     allowedCommands: NOT_YET_BUILT,
     // Note that an agent never widens what its member's agents run unasked; only the member does, in the app.
     addAllowedCommand: SECURITY,
@@ -348,6 +349,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   hosts: {
     // The apps a member's machines always allow are offered in an agent's `@` list; a member's agent reads its own machine's with `computer`.
     allowedApps: SCREEN_ONLY,
+    // An app's icon is drawn on a chip that names the app, which an agent never draws.
+    appIcon: SCREEN_ONLY,
     remove: INTERNAL,
     // How far agents may reach into a member's machine is the member's own choice in the app, never an agent's.
     changeMachine: MEMBER_ONLY,
@@ -369,6 +372,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
   live: {
     inbox: SCREEN_ONLY,
     inboxItems: SCREEN_ONLY,
+    inboxOlder: SCREEN_ONLY,
+    inboxSearch: SCREEN_ONLY,
     taskRecord: SCREEN_ONLY,
     taskPages: SCREEN_ONLY,
     agentPages: SCREEN_ONLY,
@@ -400,6 +405,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMachines: SCREEN_ONLY,
     machines: SCREEN_ONLY,
     machineAsks: SCREEN_ONLY,
+    viewChoices: SCREEN_ONLY,
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,

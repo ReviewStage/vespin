@@ -1,7 +1,9 @@
 import { agentParts, WHOLE_PART } from "@repo/features/agent-parts";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_BRIEF,
   AGENT_SENDER,
+  AGENT_STATUS,
   CHECK_SUMMARY,
   PART_CUT_FIELD,
   PULL_REQUEST_STATE,
@@ -11,8 +13,11 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { PULL_REQUEST_MARK_QUEUED } from "@repo/features/pull-request-model";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
+  CALL_STANDING,
+  CARD_LEAD,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -22,21 +27,40 @@ import {
   SHOWN_MEDIA,
   shownFiles,
   shownMediaIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
+  type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  withEndLine,
   withSending,
   withWaitingLine,
+  workerTranscriptItems,
 } from "./transcript-model.js";
 
 const PICTURE = { id: "picture-1", mediaType: "image/png", width: 320, height: 180, byteCount: 10 };
 const SHOT = "data:image/png;base64,iVBORw0KGgo=";
 const CLIP = { id: "clip-1", mediaType: "audio/mpeg", width: 0, height: 0, byteCount: 10 };
 
+/** The toggles with the `nth` item of `kind` among `items` turned, as a press on its line turns it. */
+function pressed(
+  toggles: TranscriptToggles,
+  items: readonly TranscriptItem[],
+  kind: TranscriptItem["kind"],
+  nth = 0,
+): TranscriptToggles {
+  const item = items.filter((each) => each.kind === kind)[nth];
+
+  if (item === undefined) throw new Error(`No ${kind} item ${nth} to press.`);
+
+  return toggledAt(toggles, item);
+}
+
 describe("transcriptItems", () => {
-  it("leaves the agent's thinking out and draws what it showed under the turn, a sound clip played rather than drawn", () => {
+  it("draws what the agent showed under the turn, a sound clip played rather than drawn", () => {
     const items = transcriptItems(
       [
         {
@@ -71,10 +95,11 @@ describe("transcriptItems", () => {
 
     expect(items.map((item) => item.kind)).toEqual([
       TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.THOUGHT,
       TRANSCRIPT_ITEM.MEDIA,
       TRANSCRIPT_ITEM.WORDS,
     ]);
-    expect(items[1]).toMatchObject({
+    expect(items[2]).toMatchObject({
       media: [
         { id: "picture-1", caption: "The dialog", label: "The dialog", kind: SHOWN_MEDIA.PICTURE },
         { id: "clip-1", caption: "The chime", label: "The chime", kind: SHOWN_MEDIA.AUDIO },
@@ -135,6 +160,118 @@ describe("transcriptItems", () => {
       body: [{ title: "Output", text: "No output" }],
     });
     expect(opened("input-available")).toMatchObject({ body: [] });
+  });
+
+  it("draws Claude Code's task calls as the to-do list each left, the newest live only while the agent writes", () => {
+    const work = {
+      id: "work",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-TaskCreate",
+          toolCallId: "create",
+          state: "output-available",
+          input: { subject: "Resend the invite" },
+          output: "Task #1 created successfully: Resend the invite",
+        },
+        { type: "text", text: "Starting on it." },
+        {
+          type: "tool-TaskUpdate",
+          toolCallId: "update",
+          state: "output-available",
+          input: { taskId: "1", status: "in_progress" },
+          output: "Updated task #1 status",
+        },
+      ],
+      finishedAt: 1,
+    };
+
+    const reading = { readerId: undefined, toggles: NO_TOGGLES, now: 2, pullRequests: [] };
+    const writing = transcriptItems([work], { ...reading, writing: true });
+    const stopped = transcriptItems([work], { ...reading, writing: false });
+
+    expect(writing.filter((item) => item.kind === TRANSCRIPT_ITEM.TODOS)).toMatchObject([
+      {
+        callId: "create",
+        summary: "0 of 1 done",
+        todos: [{ content: "Resend the invite", status: "pending" }],
+        live: false,
+      },
+      {
+        callId: "update",
+        summary: "0 of 1 done",
+        todos: [{ content: "Resend the invite", status: "in_progress" }],
+        live: true,
+      },
+    ]);
+    expect(stopped.filter((item) => item.kind === TRANSCRIPT_ITEM.TODOS && item.live)).toEqual([]);
+  });
+
+  it("draws a worker the usage limit stopped with the limit's card in its answer's place, and offers a reset only on a Codex pause still standing", () => {
+    const now = new Date(2026, 10, 27, 15, 0).getTime();
+    const stopped = { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null };
+
+    const work = (resetsAt: number) => ({
+      id: "work",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-delegate",
+          toolCallId: "worker",
+          state: "output-available",
+          input: { description: "Check the columns", task: "List the columns." },
+          output: { usageLimit: stopped },
+        },
+        { type: USAGE_LIMIT_PART, data: stopped },
+        { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt } },
+      ],
+      finishedAt: 1,
+    });
+
+    const reading = {
+      writing: false,
+      readerId: undefined,
+      now,
+      pullRequests: [],
+      toggles: { ...NO_TOGGLES, calls: new Set(["worker"]) },
+    };
+
+    const paused = transcriptItems([work(now + 60 * 60_000)], reading);
+    const resumed = transcriptItems([work(now - 60_000)], reading);
+
+    const notices = paused.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.NOTICE ? [item.notice] : [],
+    );
+
+    expect(paused.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.WORKER,
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.NOTICE,
+    ]);
+    expect(paused[0]).toMatchObject({ body: [{ text: "List the columns." }] });
+    expect(notices).toEqual([
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: undefined,
+        pause: false,
+      },
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: "Send a message to continue",
+        pause: false,
+      },
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: "Resumes at 4:00 PM",
+        pause: true,
+      },
+    ]);
+    expect(standsUsagePause(paused)).toBe(true);
+    expect(standsUsagePause(resumed)).toBe(false);
   });
 
   it("stands a computer call's window in its body once opened, never under its row, and reads it only then", () => {
@@ -357,6 +494,61 @@ describe("transcriptItems", () => {
 
     expect(opened[0]).toMatchObject({ card: { title: "Triage the new issues.", open: true } });
   });
+
+  it.each([
+    {
+      opens: "an agent's on the task's description",
+      given: { brief: AGENT_BRIEF.DESCRIPTION },
+      lead: CARD_LEAD.DESCRIPTION,
+    },
+    {
+      opens: "a worker's on the task it was handed",
+      given: { worker: true },
+      lead: CARD_LEAD.WORKER,
+    },
+  ])(
+    "opens $opens in its card, folded under its first line until opened, leaving later lines as sent",
+    ({ given, lead }) => {
+      const read = (toggles: TranscriptToggles) =>
+        transcriptItems(
+          [
+            {
+              id: "description",
+              role: MESSAGE_ROLE.USER,
+              parts: [
+                { type: "text", text: "# Fold long briefs\n\nEvery agent opens on its brief." },
+              ],
+            },
+            { id: "later", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Thanks." }] },
+          ],
+          {
+            writing: false,
+            readerId: undefined,
+            toggles,
+            now: 2,
+            pullRequests: [],
+            ...given,
+          },
+        );
+
+      const items = read(NO_TOGGLES);
+
+      expect(items).toMatchObject([
+        {
+          kind: TRANSCRIPT_ITEM.SAID,
+          card: { lead, title: "Fold long briefs", open: false },
+        },
+        { kind: TRANSCRIPT_ITEM.SAID, words: "Thanks." },
+      ]);
+      expect(items[1]).not.toHaveProperty("card");
+
+      const first = items[0];
+
+      const opened = read(first === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, first));
+
+      expect(opened[0]).toMatchObject({ card: { title: "Fold long briefs", open: true } });
+    },
+  );
 
   it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
@@ -604,6 +796,71 @@ describe("transcriptItems", () => {
     ]);
   });
 
+  it.each([
+    {
+      kind: "a thread's answer, its header naming the item to the agent dropped",
+      text: 'Thread answer on "Invite limits" (key invite-limits): Approved.\n\nTen is plenty.',
+      metadata: { channel: MESSAGE_CHANNEL.THREAD, event: "answer", item_id: "item-1" },
+      words: "Approved.\n\nTen is plenty.",
+      head: { lead: "answered", subject: "Invite limits", thread: "item-1" },
+    },
+    {
+      kind: "a comment, its quote over the member's words, under the page it is on",
+      text: "Grace sent you a comment thread on the page …",
+      metadata: {
+        channel: MESSAGE_CHANNEL.COMMENT,
+        thread_id: "c1",
+        task_id: "t1",
+        page_id: "p1",
+        page_title: "Invite funnel",
+        quote: "Expired 9",
+        words: "Too many.",
+      },
+      words: "> Expired 9\n\nToo many.",
+      head: {
+        lead: "commented on",
+        subject: "Invite funnel",
+        address: "https://vespin.dev/acme/task/t1/page/p1",
+      },
+    },
+    {
+      kind: "a Slack message, the member's words alone",
+      text: "Grace wrote to you in Slack, and here is what to do about it …",
+      metadata: {
+        channel: MESSAGE_CHANNEL.SLACK,
+        words: "Who sent the invite?",
+        url: "https://acme.slack.com/p1",
+      },
+      words: "Who sent the invite?",
+      head: { lead: "wrote in", subject: "Slack", address: "https://acme.slack.com/p1" },
+    },
+  ])("heads $kind as the panel does, never the instructions the agent read", (line) => {
+    const items = transcriptItems(
+      [
+        {
+          id: "line",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: line.text }],
+          metadata: line.metadata,
+          sentBy: { name: "Grace", userId: "u2" },
+        },
+      ],
+      {
+        writing: false,
+        readerId: "u1",
+        toggles: NO_TOGGLES,
+        now: 2,
+        pullRequests: [],
+        placeAddress: (place) =>
+          place.kind === LINK_DESTINATION.PAGE && "taskId" in place
+            ? `https://vespin.dev/acme/task/${place.taskId}/page/${place.pageId}`
+            : undefined,
+      },
+    );
+
+    expect(items).toMatchObject([{ words: line.words, sender: "Grace", head: line.head }]);
+  });
+
   const OPENED = {
     id: "work",
     role: MESSAGE_ROLE.ASSISTANT,
@@ -765,6 +1022,93 @@ describe("transcriptItems", () => {
 
     expect(foot?.kind === TRANSCRIPT_ITEM.FOOT ? foot.copy : undefined).toBe(copy);
   });
+  // Note that the regression this catches is a worker's page whose first read failed standing as its task alone, which hides the empty state that says so with Try again.
+  it("draws a worker's page from its task only once a page of it is read", () => {
+    const reading = {
+      writing: false,
+      readerId: undefined,
+      toggles: NO_TOGGLES,
+      now: 2,
+      pullRequests: [],
+    };
+
+    expect(workerTranscriptItems({ messages: [], pages: 0 }, "Check the tests.", reading)).toEqual(
+      [],
+    );
+    expect(
+      workerTranscriptItems({ messages: [], pages: 1 }, "Check the tests.", reading).map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind,
+      ),
+    ).toEqual(["Check the tests."]);
+  });
+  // Note that the regression this catches is a worker's row reading its call's state, which settles the moment the worker is under way, so a worker still at work would stand done.
+  it("draws a delegation as its worker's row, where it stands and the pair it runs on read from the worker's own session over its call, and why one that never began failed under it", () => {
+    const items = transcriptItems(
+      [
+        {
+          id: "work",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            {
+              type: "tool-delegate",
+              toolCallId: "running",
+              state: "output-available",
+              input: { task: "Read the CSV writers.", model: "anthropic/claude-sonnet-5.5" },
+              output: { status: "started" },
+            },
+            {
+              type: "tool-delegate",
+              toolCallId: "refused",
+              state: "output-error",
+              input: { task: "Compare the ledgers." },
+              errorText: "The worker could not start.",
+            },
+          ],
+          startedAt: 0,
+        },
+      ],
+      {
+        writing: true,
+        readerId: undefined,
+        toggles: NO_TOGGLES,
+        now: 2,
+        pullRequests: [],
+        workers: new Map([
+          [
+            "running",
+            {
+              callId: "running",
+              status: AGENT_STATUS.RUNNING,
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              startedAt: 1,
+            },
+          ],
+        ]),
+      },
+    );
+
+    const rows = items.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.WORKER
+        ? [{ job: item.job, pair: item.pair, standing: item.standing, failure: item.failure }]
+        : [],
+    );
+
+    expect(rows).toEqual([
+      {
+        job: "Read the CSV writers.",
+        pair: "Opus 5.5 High",
+        standing: CALL_STANDING.RUNNING,
+        failure: undefined,
+      },
+      {
+        job: "Compare the ledgers.",
+        pair: undefined,
+        standing: CALL_STANDING.FAILED,
+        failure: "The worker could not start.",
+      },
+    ]);
+  });
 });
 
 describe("withSending", () => {
@@ -848,6 +1192,20 @@ describe("withWaitingLine", () => {
   });
 });
 
+describe("withEndLine", () => {
+  it("ends a transcript that holds no message on the line, as an agent whose first launch failed before it wrote one", () => {
+    const end = {
+      words: "Failed: the agent never started",
+      failed: true,
+      press: undefined,
+    };
+
+    expect(
+      withEndLine([], end).map((item) => (item.kind === TRANSCRIPT_ITEM.END ? item.words : "")),
+    ).toEqual(["Failed: the agent never started"]);
+  });
+});
+
 describe("a call the agent holds for the reader's answer", () => {
   it("keeps the fold that holds it open once a line the reader sent lands after it, so its row and its answers stay drawn", () => {
     const done = (id: string) => ({
@@ -893,6 +1251,96 @@ describe("a call the agent holds for the reader's answer", () => {
     );
 
     expect(drawnCallIds(items).has("held")).toBe(true);
+  });
+});
+
+describe("a call about another agent", () => {
+  const AGENT = { id: "agent-digest", title: "Weekly digest" } as const;
+  const DIGEST_PAGE = JSON.stringify({ kind: LINK_DESTINATION.AGENT, agentId: AGENT.id });
+
+  it.each([
+    {
+      name: "a message quotes the words it sent, its chip opening the agent",
+      tool: "message_agent",
+      input: {
+        agentId: AGENT.id,
+        text: "Does a resent invite keep its id?\n\nIt matters for the digest.",
+      },
+      output: { status: "accepted", agent: AGENT },
+      named: {
+        line: { verb: "Messaged", subject: "Does a resent invite keep its id?" },
+        chip: AGENT.title,
+        agent: DIGEST_PAGE,
+        sent: {
+          words: "Does a resent invite keep its id?\n\nIt matters for the digest.",
+          note: undefined,
+        },
+        opensAgent: false,
+        body: [],
+      },
+    },
+    {
+      name: "a start quotes its prompt and its note",
+      tool: "start_agent",
+      input: { taskId: "task-1", prompt: "Write the resend email.", note: "Keep it short." },
+      output: { status: "accepted", agent: AGENT },
+      named: {
+        line: { verb: "Started" },
+        chip: AGENT.title,
+        agent: DIGEST_PAGE,
+        sent: { words: "Write the resend email.", note: "Keep it short." },
+        opensAgent: false,
+        body: [],
+      },
+    },
+    {
+      name: "a read opens the agent from its whole row",
+      tool: "read_agent",
+      input: { agentId: AGENT.id },
+      output: { status: "accepted", agent: AGENT },
+      named: {
+        line: { verb: "Read" },
+        chip: AGENT.title,
+        agent: DIGEST_PAGE,
+        sent: undefined,
+        opensAgent: true,
+      },
+    },
+    {
+      name: "a message refused folds its input and its refusal open rather than quoting it",
+      tool: "message_agent",
+      input: { agentId: AGENT.id, text: "Are you there?" },
+      output: { status: "refused", reason: "The agent is archived." },
+      named: {
+        agent: undefined,
+        sent: undefined,
+        opensAgent: false,
+        body: expect.arrayContaining([expect.objectContaining({ title: "Input" })]),
+      },
+    },
+  ] as const)("$name", ({ tool, input, output, named }) => {
+    const items = transcriptItems(
+      [
+        {
+          id: "work",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: `tool-${tool}`, toolCallId: "call", state: "output-available", input, output },
+          ],
+          finishedAt: 1,
+        },
+      ],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { ...NO_TOGGLES, calls: new Set(["call"]) },
+        now: 2,
+        pullRequests: [],
+        placeAddress: (place) => JSON.stringify(place),
+      },
+    );
+
+    expect(items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL)).toMatchObject(named);
   });
 });
 
@@ -947,6 +1395,113 @@ describe("a call whose answer its page carried cut", () => {
       expect(call).toMatchObject({
         body: expect.arrayContaining([{ title: "Output", text: output }]),
       });
+      expect(openCuts(items)).toEqual(asks ? [CUT] : []);
+    },
+  );
+});
+
+describe("what the agent thought", () => {
+  const READING = { writing: false, readerId: undefined, now: 2, pullRequests: [] };
+
+  const LOOK = {
+    type: "tool-lookup",
+    toolCallId: "look",
+    state: "output-available",
+    input: { q: "x" },
+    output: "found",
+  };
+
+  // A thought alone between the agent's words, and one inside a run of calls, which the group folds with them.
+  const WORK = {
+    id: "work",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      { type: "reasoning", text: "\n\n**Plan**\nRead the schema first.\n" },
+      { type: "text", text: "Looking." },
+      LOOK,
+      { type: "reasoning", text: "The schema has no expiry column." },
+      { ...LOOK, toolCallId: "look-again" },
+    ],
+    finishedAt: 1,
+  } as const;
+
+  it("stands folded under its first line, alone or inside a group of calls, and opens in place on its words whole", () => {
+    const closed = transcriptItems([WORK], { ...READING, toggles: NO_TOGGLES });
+    const unfolded = pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD);
+    const drawn = transcriptItems([WORK], { ...READING, toggles: unfolded });
+
+    expect(drawn.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
+      { preview: "Plan", open: false, words: "", depth: 0 },
+      { preview: "The schema has no expiry column.", open: false, words: "", depth: 1 },
+    ]);
+
+    // Opening one thought opens it alone, never the group it stands in or the other thought.
+    const toggles = pressed(unfolded, drawn, TRANSCRIPT_ITEM.THOUGHT, 1);
+    const opened = transcriptItems([WORK], { ...READING, toggles });
+
+    expect(opened.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
+      { open: false, words: "" },
+      { open: true, words: "The schema has no expiry column." },
+    ]);
+    expect(opened.find((item) => item.kind === TRANSCRIPT_ITEM.FOLD)).toMatchObject({ open: true });
+
+    const both = transcriptItems([WORK], {
+      ...READING,
+      toggles: pressed(toggles, opened, TRANSCRIPT_ITEM.THOUGHT),
+    });
+
+    // Note that its words keep their own breaks, but for the blank lines the model left around them.
+    expect(both.find((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject({
+      open: true,
+      words: "**Plan**\nRead the schema first.",
+    });
+  });
+
+  const CUT = {
+    messageId: "cut",
+    index: 0,
+    bytes: 2048,
+    head: "**Weighing**\nfirst",
+    tail: "last",
+  };
+
+  const CUT_WORK = {
+    id: "cut",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [{ type: "reasoning", text: "" }],
+    cutParts: [{ ...CUT, field: PART_CUT_FIELD.TEXT }],
+    finishedAt: 1,
+  } as const;
+
+  it.each([
+    { read: undefined, words: "", asks: true },
+    { read: { state: WHOLE_PART.READING }, words: "", asks: true },
+    {
+      read: { state: WHOLE_PART.WHOLE, part: { type: "reasoning", text: "The whole thought." } },
+      words: "The whole thought.",
+      asks: false,
+    },
+    {
+      read: { state: WHOLE_PART.FAILED },
+      words:
+        "**Weighing**\nfirst\n\n… 2.0 kB in all; only its start and end could be read …\n\nlast",
+      asks: false,
+    },
+  ] as const)(
+    "carried cut, previews its head and opened draws its words as its whole read stands ($read.state)",
+    ({ read, words, asks }) => {
+      const closed = transcriptItems([CUT_WORK], { ...READING, toggles: NO_TOGGLES });
+
+      expect(closed).toMatchObject([{ kind: TRANSCRIPT_ITEM.THOUGHT, preview: "Weighing" }]);
+      expect(openCuts(closed)).toEqual([]);
+
+      const items = transcriptItems([CUT_WORK], {
+        ...READING,
+        toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.THOUGHT),
+        wholePart: (cut) => (cut.messageId === "cut" && cut.index === 0 ? read : undefined),
+      });
+
+      expect(items).toMatchObject([{ kind: TRANSCRIPT_ITEM.THOUGHT, open: true, words }]);
       expect(openCuts(items)).toEqual(asks ? [CUT] : []);
     },
   );
@@ -1014,7 +1569,7 @@ describe("managerChatItems", () => {
 
   const run = (opens: boolean, closes: boolean) => ({ opens, closes });
 
-  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and its working line the Manager's", () => {
+  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and while the Manager works no row of its own but the quiet line naming it at the chat's end", () => {
     // Note that the chat's rows stand newest first, as the slice holds them.
     const rows = [
       row("a2", 5, {
@@ -1067,7 +1622,7 @@ describe("managerChatItems", () => {
           ? [item.words, item.channel?.name, item.received, item.joinsAbove]
           : item.kind === TRANSCRIPT_ITEM.MEDIA
             ? [item.kind, item.media.map((media) => [media.id, media.label])]
-            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.sender?.name],
+            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.words],
       ),
     ).toEqual([
       ["Hi, I'm Pat.", "Pat", true, false],
@@ -1078,7 +1633,7 @@ describe("managerChatItems", () => {
       ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
       ["One more thing.", "Ada", false, false],
-      [TRANSCRIPT_ITEM.WORKING, "Pat"],
+      [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
     expect(items[5]).toMatchObject({
       pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],
@@ -1261,6 +1816,119 @@ describe("managerChatItems", () => {
       [TRANSCRIPT_ITEM.FOLD, 0],
       [TRANSCRIPT_ITEM.CALL, 1],
       [TRANSCRIPT_ITEM.SAID, 0],
+    ]);
+  });
+
+  it("ends the chat on the working line while the Manager works, a fold over the turn under way's work that opens it below the line", () => {
+    const asked = row("a1", 1, {
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: "u1",
+      text: "Go.",
+    });
+
+    const turn = {
+      id: "turn",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-list_tasks",
+          toolCallId: "look",
+          state: "output-available",
+          input: {},
+          output: { tasks: [] },
+        },
+      ],
+      startedAt: 0,
+    };
+
+    const read = (toggles: typeof NO_TOGGLES) =>
+      managerChatItems(
+        {
+          messages: [{ message: asked, place: run(true, true) }],
+          top: [{ message: asked, place: run(true, true) }],
+          threads: new Map(),
+          sending: { messages: new Map(), channel: new Map() },
+          work: new Map(),
+          live: agentParts(turn),
+        },
+        [turn],
+        {
+          writing: true,
+          readerId: "u1",
+          toggles,
+          now: minute,
+          pullRequests: [],
+          managerName: "Pat",
+        },
+      );
+
+    const closed = read(NO_TOGGLES);
+    const line = closed.at(-1);
+
+    expect(closed.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.WORKING,
+    ]);
+    expect(line).toMatchObject({ words: "Pat is working…", workShown: false });
+
+    const opened = read(line === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, line));
+
+    // Note that the turn's calls stand in their own fold below the line, open while they run.
+    expect(opened.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.SAID,
+      TRANSCRIPT_ITEM.WORKING,
+      TRANSCRIPT_ITEM.FOLD,
+      TRANSCRIPT_ITEM.CALL,
+    ]);
+    expect(opened[1]).toMatchObject({ workShown: true });
+  });
+
+  it("opens a thought in a finished turn's work apart from one in the turn under way's, though both stand under the same message", () => {
+    const said = row("m1", 1, {
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      text: "Nothing open.",
+      turnId: "done",
+    });
+
+    const thinking = (id: string, text: string) => ({
+      id,
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "reasoning", text }],
+      startedAt: 0,
+    });
+
+    const done = { ...thinking("done", "What finished."), finishedAt: 60_000 };
+    const live = thinking("live", "What runs now.");
+
+    const read = (toggles: typeof NO_TOGGLES) =>
+      managerChatItems(
+        {
+          messages: [{ message: said, place: run(true, true), work: "done" }],
+          top: [{ message: said, place: run(true, true), work: "done" }],
+          threads: new Map(),
+          sending: { messages: new Map(), channel: new Map() },
+          work: new Map([["done", agentParts(done)]]),
+          live: agentParts(live),
+        },
+        [done, live],
+        { writing: true, readerId: "u1", toggles, now: 2 * minute, pullRequests: [] },
+      );
+
+    // Both works opened, the finished one's fold and the turn under way's, below its working line.
+    const folded = read({ ...NO_TOGGLES, liveWork: true });
+    const unfolded = pressed({ ...NO_TOGGLES, liveWork: true }, folded, TRANSCRIPT_ITEM.FOLD);
+    const both = read(unfolded);
+
+    expect(both.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
+      { preview: "What finished.", open: false },
+      { preview: "What runs now.", open: false },
+    ]);
+
+    const opened = read(pressed(unfolded, both, TRANSCRIPT_ITEM.THOUGHT, 1));
+
+    expect(opened.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
+      { preview: "What finished.", open: false },
+      { preview: "What runs now.", open: true, words: "What runs now." },
     ]);
   });
 });

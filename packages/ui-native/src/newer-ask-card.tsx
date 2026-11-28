@@ -7,7 +7,7 @@ import {
   frame,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
-import { CARD_WORDS_INSET, Card, ROW_PADDING } from "./ask-card.js";
+import { AskRows, useAskRowPadding } from "./ask-card.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -15,30 +15,35 @@ import { TYPE_ROLE } from "./tokens/type.js";
 /** What a flow finds the card by. */
 const NEWER_ASK_ID = "newer-ask";
 
-/**
- * The card of an ask whose type this build does not know, its one row
- * saying where to answer it (`NEWER_APP_ASK`), as the panel's card does; the
- * box under the thread still replies.
- */
-export function NewerAskCard({ words }: { readonly words: string }) {
+/** The card's one row: where to answer the ask, in the muted ink. */
+function NewerAskRow({ words }: { readonly words: string }) {
   const colors = useColors();
 
   return (
-    <Card inset={CARD_WORDS_INSET.BARE}>
-      {[
-        <Text
-          key="words"
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding(ROW_PADDING),
-            accessibilityIdentifier(NEWER_ASK_ID),
-          ]}
-        >
-          {words}
-        </Text>,
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+        foregroundStyle(colors.TEXT_MUTED),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        padding(useAskRowPadding()),
+        accessibilityIdentifier(NEWER_ASK_ID),
       ]}
-    </Card>
+    >
+      {words}
+    </Text>
+  );
+}
+
+/**
+ * The card of an ask whose type this build does not know, on the message
+ * that carries it, its one row saying where to answer it (`NEWER_APP_ASK`),
+ * as the panel's card on the message does; the box under the thread still
+ * replies.
+ */
+export function NewerAskCard({ words }: { readonly words: string }) {
+  return (
+    <AskRows marked={false} carded>
+      {[<NewerAskRow key="words" words={words} />]}
+    </AskRows>
   );
 }

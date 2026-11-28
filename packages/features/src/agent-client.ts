@@ -81,6 +81,7 @@ import {
   type LiveActivityEndedParams,
   type LiveActivityTokenAnswerView,
   type LiveActivityTokenParams,
+  type MacAppIconAnswerView,
   type MachineAllowedAppsAnswerView,
   type MachineAskAnsweredView,
   type MachineChangeParams,
@@ -116,6 +117,8 @@ import {
   type SoundStateView,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
+  type ViewChoiceWriteParams,
+  type ViewChoiceWrittenView,
   type VoiceSessionAnswerView,
   type VoiceSessionParams,
 } from "./agent-view.js";
@@ -524,6 +527,11 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.hosts.allowedApps, undefined);
   }
 
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of one of them where the service keeps none fresh. */
+  macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.hosts.appIcon, { app });
+  }
+
   /** A declared live read sealed for following, or polled where `poll` asks (`askLiveRead`). */
   liveRead<Read extends AnyLiveRead>(read: Read, params: LiveReadAsked<Read>, poll?: HostedPoll) {
     return askLiveRead(this.#hosted.live, read, params, poll);
@@ -700,6 +708,13 @@ export class HostedAgentClient {
     params: SoundChoiceParams,
   ): Effect.Effect<SoundChoiceAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.chooseSound, params);
+  }
+
+  /** One of the account's view choices kept, or forgotten with a null value. */
+  writeViewChoice(
+    params: ViewChoiceWriteParams,
+  ): Effect.Effect<ViewChoiceWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.writeViewChoice, params);
   }
 
   /** The account's own provider keys, as hints and statuses. */
