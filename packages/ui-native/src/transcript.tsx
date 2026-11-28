@@ -176,6 +176,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: SPACE.TIGHT * 2,
   },
+  chatWorkingLarge: { flexWrap: "wrap" },
   list: { flex: 1 },
   content: { paddingVertical: SPACE.ROW },
   // Note that while there are no rows the content fills the list, so the empty state has room to center in.
@@ -1192,11 +1193,13 @@ function ChatWorkingRow({
 }) {
   const colors = useColors();
   const face = useScaledSize(MARK_SIZE.WRITER);
+  const large = useAccessibilitySize();
   const manager = drawing.channel?.manager;
   const waiting = item.waiting === true;
 
+  // Note that at an accessibility size the words wrap rather than cut, and Show work steps under them where the line leaves it no room.
   return (
-    <View style={[styles.row, styles.chatWorking]}>
+    <View style={[styles.row, styles.chatWorking, large ? styles.chatWorkingLarge : undefined]}>
       {manager === undefined ? null : (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <InlineHost style={{ width: face, height: face }}>
@@ -1205,7 +1208,7 @@ function ChatWorkingRow({
         </View>
       )}
       <Text
-        numberOfLines={1}
+        numberOfLines={large ? undefined : 1}
         style={{
           flexShrink: 1,
           fontSize: ROLE_SIZE.ROW_LINE,
