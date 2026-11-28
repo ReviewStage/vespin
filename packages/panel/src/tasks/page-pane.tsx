@@ -802,7 +802,8 @@ function useCommenting(place: DescriptionCommentPlace | undefined) {
       setPicking(true);
     },
     stopPick: () => setPicking(false),
-    quote: ({ box, ...element }: PagePicked) => begin({ element, box }, element.quote),
+    quote: ({ box, crop, ...element }: PagePicked) =>
+      begin({ element, box, ...(crop === undefined ? undefined : { crop }) }, element.quote),
     wholePage: () => begin({ element: undefined, box: undefined }, undefined),
     started: (threadId: string) => {
       setPending(undefined);

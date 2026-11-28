@@ -739,7 +739,7 @@ function holdOnElement(control: DescriptionCommentsControl, words: string) {
   });
   postFrom(frame().contentWindow, {
     type: PAGE_PICK_TYPE,
-    picked: { path: "body > h2:nth-of-type(1)", quote: "Totals", section: "", box },
+    picked: { path: "body > h2:nth-of-type(1)", quote: "Totals", section: "", box, crop: "QUJD" },
   });
 
   const field = container.querySelector<HTMLElement>(
@@ -869,20 +869,30 @@ test("a comment held in a review stands in the Review panel under its element's 
       words: start.words,
       held: "held" in start ? start.held : undefined,
       along: "along" in start ? start.along : undefined,
+      // The element's crop as the page drew it is the held comment's first file.
+      files: start.attachments?.map(({ name, data }) => [name, data]),
     })),
     [
-      { element: "body > h2:nth-of-type(1)", words: "Per week?", held: true, along: undefined },
       {
-        element: undefined,
-        words: "Ship it once these are in.",
-        held: undefined,
-        along: [starts[0]?.clientKey],
+        element: "body > h2:nth-of-type(1)",
+        words: "Per week?",
+        held: true,
+        along: undefined,
+        files: [["element.jpg", "QUJD"]],
       },
       {
         element: undefined,
         words: "Ship it once these are in.",
         held: undefined,
         along: [starts[0]?.clientKey],
+        files: undefined,
+      },
+      {
+        element: undefined,
+        words: "Ship it once these are in.",
+        held: undefined,
+        along: [starts[0]?.clientKey],
+        files: undefined,
       },
     ],
   );

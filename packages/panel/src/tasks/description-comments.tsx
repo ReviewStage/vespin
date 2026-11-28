@@ -1,4 +1,9 @@
-import { AGENT_BOUNDS, type AgentAttachment, base64Bytes } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  type AgentAttachment,
+  base64Bytes,
+} from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { textChange } from "@repo/features/description-comment-anchor";
 import {
@@ -3705,6 +3710,24 @@ export interface PageCommentOn {
       }
     | undefined;
   readonly box: FrameBox | undefined;
+  /** A picture of the element as the page drew it, a base64 JPEG, which the comment carries as its first file; none where the page drew none. */
+  readonly crop?: string;
+}
+
+/** A comment's files with the crop of its element first, where the crop is one and they still fit one comment with it. */
+function withCrop(
+  crop: string | undefined,
+  words: string,
+  files: readonly AgentAttachment[],
+): readonly AgentAttachment[] {
+  if (crop === undefined) return files;
+
+  const all = [
+    { name: "element.jpg", mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: crop },
+    ...files,
+  ];
+
+  return carried({ words, attachments: all }) ? all : files;
 }
 
 /** What a page's thread being started is kept under in its draft: the page, one for each page. */
@@ -4685,11 +4708,16 @@ export function PageCommentLayer({
                 )
               }
               doors={full}
-              begin={(first) => ({
-                ...first,
-                page: { id: page.id, version: page.version },
-                ...(pending.element === undefined ? undefined : { element: pending.element }),
-              })}
+              begin={(first) => {
+                const files = withCrop(pending.crop, first.words, first.attachments ?? []);
+
+                return {
+                  ...first,
+                  ...(files.length === 0 ? undefined : { attachments: files }),
+                  page: { id: page.id, version: page.version },
+                  ...(pending.element === undefined ? undefined : { element: pending.element }),
+                };
+              }}
               onStarted={onStarted}
               onCancel={onCancel}
               review={
@@ -4703,7 +4731,7 @@ export function PageCommentLayer({
                           version: page.version,
                           element: pending.element,
                           words,
-                          attachments,
+                          attachments: withCrop(pending.crop, words, attachments),
                         });
 
                         return true;
