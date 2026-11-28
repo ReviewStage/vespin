@@ -674,9 +674,14 @@ function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
   const [first, ...rest] = node.children;
   const words = first?.type === "paragraph" ? first.children[0] : undefined;
   const marker = words?.type === "text" ? alertMarkerOf(words.value) : undefined;
-  const plain = { kind: MARKDOWN_BLOCK.QUOTE, blocks: blocksOf(node.children, reader) } as const;
 
-  if (first?.type !== "paragraph" || words?.type !== "text" || marker === undefined) return plain;
+  // Note that a plain quote's blocks are read only where it stays plain, so each nested quote is read once rather than twice at every depth.
+  const plain = (): MarkdownBlock => ({
+    kind: MARKDOWN_BLOCK.QUOTE,
+    blocks: blocksOf(node.children, reader),
+  });
+
+  if (first?.type !== "paragraph" || words?.type !== "text" || marker === undefined) return plain();
   const after = first.children[1];
 
   // Note that a marker matched up to its words' own end stands alone only where nothing follows it on its line.
@@ -685,7 +690,7 @@ function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
     after === undefined ||
     after.type === "break";
 
-  if (!alone) return plain;
+  if (!alone) return plain();
   const left = words.value.slice(marker.length);
   const kept = [...(left === "" ? [] : [{ ...words, value: left }]), ...first.children.slice(1)];
   const opening = kept.findIndex((child) => child.type !== "break");

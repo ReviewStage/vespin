@@ -206,6 +206,21 @@ describe("markdownBlocks", () => {
     ]);
   });
 
+  // A quote read for an alert read its every nested quote twice, so alerts nested 22 deep took seconds on the iPhone's one thread.
+  it("reads alerts nested many deep once each", () => {
+    const depth = 22;
+
+    const written = Array.from(
+      { length: depth },
+      (_, at) => `${"> ".repeat(at + 1)}[!NOTE]\n${"> ".repeat(at + 1)}`,
+    ).join("\n");
+
+    // Note that read twice at each depth these took seconds, past the test's own time limit.
+    const [outer] = markdownBlocks(written, READING);
+
+    expect(outer?.kind).toBe(MARKDOWN_BLOCK.ALERT);
+  });
+
   it("draws a table as rows as wide as its header, each column aligned as written", () => {
     const [table] = markdownBlocks("| Name | Count |\n| :-- | --: |\n| a | 1 |\n| b |", READING);
     expect(table).toEqual({
