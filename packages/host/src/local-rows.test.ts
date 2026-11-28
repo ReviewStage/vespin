@@ -1,4 +1,4 @@
-// local-rows.test.ts -- kept reads' rows on real `node:sqlite`: an answer, whole or naming only what moved, reads back after a reopen with its rows in held order and its cursor, and a row two reads hold outlives one letting it go.
+// local-rows.test.ts -- kept reads' rows on real `node:sqlite`: an answer, whole or naming only what moved, reads back after a reopen with its rows in held order and its cursor, a row two reads hold outlives one letting it go, and a retired read drops whole.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -6,7 +6,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptAnswer } from "@repo/sync";
 import { Effect, Fiber, Layer } from "effect";
 import { openLocalDatabase } from "./local-database.js";
-import { localRows } from "./local-rows.js";
+import { keptReadsDropped, localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -145,5 +145,45 @@ it.effect(
 
       assert.deepEqual(order, ["other", "loaded"], "the load yields between its slices");
       assert.deepEqual(loaded, { rows: kept, cursor: { syncId: "7" } });
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect(
+  "drops what a retired read kept, its keys, its cursor, and every row no other read holds, past a slice's worth, and leaves another read's rows as they were",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped();
+      const connection = yield* openLocalDatabase(root, ACCOUNT);
+      const rows = localRows(connection);
+
+      // Note that the retired read holds more keys than one slice drops, so a drop that stopped after its first slice leaves some.
+      const retired = Array.from({ length: 1_200 }, (_, at) => ({
+        key: `r${at}`,
+        row: { id: `r${at}`, name: "Retired" },
+      }));
+
+      yield* rows.answered(
+        answer("taskList", {
+          upserted: [...retired, { key: "p1", row: FIRST }],
+          held: { every: [...retired.map(({ key }) => key), "p1"] },
+          cursor: { syncId: "9" },
+        }),
+      );
+      yield* rows.answered(
+        answer("sidebar", { upserted: [{ key: "p1", row: FIRST }], held: { every: ["p1"] } }),
+      );
+
+      yield* keptReadsDropped(connection, [{ name: "taskList", kind: "plan" }]);
+
+      const count = (sql: string) => Number(connection.prepare(sql).all()[0]?.count);
+
+      assert.deepEqual(
+        {
+          retired: yield* rows.loaded({ read: "taskList", kind: "plan", workspace: "w1" }),
+          sidebar: (yield* rows.loaded({ read: "sidebar", kind: "plan", workspace: "w1" }))?.rows,
+          rowsLeft: count("SELECT count(*) AS count FROM row"),
+        },
+        { retired: undefined, sidebar: [FIRST], rowsLeft: 1 },
+      );
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
