@@ -5,12 +5,20 @@ Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
  > Flow zshm-safari
 Open https://example.com... COMPLETED
 Assert that "Example Domain" is visible... COMPLETED
-Tap on id: MoreMenuButton... COMPLETED
-Assert that "Share" is visible... FAILED
+Wait for animation to end within 3000 ms... COMPLETED
+Tap on "Page Menu.*"... COMPLETED
+Run flow when "Share" is not visible...
+Run flow when "Share" is not visible... SKIPPED
+Assert that "Share" is visible... COMPLETED
+Tap on "Share"... COMPLETED
+Assert that "Vespin" is visible... COMPLETED
+Take screenshot shm-safari-sheet... COMPLETED
+Tap on "Vespin"... COMPLETED
+Assert that "Cancel" is visible... FAILED
 
-Assertion is false: "Share" is visible
+Assertion is false: "Cancel" is visible
 
-Assertion '"Share" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+Assertion '"Cancel" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
 
 Possible causes:
 - Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
@@ -19,4 +27,4 @@ Possible causes:
 
 ==== Debug output (logs & screenshots) ====
 
-/Users/deanstratakos/vespin-ipad-agent/out/sjshm5860/safari/2026-11-28_075210
+/Users/deanstratakos/vespin-ipad-agent/out/sjshm5860/safari/2026-11-28_084604

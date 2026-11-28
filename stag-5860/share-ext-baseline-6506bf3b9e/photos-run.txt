@@ -6,9 +6,7 @@ Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
 Launch app "com.apple.mobileslideshow"... COMPLETED
 Assert that "Select" is visible... COMPLETED
 Run flow when "Continue" is visible...
-  Tap on "Continue"... COMPLETED
-  Wait for animation to end... COMPLETED
-Run flow when "Continue" is visible... COMPLETED
+Run flow when "Continue" is visible... SKIPPED
 Tap on "Select"... COMPLETED
 Tap on "Photo.*", Index: 0... COMPLETED
 Run flow when "Continue" is visible...

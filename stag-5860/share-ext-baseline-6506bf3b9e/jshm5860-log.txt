@@ -7,6 +7,6 @@ pinned to 6506bf3b9e
   signed 0
 runtime: iPhone 18 Pro (CE9E34B9-693F-475C-8AC7-308952029222) (Booted)  on iOS 27.2 (27.2 - 24B91016s) - com.apple.CoreSimulator.SimRun
 photos: fails 0 shots 4 
-  photos peak phys_footprint: 41.0 MB over 40 samples
-safari: fails 1 shots 1 Assert that "Share" is visible... FAILED
+  photos peak phys_footprint: 35.0 MB over 41 samples
+safari: fails 1 shots 2 Assert that "Cancel" is visible... FAILED
   safari peak phys_footprint: 
