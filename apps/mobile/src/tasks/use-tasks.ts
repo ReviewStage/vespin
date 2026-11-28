@@ -26,6 +26,7 @@ import {
   type ChildTaskCount,
   childTaskCounts,
   NO_REPOSITORY,
+  type TaskListView,
   tasksHeadOf,
 } from "@repo/features/task-list-model";
 import {
@@ -51,7 +52,6 @@ import {
   type TaskRowFace,
   type TaskRowLook,
   type TaskTree,
-  type TaskTreeView,
   taskRowFace,
   taskRowLook,
   taskTree,
@@ -512,10 +512,10 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
 /** What the Tasks tab draws: the tree, what a search finds, each row's look, and the acts on a row. */
 export interface TasksListing {
   readonly tree: TaskTree;
-  /** How the tree stands the reader's tasks, as the tab's View options chose it for the workspace. */
-  readonly treeView: TaskTreeView;
-  /** Keeps another view for the workspace, which every screen reading the list draws at once. */
-  readonly setTreeView: (view: TaskTreeView) => void;
+  /** How the tree stands the reader's tasks: the sidebar's view of the workspace, as the account keeps it. */
+  readonly treeView: TaskListView;
+  /** Keeps the fields named over the workspace's view, which every screen and device reading it draws at once. */
+  readonly changeTreeView: (part: Partial<TaskListView>) => void;
   /** Whether the workspace is shared, which alone offers whose tasks the list holds. */
   readonly shared: boolean;
   /** The workspace's tasks the search finds, whatever their status; none while nothing is typed. */
@@ -793,7 +793,7 @@ export function useTasksListing(search: string): ReadListing {
     useMemo(() => members.map(({ userId }) => userId), [members]),
   );
 
-  const { view: treeView, setView: setTreeView } = useTreeView(workspace?.id);
+  const { view: treeView, change: changeTreeView } = useTreeView(workspace?.id);
   const searching = useServiceTaskSearch(search, view?.listStatus === TASKS_READ.READY);
   // Note that the last tree is kept where the new one draws the same rows, because a group's new array resets every row it holds (`RowForEach`), and every delivery to the task list built the tree anew.
   const [keepTree] = useState(answerKeeper<TaskTree>);
@@ -823,8 +823,6 @@ export function useTasksListing(search: string): ReadListing {
         noRepository: NO_REPOSITORY,
         tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
         treeView,
-        personName,
-        now: Date.now(),
       }),
     );
 
@@ -862,7 +860,7 @@ export function useTasksListing(search: string): ReadListing {
     return {
       tree,
       treeView,
-      setTreeView,
+      changeTreeView,
       shared,
       workspace,
       lookOf,
@@ -909,7 +907,7 @@ export function useTasksListing(search: string): ReadListing {
     markRead,
     pin,
     treeView,
-    setTreeView,
+    changeTreeView,
   ]);
 
   return useMemo(() => ({ ...rest, found, searching }), [rest, found, searching]);

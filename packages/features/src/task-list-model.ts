@@ -73,6 +73,18 @@ export const ASSIGNED_TO_WORDS = {
   [ASSIGNED_TO.ANYONE]: "Anyone",
 } as const;
 
+/** What the sidebar's View options call Group by and the switch standing each parent's completed sub-tasks under it: the sidebar's and the iPhone's alike. */
+export const TASK_LIST_VIEW_WORDS = {
+  GROUP_BY: "Group by",
+  SHOW_COMPLETED_SUB_TASKS: "Show completed sub-tasks",
+} as const;
+
+/** What each grouping is called among Group by's choices, in the order they are offered: the sidebar's and the iPhone's alike. */
+export const TASK_GROUPING_WORDS = {
+  [TASK_GROUPING.REPOSITORY]: "Repository",
+  [TASK_GROUPING.NONE]: "None",
+} as const satisfies Record<TaskGrouping, string>;
+
 /** Whose tasks the list holds, a teammate by account id. */
 export type AssignedTo =
   | { readonly kind: typeof ASSIGNED_TO.ME }

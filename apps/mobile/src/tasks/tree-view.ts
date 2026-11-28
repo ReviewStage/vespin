@@ -1,73 +1,85 @@
 /**
- * tree-view.ts -- how the Tasks tab stands the reader's tasks in each workspace, as its View options chose it, kept on this device across launches, as the panel keeps its task list's view on each Mac.
+ * tree-view.ts -- how the Tasks tab stands the reader's tasks in each workspace: the sidebar's own view, read and changed on the account, so the phone lists the tasks the Mac's sidebar lists.
  *
- * What a view holds, and how it reads and is written, is
- * `@repo/features/task-tree-model`'s (`TaskTreeView`). Each workspace keeps a
- * view of its own, since a repository and a teammate are a workspace's own,
- * held in memory and kept in the app's `NSUserDefaults` through React
- * Native's `Settings` for the next launch, as the chosen workspace is
- * (`chosen-workspace.ts`), and every screen reading it hears a choice as it
- * is made, the iPad's list and its detail alike.
+ * The phone follows the sidebar, as Dean chose: its View options read and
+ * write the sidebar's view of the workspace
+ * (`VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW`, a `TaskListView`): how the list
+ * groups, whose tasks it holds, and whether each parent's finished sub-tasks
+ * stand under it. A workspace with no view kept stands the sidebar's first
+ * (`DEFAULT_TASK_LIST_VIEW`). Each choice is made over the view standing as
+ * it is pressed, so a menu left open never undoes a choice the Mac made
+ * since.
+ *
+ * A view an earlier build kept on this device (`tasksTreeViews` in
+ * `NSUserDefaults`), which read the Tasks page's choices, moves up once for
+ * each workspace as it is listed, as the sidebar's where the account keeps
+ * none (`keptTreeViewMoved`), and is let go either way.
  */
 
+import { DEFAULT_TASK_LIST_VIEW, type TaskListView } from "@repo/features/task-list-model";
 import {
-  DEFAULT_TASK_TREE_VIEW,
   type KeptTreeViews,
-  keptTreeViews,
-  readTreeViews,
-  type TaskTreeView,
-  treeViewIn,
+  keptTreeViewMoved,
+  keptTreeViewsSchema,
 } from "@repo/features/task-tree-model";
-import { heldValue, useHeldValue } from "@repo/ui-native";
-import { Predicate } from "effect";
-import { useCallback, useMemo } from "react";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { useHeldValue } from "@repo/ui-native";
+import { Option } from "effect";
+import { useEffect, useMemo } from "react";
 import { Settings } from "react-native";
+import { deviceKept, useViewChoice, type ViewChoiceControl } from "../view-choices.js";
 
-/** The defaults key the views are kept under. */
-const TREE_VIEWS_KEY = "tasksTreeViews";
+/** What a view choice that did not keep says in the failure notice. */
+const VIEW_REFUSED = "Couldn't change how Tasks are shown.";
 
-/** The words the views were kept as at launch, none where nothing was ever kept. */
-function launchWords(): string | undefined {
-  const kept: unknown = Settings.get(TREE_VIEWS_KEY);
+/** The views an earlier build kept on this device, each workspace's moved up as it is listed. */
+const KEPT = deviceKept<KeptTreeViews>("tasksTreeViews", keptTreeViewsSchema);
 
-  return Predicate.isString(kept) ? kept : undefined;
+/** A workspace's view and the press that changes part of it. */
+export interface TreeViewControl {
+  readonly view: TaskListView;
+  /** Keeps the fields `part` names over the view standing. */
+  readonly change: (part: Partial<TaskListView>) => void;
 }
 
 /**
- * The views as the device holds them now. Note that they are held here
- * rather than read back from `Settings` after each choice, because that
- * module's copy of the defaults lands on the native side only later, and a
- * default another piece of the app wrote in between reported the old views
- * back over the new (`chosen-workspace.ts`); only this module writes them.
+ * Moves the view an earlier build kept for `workspaceId` up to the account
+ * once the account's choices are read: kept where the account keeps none,
+ * and the device's let go either way.
  */
-const views = heldValue<KeptTreeViews>(readTreeViews(launchWords()));
+function useKeptViewMovedUp(
+  workspaceId: string | undefined,
+  choice: ViewChoiceControl<typeof VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW>,
+): void {
+  const left = useHeldValue(KEPT.left);
+  const kept = workspaceId === undefined ? undefined : left?.[workspaceId];
+  const { answered, choose } = choice;
+  const unkept = Option.isNone(choice.value);
 
-/** A workspace's view and the choice of another, which is kept and heard by every screen reading it. */
-export interface TreeViewControl {
-  readonly view: TaskTreeView;
-  readonly setView: (view: TaskTreeView) => void;
+  useEffect(() => {
+    if (!answered || kept === undefined || workspaceId === undefined) return;
+
+    if (unkept) choose(keptTreeViewMoved(kept));
+
+    const { [workspaceId]: _moved, ...rest } = KEPT.left.read() ?? {};
+    const remaining = Object.keys(rest).length === 0 ? undefined : rest;
+    Settings.set({ [KEPT.name]: remaining === undefined ? null : JSON.stringify(remaining) });
+    KEPT.left.set(remaining);
+  }, [answered, kept, workspaceId, unkept, choose]);
 }
 
-/** The view of the workspace the phone works in, the default before one is known. */
+/** The sidebar's view of the workspace the phone works in, its first before one is read. */
 export function useTreeView(workspaceId: string | undefined): TreeViewControl {
-  const kept = useHeldValue(views);
+  const choice = useViewChoice(VIEW_CHOICE_KEY.SIDEBAR_TASK_VIEW, workspaceId, VIEW_REFUSED);
 
-  // Note that the view and its setter hold their identity until a choice or the workspace changes them, because the list's whole tree is built again on a new one.
-  const view = useMemo(
-    () => (workspaceId === undefined ? DEFAULT_TASK_TREE_VIEW : treeViewIn(kept, workspaceId)),
-    [kept, workspaceId],
+  useKeptViewMovedUp(workspaceId, choice);
+
+  const view = Option.getOrElse(choice.value, () => DEFAULT_TASK_LIST_VIEW);
+  const { choose } = choice;
+
+  // Note that the control holds its identity until the view it reads or the workspace it writes to changes, since the Tasks tab builds its whole listing again on a new one.
+  return useMemo(
+    () => ({ view, change: (part: Partial<TaskListView>) => choose({ ...view, ...part }) }),
+    [view, workspaceId],
   );
-
-  const setView = useCallback(
-    (next: TaskTreeView) => {
-      if (workspaceId === undefined) return;
-      const words = keptTreeViews(views.read(), workspaceId, next);
-
-      Settings.set({ [TREE_VIEWS_KEY]: words });
-      views.set(readTreeViews(words));
-    },
-    [workspaceId],
-  );
-
-  return { view, setView };
 }
