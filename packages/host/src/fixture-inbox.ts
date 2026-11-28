@@ -240,6 +240,11 @@ import {
   fixtureGeneratedChapters,
 } from "./fixture-pull-requests.js";
 import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
+import {
+  FIXTURE_STEERED_AGENT_ID,
+  fixtureSteeredAgent,
+  fixtureSteeredTranscript,
+} from "./fixture-steered-agent.js";
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
@@ -1183,6 +1188,13 @@ const DESCRIPTION_AGENT_AGO = 6 * DAY;
 
 const DESCRIPTION_AGENT = fixtureDescriptionAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, DESCRIPTION_AGENT_AGO),
+);
+
+/** The agent the lines steered in beside its turns reach, on the invitations task: staged for its page and its transcript alone, in no task's list (`fixture-steered-agent.ts`). */
+const STEERED_AGENT_AGO = 2 * DAY;
+
+const STEERED_AGENT = fixtureSteeredAgent(
+  agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, STEERED_AGENT_AGO),
 );
 
 /** When the release Manager was started, which its chat counts from. */
@@ -2431,6 +2443,9 @@ const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, ADA, "Fix le
 const DIGEST_TRANSCRIPT = fixtureDigestTranscript(DIGEST_STARTED, ADA, "Send the weekly digest");
 const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION_AGENT_AGO, ADA);
 
+/** The steered agent's run, whose lines each stand under the head the panel draws. */
+const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, ADA);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2615,6 +2630,10 @@ function stagedTranscripts(
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
       ...held[FIXTURE_DESCRIPTION_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: DESCRIPTION_TRANSCRIPT },
+    },
+    [FIXTURE_STEERED_AGENT_ID]: {
+      ...held[FIXTURE_STEERED_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: STEERED_TRANSCRIPT },
     },
   };
 
@@ -3590,7 +3609,7 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return [...AGENTS.values(), MANAGER, ...PLACED_MANAGERS, DESCRIPTION_AGENT].find(
+  return [...AGENTS.values(), MANAGER, ...PLACED_MANAGERS, DESCRIPTION_AGENT, STEERED_AGENT].find(
     (each) => each.id === agentId,
   );
 }
