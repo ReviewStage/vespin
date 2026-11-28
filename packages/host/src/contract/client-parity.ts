@@ -163,6 +163,9 @@ const IOS = {
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
+  SETTLED_TASKS: byDesign(
+    "iOS's Tasks tab is the Mac sidebar, which lists no finished task; its search reaches every task (TASKS_SEARCH)",
+  ),
   INBOX_OLDER: notYet(
     "iOS's Inbox All lists the items its feed holds; reading older ones at its end comes with its own screen",
   ),
@@ -506,7 +509,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
   // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
   [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.TASKS),
+  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_REVISIONS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REVISION]: EVERYWHERE,
