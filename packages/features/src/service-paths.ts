@@ -306,6 +306,8 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_PRESENCE: "/api/hosts/presence",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, as an agent's `@` offers them on the web (GET). `host-wire.ts` declares the body. */
   HOST_ALLOWED_APPS: "/api/hosts/allowed-apps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of a Mac where none is kept (POST, so the app rides in the body). `host-wire.ts` declares the bodies. */
+  HOST_APP_ICON: "/api/hosts/app-icon",
   /** One of the account's hosts removed, its secret refused at once (POST). */
   HOST_REMOVE: "/api/hosts/remove",
   /** One of the account's machines changed: how agents' commands run there, whether agents may use its apps, or an app it always allows taken back (POST). `host-wire.ts` declares the body. */
