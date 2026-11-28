@@ -10,3 +10,5 @@ pinned to 0a4b1bae25
 busy prof: no tasks-tab timestamp in debug-a/commands-*.json
 glitch busy: busy-a: maestro exit 1 busy-b: maestro exit 1 busy rig exit 0  cfr60 ok raw 266946815 bytes
 glitch zz-none: zz-none: maestro exit 1  cfr60 ok raw 82765 bytes
+pushed c46c38574a to glitch-sweep/vjglitch1
+glitch-sweep rc 0, raw.mp4 kept under /Users/deanstratakos/vespin-ipad-agent/out/vjglitch1b-raw/<journey>/raw.mp4
