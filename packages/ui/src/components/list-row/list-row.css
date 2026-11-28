@@ -46,10 +46,8 @@
   }
 
   .ui-list-row[data-current="true"][data-current-look="sheet"] {
-    background: var(--ui-color-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-color-border),
-      var(--ui-shadow-card);
+    background: var(--ui-row-current-fill);
+    box-shadow: var(--ui-row-current-edge);
   }
 
   .ui-list-row[data-current="true"][data-current-look="tint"] {

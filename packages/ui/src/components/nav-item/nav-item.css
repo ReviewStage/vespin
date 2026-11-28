@@ -18,10 +18,8 @@
   }
 
   .ui-nav-item:is([aria-current="page"], [aria-current="location"]) {
-    background: var(--ui-color-surface);
-    box-shadow:
-      0 0 0 1px var(--ui-color-border),
-      var(--ui-shadow-card);
+    background: var(--ui-row-current-fill);
+    box-shadow: var(--ui-row-current-edge);
     color: var(--ui-color-text);
   }
 
