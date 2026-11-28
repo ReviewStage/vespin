@@ -186,6 +186,7 @@ import {
   menuWithout,
   NoSelection,
   PATH_PART,
+  PartedSections,
   ProblemLine,
   personChoice,
   priorityChoice,
@@ -204,6 +205,7 @@ import {
   repositoryChoice,
   runsOnGlyph,
   Screen,
+  SECTION_LOOK,
   StackBarMenu,
   type StandingMenus,
   sectionEmoji,
@@ -1585,6 +1587,8 @@ function MyTasksSection({
       foldable={foldable}
       folded={foldable && hold.tasksFolded}
       onFold={(shut) => hold.setTasksFolded(shut)}
+      leadColumn={LEAD_COLUMN.ROW}
+      look={SECTION_LOOK.GROUP}
       // Note that a task dropped on it, as an iPad drags, leaves its section and its pin for the reader's tasks, as a drop on one of their groups does.
       onDropLink={dropTask(placeInto(null, listing), listing)}
       add={act === undefined ? undefined : { label: NEW_SECTION, acts: [act] }}
@@ -1637,6 +1641,7 @@ function GroupSection({
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
       repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.ROW}
+      look={SECTION_LOOK.GROUP}
       count={group.rows.length + managers.length}
       foldable={headed && group.rows.length + managers.length > 0}
       folded={headed && hold.folded(group)}
@@ -1820,14 +1825,17 @@ function TreeSections({
     return task === undefined ? undefined : { position: task.pinPosition, at: task.pinnedAt ?? 0 };
   };
 
+  // Note that Managers is handed in only while it is listed, so the first group drawn is the one its groups leave unparted.
   return (
-    <>
-      <ManagersSection
-        workspaceId={listing.workspace?.id}
-        listed={managersListed}
-        managers={placed.rest}
-        hold={hold}
-      />
+    <PartedSections>
+      {managersListed ? (
+        <ManagersSection
+          workspaceId={listing.workspace?.id}
+          listed={managersListed}
+          managers={placed.rest}
+          hold={hold}
+        />
+      ) : null}
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1846,9 +1854,10 @@ function TreeSections({
         count={underMyTasks}
         foldable={underMyTasksAny}
       />
-      {myTasksFolded
-        ? null
-        : [...tree.sections, ...tree.tasks].map((group) => (
+      {/* Note that the groups under My tasks stand in a run of their own, so the first stands right under its head with no rule between them. */}
+      {myTasksFolded ? null : (
+        <PartedSections>
+          {[...tree.sections, ...tree.tasks].map((group) => (
             <GroupSection
               key={group.key}
               group={group}
@@ -1858,7 +1867,9 @@ function TreeSections({
               placeOf={(taskId) => placed.sectionPlaces.get(taskId)}
             />
           ))}
-    </>
+        </PartedSections>
+      )}
+    </PartedSections>
   );
 }
 
@@ -1924,6 +1935,7 @@ function ManagersSection({
       foldable={managers.length > 0}
       folded={hold.managersFolded}
       onFold={hold.setManagersFolded}
+      look={SECTION_LOOK.GROUP}
       footer={managers.length === 0 ? MANAGERS_WORDS.NONE : undefined}
       menu={[[sortBy]]}
       add={{
