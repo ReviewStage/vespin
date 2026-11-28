@@ -273,6 +273,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           type: "do",
           steps: ["Turn on the invite flag in staging."],
         });
+
         assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
 
         const typed = yield* turnOn(false, spoken.handed);
