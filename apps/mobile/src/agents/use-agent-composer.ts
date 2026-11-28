@@ -106,7 +106,7 @@ import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
 import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { keepDraft, keptDraft } from "./composer-drafts.js";
+import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 
 /** What the field says before anything is typed, as the panel's box says it to a started agent. */
 const PLACEHOLDER = "Send a follow-up";
@@ -363,7 +363,20 @@ export function useAgentComposer(
   useEffect(() => {
     editingNow.current = editing;
   }, [editing]);
-  const pictures = useAttachedPictures(setNote);
+
+  // Note that a thread's pictures are kept beside its words, so a thread handed between an iPad's inspector and a pushed page, which draws its box anew, keeps them.
+  const pictures = useAttachedPictures(
+    setNote,
+    undefined,
+    undefined,
+    thread === undefined
+      ? undefined
+      : {
+          held: keptThreadPictures(agentId, thread),
+          keep: (held) => keepThreadPictures(agentId, thread, held),
+        },
+  );
+
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentStillWriting(status);
   // Note that an agent on the retired runtime keeps no queue, and only its starter changes one.
