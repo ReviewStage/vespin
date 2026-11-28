@@ -909,9 +909,8 @@ function ComposerRow({
       <HStack modifiers={[onGeometryChange(({ width }) => measured("add")(width))]}>
         <AddPress menu={addMenu} onAdd={onAdd} testId={testIds?.add} />
       </HStack>
-      {tools === undefined ? null : (
-        <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
-      )}
+      {/* Note that the capsules' scroll stands even with no capsules in it, since it is what takes the row's middle and stands Dictate and Send at the row's end, as on a comment's reply. */}
+      <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
     </HStack>
   );
 
