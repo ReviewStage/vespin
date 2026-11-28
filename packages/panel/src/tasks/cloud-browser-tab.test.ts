@@ -40,6 +40,7 @@ import {
   signedInAs,
   writeExperiments,
 } from "../testing/app-state.js";
+import { browserOwner } from "../testing/browser-owner.js";
 import { withQueryClient, writeAppState } from "../testing/copy-feedback.js";
 import { restOn } from "../testing/hint-rest.js";
 import { onPhone } from "../testing/phone-tab.js";
@@ -68,7 +69,7 @@ import { WindowAccountContext, windowAccountOf } from "./window-account.js";
  */
 
 /** The app, whose browser a tab is in, wearing a plain glyph. */
-const APP_OWNER = { name: "Vespin", icon: createElement("span") };
+const APP_OWNER = browserOwner("Vespin");
 
 /** An agent whose browser a draft opens in. */
 const AGENT_ID = "0b5f8c1e-4d3a-4e6b-8f2c-9a1d7e3b5c40";
@@ -280,7 +281,7 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   draw(
     createElement(CloudBrowserPane, {
       tab: LISTED,
-      owner: { name: "Invite expiry", icon: createElement("span") },
+      owner: browserOwner("Invite expiry"),
       shown: true,
       memberName: () => undefined,
     }),
@@ -788,7 +789,7 @@ test("a draft's open that answers once another account signed in chooses nothing
         createElement(CloudBrowserDraftPane, {
           place: { taskId: TASK },
           draft,
-          owner: { name: "Invite expiry", icon: createElement("span") },
+          owner: browserOwner("Invite expiry"),
           onOpened: (tab) => handed.push(tab),
           onDiscard: () => undefined,
         }),
@@ -830,7 +831,7 @@ test("a draft opens nothing until its bar's Enter, then opens the tab in its age
   });
   const handed: AgentBrowserTab[] = [];
   let discarded = 0;
-  const owner = { name: "Invite expiry", icon: createElement("span") };
+  const owner = browserOwner("Invite expiry");
   draw(
     signedInHere(
       createElement(CloudBrowserDraftPane, {
@@ -899,7 +900,7 @@ test("in a draft, Escape clears the typed address first and discards the draft o
     createElement(CloudBrowserDraftPane, {
       place: { taskId: TASK },
       draft: { id: "draft-1", agentId: AGENT_ID },
-      owner: { name: "Invite expiry", icon: createElement("span") },
+      owner: browserOwner("Invite expiry"),
       onOpened: () => undefined,
       onDiscard: () => {
         discarded += 1;
@@ -1056,7 +1057,7 @@ test("plain words typed in a cloud tab's bar search the web, in a draft and on a
     createElement(CloudBrowserDraftPane, {
       place: { taskId: TASK },
       draft: { id: "draft-1", agentId: AGENT_ID },
-      owner: { name: "Invite emails", icon: createElement("span") },
+      owner: browserOwner("Invite emails"),
       onOpened: () => undefined,
       onDiscard: () => undefined,
     }),
@@ -1101,7 +1102,7 @@ test("on a phone a Browser tab's bar keeps its address alone, the task's header'
     createElement(CloudBrowserDraftPane, {
       place: { taskId: TASK },
       draft: { id: "draft-1", agentId: AGENT_ID },
-      owner: { name: "Invite expiry", icon: createElement("span") },
+      owner: browserOwner("Invite expiry"),
       onOpened: () => undefined,
       onDiscard: () => undefined,
     }),
@@ -1141,7 +1142,7 @@ it.effect(
           withQueryClient(
             createElement(CloudBrowserPane, {
               tab: { ...LISTED, lastActedAt: 0 },
-              owner: { name: "Ada", icon: createElement("span") },
+              owner: browserOwner("Ada"),
               shown: true,
               memberName: () => undefined,
             }),
