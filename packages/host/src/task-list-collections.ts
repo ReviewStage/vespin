@@ -937,11 +937,12 @@ export function taskListCollections(
             ? [...gone, ...leftAgents].filter((id) => agentKeys.has(id))
             : [...agentKeys].filter((id) => !answeredAgents.has(id) || leftAgents.has(id));
 
+          // Note that on disk a row the service let go may stand there alone, never loaded this launch, so every key the answer lets go is the kept kinds' to delete, whether or not the list holds it in memory.
+          const letGoKeys = plans.onDisk ? [...gone, ...left] : [...plansGone, ...agentsGone];
+
           // Note that an answer past a sync id carrying no row and letting none go moves nothing, as most of a busy service's do, so neither the pool nor the list is walked: the edge armed stands, and a write settles on the follow's wait.
           const still =
-            past &&
-            rows.plans.length + rows.agents.length === 0 &&
-            plansGone.length + agentsGone.length === 0;
+            past && rows.plans.length + rows.agents.length === 0 && letGoKeys.length === 0;
 
           // Note that on disk a task ages out where it is kept whether or not the answer moved anything, at the launch's first answer and then as the window's edge moves on.
           const keptAgedOut = Effect.suspend(() => {
@@ -965,7 +966,7 @@ export function taskListCollections(
           if (still) return Effect.as(keptAgedOut, false);
           answers += 1;
 
-          for (const id of [...plansGone, ...agentsGone]) letGoAt.set(id, answers);
+          for (const id of letGoKeys) letGoAt.set(id, answers);
 
           if (!past) {
             planKeys = new Set();

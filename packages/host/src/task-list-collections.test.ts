@@ -971,3 +971,44 @@ it.effect(
       assert.deepEqual(left, { plans: [BILLING], agents: [pinnedAgent.id] });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect(
+  "an answer past the kept sync id that only lets rows go deletes them where the account's database keeps them, though the launch never loaded them",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-gone-");
+      const file = join(root, "collections.sqlite");
+      const invites = planListRow(INVITES, "Invites");
+      const agent = agentListRow(INVITES, 1_000);
+      const billing = planListRow(BILLING, "Billing");
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [invites, billing], agents: [agent] },
+          { past: undefined, next: "5", gone: [] },
+          undefined,
+          { at: "5" },
+        ),
+      );
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [], agents: [] },
+          { past: "5", next: "6", gone: [INVITES, agent.id] },
+          undefined,
+          { at: "6" },
+        ),
+      );
+
+      const left = yield* storedLaunch(file, (collections, pool, kinds) =>
+        Effect.gen(function* () {
+          return {
+            plans: yield* keptIds(pool, kinds.plan),
+            agents: yield* keptIds(pool, kinds.agent),
+          };
+        }),
+      );
+
+      assert.deepEqual(left, { plans: [BILLING], agents: [] });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
