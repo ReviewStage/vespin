@@ -337,6 +337,7 @@ const AGENT = {
   MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1195,11 +1196,12 @@ const MANAGER: AgentSummary = {
 };
 
 /**
- * Two more Managers of the workspace, at rest and read, placed where the
- * reader put them: the docs one pinned, so it stands under Pinned alone,
- * and the triage one kept in the Experiments section, so it stands there
- * alone, each out of the Managers group, as the panel's sidebar places a
- * Manager pinned or put in a section.
+ * Three more Managers of the workspace, at rest and read, placed where the
+ * reader put them: the docs and alerts ones pinned, so they stand under
+ * Pinned, among its pinned task by when each was pinned, the docs one above
+ * it and the alerts one below; and the triage one kept in the Experiments
+ * section, so it stands there alone, each out of the Managers group, as the
+ * panel's sidebar places a Manager pinned or put in a section.
  */
 const PLACED_MANAGERS: readonly AgentSummary[] = [
   {
@@ -1214,10 +1216,19 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
   },
+  {
+    ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
+  },
 ];
 
-/** The reader's pin of the docs Manager, which stands on no task. */
-const DOCS_MANAGER_PIN = { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY };
+/** The reader's pins of the docs and alerts Managers, which stand on no task: the docs one pinned after the digest task, the alerts one before it. */
+const MANAGER_PINS = [
+  { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
+  { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
+];
 
 /** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
@@ -1989,8 +2000,10 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...placedManagers,
     ],
     taskAgentPins: [
-      ...(list.taskAgentPins ?? []).filter((pin) => pin.agentId !== DOCS_MANAGER_PIN.agentId),
-      DOCS_MANAGER_PIN,
+      ...(list.taskAgentPins ?? []).filter(
+        (pin) => !MANAGER_PINS.some(({ agentId }) => agentId === pin.agentId),
+      ),
+      ...MANAGER_PINS,
     ],
     taskSections: LISTED_SECTIONS,
     workspaces: list.workspaces.some((workspace) => workspace.id === FIXTURE_IDS.WORKSPACE)
@@ -2299,6 +2312,14 @@ let runThreadWrites = 0;
 
 /** The number the next entry the run writes is given its id by, a kept reply or a resolve's or reopen's line, past every id the fixture stages, so each is keyed apart. */
 let nextReplyId = 1000;
+
+/** The port each agent's sandbox shares by link in this run, as a share sets it. */
+const sharedPorts = new Map<string, { readonly port: number; readonly url: string }>();
+
+/** The synthetic public link a port shared in the fixture stands at. */
+function fixtureShareLink(port: number): string {
+  return `https://sb-fixture-${port}.vercel.run`;
+}
 
 /** Keeps a thread the run wrote as it now stands, and answers it. */
 function keepRunThread(thread: DescriptionCommentThread): DescriptionCommentThread {
@@ -3491,7 +3512,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
   });
 }
 
-/** The reader's pins with each pin the run set or took off laid over, by the agent's task. */
+/** The reader's pins with each pin the run set or took off laid over, each on its agent's task, or on none for a Manager. */
 function pinnedAgents(
   pins: NonNullable<TasksView["taskAgentPins"]>,
   agents: NonNullable<TaskListParts["taskAgents"]>,
@@ -3501,9 +3522,7 @@ function pinnedAgents(
 
   const added = agents
     .filter(({ id }) => choices.get(id)?.pinned === true && !kept.some((pin) => pin.agentId === id))
-    .flatMap(({ id, taskId }) =>
-      taskId === null ? [] : [{ agentId: id, taskId, pinnedAt: LANDED }],
-    );
+    .map(({ id, taskId }) => ({ agentId: id, taskId, pinnedAt: LANDED }));
 
   return [...kept, ...added];
 }
@@ -4103,13 +4122,24 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
   // A Generate of a pull request's chapters is answered with them told, as the service answers once a model told them.
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
-  // An agent's sandbox listens on two ports, one served by Vite, and shares neither, so its Ports sheet lists them and offers Share.
+  // An agent's sandbox listens on two ports, one served by Vite, and shares neither until one is shared, so its Ports sheet lists them and offers Share, and a share lights its plug.
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],
     labels: [{ port: 5173, label: "vite" }],
   }),
-  [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: null }),
+  [ACT_KIND.AGENTS_PORT_SHARED]: ({ agentId }) => ({ shared: sharedPorts.get(agentId) ?? null }),
+  [ACT_KIND.AGENTS_PORT_SHARE]: ({ agentId, port }) => {
+    const url = fixtureShareLink(port);
+    sharedPorts.set(agentId, { port, url });
+
+    return { url };
+  },
+  [ACT_KIND.AGENTS_PORT_UNSHARE]: ({ agentId }) => {
+    sharedPorts.delete(agentId);
+
+    return { shared: null };
+  },
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(ADA.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) => followersMoved(agentId, followerRemoved(ADA.userId)),

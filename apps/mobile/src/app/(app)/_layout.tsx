@@ -136,7 +136,8 @@ function screenLayout({
  * and a machine's pairing link opens Settings › Machines on its code
  * (`host-connect-link.ts`).
  * Over every screen stands the one notice of a write that did not go
- * (`use-write.ts`), which lets its offline word go once the service answers,
+ * (`use-write.ts`), which says once that the phone is offline as a stretch
+ * offline begins and lets that word go once the service answers,
  * and every word with its Try again once the account it was said for is gone;
  * while a sheet stands, it stands in the sheet on top (`screenLayout`).
  */
@@ -164,8 +165,9 @@ export default function GuardedScreens() {
   useNewTaskDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useCrashReports();
-  useOfflineNotice();
+  // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
   useNoticeForAccount();
+  useOfflineNotice();
   useShareSheet(updateNeeded);
   useHostConnectLink(signedIn && !updateNeeded);
   const app = signedIn && !updateNeeded;
@@ -211,7 +213,7 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
           />
-          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, held while it holds a draft, which its ✕ and the swipe ask about first (Discard draft or Save draft); New agent opens over the whole window in every window, as Messages, ChatGPT and Claude open a new conversation, on the page's plain ground, its composer docked on the keyboard. */}
+          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; New agent opens over the whole window in every window, as Messages, ChatGPT and Claude open a new conversation, on the page's plain ground, its composer docked on the keyboard. */}
           <Stack.Screen
             name={SHEET_ROUTE.START_TASK}
             options={{ presentation: sheetPresentation, title: "New task" }}

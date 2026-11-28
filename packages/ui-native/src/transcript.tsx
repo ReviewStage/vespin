@@ -1,8 +1,5 @@
 // transcript.tsx -- an agent's transcript as the iPhone draws it: the app's one React Native list, lazy, anchored at its newest row, its rows the panel's anatomy in the brand's inks.
 
-import { Image, Button as SwiftUIButton } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import { accessibilityLabel, buttonStyle, frame, tint } from "@expo/ui/swift-ui/modifiers";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import {
   CHAT_EDIT_WORDS,
@@ -42,11 +39,12 @@ import {
   ThreadRule,
 } from "./channel-row.js";
 import { BUBBLE_PADDING, BUBBLE_SHARE, CHAT_SIDE, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import { useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
-import { BAR_EDGE, BAR_MARGIN, useDockKeyboard, useDockRoom } from "./glass-bar.js";
-import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
+import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
   CardMenu,
@@ -99,6 +97,9 @@ const SENT_BY_YOU = "You";
 /** How far a sent line stands from the line of its run beside it, so a run's bubbles stand 2 pt apart, as Messages draws a sender's run; runs stand `SPACE.ROW` twice apart. */
 const RUN_GAP = 1;
 
+/** How far a chat's message pads above, within its sender's run, and below, so a run's messages stand 8 pt apart, as the panel's channel spaces them; a run opens `SPACE.ROW` above its first. */
+const CHANNEL_RUN_GAP = SPACE.TIGHT;
+
 /** How far a row a fold or a group holds stands in, for each step it is held. */
 const DEPTH_INSET = 18;
 
@@ -113,15 +114,6 @@ const LATEST_REACH = 240;
 
 /** How near its newest row the list stands to keep it in view as rows land, in points. */
 const ANCHOR_REACH = 48;
-
-/** How wide the round control that brings the newest row into view stands, in points: the system's least target, as wide as Send's press frame, so it stands centered over Send. */
-const JUMP_SIZE = PRESS_SIZE;
-
-/** How far the round control's circle stands past the arrow inside it, on each axis, in points, as the composer's round button stands past its mark. */
-const JUMP_EDGE = 12;
-
-/** What the control that brings the newest row into view says. */
-const JUMP_TO_LATEST = "Jump to latest";
 
 /** Where a call stands, as VoiceOver hears it after the call's line, its mark saying it on screen. */
 const CALL_STANDING_HEARD = {
@@ -250,7 +242,6 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
-  jump: { position: "absolute" },
 });
 
 /** How far the list stands from its newest row's end, in points. */
@@ -450,7 +441,10 @@ function ChannelSaid({
     <View
       style={[
         styles.row,
-        { paddingTop: item.joinsAbove ? RUN_GAP : SPACE.ROW, paddingBottom: RUN_GAP },
+        {
+          paddingTop: item.joinsAbove ? CHANNEL_RUN_GAP : SPACE.ROW,
+          paddingBottom: CHANNEL_RUN_GAP,
+        },
       ]}
     >
       {bare ? (
@@ -1606,48 +1600,6 @@ function TranscriptRow({
   }
 }
 
-/**
- * The control that brings the newest row into view: the system's round glass
- * button holding a down arrow, standing only once the reader has scrolled
- * back, over the list's foot at the end of the rows' words, as the panel's
- * way back stands in its log's corner, so it covers at most a line's end
- * rather than the middle of the words, and centered over the composer's
- * Send, the bar's last press, at its size. iOS draws its glass solid where
- * the reader turned on Reduce Transparency.
- */
-function JumpToLatest({
-  bottom,
-  end,
-  onPress,
-}: {
-  readonly bottom: number;
-  /** How far in from the list's trailing edge it stands: where the composer's bar stands its last press. */
-  readonly end: number;
-  readonly onPress: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <InlineHost matchContents style={[styles.jump, { bottom, right: end }]}>
-      <SwiftUIButton
-        onPress={onPress}
-        modifiers={[
-          buttonStyle("glass"),
-          SwiftModifiers.buttonBorderShape("circle"),
-          tint(colors.TEXT),
-          accessibilityLabel(JUMP_TO_LATEST),
-        ]}
-      >
-        <Image
-          {...glyphImage(GLYPH.JUMP_DOWN)}
-          size={MARK_SIZE.GLYPH + 2}
-          modifiers={[frame({ width: JUMP_SIZE - JUMP_EDGE, height: JUMP_SIZE - JUMP_EDGE })]}
-        />
-      </SwiftUIButton>
-    </InlineHost>
-  );
-}
-
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
 export type OlderPages = {
   readonly reading: boolean;
@@ -1802,7 +1754,8 @@ const REVEAL_POSITION = 0.35;
  * resized) takes it back to its end, which FlashList's own autoscroll does
  * only as rows land; a line the reader sends brings it into view wherever
  * they stood, just over the composer's stack, as Messages' does; a reader
- * scrolled back is offered Jump to latest.
+ * scrolled back is offered Jump to latest, at the end of the row of capsules
+ * over the composer of the dock it stands in (`useOfferLatest`).
  * Only the rows near the screen are drawn, however long the transcript runs.
  */
 export function AgentTranscript({
@@ -1902,14 +1855,28 @@ export function AgentTranscript({
   // Note that the room under the newest row clears the bar docked over the list's foot as tall as it stands, so a composer grown by its head never covers the end of the transcript, and no more, since no tab bar stands under a conversation (`(tabs)/_layout.tsx`). While the keyboard stands, the list's own keyboard inset holds the room under the bar, since the keyboard covers the safe area and the bar stands right on it.
   // Note that a keyboard standing only partway over that room, as one an interactive drag is pulling down, takes only the part it covers, since the bar stands clear of the safe area until the keyboard rises past it.
   const foot = Math.max(0, bottom - keyboard) + dock;
-  // Note that Jump to latest stands just over the composer, on the keyboard while it stands past the safe area.
-  const jumpFoot = Math.max(bottom, keyboard) + dock + SPACE.ROW;
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
     anchored.current = true;
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
+
+  // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
+  const jumpToLatest = useCallback(() => {
+    anchored.current = true;
+    list.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [reduceMotion]);
+
+  // Note that the list offers Jump to latest to the dock it stands in while the reader stands scrolled back, so it stands at the end of the row of capsules over the composer rather than floating over the rows, and takes it back at the newest row or as it goes.
+  const offerLatest = useOfferLatest();
+
+  useEffect(() => {
+    if (offerLatest === undefined || !away) return;
+    offerLatest(jumpToLatest);
+
+    return () => offerLatest(undefined);
+  }, [offerLatest, away, jumpToLatest]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
@@ -2081,17 +2048,6 @@ export function AgentTranscript({
           scrollEventThrottle={64}
           onViewableItemsChanged={onShown}
           accessibilityLabel="Transcript"
-        />
-      ) : null}
-      {away ? (
-        <JumpToLatest
-          bottom={jumpFoot}
-          end={right + sides + BAR_MARGIN + BAR_EDGE}
-          onPress={() => {
-            anchored.current = true;
-            // Note that the jump scrolls at once where the reader asked for less motion.
-            list.current?.scrollToEnd({ animated: !reduceMotion });
-          }}
         />
       ) : null}
     </View>
