@@ -73,7 +73,12 @@ export { ChangedFileRow } from "./changed-file-row.js";
 
 export type { ChannelFaces } from "./channel-row.js";
 
-export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
+export {
+  AppIconAskProvider,
+  ChipMarkProvider,
+  type UseAskedAppIcon,
+  useChipMarkOf,
+} from "./chip-mark.js";
 
 export {
   automationChipMark,
@@ -375,9 +380,9 @@ export {
   type RowChoosing,
   RowForEach,
   RowList,
+  type RowPicking,
   SECTION_LOOK,
   type SectionLook,
-  type RowPicking,
 } from "./row-list.js";
 
 export {

@@ -142,7 +142,7 @@ describe("a chip's mark", () => {
   });
 
   // Note that the regression this catches is an app's chip drawn with the app glyph where a machine posted its icon, or where a call in the conversation kept one, as the panel's never is.
-  it("is an app on a Mac's icon as a machine posted it, else as a call in the conversation kept it", () => {
+  it("is an app on a Mac's icon as a machine posted it, else as a call in the conversation kept it, else the app to ask the reader's Macs for", () => {
     const kept = "e4a7c1f2-93b6-4d08-8a5e-6b1f0c2d9e47";
 
     const conversation = computerAppsOf([
@@ -185,13 +185,19 @@ describe("a chip's mark", () => {
 
     expect(markOf({ kind: ENTITY_KIND.MAC_APP, app: "com.apple.Safari" })).toEqual({
       kind: CHIP_MARK.APP_ICON,
+      app: "com.apple.Safari",
       icon: "data:image/png;base64,c2FmYXJp",
     });
     expect(markOf({ kind: ENTITY_KIND.MAC_APP, app: "com.apple.dt.Xcode" })).toEqual({
       kind: CHIP_MARK.APP_ICON,
+      app: "com.apple.dt.Xcode",
       icon: `kept:${kept}`,
     });
-    expect(markOf({ kind: ENTITY_KIND.MAC_APP, app: "com.apple.Notes" })).toBeUndefined();
+    expect(markOf({ kind: ENTITY_KIND.MAC_APP, app: "com.apple.Notes" })).toEqual({
+      kind: CHIP_MARK.APP_ICON,
+      app: "com.apple.Notes",
+      icon: undefined,
+    });
   });
 
   // Note that the regression this catches is a machine's chip drawn as a bare Mac whatever it is and wherever it stands, as the panel's never is.

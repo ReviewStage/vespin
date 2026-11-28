@@ -71,7 +71,13 @@ export type ChipMark =
       readonly firing: FiringMark;
       readonly working: boolean;
     }
-  | { readonly kind: typeof CHIP_MARK.APP_ICON; readonly icon: PictureRef }
+  | {
+      readonly kind: typeof CHIP_MARK.APP_ICON;
+      /** The app as its mention names it, whose icon is asked of the reader's own Macs where none is held (`AppIconAskProvider`). */
+      readonly app: string;
+      /** Its icon as a Mac posted it or a call kept it; none where the app holds neither. */
+      readonly icon: PictureRef | undefined;
+    }
   | { readonly kind: typeof CHIP_MARK.MACHINE; readonly glyph: Glyph; readonly tone: StatusTone };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
@@ -155,7 +161,8 @@ export function entityFound(entity: Entity, foundTaskId: string | undefined): En
  * its face, any other agent its harness's mark, a person their face, a workspace its tile, a
  * link its provider's mark (`linkMark`), an MCP server or one of its tools its
  * provider's mark, the app our own Keel mark, and an app on a Mac its own
- * icon, as a Mac sent it. Every other kind, and any the app holds
+ * icon, as a Mac posted it, else as the reader's own Macs answer when
+ * asked (`AppIconAskProvider`). Every other kind, and any the app holds
  * nothing of, keeps its kind's own glyph.
  */
 export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | undefined {
@@ -187,11 +194,12 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
       return { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
     case ENTITY_KIND.APP:
       return { kind: CHIP_MARK.BRAND };
-    case ENTITY_KIND.MAC_APP: {
-      const icon = held.macAppIcon(entity.app, entity.machine);
-
-      return icon === undefined ? undefined : { kind: CHIP_MARK.APP_ICON, icon };
-    }
+    case ENTITY_KIND.MAC_APP:
+      return {
+        kind: CHIP_MARK.APP_ICON,
+        app: entity.app,
+        icon: held.macAppIcon(entity.app, entity.machine),
+      };
 
     case ENTITY_KIND.WORKSPACE: {
       const workspace = held.workspace(entity.workspace);
@@ -218,13 +226,13 @@ export function withKeptAppIcons(
   return (entity) => {
     const held = markOf(entity);
 
-    if (held !== undefined || entity.kind !== ENTITY_KIND.MAC_APP) return held;
+    if (held?.kind !== CHIP_MARK.APP_ICON || held.icon !== undefined) return held;
+
+    if (entity.kind !== ENTITY_KIND.MAC_APP) return held;
 
     const used =
       computerAppNamed(apps, entity.app, entity.machine) ?? computerAppNamed(apps, entity.app);
 
-    return used?.icon === undefined
-      ? undefined
-      : { kind: CHIP_MARK.APP_ICON, icon: keptIcon(used.icon) };
+    return used?.icon === undefined ? held : { ...held, icon: keptIcon(used.icon) };
   };
 }

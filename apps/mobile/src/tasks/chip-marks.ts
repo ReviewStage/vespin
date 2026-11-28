@@ -63,6 +63,48 @@ function usePostedAppIcons(): ReadonlyMap<string, string> {
   return computerUse ? (posted ?? NO_ICONS) : NO_ICONS;
 }
 
+/** The query an app's icon one of the reader's own Macs answered is kept under, by the account and the app. */
+const ASKED_ICON_QUERY = "asked-app-icon";
+
+/** How long an answer of no icon stands before a chip asks again: a Mac may come to answer once it is updated or online. */
+const ASKED_ICON_MISSING_MS = 5 * 60_000;
+
+/**
+ * An app's icon as one of the reader's own Macs answers for that one app
+ * (`hosts.appIcon`), as the address it is drawn from, asked only for an
+ * app a chip names and holds no icon for, and only while the reader has
+ * Computer use on, as the panel asks it off the Mac (`useAskedAppIcon`);
+ * none for no app, until a Mac answers, or where none can. Note that an
+ * icon once answered stands for the session, and an answer of none is
+ * asked again after a while.
+ */
+export function useAskedAppIcon(app: string | undefined): string | undefined {
+  const acts = useHostActs();
+  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+
+  const computerUse =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
+
+  const reads = computerUse && accountId !== undefined && app !== undefined;
+
+  const icon = useQuery({
+    queryKey: [ASKED_ICON_QUERY, accountId, app],
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.HOSTS_APP_ICON]({ app: app ?? "" });
+
+      if ("failure" in answer) throw new Error("The app's icon could not be read.");
+
+      return answer.iconPng ?? null;
+    },
+    enabled: reads,
+    staleTime: (query) =>
+      query.state.data === null ? ASKED_ICON_MISSING_MS : Number.POSITIVE_INFINITY,
+    retry: false,
+  }).data;
+
+  return reads && icon !== undefined && icon !== null ? `data:image/png;base64,${icon}` : undefined;
+}
+
 /** Whether a Manager's face is the same, character and color, whatever object carries it. */
 function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined): boolean {
   return one?.character === other?.character && one?.color === other?.color;
