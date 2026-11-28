@@ -30,8 +30,11 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
-# The picture's menu, which the system opens over it lifted.
-- longPressOn: "The invite page"
+# The picture's menu, which the system opens over it lifted. Note that the
+# message's second picture is held, which stands whole below the first once
+# the message is scrolled up to, where the first stands under the bar and a
+# hold there lands on the bar instead.
+- longPressOn: "The invite settings"
 - assertVisible: "Save to Photos"
 - assertVisible: "Share…"
 - waitForAnimationToEnd
@@ -50,17 +53,18 @@ env:
     env:
       POINT: "94%, 60%"
 - assertNotVisible: "Save to Photos"
-- assertVisible: "The invite page"
+- assertVisible: "The invite settings"
 # The message's own menu, opened on its words. Note that the long press lands
 # on a paragraph of plain words, never one holding a mention's chip, whose own
-# hold opens the chip's menu instead; and that the words are scrolled to the
-# window's middle first, since the picture's menu closing left them under the
-# bar, where the long press landed on it instead.
+# hold opens the chip's menu instead; and that the words are scrolled down
+# until they stand above the reply box (`scroll-to.yaml`'s `ABOVE`), since
+# they first show under it, where the hold landed on the box and raised the
+# keyboard instead.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "The recording is under this.*"
-      DIRECTION: UP
+      ABOVE: composer-field
 - longPressOn: "The recording is under this.*"
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
