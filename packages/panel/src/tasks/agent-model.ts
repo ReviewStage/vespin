@@ -1,14 +1,5 @@
-import {
-  endLineContinues,
-  failedLineWords,
-  settledFailure,
-} from "@repo/features/agent-continue-model";
-import {
-  hostLostWords,
-  LIMIT_REACHED_WORDS,
-  launchStoppedWords,
-  mendedByNewAgent,
-} from "@repo/features/agent-failure-words";
+import { endLineContinues, settledFailure } from "@repo/features/agent-continue-model";
+import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import {
   ACTION,
@@ -50,11 +41,9 @@ import {
   type AgentUsage,
   CONTEXT_WINDOW,
   LOCAL_AGENT_REFUSAL,
-  type NativeAgentRuntime,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { BILLING_REFUSAL } from "@repo/features/billing-refusal-wire";
-import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import {
   FAILURE_REASON,
   type Failure,
@@ -64,12 +53,8 @@ import {
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
-import {
-  agentName,
-  CATALOG_ID_SEPARATOR,
-  modelLabel,
-  providerOf,
-} from "@repo/features/model-label";
+import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { type OfferedModel, offeredModels } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -81,7 +66,6 @@ import {
   type ModelSpeed,
   modelSpeedOf,
   NO_EFFORT,
-  standardModelIdOf,
 } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
 import { plainWords } from "@repo/features/plain-words";
@@ -100,7 +84,6 @@ import {
 import { agentStillWriting, inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { dayAndTimeText, dueText } from "@repo/features/time-format";
-import { TOOL_STATE, type ToolState } from "@repo/features/tool-call-block";
 import { githubLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
@@ -493,74 +476,6 @@ export function messageSender(
     : sender;
 }
 
-/** The parts of the line a transcript ends on: its words, and whether it tells of a failure, which is drawn as one. */
-export interface EndLineParts {
-  readonly words: string;
-  readonly failed: boolean;
-  /** Why a failed turn failed, as the service's word, which the failure it reports names; none for a stop, or a failure that said no reason. */
-  readonly failure?: AgentFailure | undefined;
-  /** Why a host's launch never started, where its host said, which may draw a card of its own in the line's place (`github-sign-in-card.tsx`). */
-  readonly unstarted?: DeviceLaunchUnstarted | undefined;
-}
-
-/** Where a launch its host settled unstarted stopped, and why where its host said, as the page said, and the harness the agent runs, as its summary says. */
-export interface LaunchStopped {
-  readonly step: DeviceLaunchStep;
-  readonly runtime?: NativeAgentRuntime | undefined;
-  readonly unstarted?: DeviceLaunchUnstarted | undefined;
-}
-
-/**
- * The quiet line a transcript ends on once its turn failed or was stopped,
- * in parts, so its words and its failed mark can be drawn apart; nothing
- * for an agent still writing or one that completed. A teammate's agent
- * names its starter's key, since it runs on theirs and not the reader's.
- * An agent whose tab offers Continue, or that another already continued
- * (`continuable`), is not told to start a new one. One whose host stopped
- * beating while its turn ran (`hostLost`) names the host and that a message
- * carries it on once the host is back, in place of its failure's words. One
- * whose host settled its launch unstarted (`launchStopped`) names the step
- * the launch stopped at and that a message tries again.
- * Note that it names no price, because a price in the window means the
- * whole run's, which the model menu's last line says (`agent-payer.tsx`).
- */
-export function endLineParts(
-  status: AgentStatus,
-  failure: AgentFailure | undefined,
-  starter?: string,
-  continuable = false,
-  hostLost?: { readonly host: string },
-  launchStopped?: LaunchStopped,
-): EndLineParts | undefined {
-  switch (status) {
-    case AGENT_STATUS.CANCELED:
-      return { words: "Stopped", failed: false };
-    case AGENT_STATUS.FAILED: {
-      if (hostLost !== undefined)
-        return { words: hostLostWords(hostLost.host), failed: true, failure };
-
-      if (launchStopped !== undefined) {
-        const words = launchStoppedWords(
-          launchStopped.step,
-          launchStopped.runtime,
-          launchStopped.unstarted,
-        );
-
-        const { unstarted } = launchStopped;
-
-        return { words, failed: true, failure, ...(unstarted !== undefined && { unstarted }) };
-      }
-
-      return { words: failedLineWords(failure, starter, continuable), failed: true, failure };
-    }
-
-    case AGENT_STATUS.STARTING:
-    case AGENT_STATUS.RUNNING:
-    case AGENT_STATUS.COMPLETED:
-      return undefined;
-  }
-}
-
 /** Whether a refusal a note keeps is the plan's usage limit's (`AGENT_PLAN_LIMIT_REACHED`). */
 export function refusedAtLimit(cause: unknown): boolean {
   return (
@@ -597,27 +512,8 @@ export const UNHEARD_OFFLINE = {
 /** What the agent's own box says once a message closed it on an ended agent, beside the press that continues it in a new one (`ContinueAgent`), which says the rest. */
 const BOX_RETIRED = "This agent has ended.";
 
-/** What the press that sends a failed agent a line again says, on the failed end line where a message carries it on (`endLineOffersTryAgain`). */
-export const TRY_AGAIN_LABEL = "Try again";
-
-/** What Try again says while the service sends again. */
-export const TRYING_AGAIN_LABEL = "Sending again";
-
 /** What the line naming the agents that continued another says before their chips. */
 export const CONTINUED_IN = "Continued in";
-
-/**
- * The failures a message sent again would only meet again, since what mends
- * them is a choice the line's words name: a teammate's key, which only they
- * replace, Fast, which a model chosen with it off mends, or the model's
- * refusal, which a continue on another model mends (`endLineOffersOtherModel`).
- */
-const MENDED_BY_CHOICE: ReadonlySet<AgentFailure> = new Set([
-  AGENT_FAILURE.PROVIDER_KEY,
-  AGENT_FAILURE.FAST_ON_OWN_KEY,
-  AGENT_FAILURE.FAST_NOT_ENABLED,
-  AGENT_FAILURE.REFUSAL,
-]);
 
 /**
  * Whether the failed end line's row ends on the offer to continue on another
@@ -635,32 +531,6 @@ export function endLineOffersOtherModel(input: {
   if (!endLineContinues(input.status, input.endReason)) return false;
 
   return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
-}
-
-/**
- * Whether the failed end line's row ends on Try again, which sends the
- * agent again the lines its failed turn never took, as a launch that failed
- * before its runner read the prompt leaves it, or, where none was lost, a
- * line of the developer's own (`RETRY_LINE`), as the GitHub sign-in card's
- * Retry does: where a message carries the agent on, its box stands open to
- * send it, and nothing else ends the row. So never where Continue does
- * (`endLineOffersContinue`), on a key the reader mends in Settings, or on a
- * failure a choice mends (`MENDED_BY_CHOICE`).
- */
-export function endLineOffersTryAgain(input: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
-  readonly boxClosed: boolean;
-}): boolean {
-  if (!endLineContinues(input.status, input.endReason)) return false;
-
-  if (input.continued || input.boxClosed) return false;
-
-  if (input.failure === undefined) return true;
-
-  return !mendedByNewAgent(input.failure) && !MENDED_BY_CHOICE.has(input.failure);
 }
 
 /** What the toast says when a Start the developer left the task behind did not start; the task's own note says why. */
@@ -1176,103 +1046,6 @@ export function closesComposer(failure: AgentCallFailure): boolean {
  */
 export { agentName, modelLabel, providerOf };
 
-/** The first run of digits and points in a model's own name, which is its version: `claude-opus-5.5` is 5.5, `gpt-6-astra` is 6. */
-const MODEL_VERSION = /\d+(?:\.\d+)*/u;
-
-/** A word of a model's own name that is its version whole: `5.5` in `claude-opus-5.5`. */
-const VERSION_WORD = /^\d+(?:\.\d+)*$/u;
-
-/** What separates the words of a model's own name. */
-const NAME_WORD_SEPARATOR = "-";
-
-/** A model's own name, past its provider: `claude-opus-5.5` of `anthropic/claude-opus-5.5`. */
-function ownName(modelId: string): string {
-  const separator = modelId.indexOf(CATALOG_ID_SEPARATOR);
-
-  return separator === -1 ? modelId : modelId.slice(separator + 1);
-}
-
-/** The version's numbers, most significant first; none for a name that carries no version. */
-function modelVersion(modelId: string): number[] {
-  const found = MODEL_VERSION.exec(ownName(modelId))?.[0];
-
-  return found === undefined ? [] : found.split(".").map(Number);
-}
-
-/** Which of two versions is the newer: positive where `a` is, with a missing part counted as 0, so 5.1 is newer than 5. */
-function compareVersions(a: readonly number[], b: readonly number[]): number {
-  for (let part = 0; part < Math.max(a.length, b.length); part += 1) {
-    const difference = (a[part] ?? 0) - (b[part] ?? 0);
-
-    if (difference !== 0) return difference;
-  }
-
-  return 0;
-}
-
-/** The providers in the order the menu groups them. */
-const PROVIDER_ORDER: readonly string[] = Object.values(MODEL_PROVIDER);
-
-/**
- * The model families the menus lead with, in the order they list them,
- * Anthropic's, then OpenAI's, then Cursor's: the newest of each is listed before
- * anything is searched, and every other version only once something is. A
- * new version needs nothing here; a new family is one word.
- */
-const LEAD_FAMILIES: readonly string[] = [
-  "opus",
-  "fable",
-  "sonnet",
-  "haiku",
-  "astra",
-  "sol",
-  "luna",
-  "terra",
-  "composer",
-  "auto",
-  "grok",
-];
-
-/**
- * Where a model's family stands in `LEAD_FAMILIES`: the last word of its
- * own name, its version and any speed's suffix aside, so `claude-opus-5.5` is
- * Opus and `gpt-6-astra` Astra, while `gpt-6-astra-mini` is no lead family's
- * and stands after them all.
- */
-function familyRank(modelId: string): number {
-  const name = ownName(baseIdOf(modelId) ?? modelId);
-  const words = name.split(NAME_WORD_SEPARATOR).filter((word) => !VERSION_WORD.test(word));
-  const rank = LEAD_FAMILIES.indexOf(words.at(-1) ?? "");
-
-  return rank === -1 ? LEAD_FAMILIES.length : rank;
-}
-
-/**
- * The models as the menus list them: grouped by provider, Anthropic's first,
- * within each by family in `LEAD_FAMILIES`' order and the rest after, and
- * within a family the newest version first, so a catalog that lists forty
- * models leads with the ones worth starting on. The catalog carries no
- * release date, so the version in the id stands for one; models of one
- * version keep the catalog's own order between them.
- */
-function orderedModels(models: readonly CatalogModel[]): readonly CatalogModel[] {
-  return models
-    .map((model, index) => ({
-      model,
-      index,
-      family: familyRank(model.id),
-      version: modelVersion(model.id),
-    }))
-    .sort(
-      (a, b) =>
-        PROVIDER_ORDER.indexOf(a.model.provider) - PROVIDER_ORDER.indexOf(b.model.provider) ||
-        a.family - b.family ||
-        compareVersions(b.version, a.version) ||
-        a.index - b.index,
-    )
-    .map((each) => each.model);
-}
-
 /** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
@@ -1285,82 +1058,6 @@ export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 /** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
 
-/** A model as the menus offer it: the base model, and its fast and Ultrafast versions where the catalog lists each beside it. */
-export interface OfferedModel {
-  readonly model: CatalogModel;
-  readonly fast: CatalogModel | undefined;
-  readonly ultrafast: CatalogModel | undefined;
-}
-
-/** The id a fast or Ultrafast version's id is a version of, or nothing for an id without a speed's suffix. */
-function baseIdOf(id: string): string | undefined {
-  return modelSpeedOf(id) === MODEL_SPEED.STANDARD ? undefined : standardModelIdOf(id);
-}
-
-/**
- * The catalog folded to its base models, each with its fast and Ultrafast
- * versions, in the menus' order. The signal is the id: a model whose id is
- * another offered model's with a speed's suffix is that model's version at
- * that speed, and is not listed on its own. Neither the name's "(Fast)" nor
- * the catalog's `fast` tag would do: the tag sits on the base and the fast
- * version alike, the wire carries no tags in any case, and a name is
- * display text. A suffixed id with no base beside it is a model of its own.
- */
-export function offeredModels(models: readonly CatalogModel[]): readonly OfferedModel[] {
-  const ids = new Set(models.map((model) => model.id));
-  const versionsOf = new Map<string, Map<ModelSpeed, CatalogModel>>();
-
-  for (const model of models) {
-    const base = baseIdOf(model.id);
-
-    if (base === undefined || !ids.has(base)) continue;
-    const versions = versionsOf.get(base) ?? new Map<ModelSpeed, CatalogModel>();
-    versions.set(modelSpeedOf(model.id), model);
-    versionsOf.set(base, versions);
-  }
-
-  return orderedModels(models)
-    .filter((model) => !isSpeedVersion(model.id, ids))
-    .map((model) => ({
-      model,
-      fast: versionsOf.get(model.id)?.get(MODEL_SPEED.FAST),
-      ultrafast: versionsOf.get(model.id)?.get(MODEL_SPEED.ULTRAFAST),
-    }));
-}
-
-/**
- * The base models a menu lists before anything is searched: the newest of
- * each lead family the catalog offers, every Cursor model, and the one
- * chosen, which stays on screen however old; every model where the catalog
- * offers no lead family, so the list is never empty for want of a search.
- * Note that Cursor's are listed whole, because they are the account's own
- * list as its Cursor key reads it, families of every provider among them,
- * which a lead family of Anthropic's or OpenAI's would otherwise hide.
- */
-export function unsearchedModels(
-  models: readonly CatalogModel[],
-  chosen: string | undefined,
-): ReadonlySet<string> {
-  const offered = offeredModels(models).map((each) => each.model);
-  const cursor = offered.filter((model) => model.provider === MODEL_PROVIDER.CURSOR);
-  const others = offered.filter((model) => model.provider !== MODEL_PROVIDER.CURSOR);
-  const leads = new Map<number, string>();
-
-  for (const { id } of others) {
-    const family = familyRank(id);
-
-    if (family < LEAD_FAMILIES.length && !leads.has(family)) leads.set(family, id);
-  }
-
-  const listed = leads.size === 0 ? others.map((model) => model.id) : [...leads.values()];
-
-  return new Set([
-    ...listed,
-    ...cursor.map((model) => model.id),
-    ...(chosen === undefined ? [] : [chosen]),
-  ]);
-}
-
 /** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
 export function fastRestingNote(
   baseId: string,
@@ -1372,13 +1069,6 @@ export function fastRestingNote(
   if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
 
   return `No fast version of ${modelLabel(baseId, models)}`;
-}
-
-/** Whether the id is the fast or Ultrafast version of a model the catalog offers. */
-function isSpeedVersion(id: string, ids: ReadonlySet<string>): boolean {
-  const base = baseIdOf(id);
-
-  return base !== undefined && ids.has(base);
 }
 
 /** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */
@@ -1655,31 +1345,6 @@ export function agentWorkingSince(lines: readonly AgentTranscriptMessage[]): num
   const before = lines.slice(0, at).findLastIndex(isAgentTurn);
 
   return lines.slice(before + 1, at).find(opens)?.sentAt ?? journal.startedAt;
-}
-
-/**
- * How a worker's row marks where it stands, as its own session reads: still
- * running while it starts or works, at rest once it completed or was
- * stopped, whose own tab says which, and failed where it failed.
- */
-export function workerToolState(status: AgentStatus): ToolState {
-  switch (status) {
-    case AGENT_STATUS.STARTING:
-    case AGENT_STATUS.RUNNING:
-      return TOOL_STATE.INPUT_AVAILABLE;
-    case AGENT_STATUS.FAILED:
-      return TOOL_STATE.OUTPUT_ERROR;
-    case AGENT_STATUS.COMPLETED:
-    case AGENT_STATUS.CANCELED:
-      return TOOL_STATE.OUTPUT_AVAILABLE;
-  }
-}
-
-/** Where a worker stands, read from its delegation's part: running until the call answers, then completed, or failed where the call ended in an error. */
-export function workerStatusOf(state: ToolState): AgentStatus {
-  if (state === TOOL_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
-
-  return state === TOOL_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
 }
 
 /** How many words a reply's lead holds at most, where its first sentence runs on. */

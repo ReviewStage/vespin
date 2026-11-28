@@ -74,9 +74,11 @@
     "vespin/ask-beside-screen": "error",
     "vespin/async-press-needs-busy": "error",
     "vespin/bar-item-titled": "error",
+    "vespin/end-anchored-run-in-conversation": "error",
     "vespin/enforce-delete-with-where": "error",
     "vespin/enforce-update-with-where": "error",
     "vespin/github-through-module": "error",
+    "vespin/live-query-through-window": "error",
     "vespin/no-browser-form-validation": "error",
     "vespin/no-direct-view-storage": "error",
     "vespin/no-document-press-listener": "error",
@@ -109,6 +111,36 @@
   "overrides": [
     {
       "files": ["packages/ui/src/icons/icons.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["apps/mobile/**", "packages/ui-native/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@expo/ui/swift-ui",
+                "importNames": ["RNHostView"],
+                "message": "Host React Native views in SwiftUI through `HostedViews` (`packages/ui-native/src/hosted-views.tsx`), whose presses a scroll around them cancels; a bare `RNHostView`'s fire as a swipe that began on them lifts."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@repo/ui/icons", "lucide-react", "lucide-react/**"],
+                "importNamePattern": "Sparkle",
+                "message": "Never draw a sparkle, in any of its glyphs: draw the act's own glyph from `GLYPH`, such as `GLYPH.RETRY` for an act that runs again."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/ui-native/src/hosted-views.tsx"],
       "rules": {
         "no-restricted-imports": "off"
       }

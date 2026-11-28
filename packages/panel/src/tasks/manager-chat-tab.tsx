@@ -14,24 +14,34 @@
  * end and keeps to it as messages land, and which ⌘F reads by its words.
  *
  * The transcript is the work under the chat, read beside it only for what
- * a chat shows of it: whether a turn is under way, which the working line
- * says, and each turn's work, which Show work opens under the Manager's
- * first message of the turn, among its actions and in its menu, and which
- * the working line opens for the turn under way. A call the Manager holds for the reader's answer stands at the chat's
+ * a chat shows of it: whether a turn is under way, which the quiet working
+ * line the chat ends on says, never a row of the Manager's
+ * (`chat-working-line.tsx`), and each turn's work, which Show work opens
+ * under the Manager's first message of the turn, among its actions and in
+ * its menu, and which the working line opens below it, as a fold, for the
+ * turn under way.
+ * A call the Manager holds for the reader's answer stands at the chat's
  * foot, its answers under it, since the work it stands in is a press away. A
  * message the reader sends goes to the chat (`agents.chat.send`) and stands
  * drawn at its end from the moment it is sent, as the host draws it on its
  * way, until its row lands; one refused stands marked, with Retry, Edit, and
  * Delete, as any of the agent box's lines does. Each message may be given
  * the reader's 👍 or 👎 from its actions, and wears the reactions it was
- * given under its words (`manager-chat-reactions.tsx`).
+ * given under its words (`manager-chat-reactions.tsx`). The first message
+ * after the reader's mark, where the chat stood unread as the page opened
+ * or where the reader marked one of its messages unread, stands under New
+ * (`manager-chat-looks.ts`).
+ * The reader's own message offers Edit, which writes its words again where
+ * it stands, as a channel's edit does, marking it edited and telling the
+ * Manager, and never takes the Manager back (`manager-chat-edit.tsx`). No
+ * message of the chat offers Rewind conversation to here, as a channel takes
+ * nothing back; the rewind itself stays the agent tab's (`rewind-action.tsx`).
  */
 
-import { waitingOnYouWords } from "@repo/features/agent-approval-model";
 import { endLineReason } from "@repo/features/agent-continue-model";
+import { endLineParts } from "@repo/features/agent-end-line";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
-import { REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import type {
   AgentChatSendParams,
   ManagerChatSending,
@@ -54,22 +64,29 @@ import {
   chatMessageLanding,
   type ManagerChatLine,
   managerChatView,
+  managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ChannelMessage,
   EmptyState,
   GlyphSlot,
+  NewMessagesRule,
   STATUS_TONE,
   ThreadRule,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationRows,
+  ConversationScrollButton,
+} from "@repo/ui/conversation";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
@@ -81,19 +98,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
-import {
-  Conversation,
-  ConversationContent,
-  ConversationRows,
-  ConversationScrollButton,
-} from "../ai-elements/conversation.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery, managerChatRetryMutation } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -108,12 +118,12 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentName,
-  endLineParts,
   providerOf,
   SENT_LINE_STATE,
   type SentLine,
   tabTurnOf,
   teammateStarter,
+  WORKING_PHASE,
   workingLineWords,
 } from "./agent-model.js";
 import {
@@ -125,11 +135,17 @@ import {
 import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { TranscriptSkeleton } from "./agent-tab-skeleton.js";
+import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatMessageMenu } from "./chat-message-menu.js";
-import { type ChatWorkToggle, WorkingWorkAction, WorkMessageAction } from "./chat-work.js";
+import { type ChatWorkToggle, WorkMessageAction } from "./chat-work.js";
+import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { CopyMessageAction } from "./copy-message.js";
-import { EditComposer } from "./edit-composer.js";
+import {
+  type ChatEdit,
+  ChatEditField,
+  EditChatMessageAction,
+  useChatEdit,
+} from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import {
   type ChatReact,
@@ -145,7 +161,6 @@ import {
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
-import { RewindProvider, useMessageEdit } from "./rewind-action.js";
 import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -161,7 +176,6 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
-import { WorkingLine } from "./working-time.js";
 
 /** A Manager as its chat draws it: its name over each run of its messages, and its face beside the run, none where a service older than faces answers. */
 interface ChatManagerLook {
@@ -182,6 +196,10 @@ interface ChatDoors {
   readonly thread?: ChatThreadDoors | undefined;
   /** Gives a message the reader's 👍 or 👎, or takes it off. */
   readonly react: ChatReact;
+  /** The reader's edit of their own messages: which stands open, and its presses. */
+  readonly edit: ChatEdit;
+  /** Moves the reader's mark of the chat back to just before one of its messages, which its menu's Mark as unread presses; none in a thread's tab. */
+  readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
 }
 
 /** The chat's threads as its rows read them: each root's replies by the root's id, the thread its page's side panel shows, and the press that opens one there. */
@@ -197,17 +215,20 @@ interface RowThread {
   readonly summary: ReactNode;
   /** Opens the thread, which its menu's Reply in thread presses; none in a thread's tab. */
   readonly onOpen: (() => void) | undefined;
+  /** Whether this message's thread stands open beside the chat. */
+  readonly open: boolean;
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
   const { thread } = doors;
 
-  if (thread === undefined) return { action: null, summary: null, onOpen: undefined };
+  if (thread === undefined) return { action: null, summary: null, onOpen: undefined, open: false };
   const root = message.threadRoot ?? message.id;
   const onOpen = () => thread.onOpen(root);
 
   return {
     onOpen,
+    open: thread.open === root,
     action: <ThreadReplyAction onOpen={onOpen} />,
     summary: (
       <ThreadSummary
@@ -309,7 +330,8 @@ function ManagerGreeting({
 /**
  * One of the Manager's messages: its words in a bubble at the column's left,
  * under its name where it opens its run, beside its face, with Reply in
- * thread and Copy beside it and in its menu; Show work there too where it is the
+ * thread and Copy beside it and in its menu, and Mark as unread in its menu
+ * where the chat offers it; Show work there too where it is the
  * first the Manager sent in a turn that did work, which opens the turn's
  * work under it; its files over the words; when it was sent under the run's
  * last.
@@ -328,7 +350,9 @@ function ManagerMessage({
   const toggle = useWorkToggle();
   const workToggle = work === null ? undefined : toggle;
   const link = chatMessagePlace(doors, message.id);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, workToggle, link);
+  const { markUnread } = doors;
+  const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
+  const menu = useChatMessageMenu(message.text, thread.onOpen, workToggle, link, onMarkUnread);
   const workAction = workToggle === undefined ? null : <WorkMessageAction toggle={workToggle} />;
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
   const finding = useFindOpen();
@@ -350,6 +374,7 @@ function ManagerMessage({
         name={doors.manager.name}
         at={sentTime(message.createdAt)}
         continues={!place.opens}
+        open={thread.open}
         contextMenu={menu.contextMenu}
         actions={
           // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its work alone.
@@ -362,9 +387,8 @@ function ManagerMessage({
           ) : (
             <CopyMessageAction
               words={message.text}
-              // Note that a turn's journal stands under the turn's own id, which Rewind conversation to here names it by.
+              // Note that a turn's journal stands under the turn's own id, which its Copy link names it by; a Manager's chat offers no rewind, as a channel takes nothing back.
               messageId={place.closes && message.turnId !== null ? message.turnId : undefined}
-              rewind={place.closes && message.turnId !== null ? REWIND_ACTION.REVERT : undefined}
               lead={
                 <>
                   {reactions}
@@ -406,8 +430,11 @@ function ManagerMessage({
  * and anyone else's at its left, under their name where it opens their run
  * and beside their picture, each of which opens their page as their name
  * does wherever the window names them (`ActorRef`), its files over the words, Reply in thread and
- * Copy beside it and in its menu, as every message of the chat offers them, and when it
- * was sent under the run's last.
+ * Copy beside it and in its menu, as every message of the chat offers them, Mark as unread in
+ * its menu where the chat offers it, and when it
+ * was sent under the run's last. The reader's own offers Edit beside them,
+ * which opens its words in a box where they stand; one edited says so after
+ * its words.
  */
 function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoors }): ReactNode {
   const { message, place } = line;
@@ -422,14 +449,40 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   const files = fileChipsOf(message, NONE_SHOWN);
   const lineId = own ? (message.lineId ?? undefined) : undefined;
   const ownLine = lineId === undefined ? undefined : doors.lines.get(lineId);
-  const editor = useMessageEdit(lineId ?? "");
   const thread = threadOf(message, doors);
   const link = chatMessagePlace(doors, message.id);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, undefined, link);
+  const { markUnread } = doors;
+  const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
+  const menu = useChatMessageMenu(message.text, thread.onOpen, undefined, link, onMarkUnread);
   const reactions = <ReactMessageActions message={message} react={doors.react} />;
+  const { edit } = doors;
 
-  if (ownLine !== undefined && editor !== undefined) {
-    return <EditComposer message={ownLine} words={message.text} edit={editor} />;
+  const editAction = own ? <EditChatMessageAction onEdit={() => edit.onOpen(message.id)} /> : null;
+
+  // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
+  if (own && edit.editing === message.id) {
+    return (
+      <SentMessage files={files} words={message.text}>
+        {(body) => (
+          <ChannelMessage
+            messageId={message.id}
+            avatar={<ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />}
+            name={<ActorRef actor={sender} nameOnly byName />}
+            at={sentTime(message.createdAt)}
+            continues={!place.opens}
+          >
+            {body.files}
+            <ChatEditField
+              messageId={message.id}
+              words={message.text}
+              box={edit.box}
+              onSave={(text) => edit.onSave(message.id, text, message.text)}
+              onCancel={edit.onClose}
+            />
+          </ChannelMessage>
+        )}
+      </SentMessage>
+    );
   }
 
   return (
@@ -442,23 +495,26 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             name={<ActorRef actor={sender} nameOnly byName />}
             at={sentTime(message.createdAt)}
             continues={!place.opens}
+            open={thread.open}
             contextMenu={menu.contextMenu}
+            edited={message.editedAt !== null}
             actions={
-              // Note that a message of files alone has no words to copy, so it offers its reactions and its thread alone.
+              // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its Edit alone.
               message.text === "" ? (
                 <>
                   {reactions}
                   {thread.action}
+                  {editAction}
                 </>
               ) : (
                 <CopyMessageAction
                   words={message.text}
                   messageId={ownLine === undefined ? undefined : lineId}
-                  rewind={ownLine === undefined ? undefined : REWIND_ACTION.EDIT}
                   lead={
                     <>
                       {reactions}
                       {thread.action}
+                      {editAction}
                     </>
                   }
                 />
@@ -517,30 +573,6 @@ function SendingLine({
         </div>
       )}
     </SentMessage>
-  );
-}
-
-/** What the chat says while a turn runs: its working line in a bubble of the Manager's, as a chat app shows the other side typing, the turn's work so far a press away. */
-function ChatWorking({
-  words,
-  manager,
-  work,
-}: {
-  words: string;
-  manager: ChatManagerLook;
-  work: ReactNode | null;
-}): ReactNode {
-  const toggle = useWorkToggle();
-
-  return (
-    <ChannelMessage
-      avatar={<ChatFace face={manager.face} />}
-      name={manager.name}
-      actions={work === null ? null : <WorkingWorkAction toggle={toggle} />}
-      under={toggle.shown && work !== null ? work : null}
-    >
-      <WorkingLine startedAt={undefined} words={words} />
-    </ChannelMessage>
   );
 }
 
@@ -685,24 +717,27 @@ function threadRowsOf(
 
 /**
  * Each row's class in its log: a message going on its sender's run stands
- * close under the one before it, as a chat app stands one sender's bubbles,
- * and every other row a step from it (tasks.css).
+ * right under the one before it, the two parted only by the padding each
+ * message keeps alike above and below (`ChannelMessage`), as a channel
+ * stands one sender's run, and every other row a step from it (tasks.css).
  */
-function useChatRowClass(rows: readonly ChatRow[]): (index: number) => string {
+function useChatRowClass(
+  rows: readonly ChatRow[],
+  newKey?: string | undefined,
+): (index: number) => string {
   return useCallback(
     (index: number) => {
       if (index === 0) return LOG_ROW_CLASS;
       const row = rows[index];
 
+      // Note that the message under New opens a run of its own (`newKeyOf`).
       const continues =
-        (row?.kind === CHAT_ROW.MESSAGE && !row.line.place.opens) ||
+        (row?.kind === CHAT_ROW.MESSAGE && !row.line.place.opens && row.key !== newKey) ||
         (row?.kind === CHAT_ROW.SENDING && !row.place.opens);
 
-      return continues
-        ? `${LOG_ROW_CLASS} agent-log-row-run`
-        : `${LOG_ROW_CLASS} agent-log-row-next`;
+      return continues ? LOG_ROW_CLASS : `${LOG_ROW_CLASS} agent-log-row-next`;
     },
-    [rows],
+    [rows, newKey],
   );
 }
 
@@ -726,6 +761,22 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
       (row.kind === CHAT_ROW.MESSAGE &&
         readerId !== undefined &&
         row.line.message.authorUserId === readerId),
+  )?.key;
+}
+
+/** The key of the row New stands over: the first message after `newAfter`, skipping the reader's own where `readerId` names them; none where New stands nowhere. */
+function newKeyOf(
+  rows: readonly ChatRow[],
+  newAfter: number | undefined,
+  readerId: string | undefined,
+): string | undefined {
+  if (newAfter === undefined) return undefined;
+
+  return rows.find(
+    (row) =>
+      row.kind === CHAT_ROW.MESSAGE &&
+      row.line.message.createdAt > newAfter &&
+      (readerId === undefined || row.line.message.authorUserId !== readerId),
   )?.key;
 }
 
@@ -823,16 +874,8 @@ function useManagerChatBox({
   };
 
   // Note that a message to the chat answers as a message to the agent does, with the id the chat holds it under beside it, which the host draws it by.
-  const send: MessageSender = useApprovingSend(async (agentId, message) => {
+  const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
-
-    // Note that an edit takes the Manager back to just before its line first, which drops the line's row from the chat, and then sends its words to the chat as a message of its own.
-    if (message.rewinds !== undefined) {
-      const { messageId, restoreFiles } = message.rewinds;
-      const rewound = await control.onRewind(agentId, messageId, restoreFiles);
-
-      if ("failure" in rewound) return rewound;
-    }
 
     return sendChat({
       agentId,
@@ -872,8 +915,6 @@ function useManagerChatBox({
     running: agent.status === AGENT_STATUS.RUNNING,
     send,
     unsend,
-    // Note that a line is written again only where it stands in the chat itself, so a thread's box takes the Manager back nowhere.
-    rewind: thread === undefined ? control.onRewind : undefined,
     starter,
     shown,
   });
@@ -930,10 +971,18 @@ function useManagerChatBox({
 
   const react = useChatReact(agent.id);
 
+  // Note that the edit box reads what the chat's own box reads, so it offers the same lists and dictation.
+  const editBox = useMemo(
+    () => ({ agentId: agent.id, keywords: control.keywords, skills: control.readSkills }),
+    [agent.id, control.keywords, control.readSkills],
+  );
+
+  const edit = useChatEdit(editBox);
+
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, lines, react }),
-    [agent.id, manager, control.me, delegation, lines, react],
+    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, lines, react, edit }),
+    [agent.id, manager, control.me, delegation, lines, react, edit],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */
@@ -1029,6 +1078,10 @@ export function ManagerChatTab({
   const { marks, standing, manager, name, view, delegation, drawLine } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
+  const liveWork = useLiveWorkToggle(
+    standing.working ? (standing.turnId ?? agent.turnId ?? undefined) : undefined,
+  );
+
   const {
     mutate: readOlder,
     isError: olderFailed,
@@ -1039,47 +1092,9 @@ export function ManagerChatTab({
   const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  useManagerChatLooks(agent.id, agent.saidAt);
+  const { newAfter, newOverOwn, markUnread } = useManagerChatLooks(agent.id, agent);
 
   const { endPress, endTrail, continuable } = ends;
-
-  // A rewind writes in the box, so it is offered only while the box takes words, and nothing is rewound under a call into the Manager.
-  const rewinds = chatBox.boxOpen && transcript.calls.length === 0;
-
-  const restores =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.REWIND_FILES) }).data === true;
-
-  const pendingSends = composer.sent.length > 0;
-
-  const points = useMemo(
-    () => rewindPoints(transcript.messages, pendingSends, control.me, composer.going, restores),
-    [transcript.messages, pendingSends, control.me, composer.going, restores],
-  );
-
-  // Note that the line's box reads what the tab's own box reads, as it opens.
-  const editorProps = useRef({
-    agentId: agent.id,
-    keywords: control.keywords,
-    skills: control.readSkills,
-  });
-
-  editorProps.current = {
-    agentId: agent.id,
-    keywords: control.keywords,
-    skills: control.readSkills,
-  };
-
-  const rewind = rewinds
-    ? {
-        editing: composer.editing,
-        onEdit: composer.edit,
-        onCancelEdit: composer.dropEdit,
-        onSendEdit: composer.sendEdit,
-        onRevert: composer.revert,
-        editor: () => editorProps.current,
-        ...points,
-      }
-    : undefined;
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
@@ -1087,12 +1102,13 @@ export function ManagerChatTab({
   const doors = useMemo(
     () =>
       opener === undefined
-        ? chatBox.doors
+        ? { ...chatBox.doors, markUnread }
         : {
             ...chatBox.doors,
+            markUnread,
             thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen },
           },
-    [chatBox.doors, view.threads, opener],
+    [chatBox.doors, view.threads, opener, markUnread],
   );
 
   const ended =
@@ -1120,10 +1136,11 @@ export function ManagerChatTab({
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const ownLast = ownLastOf(rows, control.me);
+  const newKey = newKeyOf(rows, newAfter, newOverOwn ? undefined : control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
-  const rowClassOf = useChatRowClass(rows);
+  const rowClassOf = useChatRowClass(rows, newKey);
   const asks = approvals.asks;
 
   // A link to a message of the chat lands on it once read, older pages read for it: on its row in the chat,
@@ -1175,20 +1192,28 @@ export function ManagerChatTab({
       }),
   });
 
-  const workingWords =
-    approvals.waiting > 0
-      ? waitingOnYouWords(approvals.waiting)
+  // Note that the working line says a phase in its own words only where the turn is neither starting nor working, so a send reads as the Manager at work at once.
+  const phase =
+    standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
+      ? undefined
       : workingLineWords(standing.phase, standing.waitsUntil);
+
+  const workingLine = managerWorkingLine(view, {
+    working: standing.working,
+    name,
+    waiting: approvals.waiting,
+    phase,
+  });
 
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =
-    !standing.working &&
+    workingLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
     endTrail === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
-          // Note that only the foot's calls offer the answers, since the same call drawn in the work under the working line would offer them twice.
+          // Note that only the foot's calls offer the answers, since the same call drawn in the turn's work Show work opens would offer them twice.
           <ApprovalsProvider asks={asks}>
             <div className="agent-loose-approvals flex flex-col">
               {asks.map((ask) => (
@@ -1197,17 +1222,14 @@ export function ManagerChatTab({
             </div>
           </ApprovalsProvider>
         )}
-        {standing.working ? (
-          <ChatWorking
-            words={workingWords}
-            manager={manager}
-            work={
-              view.live.length === 0 ? null : (
-                <TurnWorkRows parts={view.live} moving delegation={delegation} />
-              )
-            }
+        {workingLine === undefined ? null : (
+          <ChatWorkingLine
+            line={workingLine}
+            face={agent.face}
+            toggle={liveWork}
+            work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
           />
-        ) : null}
+        )}
         {ended === undefined && endTrail === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
@@ -1241,7 +1263,15 @@ export function ManagerChatTab({
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
-    return drawLine(row.line, doors);
+    // Note that the message under New opens a run of its own, under its sender's name, as a channel heads the first message past its New line.
+    return row.key === newKey ? (
+      <>
+        <NewMessagesRule />
+        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
+      </>
+    ) : (
+      drawLine(row.line, doors)
+    );
   };
 
   const log = (() => {
@@ -1256,7 +1286,7 @@ export function ManagerChatTab({
       );
     }
 
-    if (chat === undefined) return <TranscriptSkeleton />;
+    if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
       <Conversation list={list} onNearTop={onNearTop}>
@@ -1293,18 +1323,16 @@ export function ManagerChatTab({
     <AgentTabFrame label={name}>
       <AgentPicturesProvider value={pictures}>
         <UndeliveredLines value={marks}>
-          <RewindProvider value={rewind}>
-            {log}
-            <AgentTabFoot>
-              <ThreadsDock threads={threads} />
-              {chatBox.dock({
-                box,
-                approvalsWaiting: approvals.waiting,
-                transcript,
-                queue: { controls: true, working: standing.working, editing: queueEditing },
-              })}
-            </AgentTabFoot>
-          </RewindProvider>
+          {log}
+          <AgentTabFoot>
+            <ThreadsDock threads={threads} />
+            {chatBox.dock({
+              box,
+              approvalsWaiting: approvals.waiting,
+              transcript,
+              queue: { controls: true, working: standing.working, editing: queueEditing },
+            })}
+          </AgentTabFoot>
         </UndeliveredLines>
       </AgentPicturesProvider>
     </AgentTabFrame>
@@ -1469,7 +1497,7 @@ export function ManagerThreadTab({
       <OlderReadFailed onRetry={onOlder} />
     </Conversation>
   ) : chat === undefined || lacksRoot ? (
-    <TranscriptSkeleton />
+    <ManagerThreadSkeleton />
   ) : rootLine === undefined ? (
     // A root gone from the chat, as a rewind drops one, takes its thread with it.
     <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>

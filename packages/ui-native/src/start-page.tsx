@@ -1,21 +1,24 @@
 // start-page.tsx -- a page that starts work, as Messages, ChatGPT and Claude start a conversation: an empty page with what the start is about at its head, and the agent page's composer on the keyboard, the + and the capsules saying where and how the work starts in a row under its field.
 
 import {
+  Circle,
   Divider,
   Host,
   HStack,
   Image,
   Menu,
-  Picker,
   ScrollView,
   Section,
   Button as SwiftUIButton,
+  Toggle,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityIdentifier,
+  accessibilityLabel,
   accessibilityRemoveTraits,
   buttonStyle,
   controlSize,
@@ -23,12 +26,10 @@ import {
   font,
   foregroundStyle,
   frame,
-  labelsHidden,
   lineLimit,
   type ModifierConfig,
   menuIndicator,
   padding,
-  pickerStyle,
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -53,13 +54,12 @@ import {
 import type { ComposerSend } from "./composer-press.js";
 import { GlassDock } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { actContent, PickOption } from "./glyph-label.js";
-import type { MenuChoice } from "./list-row.js";
+import { actContent } from "./glyph-label.js";
+import { choiceContent, type MenuChoice } from "./list-row.js";
 import { RepositoryPicture } from "./marks.js";
-import { choiceLook } from "./row-menu-model.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
-import { toneColor, useColors } from "./tokens/colors.js";
+import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
@@ -67,8 +67,9 @@ import { TYPE_ROLE } from "./tokens/type.js";
  * Where a capsule menu stands: in a composer's row under its field, where
  * a start says where and how it runs, as the system's small capsule with no
  * glass of its own, since the composer's glass is the one layer there; or
- * on the page, such as the task a new one is related to, as the system's
- * small bordered capsule.
+ * on the page, such as the task a new one is related to, or the
+ * repository a new task works in over the composer, as the desktop stands
+ * its repository chip over its box, as the system's small bordered capsule.
  */
 export const MENU_CHIP_LOOK = {
   COMPOSER: "composer",
@@ -115,7 +116,8 @@ type MenuChipProps = ChipLead & {
       }
     | {
         readonly look?: typeof MENU_CHIP_LOOK.PAGE | undefined;
-        readonly menu: ChipMenu;
+        /** What the capsule opens; none where what it says can't be changed here, held still as in a composer's row. */
+        readonly menu?: ChipMenu | undefined;
         readonly onOpen?: undefined;
       }
   );
@@ -217,9 +219,7 @@ export function MenuChip(props: MenuChipProps) {
     >
       {menu.groups.map((group, at) => (
         // Note that a group is keyed by its place, since a group may have no heading.
-        <Section key={at} {...(group.title === undefined ? {} : { title: group.title })}>
-          <GroupPicker group={group} />
-        </Section>
+        <GroupChoices key={at} group={group} />
       ))}
       {actions.length === 0 ? null : <Divider />}
       {actions.map((action) => (
@@ -239,36 +239,85 @@ export function MenuChip(props: MenuChipProps) {
 }
 
 /**
- * A capsule menu's group as SwiftUI's own single choice: an inline picker,
- * its options standing in the menu with the one chosen checked, as the
- * system checks it, its label left to the group's section. Note that each
- * option is tagged by its place in the group, never its label or id, so two
- * choices of one name, such as two Macs both called MacBook Pro, stay two;
- * and that a pick of the option already chosen sends nothing, as the
- * system's picker answers only a change.
+ * An act in a composer's row as its glyph alone, heard by its words, as the
+ * panel's box stands a tool beside where its agent runs, such as a cloud
+ * agent's Ports: the same plain capsule on the composer's glass as a
+ * `MenuChip` there, in the ink, opening what it names on a press. While
+ * something of it is on (`on`), such as a port shared, a green dot stands at
+ * the glyph's corner and the words are heard after its name, as the panel's
+ * plug lights.
  */
-function GroupPicker({ group }: { readonly group: ChipMenuGroup }) {
+export function ToolChip({
+  label,
+  symbol,
+  on,
+  onPress,
+  testId,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph;
+  /** What of it is on, such as "Sharing 3000"; none while nothing is. */
+  readonly on?: string | undefined;
+  readonly onPress: () => void;
+  /** The name a flow finds the capsule by. */
+  readonly testId?: string | undefined;
+}) {
   const colors = useColors();
-  const chosen = group.choices.findIndex((choice) => choice.on);
+  const dot = useScaledSize(MARK_SIZE.DOT);
 
   return (
-    <Picker
-      label={group.title ?? ""}
-      {...(chosen === -1 ? {} : { selection: String(chosen) })}
-      onSelectionChange={(value: string) => group.choices[Number(value)]?.onPress()}
-      modifiers={[pickerStyle("inline"), labelsHidden()]}
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[
+        ...chipStyle(MENU_CHIP_LOOK.COMPOSER),
+        tint(colors.TEXT),
+        accessibilityLabel(on === undefined ? label : `${label}: ${on}`),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+      ]}
     >
-      {group.choices.map((choice, at) => (
-        <PickOption
-          // Note that an option is keyed by its place, as it is tagged, since two may share a name.
-          key={at}
-          label={choice.label}
-          value={String(at)}
-          look={choiceLook(choice)}
-          toneInk={(tone) => toneColor(colors, tone)}
-        />
-      ))}
-    </Picker>
+      <ZStack alignment="topTrailing">
+        <Image {...glyphImage(symbol)} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]} />
+        {on === undefined ? null : (
+          <Circle
+            modifiers={[
+              frame({ width: dot, height: dot }),
+              foregroundStyle(toneColor(colors, STATUS_TONE.COMPLETE)),
+            ]}
+          />
+        )}
+      </ZStack>
+    </SwiftUIButton>
+  );
+}
+
+/**
+ * A capsule menu's group, as a bar's menu stands one (`BarMenuButton`): a
+ * section under its heading, each choice the system's toggle, the one on
+ * checked. Note that the group is not an inline picker, since in a menu an
+ * inline picker is a section of its own, and the heading over it, on the
+ * section around it or as its label, drew nowhere (#11171's shots); that
+ * each choice is keyed by its place, so two of one name, such as two Macs
+ * both called MacBook Pro, stay two; and that a press on the choice already
+ * on sends nothing, as a pick of one already picked changes nothing.
+ */
+function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
+  const colors = useColors();
+
+  const choices = group.choices.map((choice, at) => (
+    <Toggle
+      key={at}
+      {...choiceContent(choice, colors)}
+      isOn={choice.on}
+      onIsOnChange={() => {
+        if (!choice.on) choice.onPress();
+      }}
+    />
+  ));
+
+  return group.title === undefined ? (
+    <Section>{choices}</Section>
+  ) : (
+    <Section title={group.title}>{choices}</Section>
   );
 }
 
@@ -300,6 +349,8 @@ type StartPageProps = {
   readonly title?: string | undefined;
   /** What stands at the page's head, such as the task the new one is related to, as capsules. */
   readonly head?: ReactNode;
+  /** What stands just over the composer's glass, on the page, such as the repository a new task works in, as the desktop stands its repository chip over its box; none where nothing stands there. */
+  readonly over?: ReactNode;
   readonly words: StartWords;
   /** The skills a `/` being typed offers; none while no `/` word ends the words. */
   readonly skills?:
@@ -325,7 +376,7 @@ type StartPageProps = {
   /** What a start, the picker, or a read said, each its own line over the field. */
   readonly notes: readonly string[];
   readonly add: StartAdd;
-  /** The capsules after the + under the field, saying where the start runs, such as Repository and Machine. */
+  /** The capsules after the + under the field, saying where the start runs, such as the Machine. */
   readonly chips: ReactNode;
   /** What stands at the end of the row under the field before Send, such as Model · Effort, as the desktop composer stands its model picker. */
   readonly trailing?: ReactNode;
@@ -439,6 +490,7 @@ export function StartPage(props: StartPageProps) {
           onAdd={add.onAdd}
           call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
           head={head}
+          above={props.over}
           tools={chips}
           trailing={trailing}
           dictation={props.dictation}

@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar, ContinueLine } from "./agent-end.js";
+export { ArchivedBar } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -14,6 +14,9 @@ export {
   type AskAct,
   AskActs,
   AskNote,
+  type AskResolve,
+  type AskStep,
+  ResolvableAsk,
   StepList,
 } from "./ask-card.js";
 
@@ -46,6 +49,8 @@ export {
   LabelChip,
   type ListScopes,
   PriorityChip,
+  type ReactionPill,
+  ReactionPills,
   SCOPE_LOOK,
   type Scope,
   type ScopeLook,
@@ -68,15 +73,25 @@ export { ChangedFileRow } from "./changed-file-row.js";
 
 export type { ChannelFaces } from "./channel-row.js";
 
-export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
+export {
+  AppIconAskProvider,
+  ChipMarkProvider,
+  type UseAskedAppIcon,
+  useChipMarkOf,
+} from "./chip-mark.js";
 
 export {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  machineChipMark,
+  withKeptAppIcons,
 } from "./chip-mark-model.js";
+
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
@@ -99,6 +114,7 @@ export {
   type AttachedPicture,
   AttachedPictures,
   EditingLine,
+  HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
@@ -116,7 +132,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips, DockPanel } from "./dock-chips.js";
+export { type DockChip, DockChips } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -164,6 +180,7 @@ export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
 export {
   GLYPH,
   type Glyph,
+  glyphIcon,
   glyphSymbol,
   type LucideSymbol,
   type MarkLook,
@@ -234,6 +251,7 @@ export {
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
+  THREAD_ROW_LOOK,
 } from "./list-row.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
@@ -242,7 +260,14 @@ export { managerFaceMenu } from "./manager-face-menu.js";
 
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
 
-export { Markdown, type MarkdownFile, type MarkdownVideo, Picture } from "./markdown.js";
+export {
+  DiffExcerpt,
+  type ExcerptRow,
+  Markdown,
+  type MarkdownFile,
+  type MarkdownVideo,
+  Picture,
+} from "./markdown.js";
 
 export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
 
@@ -275,6 +300,8 @@ export {
   type ModelChoices,
   type ModelOption,
 } from "./model-choice-sheet.js";
+
+export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -329,12 +356,12 @@ export {
 export {
   BotTag,
   githubFace,
-  MARK_FACE,
-  type MarkFace,
+  type HeadReviewer,
   MarkRow,
   MergeActRow,
   type MergeMethodChoice,
   PullRequestHead,
+  type RowCount,
   WriteNoteRow,
 } from "./pull-request-page.js";
 
@@ -349,9 +376,13 @@ export {
   LIST_LOOK,
   type ListLook,
   ListSection,
+  PartedSections,
   type RowChoosing,
   RowForEach,
   RowList,
+  type RowPicking,
+  SECTION_LOOK,
+  type SectionLook,
 } from "./row-list.js";
 
 export {
@@ -375,9 +406,12 @@ export {
   unassignedChoice,
 } from "./row-menu-model.js";
 
+export { RowPickContext } from "./row-open.js";
+
 export {
   agentPreview,
   latestStep,
+  managerPreview,
   type PreviewAgent,
   type PreviewMessage,
   previewMessages,
@@ -394,6 +428,8 @@ export { SealedPage } from "./sealed-page.js";
 
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
+export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
+
 export {
   AccountHead,
   AccountRow,
@@ -408,6 +444,7 @@ export {
   type FormSpacing,
   LOADING_ROW_LOOK,
   LoadingRow,
+  MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
   MenuRow,
@@ -420,6 +457,7 @@ export {
   PUSH_ROW_GOES,
   PushRow,
   type PushRowGoes,
+  ReadFailedSection,
   ScriptRow,
   SettingsForm,
   ToggleRow,
@@ -442,9 +480,11 @@ export {
   groupKey,
   isBarMenu,
   isMenuEntry,
+  ListColumn,
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  SidebarColumn,
   SplitView,
   StackBarMenu,
 } from "./split-view.js";
@@ -455,6 +495,7 @@ export {
   MENU_CHIP_LOOK,
   MenuChip,
   StartPage,
+  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -463,6 +504,8 @@ export {
   priorityMarkUnder,
   STATUS_MARK_SYMBOL,
 } from "./status-mark-model.js";
+
+export { SteppedBack } from "./stepped-back.js";
 
 export { SUGGESTION_LOOK, type SuggestionLook } from "./suggestion-look.js";
 
@@ -489,6 +532,7 @@ export {
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
+  PlaceRow,
   RelationRow,
   TaskHead,
   VERSION_WRITER,
@@ -501,6 +545,7 @@ export {
 
 export {
   THREAD_MEDIA,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
   ThreadPage,
@@ -521,7 +566,7 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { MARK_SIZE, SPACE } from "./tokens/space.js";
+export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
@@ -533,7 +578,9 @@ export {
 } from "./transcript.js";
 
 export {
+  delegatedWorker,
   drawnCallIds,
+  type EndPress,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -545,15 +592,21 @@ export {
   shownMediaIds,
   shownPictureIds,
   shownRecordingIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
+  type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  withEndLine,
   withSending,
   withWaitingLine,
+  workerTranscriptItems,
 } from "./transcript-model.js";
+
+export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 
@@ -585,6 +638,7 @@ export {
   type SwitcherLook,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
+  WorkspaceSwitcherRow,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

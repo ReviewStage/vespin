@@ -130,7 +130,9 @@ const IOS = {
   HOSTS_STANDING: byDesign(
     "iOS reads where a machine stands from the hosts read (hostStanding), as the panel's Machines page does",
   ),
-  PINNED_TABS: byDesign("iOS pins no tab to a sidebar, so no pinned tab's task is read for one"),
+  VIEW_CHOICES_RETRY: notYet(
+    "iOS follows the account's view choices, but doesn't read them again after a failed read yet; a sort stands at its default meanwhile",
+  ),
   MACHINE_ASKS_RETRY: notYet(
     "iOS follows a machine's asks and the machines that name them, but doesn't read either again after a failed read yet",
   ),
@@ -149,9 +151,6 @@ const IOS = {
   MENTION_APPS: notYet(
     "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
   ),
-  MENTION_MACHINES: notYet(
-    "iOS's composers offer skills after a `/` and no `@` list yet, so no machine is offered to mention",
-  ),
   BILLING: byDesign("iOS v1 leaves billing to the desktop and the web"),
   MENU_BAR: byDesign("iOS has no menu bar to dim"),
   NOTIFICATIONS: byDesign("iOS's Settings screen opens the system's settings itself"),
@@ -159,11 +158,17 @@ const IOS = {
   PRESENCE: byDesign("The phone isn't a desk; presence comes from the desktop and the web only"),
   SETTINGS: byDesign("iOS's Settings opens this page on vespin.dev in Safari"),
   AGENT_KEYS: notYet(
-    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its reset credits are the desktop's and the web's for now",
+    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
+  SETTLED_TASKS: byDesign(
+    "iOS's Tasks tab is the Mac sidebar, which lists no finished task; its search reaches every task (TASKS_SEARCH)",
+  ),
+  INBOX_SEARCH: notYet(
+    "iOS's Inbox and Search tabs search the items the phone holds; asking the service for more comes with its own screens",
+  ),
   ACTIVE_TASK: byDesign(
     "iOS follows each open task's description by its id (TASKS_HELD_FOLLOW), so it has no one active task to select or leave",
   ),
@@ -181,9 +186,6 @@ const IOS = {
   ),
   REPOSITORY_FILES: byDesign(
     "iOS opens a repository's files on GitHub, as it does the diff; it has no File tab",
-  ),
-  REPOSITORY_PINS: byDesign(
-    "iOS's Tasks lists sections, not repositories, so it has no repository list to pin in",
   ),
   UPDATER: byDesign("The App Store updates the app"),
 } as const;
@@ -241,7 +243,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PROVIDER_KEYS_SAVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS]: panel(IOS.AGENT_KEYS),
-  [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTION_RENAME]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTIONS_REORDER]: panel(IOS.AGENT_KEYS),
@@ -292,12 +294,16 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MACHINES_REMOVE]: panel(IOS.MACHINE_SETTINGS),
   [PORT_ACT_KIND.MACHINE_ASKS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASKS_RETRY]: panel(IOS.MACHINE_ASKS_RETRY),
+  [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
+  [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
   [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: panel(IOS.MENTION_APPS),
+  [PORT_ACT_KIND.HOSTS_APP_ICON]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_DENY]: EVERYWHERE,
@@ -316,6 +322,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: panel(IOS.MANAGER_CHAT_REACTIONS),
+  [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_SERVERS]: EVERYWHERE,
@@ -372,6 +379,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_READ_STATE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_REMIND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ITEM_HOME]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: panel(IOS.INBOX_SEARCH),
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
@@ -388,9 +397,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.BROWSER_LIVE_ATTACH]: desktopOnly(WEB.LIVE_VIEW, IOS.DESK_TOOLS),
   [PORT_ACT_KIND.BROWSER_LIVE_DETACH]: desktopOnly(WEB.LIVE_VIEW, IOS.DESK_TOOLS),
 
-  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: panel(IOS.DIFF),
-  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: panel(IOS.DIFF),
-  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: panel(IOS.DIFF),
+  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: EVERYWHERE,
 
   [PORT_ACT_KIND.CLI_INSTALL]: desktopOnly(WEB.CLI, IOS.DESKTOP_ONLY),
 
@@ -460,7 +469,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_RENAME]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_PIN]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_MARK_READ]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_PIN_REPOSITORY]: panel(IOS.REPOSITORY_PINS),
+  [PORT_ACT_KIND.TASKS_PIN_REPOSITORY]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_WRITE_SECTION]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REPOSITORIES_RETRY]: EVERYWHERE,
@@ -494,10 +503,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW]: panel(IOS.DESK_TOOLS),
   [PORT_ACT_KIND.TASKS_COLOR_CODE]: panel(IOS.CODE_COLOR),
   [PORT_ACT_KIND.TASKS_FIND]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: panel(IOS.HOVER),
+  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_LOAD]: panel(IOS.PINNED_TABS),
-  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.TASKS),
+  // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
+  [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_REVISIONS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REVISION]: EVERYWHERE,
@@ -606,9 +616,5 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_BILLING_SETUP]: panel(IOS.BILLING),
   [PORT_ACT_KIND.WORKSPACE_BILLING_PORTAL]: panel(IOS.BILLING),
   [PORT_ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: panel(IOS.MENTION_MACHINES),
-  [PORT_ACT_KIND.WORKSPACE_OWNED_MACHINES_FOLLOW]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_OWNED_MACHINES_RETRY]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_OWNED_MACHINE_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_OWNED_MACHINE_REMOVE]: EVERYWHERE,
+  [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;

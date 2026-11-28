@@ -34,7 +34,7 @@
  * transcript as before.
  */
 
-import { and, asc, desc, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -42,6 +42,7 @@ import {
   claudeBrokenSessions,
   claudeSessionEntries,
   claudeSessionMarkBackfill,
+  claudeSessionMarkScan,
   RESUME_ROLE,
   type ResumeRole,
 } from "../schemas/claude-session-entry.js";
@@ -55,9 +56,14 @@ type EntryEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
  * never less than the JSON a page is answered as. Note that the bytes are
  * held well under the platform's 4.5 MB bound on a function's response; a
  * page holds its first entry however large, which an append's own bound on
- * its request already keeps under it.
+ * its request already keeps under it. The bytes are the bound a page meets:
+ * the count only stops the walk short on entries of under about 100 bytes,
+ * since a resume from a compaction keeps every small entry of other kinds
+ * from before it, a long session's tens of thousands of them at a median of
+ * 122 bytes, which a count of 1,000 split into a page each of about 120 KB.
+ * A page of 20,000 is a walk of about 90 ms on the largest session.
  */
-const PAGE_ENTRIES = 1_000;
+const PAGE_ENTRIES = 20_000;
 const PAGE_BYTES = 2 * 1024 * 1024;
 
 /** The projects Codex's and Cursor's runners keep their stores under, as they key them (`@repo/agent-runner`'s `RUNNER_TRANSCRIPTS`), whose rows are no Claude Code conversation. */
@@ -331,6 +337,117 @@ const findPage = SqlSchema.findAll({
     }),
 });
 
+/** The one row the backfill's scan keeps its place in (`claude_session_mark_scan`). */
+const MARK_SCAN = "resume_marks";
+
+/** How far the backfill's scan has come: the last session it queued, and whether it passed the last; none before its first sweep. */
+const findMarkScan = SqlSchema.findOneOption({
+  Request: Schema.Struct({}),
+  Result: Schema.Struct({
+    afterConversationId: Schema.String,
+    afterProjectKey: Schema.String,
+    afterSessionId: Schema.String,
+    done: Schema.Boolean,
+  }),
+  execute: () =>
+    Database.use((db) =>
+      db
+        .select({
+          afterConversationId: claudeSessionMarkScan.afterConversationId,
+          afterProjectKey: claudeSessionMarkScan.afterProjectKey,
+          afterSessionId: claudeSessionMarkScan.afterSessionId,
+          done: claudeSessionMarkScan.done,
+        })
+        .from(claudeSessionMarkScan)
+        .where(eq(claudeSessionMarkScan.scan, MARK_SCAN)),
+    ),
+});
+
+const MarkScanPlace = Schema.Struct({
+  afterConversationId: Schema.String,
+  afterProjectKey: Schema.String,
+  afterSessionId: Schema.String,
+});
+
+/**
+ * The next Claude Code sessions past the place given, in the key index's
+ * order, each queued for the backfill where its main transcript's first row
+ * carries no mark, as every row from before the marks does and none since;
+ * answers the last session read and how many were. Note that each session
+ * is found by one probe of the key index past the last (a skip scan), so a
+ * session's rows are never read but its first and newest, and that the
+ * statement writes only the queue, which no request reads.
+ */
+const queueNextSessions = SqlSchema.findAll({
+  Request: Schema.Struct({ after: Schema.NullOr(MarkScanPlace), sessions: Schema.Number }),
+  Result: Schema.Struct({ ...MarkScanPlace.fields, read: Schema.Number }),
+  execute: ({ after, sessions }) =>
+    Effect.flatMap(SqlClient.SqlClient, (client) => {
+      const claudeCode = client`stored.subpath is null and stored.project_key not in ${client.in([CODEX_PROJECT, CURSOR_PROJECT])}`;
+
+      const past =
+        after === null
+          ? client`true`
+          : client`(stored.conversation_id, stored.project_key, stored.session_id) > (${after.afterConversationId}::uuid, ${after.afterProjectKey}, ${after.afterSessionId})`;
+
+      // Note that each probe is the key index's own order, so it reads the next session's first entry alone.
+      const ofSession = client`stored.conversation_id = scanned.conversation_id and stored.project_key = scanned.project_key and stored.session_id = scanned.session_id and stored.subpath is null`;
+
+      return client`
+        with recursive scanned(conversation_id, project_key, session_id, n) as (
+          (select stored.conversation_id, stored.project_key, stored.session_id, 1
+            from claude_session_entries stored
+            where ${claudeCode} and ${past}
+            order by stored.conversation_id, stored.project_key, stored.session_id limit 1)
+          union all
+          (select next.conversation_id, next.project_key, next.session_id, scanned.n + 1
+            from scanned, lateral (
+              select stored.conversation_id, stored.project_key, stored.session_id
+                from claude_session_entries stored
+                where ${claudeCode}
+                  and (stored.conversation_id, stored.project_key, stored.session_id)
+                    > (scanned.conversation_id, scanned.project_key, scanned.session_id)
+                order by stored.conversation_id, stored.project_key, stored.session_id limit 1
+            ) next
+            where scanned.n < ${sessions})
+        ), queued as (
+          insert into claude_session_mark_backfill (conversation_id, project_key, session_id, newest)
+            select scanned.conversation_id, scanned.project_key, scanned.session_id,
+                (select max(stored.id) from claude_session_entries stored where ${ofSession})
+              from scanned
+              where (select stored.resume_role from claude_session_entries stored where ${ofSession}
+                order by stored.subpath, stored.id limit 1) is null
+            on conflict do nothing
+        )
+        select scanned.conversation_id::text as "afterConversationId",
+          scanned.project_key as "afterProjectKey", scanned.session_id as "afterSessionId",
+          scanned.n as read
+          from scanned order by scanned.n desc limit 1`;
+    }),
+});
+
+const saveMarkScan = SqlSchema.void({
+  Request: Schema.Struct({ ...MarkScanPlace.fields, done: Schema.Boolean }),
+  execute: (place) =>
+    Database.use((db) =>
+      db
+        .insert(claudeSessionMarkScan)
+        .values({ scan: MARK_SCAN, ...place })
+        .onConflictDoUpdate({ target: claudeSessionMarkScan.scan, set: place }),
+    ),
+});
+
+const finishMarkScan = SqlSchema.void({
+  Request: Schema.Struct({}),
+  execute: () =>
+    Database.use((db) =>
+      db
+        .update(claudeSessionMarkScan)
+        .set({ done: true })
+        .where(eq(claudeSessionMarkScan.scan, MARK_SCAN)),
+    ),
+});
+
 /** The session the backfill marks next: the latest appended first, with the last of its rows marked. */
 const findNextBackfill = SqlSchema.findOneOption({
   Request: Schema.Struct({}),
@@ -502,6 +619,7 @@ const findSubkeys = SqlSchema.findAll({
     ),
 });
 
+/** The source's rows one batch of a copy takes (`copySessionEntries`): those past `after`, up to and with `upTo`. */
 const copyEntries = SqlSchema.void({
   Request: Schema.Struct({
     sourceUserId: Schema.String,
@@ -509,8 +627,18 @@ const copyEntries = SqlSchema.void({
     conversationId: Schema.String,
     projectKey: Schema.NullOr(Schema.String),
     keptProjects: Schema.Array(Schema.String),
+    after: Schema.Number,
+    upTo: Schema.Number,
   }),
-  execute: ({ sourceUserId, sourceConversationId, conversationId, projectKey, keptProjects }) =>
+  execute: ({
+    sourceUserId,
+    sourceConversationId,
+    conversationId,
+    projectKey,
+    keptProjects,
+    after,
+    upTo,
+  }) =>
     Database.use((db) =>
       db.insert(claudeSessionEntries).select((qb) =>
         qb
@@ -533,9 +661,99 @@ const copyEntries = SqlSchema.void({
           })
           .from(claudeSessionEntries)
           .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
-          .where(ownConversation(sourceUserId, sourceConversationId))
+          .where(
+            and(
+              ownConversation(sourceUserId, sourceConversationId),
+              gt(claudeSessionEntries.id, after),
+              lte(claudeSessionEntries.id, upTo),
+            ),
+          )
           .orderBy(asc(claudeSessionEntries.id)),
       ),
+    ),
+});
+
+/**
+ * The last of the source's next `rows` rows past `after`, where a batch of
+ * a copy ends; none past the last. Note that it is written as SQL, since
+ * the builder reads a row's id as text, which a subquery's comparison
+ * cannot take.
+ */
+const findCopyEnd = SqlSchema.findOne({
+  Request: Schema.Struct({
+    sourceUserId: Schema.String,
+    sourceConversationId: Schema.String,
+    after: Schema.Number,
+    rows: Schema.Number,
+  }),
+  Result: Schema.Struct({ upTo: Schema.NullOr(Schema.NumberFromString) }),
+  execute: ({ sourceUserId, sourceConversationId, after, rows }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        select max(batch.id)::text as "upTo"
+          from (select entries.id from claude_session_entries entries
+            inner join conversations on conversations.id = entries.conversation_id
+            where conversations.id = ${sourceConversationId}
+              and conversations.user_id = ${sourceUserId}
+              and entries.id > ${after}
+            order by entries.id limit ${rows}) batch`,
+    ),
+});
+
+/** Up to `rows` of the conversation's rows deleted, answering one row for each, so a copy left half done is cleared a batch at a time; written as SQL for the reason `findCopyEnd` is. */
+const deleteCopiedBatch = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, rows: Schema.Number }),
+  Result: Schema.Struct({ deleted: Schema.Number }),
+  execute: ({ conversationId, rows }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        delete from claude_session_entries
+          where id in (select id from claude_session_entries
+            where conversation_id = ${conversationId} limit ${rows})
+          returning 1 as deleted`,
+    ),
+});
+
+/** Every session the conversation marks broken let go. */
+const deleteBreaks = SqlSchema.void({
+  Request: Schema.Struct({ conversationId: Schema.String }),
+  execute: ({ conversationId }) =>
+    Database.use((db) =>
+      db
+        .delete(claudeBrokenSessions)
+        .where(eq(claudeBrokenSessions.conversationId, conversationId)),
+    ),
+});
+
+/**
+ * Every session of the source marked broken in the conversation, which
+ * keeps a copy under way from being resumed (`findOpening`) until its last
+ * batch lands and its own breaks replace these (`copiedBreaks`).
+ */
+const guardCopy = SqlSchema.void({
+  Request: Schema.Struct({
+    sourceUserId: Schema.String,
+    sourceConversationId: Schema.String,
+    conversationId: Schema.String,
+  }),
+  execute: ({ sourceUserId, sourceConversationId, conversationId }) =>
+    Database.use((db) =>
+      db
+        .insert(claudeBrokenSessions)
+        .select((qb) =>
+          qb
+            .selectDistinct({
+              conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
+              sessionId: claudeSessionEntries.sessionId,
+              createdAt: sql<Date>`now()`.as("created_at"),
+            })
+            .from(claudeSessionEntries)
+            .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+            .where(ownConversation(sourceUserId, sourceConversationId)),
+        )
+        .onConflictDoNothing(),
     ),
 });
 
@@ -708,6 +926,33 @@ function resolveLatestCompaction(session: {
   });
 }
 
+/** The backfill's scan moved on by the sessions given, from where it stood; answers how many it read, none once it has passed the last. */
+function scanForUnmarkedSessions(sessions: number): EntryEffect<number> {
+  return Effect.gen(function* () {
+    const scan = yield* findMarkScan({});
+
+    if (Option.isSome(scan) && scan.value.done) return 0;
+
+    const after = Option.match(scan, {
+      onNone: () => null,
+      onSome: ({ done: _, ...place }) => place,
+    });
+
+    const [last] = yield* queueNextSessions({ after, sessions });
+
+    if (last === undefined) {
+      yield* finishMarkScan({});
+
+      return 0;
+    }
+
+    const { read, ...place } = last;
+    yield* saveMarkScan({ ...place, done: read < sessions });
+
+    return read;
+  });
+}
+
 /** A key's fields as the requests take them: no subpath as null. */
 function keyFields(userId: string, conversationId: string, key: SessionEntryKey) {
   return {
@@ -865,11 +1110,63 @@ interface SessionRekey {
   readonly keptProjects: readonly string[];
 }
 
-/** Every row of the source conversation, read as its own account, copied to the conversation given in their order, re-keyed where a re-key is given, its broken sessions marked broken there too. */
+/** How a session copy is bounded (`copySessionEntries`): the most rows one statement copies or clears. */
+export interface SessionCopyBounds {
+  readonly rowsPerBatch: number;
+}
+
+/**
+ * The bounds a takeover copies under: a thousand rows a statement, some
+ * second of work, where one statement copying a long session whole ran two
+ * minutes and held the cluster's settled id back the whole while, which
+ * stalls every live read followed by sync id.
+ */
+const SESSION_COPY_BOUNDS: SessionCopyBounds = { rowsPerBatch: 1_000 };
+
+/** The conversation's rows and breaks cleared, a batch of rows at a time. */
+function clearedCopy(conversationId: string, rows: number): EntryEffect<void> {
+  return Effect.gen(function* () {
+    let deleted = rows;
+
+    while (deleted >= rows) {
+      deleted = (yield* deleteCopiedBatch({ conversationId, rows })).length;
+    }
+
+    yield* deleteBreaks({ conversationId });
+  });
+}
+
+/** The copy's guards let go and the source's own breaks taken in their place, in one transaction, so a session broken in the source never stands unbroken in the copy. */
+function copiedBreaks(request: {
+  readonly sourceUserId: string;
+  readonly sourceConversationId: string;
+  readonly conversationId: string;
+}): EntryEffect<void> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(deleteBreaks({ conversationId: request.conversationId }), copyBreaks(request)),
+    ),
+  );
+}
+
+/**
+ * Every row of the source conversation, read as its own account, copied to
+ * the new conversation given in their order, re-keyed where a re-key is
+ * given, its broken sessions marked broken there too. It copies a batch at
+ * a time (`SessionCopyBounds`), each its own statement, so no transaction
+ * holds the cluster's settled id back for long. Note that the copy is never
+ * resumed half done: it first clears whatever an earlier copy into the
+ * conversation left, then marks every session it copies broken there
+ * (`guardCopy`), which `holdsSession` reads as held by none, and lets those
+ * marks go only once its last batch landed. So a copy cut off at any point,
+ * by a failure or by its instance going away, leaves a conversation no
+ * launch resumes from, and copying again starts it over.
+ */
 export function copySessionEntries(
   source: { readonly userId: string; readonly conversationId: string },
   conversationId: string,
   rekey?: SessionRekey,
+  bounds: SessionCopyBounds = SESSION_COPY_BOUNDS,
 ): EntryEffect<void> {
   const request = {
     sourceUserId: source.userId,
@@ -877,33 +1174,58 @@ export function copySessionEntries(
     conversationId,
   };
 
-  return Effect.andThen(
-    copyEntries({
-      ...request,
-      projectKey: rekey?.projectKey ?? null,
-      keptProjects: rekey?.keptProjects ?? [],
-    }),
-    copyBreaks(request),
+  const rows = bounds.rowsPerBatch;
+
+  return Effect.gen(function* () {
+    yield* clearedCopy(conversationId, rows);
+    yield* guardCopy(request);
+    let after = 0;
+
+    while (true) {
+      const { upTo } = yield* findCopyEnd({ ...request, after, rows });
+
+      if (upTo === null) break;
+
+      yield* copyEntries({
+        ...request,
+        projectKey: rekey?.projectKey ?? null,
+        keptProjects: rekey?.keptProjects ?? [],
+        after,
+        upTo,
+      });
+      after = upTo;
+    }
+
+    yield* copiedBreaks(request);
+  }).pipe(
+    // Note that a select of an aggregate alone answers one row, so no row is a defect rather than a failure a caller reads.
+    Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }
 
-/** How much of the backfill one sweep does: the most rows it marks, and the most one statement does. */
+/** How much of the backfill one sweep does: the most sessions its scan queues, the most rows it marks, and the most one statement marks. */
 export interface MarkBackfillBounds {
+  readonly sessionsPerSweep: number;
   readonly rowsPerSweep: number;
   readonly rowsPerBatch: number;
 }
 
 /**
  * One sweep's worth of the backfill of rows stored before the resume marks
- * (`claude_session_mark_backfill`): the queued sessions taken the latest
- * appended first, each marked a batch at a time past the last row it
- * marked, so a sweep cut short loses no more than its batch. A session
- * whose last row is marked has its latest compaction given its start, as
- * an append gives it (`resolvedCompactions`), and leaves the queue.
- * Answers how many rows it read; none once the queue is empty.
+ * (`claude_session_mark_backfill`). The scan queues the next stored
+ * sessions holding such rows, a sweep's worth at a time, until it has
+ * passed the last (`queueNextSessions`). Then the queued sessions are taken
+ * the latest appended first, each marked a batch at a time past the last
+ * row it marked, so a sweep cut short loses no more than its batch. A
+ * session whose last row is marked has its latest compaction given its
+ * start, as an append gives it (`resolvedCompactions`), and leaves the
+ * queue. Every statement is its own, outside any migration, and none writes
+ * a row a request writes. Answers how many sessions it scanned and rows it
+ * read; none once the scan is done and the queue empty.
  */
 export function markSessionsForResume(bounds: MarkBackfillBounds): EntryEffect<number> {
   return Effect.gen(function* () {
+    const scanned = yield* scanForUnmarkedSessions(bounds.sessionsPerSweep);
     let read = 0;
 
     while (read < bounds.rowsPerSweep) {
@@ -925,6 +1247,6 @@ export function markSessionsForResume(bounds: MarkBackfillBounds): EntryEffect<n
       yield* dropBackfill(session);
     }
 
-    return read;
+    return scanned + read;
   });
 }
