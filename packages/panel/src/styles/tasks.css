@@ -1666,12 +1666,34 @@ summary button[data-tool-agent-ref]:focus-visible {
   justify-content: flex-start;
 }
 
-/* The line a Manager's chat ends on while a turn runs, and the turn's work
-   its Show work opens above it (`chat-working-line.tsx`), stand in its
-   messages' words' column, as an ended turn's work stands under its
-   message. */
+/* The line a Manager's chat ends on while a turn runs
+   (`chat-working-line.tsx`): its face in the messages' faces' column,
+   centered under them on the line's own height, and its words and the work
+   they fold from the words column, so its chevron and words stand where the
+   work's own folds stand theirs. */
 .manager-turn-under-way {
-  padding-inline-start: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-8);
+}
+
+/* Note that a line with nothing to fold yet is its words alone, which stand on the face's middle. */
+.manager-turn-under-way:not([data-folds]) {
+  align-items: center;
+}
+
+.manager-turn-face {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--spacing-channel-avatar);
+  height: var(--spacing-control);
+}
+
+.manager-turn-line {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Coding agents --------------------------------------------------------- */
