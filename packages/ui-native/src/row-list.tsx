@@ -2,6 +2,8 @@
 
 import {
   Button,
+  Divider,
+  Group,
   HStack,
   Image,
   List,
@@ -9,6 +11,7 @@ import {
   Overlay,
   Section,
   Spacer,
+  VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
 import type { ModifierConfig } from "@expo/ui/swift-ui/modifiers";
@@ -35,9 +38,13 @@ import {
   listSectionSpacing,
   listStyle,
   monospacedDigit,
+  onAppear,
+  onDisappear,
   onGeometryChange,
+  overlay,
   padding,
   refreshable,
+  rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
   tint,
@@ -46,7 +53,9 @@ import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import { Predicate } from "effect";
 import {
+  Children,
   createContext,
+  isValidElement,
   type ReactElement,
   type ReactNode,
   useContext,
@@ -64,6 +73,7 @@ import { dropLink, headerMenu, rowHeard, sideMargins, stackScrollEdge } from "./
 import { useRowInset } from "./layout-margin.js";
 import type { LongPressGroup } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
+import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
@@ -73,12 +83,20 @@ import {
   RowPickContext,
   RowSearchedContext,
   RowSelectedContext,
+  RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import {
+  type LeadColumn,
+  MARK_SIZE,
+  PRESS_SIZE,
+  READING_WIDTH,
+  ROW_INSET,
+  SPACE,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
@@ -91,14 +109,34 @@ const FNV = { OFFSET: 0x811c9dc5, PRIME: 0x01000193, SEPARATOR: 0x1f } as const;
 /** What a press on a foldable section's header is heard to do. */
 const FOLD_HINT = "Shows or hides the rows it holds";
 
-/** The fold chevron's size, a little under the header's words. */
-const CHEVRON_SIZE = MARK_SIZE.GLYPH - 4;
+/** How far the fold chevron stands turned, in degrees: down while the section stands open, and a quarter turn back to point at its title while folded, as Mail's mailboxes and Files' sidebar turn theirs. */
+const FOLD_TURN = { OPEN: 0, FOLDED: -90 } as const;
 
 /** The least a section's + answers a press across, in points: Apple's least target, wider than it draws so a finger finds it beside the header's small words. */
 const ADD_TARGET = { WIDTH: PRESS_SIZE, HEIGHT: PRESS_SIZE } as const;
 
-/** A plain list's header's own space above and below its words, as the system's header stood them (10 pt, measured against main on the iPhone and the iPad), since the header sets its cell's insets itself. */
-const HEADER_VERTICAL = SPACE.ROW;
+/**
+ * How a section's header stands. A caption, small and muted with its count,
+ * as Linear's and Cursor's groups stand, heads a form's, a page's, or a
+ * list's section of rows laid out otherwise. A group, as Home's sections
+ * stand, heads rows on a row's lead column (`TaskRow`'s, `MARK_SIZE.LEAD`
+ * wide past `inset.lead`): its glyph in that column, its title in the body
+ * style in bold where the rows' titles start, its count muted after it, and
+ * its fold chevron at its end, parted from the group above it by a
+ * full-width hairline with a section's gap over it (`PartedSections`).
+ */
+export const SECTION_LOOK = {
+  CAPTION: "caption",
+  GROUP: "group",
+} as const;
+
+export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
+
+/** A plain list's header's own space above and below its words, as the system's header stood them (10 pt, measured against main on the iPhone and the iPad), since the header sets its cell's insets itself; a group's head stands as tall as a row of one line, 44 pt, as its rows do. */
+const HEADER_VERTICAL = {
+  [SECTION_LOOK.CAPTION]: SPACE.ROW,
+  [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
+} as const satisfies Record<SectionLook, number>;
 
 /**
  * How a list stands: plain rows on a screen of its own, as the panel's lists
@@ -118,6 +156,9 @@ export type ListLook = (typeof LIST_LOOK)[keyof typeof LIST_LOOK];
 
 /** The look of the list a section stands in, so a page's section clears the grouped style's row fill; none outside a `RowList`, such as a form's. */
 const ListLookContext = createContext<ListLook | undefined>(undefined);
+
+/** Whether a group stands above this one in its `PartedSections`, so its head is parted from it by a hairline; none outside one, and the first, stand unparted. */
+const SectionPartedContext = createContext(false);
 
 /**
  * A list's Select mode, as Mail's: the rows chosen, by their ids, and what is
@@ -145,6 +186,8 @@ type RowListProps = {
   readonly lead?: ReactNode | undefined;
   /** The scopes it lists under, standing as its first row so they scroll away with the rows; none where it has none. */
   readonly scopes?: ListScopes | undefined;
+  /** A second row of scopes under its first, narrowing what the scope chosen there lists, as the panel's Automations page stands Runs shown beside its tabs; none where nothing narrows it. */
+  readonly narrowing?: ListScopes | undefined;
   /** What the list says while it holds no rows, such as an `EmptyState` saying why; none while it holds rows. */
   readonly empty?: ReactNode | undefined;
   /**
@@ -280,6 +323,7 @@ export function RowList({
   searched,
   lead,
   scopes,
+  narrowing,
   empty,
   onChooseStart,
   children,
@@ -373,20 +417,49 @@ export function RowList({
         <RowSystemLookContext value={sidebar}>
           <RowOpenContext value={onSelect}>
             <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-              {/* Note that Select mode leaves the lead out too, since the rows chosen are what the screen acts on then. */}
-              {lead === undefined || choosing !== undefined ? null : lead}
-              {/* Note that Select mode leaves the scopes out, since the rows chosen are the scope's and the edit mode would lead the scopes' row with a check of its own. */}
-              {scopes === undefined || choosing !== undefined ? null : <ScopeRow scopes={scopes} />}
-              <RowSearchedContext value={searchedWords}>
-                <RowChoosingContext value={choosing !== undefined}>{children}</RowChoosingContext>
-              </RowSearchedContext>
-              {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+              <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                {/* Note that Select mode leaves the lead out too, since the rows chosen are what the screen acts on then. */}
+                {lead === undefined || choosing !== undefined ? null : lead}
+                {/* Note that Select mode leaves the scopes out, since the rows chosen are the scope's and the edit mode would lead the scopes' row with a check of its own. */}
+                {scopes === undefined || choosing !== undefined ? null : (
+                  <ScopeRow scopes={scopes} />
+                )}
+                {narrowing === undefined || choosing !== undefined ? null : (
+                  <ScopeRow scopes={narrowing} />
+                )}
+                <RowSearchedContext value={searchedWords}>
+                  <RowChoosingContext value={choosing !== undefined}>{children}</RowChoosingContext>
+                </RowSearchedContext>
+                {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+              </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
         </RowSystemLookContext>
       </ListLookContext>
     </List>
   );
+}
+
+/**
+ * Groups one under another in a list, each after the first parted from the
+ * one before by a hairline across the list with a section's gap above it
+ * (`SECTION_LOOK.GROUP`'s heads), as Home's groups stand, so the list's
+ * first group stands under its title with no rule over it. Note that a
+ * child standing as nothing is left out of the count, so the first group
+ * drawn is the one left unparted; a section that may draw nothing is
+ * handed in only while it draws. A run nested in another starts a count of
+ * its own, so the groups under a head of their own, such as My tasks, stand
+ * right under it with no rule over the first.
+ */
+export function PartedSections({ children }: { readonly children: ReactNode }) {
+  return Children.toArray(children).map((section, index) => (
+    <SectionPartedContext
+      key={isValidElement(section) && section.key !== null ? section.key : index}
+      value={index > 0}
+    >
+      {section}
+    </SectionPartedContext>
+  ));
 }
 
 type RowForEachProps<Item> = {
@@ -396,6 +469,8 @@ type RowForEachProps<Item> = {
   readonly keyOf: (item: Item) => string;
   /** Draws one item's row. */
   readonly children: (item: Item) => ReactElement;
+  /** Called with whether the run's last row stands on the screen, as `@repo/ui`'s `VirtualRows` tells its end: as it comes and goes, and again each draw while it stands, so a caller reading older rows in at the end hears that a page drew nothing new; none where nothing listens. */
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 };
 
 /**
@@ -408,8 +483,10 @@ type RowForEachProps<Item> = {
  * made. A recycled row keeps a `useState` of the item it drew before, so a
  * row drawn here holds no state of its own; its caller holds it by id.
  */
-export function RowForEach<Item>({ data, keyOf, children }: RowForEachProps<Item>) {
+export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachProps<Item>) {
   const reduceMotion = useReduceMotion();
+  const last = data.at(-1);
+  const lastKey = last === undefined ? undefined : keyOf(last);
 
   // Note that a row that comes, goes, or moves slides the rows around it into place, as Mail's list does when a message is archived, rather than the list redrawing in its new order at once; with Reduce Motion on the rows stand in their new places at once, as the system's own lists do.
   return (
@@ -418,9 +495,52 @@ export function RowForEach<Item>({ data, keyOf, children }: RowForEachProps<Item
       keyExtractor={keyOf}
       modifiers={reduceMotion ? [] : [animation(Animation.default, orderOf(data, keyOf))]}
     >
-      {({ item }) => children(item)}
+      {({ item }) =>
+        onAtEnd !== undefined && keyOf(item) === lastKey ? (
+          <RunEnd key={lastKey} onAtEnd={onAtEnd}>
+            {children(item)}
+          </RunEnd>
+        ) : (
+          children(item)
+        )
+      }
     </List.ForEach>
   );
+}
+
+/**
+ * A run's last row, which tells its run's caller whether it stands on the
+ * screen: as the system shows it and lets it go, and again each draw while
+ * it stands. Note that it wraps only the last row, keyed by it, so a row
+ * that stops being last, or is recycled for another, is let go (`RowForEach`)
+ * and tells that the end went, and the new last tells only once the system
+ * shows it; and that it tells again on each draw while it stands, because
+ * the system shows a row once, and a page of older rows that drew none where
+ * the reader stands moves nothing that would show it again.
+ */
+function RunEnd({
+  onAtEnd,
+  children,
+}: {
+  readonly onAtEnd: (atEnd: boolean) => void;
+  readonly children: ReactElement;
+}) {
+  const [shown, show] = useState(false);
+
+  // Note that the end told shown is told gone as the system lets the row go, or as it stops being the run's last and is let go itself.
+  useEffect(() => {
+    if (!shown) return undefined;
+
+    return () => onAtEnd(false);
+  }, [shown, onAtEnd]);
+
+  useEffect(() => {
+    if (shown) onAtEnd(true);
+  });
+
+  const modifiers = useMemo(() => [onAppear(() => show(true)), onDisappear(() => show(false))], []);
+
+  return <Group modifiers={modifiers}>{children}</Group>;
 }
 
 /** Whose a section's rows are, as its header's picture: a workspace, by its tile, or a person, by their photo or their letter. */
@@ -450,7 +570,11 @@ type ListSectionProps = {
   readonly repository?: string | undefined;
   /** Whose the group's rows are, their picture in the glyph's place: a workspace's tile, or a person's photo or letter, as the panel's Automations groups lead with their owner. */
   readonly owner?: SectionOwner | undefined;
-  /** Whether a press on its header folds it in place, a chevron leading the header. */
+  /** The lead column its rows' marks stand in (`LEAD_COLUMN`: a task's row's, or a form's row's such as an automation's), so its header's mark stands centered in the same column, the column kept where it has no mark, and its title where theirs start; none for rows laid out otherwise, whose header keeps its glyph beside its title. */
+  readonly leadColumn?: LeadColumn | undefined;
+  /** How its header stands: a small muted caption, or a group's head (`SECTION_LOOK`); a caption where none is given. */
+  readonly look?: SectionLook | undefined;
+  /** Whether a press on its header folds it in place, a chevron at the header's end. */
   readonly foldable?: boolean | undefined;
   /** Whether a foldable section stands folded, where its screen holds that across a change of layout; it holds its own where none is given. */
   readonly folded?: boolean | undefined;
@@ -518,7 +642,7 @@ function progressKey({ done, total }: SectionProgress): number {
   return ((done + total) * (done + total + 1)) / 2 + total;
 }
 
-/** A section's header: its title in the group header's style, medium, and its count, then at its trailing end its fold chevron where it folds, all muted. */
+/** A section's header: its title, and in a caption its count, then at its trailing end its fold chevron where it folds, as its look (`SECTION_LOOK`) stands them. */
 function GroupHeader({
   title,
   count,
@@ -529,6 +653,8 @@ function GroupHeader({
   emoji,
   repository,
   owner,
+  leadColumn,
+  look,
   folded,
 }: {
   readonly title: string;
@@ -540,13 +666,43 @@ function GroupHeader({
   readonly emoji: string | undefined;
   readonly repository: string | undefined;
   readonly owner: SectionOwner | undefined;
+  readonly leadColumn: LeadColumn | undefined;
+  readonly look: SectionLook;
   readonly folded: boolean | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const chevron = useScaledSize(CHEVRON_SIZE);
-  const glyphSize = useScaledSize(MARK_SIZE.GLYPH - 2);
+  const reduceMotion = useReduceMotion();
+  const group = look === SECTION_LOOK.GROUP;
+  const chevron = useScaledSize(MARK_SIZE.FOLD);
+  const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
+  const glyphSize = useScaledSize(leadSize);
+  const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
+  const textStyle = group ? TYPE_ROLE.SECTION_HEAD : TYPE_ROLE.GROUP_HEADER;
+
+  const lead =
+    owner !== undefined ? (
+      // Note that the picture is hidden, since the title beside it names the owner already.
+      <HStack modifiers={[accessibilityHidden()]}>
+        {"workspace" in owner ? (
+          <WorkspaceTile workspace={owner.workspace} size={glyphSize} />
+        ) : (
+          <Avatar name={owner.person.name} picture={owner.person.picture} size={glyphSize} />
+        )}
+      </HStack>
+    ) : repository !== undefined ? (
+      <RepositoryPicture repository={repository} size={glyphSize} />
+    ) : emoji !== undefined ? (
+      <Text modifiers={[font({ textStyle }), accessibilityHidden()]}>{emoji}</Text>
+    ) : glyph === undefined ? null : (
+      <Image
+        {...glyphImage(glyph)}
+        size={glyphSize}
+        color={glyphColor === undefined ? colors.TEXT_MUTED : sectionInk(glyphColor, dark)}
+        modifiers={[accessibilityHidden()]}
+      />
+    );
 
   // Note that the header's whole row takes a press, its blank run after the count among it, since a plain button otherwise answers only where it draws.
   // Note that the header is heard as one heading, its title and count together, so VoiceOver's Headings rotor moves from section to section.
@@ -559,44 +715,29 @@ function GroupHeader({
         accessibilityAddTraits(["isHeader"]),
       ]}
     >
-      {owner !== undefined ? (
-        // Note that the picture is hidden, since the title beside it names the owner already.
-        <HStack modifiers={[accessibilityHidden()]}>
-          {"workspace" in owner ? (
-            <WorkspaceTile workspace={owner.workspace} size={glyphSize} />
-          ) : (
-            <Avatar name={owner.person.name} picture={owner.person.picture} size={glyphSize} />
-          )}
-        </HStack>
-      ) : repository !== undefined ? (
-        <RepositoryPicture repository={repository} size={glyphSize} />
-      ) : emoji !== undefined ? (
-        <Text modifiers={[font({ textStyle: TYPE_ROLE.GROUP_HEADER }), accessibilityHidden()]}>
-          {emoji}
+      {/* Note that over rows on a lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size; a header with no mark, such as My tasks, keeps the column empty, so its title still starts where its rows' do. */}
+      <HStack spacing={leadColumn === undefined ? SPACE.TIGHT + 2 : SPACE.ROW}>
+        {leadColumn === undefined ? (
+          lead
+        ) : (
+          <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+        )}
+        <Text
+          modifiers={[
+            font({ textStyle, weight: group ? "bold" : "medium" }),
+            foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
+          ]}
+        >
+          {title}
         </Text>
-      ) : glyph === undefined ? null : (
-        <Image
-          {...glyphImage(glyph)}
-          size={glyphSize}
-          color={glyphColor === undefined ? colors.TEXT_MUTED : sectionInk(glyphColor, dark)}
-          modifiers={[accessibilityHidden()]}
-        />
-      )}
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-          foregroundStyle(colors.TEXT_MUTED),
-        ]}
-      >
-        {title}
-      </Text>
+      </HStack>
       {mark === undefined ? null : (
-        <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={TYPE_ROLE.GROUP_HEADER} hidden />
+        <ToneGlyph glyph={mark.symbol} tone={mark.tone} textStyle={textStyle} hidden />
       )}
       {progress !== undefined ? (
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.GROUP_HEADER }),
+            font({ textStyle }),
             monospacedDigit(),
             foregroundStyle(colors.TEXT_MUTED),
             accessibilityLabel(progress.heard),
@@ -608,7 +749,7 @@ function GroupHeader({
       ) : count === undefined ? null : (
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.GROUP_HEADER }),
+            font({ textStyle }),
             monospacedDigit(),
             foregroundStyle(colors.TEXT_MUTED),
             ...rolling,
@@ -618,13 +759,16 @@ function GroupHeader({
         </Text>
       )}
       <Spacer />
-      {/* Note that the fold chevron stands at the header's trailing end, as Mail's mailboxes, Files' sidebar and Reminders' groups fold, and as a parent row's disclosure stands its own. */}
+      {/* Note that the fold chevron stands at the header's trailing end, as Mail's mailboxes, Files' sidebar and Reminders' groups fold, and as a parent row's disclosure stands its own. It is one glyph turned as the section folds, as Mail turns its own, so the turn reads as motion and no frame of it stands between two glyphs, where swapping the open glyph for the folded one crossfaded them. */}
       {folded === undefined ? null : (
         <Image
-          {...glyphImage(folded ? GLYPH.FOLDED : GLYPH.UNFOLDED)}
+          {...glyphImage(GLYPH.UNFOLDED)}
           size={chevron}
           color={colors.TEXT_MUTED}
-          modifiers={[frame({ width: chevron + 2 })]}
+          modifiers={[
+            rotationEffect(folded ? FOLD_TURN.FOLDED : FOLD_TURN.OPEN),
+            ...(reduceMotion ? [] : [animation(Animation.default, folded)]),
+          ]}
         />
       )}
     </HStack>
@@ -677,10 +821,17 @@ function SectionAddButton({ add }: { readonly add: SectionAdd }) {
   );
 }
 
-/** What a section's footer says: a note on it, or a failure, as a form says a send that did not go under its field. */
+/**
+ * What a section's footer says: a note on it, a failure, as a form says a
+ * send that did not go under its field, or a read that failed, said as a
+ * failure while the phone reaches the service and, while it does not, as
+ * the quiet note that the section is there once back online, since the
+ * app's one offline notice already said why (`ServiceReached`).
+ */
 export const FOOTER_TONE = {
   NOTE: "note",
   FAILURE: "failure",
+  READ_FAILED: "read-failed",
 } as const;
 
 export type FooterTone = (typeof FOOTER_TONE)[keyof typeof FOOTER_TONE];
@@ -696,7 +847,7 @@ export function footerToneOf(refusal: string | undefined): FooterTone {
   return refusal === undefined ? FOOTER_TONE.NOTE : FOOTER_TONE.FAILURE;
 }
 
-/** A section's footer: a note in the system's footnote ink, or a failure as every refusal reads, muted words led by the alert glyph in the attention ink rather than red words (`ProblemLine`), told to VoiceOver as it stands since it stands because something did not go. */
+/** A section's footer: a note in the system's footnote ink, a read that failed while offline as that note (`FOOTER_TONE.READ_FAILED`), or a failure as every refusal reads, muted words led by the alert glyph in the attention ink rather than red words (`ProblemLine`), told to VoiceOver as it stands since it stands because something did not go. */
 export function SectionFooter({
   words,
   tone,
@@ -707,8 +858,12 @@ export function SectionFooter({
   readonly link?: FooterLink | undefined;
 }) {
   const colors = useColors();
-  const failure = tone === FOOTER_TONE.FAILURE;
+  const reached = useServiceReached();
+  const offline = tone === FOOTER_TONE.READ_FAILED && !reached;
+  const failure = tone === FOOTER_TONE.FAILURE || (tone === FOOTER_TONE.READ_FAILED && reached);
   useAnnounced(failure ? words : undefined, true);
+
+  if (offline) return <Text>{OFFLINE_READ.title}</Text>;
 
   if (failure) return <ProblemLine text={words} />;
 
@@ -755,7 +910,9 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
 /**
  * A section of a list or a form under a small muted header with its count,
  * as Linear's and Cursor's groups stand rather than the system's uppercase
- * caption. A foldable section folds in place on a press of its header, its
+ * caption, or, over rows on a row's lead column, under a group's head: its
+ * glyph, its bold title, its count, and its fold chevron, parted from the
+ * group above it in `PartedSections` by a hairline (`SECTION_LOOK`). A foldable section folds in place on a press of its header, its
  * chevron at its trailing end turning to say so; it opens unfolded. A header given `onDropLink`
  * takes a row dragged onto it, on an iPad, and hands on the row's link. A
  * header given `add` ends in a + that adds to the section, so an empty
@@ -780,6 +937,8 @@ export function ListSection({
   emoji,
   repository,
   owner,
+  leadColumn,
+  look: sectionLook = SECTION_LOOK.CAPTION,
   foldable = false,
   folded: held,
   onFold,
@@ -796,10 +955,13 @@ export function ListSection({
   const [own, setOwn] = useState(false);
   const folded = held ?? own;
   const look = useContext(ListLookContext);
+  const parted = useContext(SectionPartedContext);
   const reduceMotion = useReduceMotion();
   const inset = useRowInset();
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  // Note that a header over rows on a lead column starts where that column does, so its mark stands centered on theirs; any other starts where a task's mark does.
+  const headerLead = leadColumn === undefined ? inset.lead : inset.margin + leadColumn.gutter;
 
   const setFolded = (next: boolean) => {
     setOwn(next);
@@ -821,6 +983,8 @@ export function ListSection({
         emoji={emoji}
         repository={repository}
         owner={owner}
+        leadColumn={leadColumn}
+        look={sectionLook}
         folded={foldable ? folded : undefined}
       />
     );
@@ -909,19 +1073,28 @@ export function ListSection({
   ];
 
   // Note that a plain list's header pins under the bar as the system's do, its insets its own so its words line up with the rows', and paints no ground: the list's automatic top edge effect covers it and the rows scrolling under it, attached to the bar, where a ground of ours stood as a flat band over half-hidden rows. A page's grouped list never pins its headers.
+  const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
+
+  const padded = [
+    padding({
+      leading: headerLead,
+      trailing: inset.margin,
+      vertical: HEADER_VERTICAL[sectionLook],
+    }),
+    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
+  ];
+
+  // Note that a group's head under another group of its `PartedSections` is parted from it by a gap and a hairline across the list's whole width, the system's own divider in the rows' hairline ink, as Slack's Home parts its sections; the first group, and a caption, stand unparted.
   const grounded =
     header === undefined || look === LIST_LOOK.DETAIL ? (
       header
+    ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
+      <VStack spacing={0} modifiers={[edges, padding({ top: SPACE.SECTION })]}>
+        <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+        <HStack modifiers={padded}>{header}</HStack>
+      </VStack>
     ) : (
-      <HStack
-        modifiers={[
-          listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-          padding({ leading: inset.lead, trailing: inset.margin, vertical: HEADER_VERTICAL }),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        {header}
-      </HStack>
+      <HStack modifiers={[edges, ...padded]}>{header}</HStack>
     );
 
   return (

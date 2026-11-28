@@ -1,6 +1,7 @@
 import { agentParts, WHOLE_PART } from "@repo/features/agent-parts";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_BRIEF,
   AGENT_SENDER,
   CHECK_SUMMARY,
   PART_CUT_FIELD,
@@ -13,6 +14,7 @@ import { PULL_REQUEST_MARK_QUEUED } from "@repo/features/pull-request-model";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
+  CARD_LEAD,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -302,6 +304,61 @@ describe("transcriptItems", () => {
 
     expect(opened[0]).toMatchObject({ card: { title: "Triage the new issues.", open: true } });
   });
+
+  it.each([
+    {
+      opens: "an agent's on the task's description",
+      given: { brief: AGENT_BRIEF.DESCRIPTION },
+      lead: CARD_LEAD.DESCRIPTION,
+    },
+    {
+      opens: "a worker's on the task it was handed",
+      given: { worker: true },
+      lead: CARD_LEAD.WORKER,
+    },
+  ])(
+    "opens $opens in its card, folded under its first line until opened, leaving later lines as sent",
+    ({ given, lead }) => {
+      const read = (toggles: TranscriptToggles) =>
+        transcriptItems(
+          [
+            {
+              id: "description",
+              role: MESSAGE_ROLE.USER,
+              parts: [
+                { type: "text", text: "# Fold long briefs\n\nEvery agent opens on its brief." },
+              ],
+            },
+            { id: "later", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Thanks." }] },
+          ],
+          {
+            writing: false,
+            readerId: undefined,
+            toggles,
+            now: 2,
+            pullRequests: [],
+            ...given,
+          },
+        );
+
+      const items = read(NO_TOGGLES);
+
+      expect(items).toMatchObject([
+        {
+          kind: TRANSCRIPT_ITEM.SAID,
+          card: { lead, title: "Fold long briefs", open: false },
+        },
+        { kind: TRANSCRIPT_ITEM.SAID, words: "Thanks." },
+      ]);
+      expect(items[1]).not.toHaveProperty("card");
+
+      const first = items[0];
+
+      const opened = read(first === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, first));
+
+      expect(opened[0]).toMatchObject({ card: { title: "Fold long briefs", open: true } });
+    },
+  );
 
   it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
@@ -959,7 +1016,7 @@ describe("managerChatItems", () => {
 
   const run = (opens: boolean, closes: boolean) => ({ opens, closes });
 
-  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and its working line the Manager's", () => {
+  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and while the Manager works no row of its own but the quiet line naming it at the chat's end", () => {
     // Note that the chat's rows stand newest first, as the slice holds them.
     const rows = [
       row("a2", 5, {
@@ -1012,7 +1069,7 @@ describe("managerChatItems", () => {
           ? [item.words, item.channel?.name, item.received, item.joinsAbove]
           : item.kind === TRANSCRIPT_ITEM.MEDIA
             ? [item.kind, item.media.map((media) => [media.id, media.label])]
-            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.sender?.name],
+            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.words],
       ),
     ).toEqual([
       ["Hi, I'm Pat.", "Pat", true, false],
@@ -1023,7 +1080,7 @@ describe("managerChatItems", () => {
       ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
       ["One more thing.", "Ada", false, false],
-      [TRANSCRIPT_ITEM.WORKING, "Pat"],
+      [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
     expect(items[5]).toMatchObject({
       pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],

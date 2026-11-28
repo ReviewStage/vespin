@@ -1,12 +1,16 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, the app's own mark, an app on a Mac's icon.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
-import { type Glyph, glyphSymbol } from "./glyph.js";
+import { firingLook } from "./firing-look.js";
+import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { InlineHost } from "./inline-host.js";
 import {
   INTEGRATION_MARK_ASSET,
   INTEGRATION_MARK_TEMPLATE,
@@ -14,6 +18,8 @@ import {
 } from "./integration-marks.js";
 import { managerFaceAsset } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
+import { WorkingMark } from "./marks.js";
+import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -139,6 +145,32 @@ function ProviderMarkImage({
   );
 }
 
+/**
+ * An app on a Mac by its own icon, read where it is drawn so its landing
+ * draws the mark alone; an app's glyph holds its seat while it is read or
+ * where it could not be, as the panel's `AppIcon` stands a screen there.
+ */
+function AppIconMark({
+  icon,
+  size,
+  colors,
+}: {
+  readonly icon: PictureRef;
+  readonly size: number;
+  readonly colors: BrandColors;
+}) {
+  const drawn = usePictureRef(icon) ?? undefined;
+
+  if (drawn === undefined)
+    return <ChipSymbol glyph={GLYPH.APP} size={size} color={colors.TEXT_MUTED} />;
+
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <LoaderImage source={drawn} fit={PICTURE_FIT.CONTAIN} style={{ width: size, height: size }} />
+    </View>
+  );
+}
+
 /** A chip's mark at `size` points, as the panel's chip draws its entity's. */
 export function ChipMarkView({
   mark,
@@ -206,6 +238,37 @@ export function ChipMarkView({
           colors={colors}
         />
       );
+    case CHIP_MARK.AUTOMATION:
+      // Note that only a working run's chip hosts SwiftUI, for the working mark, so a chip at rest costs no host of its own.
+      if (mark.working) {
+        return (
+          <InlineHost style={{ width: size, height: size }}>
+            <WorkingMark side={size} />
+          </InlineHost>
+        );
+      }
+
+      return mark.firing.kind === FIRING_MARK.PROVIDER ? (
+        <ProviderMarkImage
+          asset={INTEGRATION_MARK_ASSET[mark.firing.provider]}
+          template={INTEGRATION_MARK_TEMPLATE.has(mark.firing.provider)}
+          size={size}
+          colors={colors}
+        />
+      ) : (
+        <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
+      );
+    case CHIP_MARK.BRAND:
+      return (
+        <Photo
+          source={{ uri: BRAND_MARK_ASSET }}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          accessibilityElementsHidden
+        />
+      );
+    case CHIP_MARK.APP_ICON:
+      return <AppIconMark icon={mark.icon} size={size} colors={colors} />;
     case CHIP_MARK.TILE:
       return (
         <PictureOverLetters

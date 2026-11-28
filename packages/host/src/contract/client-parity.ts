@@ -130,7 +130,6 @@ const IOS = {
   HOSTS_STANDING: byDesign(
     "iOS reads where a machine stands from the hosts read (hostStanding), as the panel's Machines page does",
   ),
-  PINNED_TABS: byDesign("iOS pins no tab to a sidebar, so no pinned tab's task is read for one"),
   VIEW_CHOICES_RETRY: notYet(
     "iOS follows the account's view choices, but doesn't read them again after a failed read yet; a sort stands at its default meanwhile",
   ),
@@ -164,6 +163,9 @@ const IOS = {
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
+  SETTLED_TASKS: byDesign(
+    "iOS's Tasks tab is the Mac sidebar, which lists no finished task; its search reaches every task (TASKS_SEARCH)",
+  ),
   INBOX_OLDER: notYet(
     "iOS's Inbox All lists the items its feed holds; reading older ones at its end comes with its own screen",
   ),
@@ -503,10 +505,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW]: panel(IOS.DESK_TOOLS),
   [PORT_ACT_KIND.TASKS_COLOR_CODE]: panel(IOS.CODE_COLOR),
   [PORT_ACT_KIND.TASKS_FIND]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: panel(IOS.HOVER),
+  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_LOAD]: panel(IOS.PINNED_TABS),
-  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.TASKS),
+  // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
+  [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_REVISIONS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REVISION]: EVERYWHERE,
