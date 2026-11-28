@@ -3,11 +3,13 @@
 import { Host, HStack, ScrollView, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  defaultScrollAnchorForRole,
   frame,
   glassEffect,
   type ModifierConfig,
   onGeometryChange,
   padding,
+  scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import {
@@ -83,8 +85,8 @@ const styles = StyleSheet.create({
   // The bar's column, as wide as the dock and no wider than the reading width a wide window centers its content at.
   column: { width: "100%" },
   // A row with no bar stands in from the screen's edges as far as a bar does.
-  // What stands over a bar in a glass of its own, as far in as the bar and apart from it.
-  above: { marginHorizontal: BAR_MARGIN, marginBottom: SPACE.TIGHT * 2 },
+  // What stands over a bar in a glass of its own, apart from it, across the bar's column, insetting its own content as far as the bar stands in, so a row that scrolls sideways is never cut at the bar's edge.
+  above: { marginBottom: SPACE.TIGHT * 2 },
   // The bar stands in from the screen's edges, its glass drawn by its SwiftUI.
   bar: { marginHorizontal: BAR_MARGIN },
 });
@@ -168,7 +170,8 @@ export const BAR_GLASS: readonly ModifierConfig[] = [
  * What heads a bar inside its glass, such as a composer's held call and
  * queued messages, inset as the row's marks are. Note that it scrolls in
  * place once it would stand taller than a share of the window the keyboard
- * leaves (`HEAD_SHARE`), because at the largest text sizes a held call's
+ * leaves (`HEAD_SHARE`), one scroll view throughout so what it holds is
+ * never drawn anew as it crosses the share, because at the largest text sizes a held call's
  * words and its Deny and Allow alone grew the bar over the whole screen it
  * docks on, and with the keyboard up on the folded iPhone Duo a share of the
  * whole window left the transcript a line or two.
@@ -194,24 +197,25 @@ export function BarHead({
 
   const scrolls = tall > most;
 
-  const stack = (
-    <VStack
-      alignment="leading"
+  // Note that the head is always the same scroll view, its height its words' own up to the share and no taller, scrolling only past it, because swapping a plain stack for a scroll view as the head crossed the share remounted what it holds: a field in it, such as an ask's, lost the keyboard the moment the keyboard's rise shrank the share.
+  return (
+    <ScrollView
       modifiers={[
-        padding(BAR_HEAD_INSET),
-        onGeometryChange(({ height }) => setTall(height)),
-        ...(scrolls ? [] : fill),
+        // Note that the scroll view stands as tall as its words, measured, and no taller than the share. Its modifiers keep one shape whatever the height, a frame with a height always set, since `@expo/ui` wraps each modifier in its own view and SwiftUI's frame takes another branch without a height: either change drew the head anew and let a focused field go of the keyboard.
+        frame({ height: Math.min(tall, most) }),
+        scrollDisabled(!scrolls),
+        // Note that a head that scrolls keeps to its foot as it grows or the keyboard shrinks it, so a note under what it holds, such as why an ask's answer did not go, and the field it is about stand in sight.
+        defaultScrollAnchorForRole("bottom", "sizeChanges"),
+        ...fill,
       ]}
     >
-      {children}
-    </VStack>
-  );
-
-  // Note that a head that scrolls takes its ground on the scroll's frame, so the fill stands still while its words scroll over it.
-  return scrolls ? (
-    <ScrollView modifiers={[frame({ height: most }), ...fill]}>{stack}</ScrollView>
-  ) : (
-    stack
+      <VStack
+        alignment="leading"
+        modifiers={[padding(BAR_HEAD_INSET), onGeometryChange(({ height }) => setTall(height))]}
+      >
+        {children}
+      </VStack>
+    </ScrollView>
   );
 }
 
@@ -269,7 +273,7 @@ export function GlassBar({
   readonly children: ReactNode;
   /** What stands under the row inside the same glass, such as the capsules saying where a start runs; nothing where none is given. */
   readonly foot?: ReactNode;
-  /** SwiftUI standing over the bar in a glass of its own, such as an agent's queued messages, as the panel stands its queue over its box; nothing where none is given. */
+  /** SwiftUI standing over the bar in a glass of its own, such as an agent's queued messages, as the panel stands its queue over its box, across the bar's whole column, its content inset as far as the bar stands in (`BAR_MARGIN`); nothing where none is given. */
   readonly above?: ReactNode;
   /** Whether the row is a field with its presses, which stands on a filled pill inside the glass, as Messages stands its field, so its placeholder and glyphs read over a bright picture scrolling under the bar. */
   readonly field?: boolean;

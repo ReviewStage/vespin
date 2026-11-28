@@ -1,4 +1,4 @@
-// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: Effort and Fast first, as labeled rows, then every model under its harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
+// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: the system's search field in its bar, Effort and Fast first, as labeled rows, then the models the search finds under their harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
 
 import {
   BottomSheet,
@@ -11,9 +11,11 @@ import {
   Button as SwiftUIButton,
   Toolbar,
   ToolbarItem,
+  useNativeState,
 } from "@expo/ui/swift-ui";
 import {
   background,
+  foregroundStyle,
   frame,
   navigationBarTitleDisplayMode,
   navigationTitle,
@@ -21,17 +23,25 @@ import {
   presentationDetents,
   presentationDragIndicator,
   scrollContentBackground,
+  searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { HARNESS_INFO } from "@repo/features/agent-credentials-model";
 import { FAST_WORD } from "@repo/features/model-effort";
-import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
-import type { ReactNode } from "react";
+import {
+  MODELS_NO_MATCH,
+  MODELS_SEARCH_PROMPT,
+  matchingModels,
+  type SearchableModel,
+} from "@repo/features/model-search";
+import type { ModelProvider } from "@repo/features/models-wire";
+import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
 import { HarnessMark } from "./marks.js";
 import { FOOTER_TONE, SectionFooter } from "./row-list.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
+import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { MARK_SIZE } from "./tokens/space.js";
 
@@ -46,8 +56,11 @@ const CHOICE_WORDS = {
   JOINED: " · ",
 } as const;
 
-/** A model the sheet offers: its catalog id, its short name as the panel names it, and the harness that runs it. */
-export type ModelOption = PickOption & { readonly provider: ModelProvider };
+/** A model the sheet offers: its catalog id, its short name as the panel names it, the harness that runs it, and what its search reads (`@repo/features/model-search`'s `modelSearchRows`): the words it is also found by, and whether it is listed only once something is searched. */
+export type ModelOption = PickOption &
+  SearchableModel & {
+    readonly provider: ModelProvider;
+  };
 
 /** The agent's permission mode, where its harness takes one: the modes with their hints, the one it runs on, and what a pick changes. */
 export type ModeChoice = {
@@ -92,11 +105,23 @@ export type ModelChoices = {
   readonly note?: string | undefined;
 };
 
-/** The harnesses in the order the panel's menu stands them, each with the models it runs, the ones with none left out. */
-function byHarness(models: readonly ModelOption[]) {
-  return Object.values(MODEL_PROVIDER)
-    .map((provider) => ({ provider, models: models.filter((each) => each.provider === provider) }))
-    .filter((group) => group.models.length > 0);
+/**
+ * The models a search finds, each harness's together under its name, the
+ * harnesses in the order of their best model, as the panel's menu ranks
+ * them (`matchingModels`); before a search, every model not kept for one,
+ * the harnesses in the order the panel's menu stands them.
+ */
+function byHarness(models: readonly ModelOption[], query: string) {
+  const groups = new Map<ModelProvider, ModelOption[]>();
+
+  for (const model of matchingModels(models, query)) {
+    const group = groups.get(model.provider);
+
+    if (group === undefined) groups.set(model.provider, [model]);
+    else group.push(model);
+  }
+
+  return [...groups].map(([provider, found]) => ({ provider, models: found }));
 }
 
 /** The permission section's footer: why the last change did not take while it stands, told as a failure, else when a change reaches the agent. */
@@ -158,8 +183,12 @@ function HarnessModels({
  * holding what the panel's model menu holds: Effort, a row naming the
  * effort chosen whose press opens the efforts the model lists, and Fast,
  * a switch, lead it as labeled rows, so they stand in sight at half height
- * rather than past a long list; then every model the account may run, in
- * place rather than a page further, under its harness's name, each led by
+ * rather than past a long list; then the models the account may run, in
+ * place rather than a page further, the newest of each family until the
+ * system's search field in the bar's drawer reaches the rest, found and
+ * ranked as the panel's menu finds them (`matchingModels`), saying "No
+ * models match" in their place where it finds none, under its harness's
+ * name, each led by
  * its mark and the chosen one checked in copper, saying its effort under
  * its name, as the panel's menu says it beside its check; then the
  * permission mode with each mode's hint. A pick takes as it is pressed, as
@@ -205,16 +234,20 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
 }
 
 /**
- * The choices themselves, under their title: Effort and Fast, then the
- * models under each harness's name, then the permission mode, with Done in
+ * The choices themselves, under their title and the search field: Effort
+ * and Fast, then the models the search finds under each harness's name,
+ * then the permission mode, with Done in
  * the bar where it stands in a sheet, which a popover, let go by a tap
  * outside it, has no need of.
  */
 function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
   const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
   const colors = useColors();
+  const field = useNativeState("");
+  const [query, setQuery] = useState("");
   const choosesEffort = efforts.length > 1;
   const hint = chosenHint(efforts, effort, props.fast?.on === true);
+  const groups = byHarness(models, query);
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -225,6 +258,11 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             background(colors.GROUPED),
             navigationTitle(CHOICE_WORDS.MODEL),
             navigationBarTitleDisplayMode("inline"),
+            searchable(field, {
+              placement: "navigationBarDrawer",
+              prompt: MODELS_SEARCH_PROMPT,
+              onChange: setQuery,
+            }),
           ]}
         >
           {!choosesEffort && props.fast === undefined && props.note === undefined ? null : (
@@ -253,11 +291,17 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
               )}
             </Section>
           )}
-          {byHarness(models).map((group) => (
-            <Section key={group.provider} title={HARNESS_INFO[group.provider].name}>
-              <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
+          {groups.length === 0 && models.length > 0 ? (
+            <Section>
+              <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
             </Section>
-          ))}
+          ) : (
+            groups.map((group) => (
+              <Section key={group.provider} title={HARNESS_INFO[group.provider].name}>
+                <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
+              </Section>
+            ))
+          )}
           {props.mode === undefined ? null : (
             <Section title={props.mode.title} footer={modeFooter(props.mode)}>
               <PickRows

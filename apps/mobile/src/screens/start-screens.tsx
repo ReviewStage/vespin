@@ -10,7 +10,7 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
@@ -77,6 +77,7 @@ import {
   startRefusalWords,
   useModelPick,
   useRepositoryPick,
+  useRunsOnPick,
   useStartAgent,
   useStartFork,
   useStartTask,
@@ -333,14 +334,8 @@ function useModelPopover(pick: ModelPick): boolean {
  * A pick takes as it is pressed.
  */
 function startModelChoices(pick: ModelPick): ModelChoices {
-  const models = pick.models.flatMap((option) => {
-    const provider = providerOf(option.id);
-
-    return provider === undefined ? [] : [{ ...option, provider }];
-  });
-
   return {
-    models,
+    models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
     efforts: pick.efforts,
@@ -441,7 +436,10 @@ function repositoryLead(
 }
 
 /**
- * The repository the task works in, as the panel's repository chip says it:
+ * The repository the task works in, as the panel's repository chip says it
+ * and where it stands it, on the page over the composer rather than in the
+ * row under its field, where beside the machine, the model, and the presses
+ * it pushed the row onto a third line on a phone (STAG-5147):
  * a capsule whose menu checks it among those the workspace's GitHub
  * reaches; read-only where the task joins another's tree, which holds that
  * task's repository, or while the list is read and a start already names
@@ -457,7 +455,7 @@ function RepositoryChip({
   if (tree !== undefined) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.COMPOSER}
+        look={MENU_CHIP_LOOK.PAGE}
         label={tree.repository ?? NO_REPOSITORY}
         {...repositoryLead(tree.repository ?? undefined)}
       />
@@ -467,7 +465,7 @@ function RepositoryChip({
   if (repository.options.length > 0) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.COMPOSER}
+        look={MENU_CHIP_LOOK.PAGE}
         label={labelOf(repository.options, repository.picked) ?? WORDS.REPOSITORY}
         {...repositoryLead(repository.picked)}
         menu={{
@@ -487,7 +485,7 @@ function RepositoryChip({
     <>
       {repository.picked === undefined ? null : (
         <MenuChip
-          look={MENU_CHIP_LOOK.COMPOSER}
+          look={MENU_CHIP_LOOK.PAGE}
           label={repository.picked}
           {...repositoryLead(repository.picked)}
         />
@@ -1246,7 +1244,8 @@ function useSavedDraft(
  * pictures that go with it, the task it is related to, picked from the +
  * and shown at the page's head once picked, and, as capsules under the
  * composer's field, the repository it works in, the newest one the account's tasks
- * were about until another is picked, or its parent's in another's tree,
+ * were about until another is picked, the one a repository header's + opened it
+ * on, or its parent's in another's tree,
  * its agent's model and effort, and where its agent runs. Start makes the
  * task and starts its agent in one act, as Home does, in the workspace the
  * app works in, or the one a share draft it opens on was kept for. A task's New sub-task opens it as a sub-task of `parent`, in the
@@ -1256,6 +1255,7 @@ function useSavedDraft(
 export function NewTaskScreen({
   parent,
   section,
+  repository: opensIn,
   draft,
   forAutomation = false,
 }: {
@@ -1264,11 +1264,12 @@ export function NewTaskScreen({
   readonly forAutomation?: boolean | undefined;
   /** The member's section the task is filed in once it starts, as the panel's section header's + files it. */
   readonly section?: string | undefined;
+  /** The repository it opens on, chosen already, as the panel's repository header's + opens New task; a draft's own where it opens on one. */
+  readonly repository?: string | undefined;
   readonly draft?: NewTaskDraft | undefined;
 }) {
   const [prompt, setPrompt] = useState(draft?.prompt ?? "");
   const dictated = useDictation(prompt, setPrompt);
-  const [runsOn, setRunsOn] = useState(CLOUD);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
@@ -1278,9 +1279,10 @@ export function NewTaskScreen({
   const placed = workspaceId !== undefined || parent === undefined;
   // Note that a sub-task's repositories are its parent's workspace's alone, never the chosen one's, so none is offered until that workspace is read.
   const workspace = parent === undefined ? own : workspaces.find((each) => each.id === workspaceId);
-  const repository = useRepositoryPick(workspace, draft?.repository);
+  const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn);
   const relation = useRelationPick(workspaceId, parent);
   const pick = useModelPick();
+  const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -1439,12 +1441,8 @@ export function NewTaskScreen({
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
         pills={pillField.pills}
         trailing={<StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />}
-        chips={
-          <>
-            <RepositoryChip repository={repository} tree={tree} />
-            <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-          </>
-        }
+        over={<RepositoryChip repository={repository} tree={tree} />}
+        chips={<RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />}
       />
     </>
   );
