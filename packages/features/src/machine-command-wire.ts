@@ -489,6 +489,11 @@ export function isMacComputerCommand(command: MachineCommandRead): command is Ma
   return command.kind === MACHINE_COMMAND_KIND.COMPUTER;
 }
 
+/** Whether a command the Mac read asks for one app's icon, read off its kind as `isMacShellCommand` reads its. */
+export function isMacAppIconCommand(command: MachineCommandRead): command is MacAppIconCommand {
+  return command.kind === MACHINE_COMMAND_KIND.APP_ICON;
+}
+
 /** The commands claimed for this Mac (GET), none where nothing came while the read was held. */
 export const machineCommandsAnswerSchema = EffectSchema.Struct({
   commands: EffectSchema.Array(machineCommandReadSchema),

@@ -1619,7 +1619,7 @@ it.effect(
 );
 
 it.effect(
-  "an action on an app not yet allowed is asked about by the app, Always allow adds the app and runs the action, another agent's action on it then asks nothing, and once it is removed the first agent is asked again; every read names computer too",
+  "an action on an app not yet allowed is asked about by the app, Always allow adds the app and runs the action, another agent's action on it then asks nothing, and once it is removed the first agent is asked again; every read names computer and an app's icon too",
   () =>
     Effect.gen(function* () {
       const scripted = scriptedHelper([SIMULATOR]);
@@ -1682,7 +1682,11 @@ it.effect(
       );
 
       for (const read of service.reads) {
-        assert.deepEqual(read.kinds, [MACHINE_COMMAND_KIND.SHELL, MACHINE_COMMAND_KIND.COMPUTER]);
+        assert.deepEqual(read.kinds, [
+          MACHINE_COMMAND_KIND.SHELL,
+          MACHINE_COMMAND_KIND.COMPUTER,
+          MACHINE_COMMAND_KIND.APP_ICON,
+        ]);
       }
     }),
 );
@@ -1839,6 +1843,43 @@ it.effect(
       assert.ok(shell !== undefined && "refused" in shell, "a shell command is not run");
       assert.deepEqual(spawner.spawned, []);
       assert.deepEqual(told, [], "nothing was asked");
+    }),
+);
+
+it.effect(
+  "an app's icon a reader asked for is drawn by the helper and posted, none for an app this Mac lacks, and nothing is asked",
+  () =>
+    Effect.gen(function* () {
+      const scripted = scriptedHelper([SIMULATOR]);
+      const service = scriptedService();
+
+      const icon = (id: string, app: string): MachineCommand => ({
+        id,
+        kind: MACHINE_COMMAND_KIND.APP_ICON,
+        app,
+        timeoutSeconds: 10,
+      });
+
+      service.queue(icon(COMMAND.id, "com.apple.iphonesimulator"), NOW);
+      service.queue(icon(SECOND.id, "com.example.missing"), NOW);
+
+      const { composer, told } = yield* subject(
+        service,
+        scriptedSpawner(() => ({ exitCode: 0 })),
+        {
+          mode: MACHINE_COMMAND_MODE.ASK,
+          signedIn: true,
+          computer: { helper: scripted.helper, enabled: true, allowed: [] },
+        },
+      );
+
+      yield* Effect.scoped(Effect.andThen(composer.lifetime, settled));
+
+      assert.deepEqual(service.settledResults.get(COMMAND.id), {
+        appIcon: { iconPng: SIMULATOR.iconPng },
+      });
+      assert.deepEqual(service.settledResults.get(SECOND.id), { appIcon: {} });
+      assert.deepEqual(told, [], "the developer was asked nothing");
     }),
 );
 
