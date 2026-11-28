@@ -282,10 +282,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   agent's page names the agent in the bar in the ink instead, as Messages
   names a conversation, since its transcript opens at its newest row, led by
   who it is (a Manager's face, or an agent's harness mark, as `AgentTile`
-  wears them) and with where it stands and its model muted under the name
-  ("Working · Opus 5.5"): the stack's own title over UIKit's own subtitle
-  (`StackSubtitle`), standing at the bar's leading edge in a regular window,
-  the model chosen from the composer's model chip. A page opened from a split view's detail, such as a
+  wears them) and with no line under it (Dean, Nov 28, 2026): the stack's own
+  title (`StackSubtitle`), standing at the bar's leading edge in a regular
+  window, where it stands told by its working line and its model by the
+  composer's model chip. A page opened from a split view's detail, such as a
   task's agent, its pull request, or a thread's task, is pushed on the
   tab's own stack over the whole window, as a compact window pushes it,
   never inside the detail's column.

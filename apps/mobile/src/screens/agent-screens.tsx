@@ -1613,7 +1613,7 @@ const AgentConversation = memo(function AgentConversation({
       <Stack.Screen options={barOptions} />
       {/* Note that the bar holds the name alone, with no line under it, as a conversation heads with who it is with (Dean, Nov 28, 2026): where the agent stands shows on its working line and its model on the composer's model chip. */}
       {/* Note that a regular window stands the name at the bar's leading edge, in the bar's own row, since on an iPad whose tab bar floats in the middle of that row UIKit dropped a centered name into a row of its own over the transcript. */}
-      {/* Note that the name stands after who it is, as a conversation heads with who it is with: a Manager's face, livelier while it works, as the panel's page heads it, or an agent's harness mark, as its tile wears it in a row. */}
+      {/* Note that the name stands after who it is: a Manager's face, livelier while it works, as the panel's page heads it, or an agent's harness mark, as its tile wears it in a row. */}
       <StackSubtitle
         words=""
         leading={regular}
