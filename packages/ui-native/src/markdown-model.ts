@@ -1,5 +1,6 @@
 // markdown-model.ts -- a message's Markdown read into what the iOS app draws: blocks, and runs of words, links, and chips, each link read as the panel reads it.
 
+import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence";
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
@@ -23,6 +24,7 @@ import { type AlertKind, alertMarkerOf } from "@repo/features/markdown-alert";
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
 import { markdownTree } from "@repo/features/markdown-tree";
 import {
+  isBareLink,
   LINK_CHIP,
   linkChipOf,
   MENTION_KIND,
@@ -136,8 +138,10 @@ export interface MarkdownChip {
   readonly target: LinkTarget;
   /** The GitHub pull request's or issue's page it names, by which its standing is read; none for any other chip. */
   readonly github?: string | undefined;
-  /** The entity it names, by its ids, by which the app finds its mark (`ChipMarkOf`); none for a date. */
+  /** The entity it names, by its ids, by which the app finds its mark (`ChipMarkOf`) and its name (`ChipNamesProvider`); none for a date. */
   readonly of?: Entity | undefined;
+  /** Whether its link was written bare, its address spelled out, so the name the app holds for it wins over the kind it is called by until then (`heldChipName`). */
+  readonly bare?: true | undefined;
 }
 
 /**
@@ -196,7 +200,14 @@ export type MarkdownBlock =
       /** The header row first, then the body's, each cell its runs, every row as wide as the header. */
       readonly rows: readonly (readonly (readonly MarkdownRun[])[])[];
     }
-  | { readonly kind: typeof MARKDOWN_BLOCK.CODE; readonly text: string }
+  | {
+      readonly kind: typeof MARKDOWN_BLOCK.CODE;
+      readonly text: string;
+      /** What its heading calls it, its language as a reader says it or "Suggested change" (`fenceTitle`); none for a fence that names no language. */
+      readonly title?: string | undefined;
+      /** Its lines as rows tinted by what each does, a suggestion's and a diff's (`fenceRows`); none for plain lines. */
+      readonly rows?: readonly FenceRow[] | undefined;
+    }
   /** Words an agent wrote to be sent elsewhere, fenced ```slack, ```email, or ```draft, read as the panel's draft card reads them. */
   | { readonly kind: typeof MARKDOWN_BLOCK.DRAFT; readonly draft: Draft }
   /** A Mermaid fence, drawn as its diagram where the words are read for diagrams (`MarkdownReading`'s `diagrams`). */
@@ -333,11 +344,13 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
 
   if (chip === undefined) return undefined;
 
+  const bare = isBareLink(label, href) ? ({ bare: true } as const) : {};
+
   if (chip.kind === LINK_CHIP.PLACE) {
     const look = placeChipLook(chip.link.place, chip.name, NO_NAMES);
     const entity = entityOfDestination(chip.link.place);
 
-    return chipOf(entity.kind, look.name, linkTarget(href), entity);
+    return { ...chipOf(entity.kind, look.name, linkTarget(href), entity), ...bare };
   }
 
   if (chip.mention.kind === MENTION_KIND.DATE) {
@@ -351,7 +364,7 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
   const drawn = chipOf(entity.kind, shown, linkTarget(href), entity);
   const github = githubAddressOf(chip.mention);
 
-  return github === undefined ? drawn : { ...drawn, github };
+  return github === undefined ? { ...drawn, ...bare } : { ...drawn, ...bare, github };
 }
 
 /** The GitHub pull request's or issue's page a mention names, as the panel's chip asks GitHub of it; none for any other. */
@@ -700,15 +713,23 @@ function quoteBlock(node: Blockquote, reader: Reader): MarkdownBlock {
   return { kind: MARKDOWN_BLOCK.ALERT, alert: marker.kind, blocks: blocksOf(opened, reader) };
 }
 
-/** A fence: a diagram where it names Mermaid and the words are read for diagrams, a draft where it is named for where its words go, as the panel draws every rendered text's (`DraftFence`), and code otherwise. */
+/** A fence: a diagram where it names Mermaid and the words are read for diagrams, a draft where it is named for where its words go, as the panel draws every rendered text's (`DraftFence`), and code otherwise, headed by its language and, a suggestion's or a diff's, its lines tinted by what each does, as the panel's code card heads and tints one. */
 function codeBlock(node: Code, reading: MarkdownReading): MarkdownBlock {
   if (reading.diagrams === true && node.lang === DIAGRAM_LANGUAGE) {
     return { kind: MARKDOWN_BLOCK.DIAGRAM, code: node.value };
   }
 
-  const kind = draftKindOf(node.lang ?? "");
+  const language = node.lang ?? "";
+  const kind = draftKindOf(language);
 
-  if (kind === undefined) return { kind: MARKDOWN_BLOCK.CODE, text: node.value };
+  if (kind === undefined) {
+    return {
+      kind: MARKDOWN_BLOCK.CODE,
+      text: node.value,
+      title: language === "" ? undefined : fenceTitle(language),
+      rows: fenceRows(language, node.value),
+    };
+  }
 
   return { kind: MARKDOWN_BLOCK.DRAFT, draft: readDraft(kind, node.value) };
 }

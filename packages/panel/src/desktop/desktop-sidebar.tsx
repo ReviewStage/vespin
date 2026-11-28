@@ -38,6 +38,7 @@ import {
 import type { TaskSectionWrite } from "@repo/features/task-section-wire";
 import {
   type DrawnSection,
+  NEW_SECTION,
   placeMemberWrites,
   placeWrites,
   type SectionMember,
@@ -56,7 +57,13 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { renamedTasks, repositoryPageUrl, TASK_MARK } from "@repo/features/tasks-model";
+import {
+  REPOSITORY_TOP_WORDS,
+  renamedTasks,
+  repositoryPageUrl,
+  TASK_MARK,
+} from "@repo/features/tasks-model";
+import type { PinnedManager } from "@repo/features/workspace-managers-model";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -93,7 +100,6 @@ import {
   type ResizeEdgeHandle,
   reachedKey,
   rovingItemIn,
-  SCROLL_FADE,
   ScrollArea,
   SearchIcon,
   SelectionRegion,
@@ -206,7 +212,6 @@ import { useSubTaskReads } from "../tasks/use-sub-task-reads.js";
 import { useReadMark, useUnreadWatching } from "../tasks/use-task-looks.js";
 import { useListedTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import type { PinnedManager } from "../tasks/workspace-managers.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
@@ -250,7 +255,6 @@ import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
 import {
   LIST_SKELETON,
   layoutSlot,
-  NEW_SECTION,
   PINNED_DROP_ZONE,
   SidebarSections,
   sectionLayout,
@@ -1604,12 +1608,12 @@ function repositoryActionGroups(
 
   const top: MenuAction = tasks.pinnedRepositories.includes(repository)
     ? {
-        label: "Stop keeping at top",
+        label: REPOSITORY_TOP_WORDS.STOP,
         icon: <ArrowDownFromLineIcon />,
         onSelect: () => tasks.onPinRepository(repository, false),
       }
     : {
-        label: "Keep at top",
+        label: REPOSITORY_TOP_WORDS.KEEP,
         icon: <ArrowUpToLineIcon />,
         onSelect: () => tasks.onPinRepository(repository, true),
       };
@@ -3160,7 +3164,7 @@ function SidebarColumn({
           for the scroll bar stands in the column's inset rather than over the rows' ends. */}
       <ReplayUnmask>
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
-          <ScrollArea ref={scroller} fade={SCROLL_FADE.BOTH}>
+          <ScrollArea ref={scroller}>
             <ChosenTasksContext value={selection.chosenOf}>
               <SelectionRegion
                 id={selection.regionId}

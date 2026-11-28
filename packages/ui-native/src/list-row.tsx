@@ -49,6 +49,7 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -66,6 +67,7 @@ import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { cellFocusRingOff, dragLink, rowHeard, rowMenu, rowSwipes } from "./interactions.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
+  AgentTile,
   Avatar,
   type Face,
   FailedMark,
@@ -109,6 +111,7 @@ import {
 } from "./row-open.js";
 import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
+import { sectionInk } from "./section-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
@@ -227,7 +230,7 @@ type RowActs = {
   readonly menuGroups?: readonly RowMenuGroup[] | undefined;
   /** The long press menu whole, in its own order, for a row whose menu follows the panel's right-click rather than leading with its swipes: each group set apart by a divider, after Open. Where given, the swipes stand behind the swipe alone, and `menuSubmenus`, `menuActions` and `menuGroups` are left out. */
   readonly menu?: readonly LongPressGroup[] | undefined;
-  /** What the long press lifts over its menu, a glance at what the row opens (`ThreadPreview`, `TaskPreview`, `AgentPreview`), as the system's own apps lift one. */
+  /** What the long press lifts over its menu, a glance at what the row opens (`threadPreview`, `taskPreview`, `agentPreview`), as the system's own apps lift one. */
   readonly preview?: RowPreview | undefined;
   /** Its vespin.dev link, which a drag carries out of the row: into another app as a URL, or onto a section here (`ListSection`'s `onDropLink`). */
   readonly link?: string | undefined;
@@ -239,14 +242,30 @@ type RowActs = {
  * What holds an Inbox row's thread, named on its first line: a task, its
  * status ring leading its name, or an agent on no task by its name, a
  * Manager's face leading it, as `TaskRow`'s lead takes a status or a
- * Manager, and the panel's row leads with its holder's glyph.
+ * Manager, and the panel's row leads with its holder's glyph; or, for a
+ * comment thread, who wrote its first comment, their face or the agent's
+ * tile leading their name, as the panel's comment heads its words.
  */
 type RowHolder = { readonly name: string } & (
-  | { readonly status?: TaskStatus | undefined; readonly manager?: undefined }
+  | {
+      readonly status?: TaskStatus | undefined;
+      readonly manager?: undefined;
+      readonly writer?: undefined;
+    }
   | {
       readonly status?: undefined;
       /** The Manager's face, and whether it works, which the face wears. */
       readonly manager: { readonly face: ManagerFaceValue; readonly working: boolean };
+      readonly writer?: undefined;
+    }
+  | {
+      readonly status?: undefined;
+      readonly manager?: undefined;
+      /** The writer's face: a member's picture or letters, or a coding agent's tile, wearing its harness's mark where it is known. */
+      readonly writer: Face & {
+        readonly agent: boolean;
+        readonly harness?: ModelProvider | undefined;
+      };
     }
 );
 
@@ -513,17 +532,19 @@ export function rowPlacement(
   ];
 }
 
-/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, headed by `title` where it has one. */
+/** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
 export function longPressTree(
   groups: readonly LongPressGroup[],
   title: string | undefined,
   colors: BrandColors,
+  dark: boolean,
 ): string {
   return JSON.stringify({
     title,
     groups: menuTree(groups, {
       act: colors.TEXT_MUTED,
       tone: (tone) => toneColor(colors, tone),
+      section: (color) => sectionInk(color, dark),
     }),
   });
 }
@@ -550,10 +571,11 @@ export function LongPressMenu({
   readonly children: ReactElement;
 }) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
 
   if (filledGroups(groups).length === 0) return children;
 
-  const tree = longPressTree(groups, title, colors);
+  const tree = longPressTree(groups, title, colors, dark);
 
   return (
     <HStack modifiers={[rowMenu(tree, false, (path) => menuPressAt(groups, path)?.())]}>
@@ -661,7 +683,12 @@ export function RowFrame({
 
   // Note that a row in Select mode offers no long press and no swipe, as Mail's rows don't while it selects, so a press only ticks it.
   const plain = choosing || (!ownGroup && groups.length === 0 && preview === undefined);
-  const inks: MenuInks = { act: colors.TEXT_MUTED, tone: (tone) => toneColor(colors, tone) };
+
+  const inks: MenuInks = {
+    act: colors.TEXT_MUTED,
+    tone: (tone) => toneColor(colors, tone),
+    section: (color) => sectionInk(color, dark),
+  };
 
   // Note that the menu, its preview, and its VoiceOver Actions reach the native module as one string, read only as a long press opens the menu or while something reads the Actions, so the row holds no view of either and builds nothing for them as it draws; a press comes back as its place, which finds its handler here.
   const tree = plain
@@ -921,6 +948,19 @@ function LineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
   return <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />;
 }
 
+/** A comment's writer where a row's ring would stand: an agent's tile, or a member's face. */
+function WriterFace({
+  writer,
+  size,
+}: {
+  readonly writer: NonNullable<RowHolder["writer"]>;
+  readonly size: number;
+}) {
+  if (writer.agent) return <AgentTile harness={writer.harness} size={size} />;
+
+  return <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />;
+}
+
 /**
  * An Inbox row's first line, over the title, as the panel's lead line: the
  * copper dot in the margin while the thread is unread, the task's status
@@ -965,6 +1005,8 @@ function TaskLine({
         <HStack modifiers={[frame({ width: leadWidth })]}>
           {task.manager !== undefined ? (
             <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />
+          ) : task.writer !== undefined ? (
+            <WriterFace writer={task.writer} size={leadWidth} />
           ) : task.status === undefined ? null : (
             <TaskStatusMark status={task.status} />
           )}
@@ -1468,9 +1510,11 @@ export function StatusRing({
   return (
     <Menu
       label={
+        // Note that the ring stands centered in its own column, the target's reach padded round it, so it lines up with a Manager's face, a header's icon, and every other row's lead rather than centering on the whole target.
         <HStack
           modifiers={[
-            frame({ width: lead + reach.leading + reach.trailing, height: target }),
+            frame({ width: lead, height: target }),
+            padding({ leading: reach.leading, trailing: reach.trailing }),
             SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
           ]}
         >
