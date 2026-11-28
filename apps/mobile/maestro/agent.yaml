@@ -289,6 +289,33 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-fast
+# The models stand in the sheet under their harness, each a row of its own;
+# a pick of Sonnet, which the fixture's catalog lists no fast version of,
+# takes Fast away. Note that the model is picked before the permissions are
+# scrolled to, while the sheet stands at its top: scrolled down, the search
+# field folds into the bar and Sonnet's row stands under the bar's glass,
+# which Maestro counts as visible, so a scroll back up stopped at once and
+# the tap landed on the bar. A window too short to show it at the sheet's
+# top scrolls down to it, which brings it up from the sheet's foot, clear of
+# the bar.
+- runFlow:
+    when:
+      notVisible: ".*Sonnet 5.5"
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: ".*Sonnet 5.5"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-model-menu
+- tapOn: ".*Sonnet 5.5"
+- assertVisible: "Effort.*"
+- assertNotVisible:
+    id: "options-fast"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-model-picked
 # Note that the sheet is drawn up first, because its permissions and their
 # note stand below a short window's fold. A regular window stands Options as
 # a popover from the composer's chip, with no Done, which a drag up the
@@ -332,24 +359,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-options-mode
-# The models stand in the sheet under their harness, each a row of its own;
-# a pick of Sonnet, which the fixture's catalog lists no fast version of,
-# takes Fast away.
-- runFlow:
-    file: subflows/scroll-to.yaml
-    env:
-      ELEMENT: ".*Sonnet 5.5"
-      DIRECTION: UP
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: agent-model-menu
-- tapOn: ".*Sonnet 5.5"
-- assertVisible: "Effort.*"
-- assertNotVisible:
-    id: "options-fast"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: agent-model-picked
 # A compact window's sheet closes on its Done; a regular window stands Model
 # as a popover from the composer's chip, as the panel's menu stands, which
 # has no Done and closes on a tap off it, at the window's leading edge, which
