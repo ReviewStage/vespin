@@ -92,6 +92,7 @@ const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
 
 const styles = StyleSheet.create({
   words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE, gap: SPACE.ROW },
+  excerpt: { paddingHorizontal: SPACE.EDGE },
 });
 
 /** What a message's file is drawn as after its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
@@ -233,6 +234,10 @@ type ThreadPageProps = {
   readonly now?: number | undefined;
   /** How a settled thread ended, in one word under its heading, as the panel's card says it: "Answered", "Resolved", "Withdrawn"; none while it stands open. */
   readonly standing?: string | undefined;
+  /** What the thread is on, drawn under its heading in React Native views, such as a review thread's lines (`DiffExcerpt`); none for a thread on nothing more than its title says. */
+  readonly excerpt?: ReactNode | undefined;
+  /** The replies the thread holds that were not read, which open where they are kept, said under its messages as the panel's card says them ("2 more replies on GitHub"); none where every one was read. */
+  readonly more?: { readonly words: string; readonly onPress: () => void } | undefined;
   /** That the words a quoted title stands on were deleted since, said over it, led by the delete glyph, the title struck through under it, as the panel's thread says "Original content deleted" over its old quote; none while they stand. */
   readonly gone?: string | undefined;
   /** The thread's main acts as glyphs before its ⋯ in a split view's detail bar, such as Resolve; none in a compact window, whose ⋯ holds them. */
@@ -527,6 +532,8 @@ function MessageView({
   | "pathInHead"
   | "title"
   | "messages"
+  | "excerpt"
+  | "more"
   | "menu"
   | "foot"
 > & {
@@ -734,6 +741,8 @@ export function ThreadPage(props: ThreadPageProps) {
     quoted,
     messages,
     opening,
+    excerpt,
+    more,
     acts = [],
     menu,
     foot,
@@ -741,6 +750,8 @@ export function ThreadPage(props: ThreadPageProps) {
     gone,
     ...drawing
   } = props;
+
+  const colors = useColors();
 
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
@@ -795,6 +806,11 @@ export function ThreadPage(props: ThreadPageProps) {
                 gone={gone}
                 path={pathInHead ? pathTitle : undefined}
               />
+              {excerpt === undefined ? null : (
+                <RNHostView matchContents={{ vertical: true }}>
+                  <View style={styles.excerpt}>{excerpt}</View>
+                </RNHostView>
+              )}
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
@@ -811,6 +827,24 @@ export function ThreadPage(props: ThreadPageProps) {
                   ))}
                 </VStack>
               ))}
+              {more === undefined ? null : (
+                <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+                  <Button
+                    onPress={more.onPress}
+                    modifiers={[buttonStyle("plain"), accessibilityAddTraits(["isLink"])]}
+                  >
+                    <Text
+                      modifiers={[
+                        font({ textStyle: TYPE_ROLE.TIME }),
+                        foregroundStyle(colors.TEXT_MUTED),
+                      ]}
+                    >
+                      {more.words}
+                    </Text>
+                  </Button>
+                  <Spacer />
+                </HStack>
+              )}
             </VStack>
           </ScrollView>
           {foot}
