@@ -18,7 +18,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskRows, RecommendedTag, useAskRowPadding } from "./ask-card.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
-import { PickedCheck } from "./settings-form.js";
+import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";

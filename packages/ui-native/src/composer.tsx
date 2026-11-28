@@ -21,6 +21,7 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
   clipped,
   fixedSize,
@@ -119,6 +120,12 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
+/** How faded a held Send stands, as Messages' gray Send before a recipient is named. */
+const HELD_OPACITY = 0.3;
+
+/** What VoiceOver hears a held Send as, beside its name. */
+const HELD_HEARD = "Dimmed";
+
 /** What VoiceOver hears the round's spinner as: a Stop out, or words waiting on their holder. */
 const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
 
@@ -207,6 +214,8 @@ type ComposerProps = {
   readonly sendable?: boolean | undefined;
   /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and nothing while the field is empty. */
   readonly onSend?: ComposerSend | undefined;
+  /** Whether Send stands faded under words and does nothing, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
+  readonly sendHeld?: boolean | undefined;
   /** What Send stands for while the field is empty and `sendable`, where that is an act of its own rather than a message, such as a notice's Got it: its glyph on the same round and its name; Send's own once a word is typed. */
   readonly sendAs?: ComposerSendAs | undefined;
   /** Opens what the + adds, such as a picture; the + is not drawn where neither this nor `addMenu` is given. */
@@ -523,6 +532,7 @@ function SaveButton({
 function SendButton({
   empty,
   typed,
+  held,
   onSend,
   sendAs,
   onStop,
@@ -532,6 +542,8 @@ function SendButton({
   readonly empty: boolean;
   /** Whether the field holds words, which make the round Send whatever it stood for while empty. */
   readonly typed: boolean;
+  /** Whether Send stands dimmed and takes no press, its message having nowhere to go yet. */
+  readonly held: boolean;
   readonly onSend: (() => void) | undefined;
   readonly sendAs: ComposerSendAs | undefined;
   readonly onStop: (() => void) | undefined;
@@ -571,6 +583,22 @@ function SendButton({
 
   // Note that an empty field with nothing for Send to stand for draws no Send, as Messages draws none before a word is typed, rather than a dimmed round that reads as a broken button; Dictate, where the composer offers it, then ends the row.
   if (empty) return null;
+
+  // Note that a held Send stands as the same round faded, as Messages' gray Send stands before a recipient, with no act and heard as dimmed; the system's disabled style was used first and drew the round all but invisible on the composer's light glass.
+  if (held) {
+    return (
+      <Button
+        modifiers={[
+          ...roundModifiers(colors, round),
+          SwiftModifiers.opacity(HELD_OPACITY),
+          accessibilityLabel("Send"),
+          accessibilityValue(HELD_HEARD),
+        ]}
+      >
+        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+      </Button>
+    );
+  }
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
@@ -811,6 +839,7 @@ function useComposerParts(props: ComposerProps): ComposerParts {
         <SendButton
           empty={empty}
           typed={words.trim() !== ""}
+          held={props.sendHeld === true}
           onSend={send}
           sendAs={sendAs}
           onStop={onStop}

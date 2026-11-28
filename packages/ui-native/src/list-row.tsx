@@ -82,6 +82,7 @@ import {
   WorkingMark,
 } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { PickedCheck } from "./picked-check.js";
 import {
   choiceLook,
   filledGroups,
@@ -105,6 +106,7 @@ import {
 import {
   RowChoosingContext,
   RowOpenContext,
+  RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
   RowSystemLookContext,
@@ -269,11 +271,28 @@ type RowHolder = { readonly name: string } & (
     }
 );
 
+/**
+ * How a thread's row stands: as the Inbox lists it, its holder's line over
+ * its title, both flush with the holder's mark, as Mail's sender leads its
+ * subject; or as one place among places of other kinds, such as the share
+ * page's, the holder's mark leading the title and the holder named under it
+ * on the title's edge, as an agent's row names its task, so its mark and
+ * words stand on the columns every other row there stands on.
+ */
+export const THREAD_ROW_LOOK = {
+  INBOX: "inbox",
+  PLACE: "place",
+} as const;
+
+type ThreadRowLook = (typeof THREAD_ROW_LOOK)[keyof typeof THREAD_ROW_LOOK];
+
 type ListRowProps = RowActs & {
   /** The row's id, which its list's `onSelect` is called with. */
   readonly id: string;
   /** The thread's title, the row's first line. */
   readonly title: string;
+  /** How it stands: the Inbox's three lines, or one place among others' (`THREAD_ROW_LOOK`); the Inbox's where none is given. */
+  readonly look?: ThreadRowLook | undefined;
   /** What holds the thread: its task, whose status ring and name stand on the row's first line, over its title, or an agent on no task by its name, led by a Manager's face where it is one. */
   readonly task?: RowHolder | undefined;
   /** What the thread's last line is, which picks the glyph leading it. */
@@ -648,6 +667,7 @@ export function RowFrame({
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
+  const pickedRows = useContext(RowPickedContext);
   const voiceOver = useVoiceOver();
   const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
@@ -711,7 +731,23 @@ export function RowFrame({
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
   // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
+  const pickedHere = pickedRows?.has(id) === true;
+
+  // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
+  const shown =
+    pickedRows === undefined ? (
+      row
+    ) : (
+      <HStack spacing={SPACE.ROW}>
+        {row}
+        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+          <PickedCheck />
+        </HStack>
+      </HStack>
+    );
+
   const frameModifiers = [
+    ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
     tag(id),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...rowPlacement(colors, inset, {
@@ -738,11 +774,11 @@ export function RowFrame({
   ];
 
   if (plain) {
-    return <HStack modifiers={frameModifiers}>{asking(row, question)}</HStack>;
+    return <HStack modifiers={frameModifiers}>{asking(shown, question)}</HStack>;
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{row}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
     question,
   );
 
@@ -970,6 +1006,19 @@ function WriterFace({
  * done. At an accessibility size the time stands under the name, as a
  * title's does.
  */
+/** What leads a thread's holder: a Manager's face, livelier while it works, a writer's face, or its task's status ring; none where it names none of them. */
+function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]> }) {
+  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+
+  if (task.manager !== undefined) {
+    return <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />;
+  }
+
+  if (task.writer !== undefined) return <WriterFace writer={task.writer} size={leadWidth} />;
+
+  return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
+}
+
 function TaskLine({
   task,
   unread,
@@ -1003,13 +1052,7 @@ function TaskLine({
       <UnreadDot unread={unread} faded={done} />
       <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
         <HStack modifiers={[frame({ width: leadWidth })]}>
-          {task.manager !== undefined ? (
-            <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />
-          ) : task.writer !== undefined ? (
-            <WriterFace writer={task.writer} size={leadWidth} />
-          ) : task.status === undefined ? null : (
-            <TaskStatusMark status={task.status} />
-          )}
+          <HolderMark task={task} />
         </HStack>
         {stacked ? (
           <VStack alignment="leading" spacing={2}>
@@ -1140,7 +1183,19 @@ export function ListRow(props: ListRowProps) {
 
   // Note that a task's thread leads with its task's line, the title and the preview flush under its ring, as the panel's lead row stands, while an agent's own thread leads with its title.
   const row: ReactElement =
-    task === undefined ? (
+    props.look === THREAD_ROW_LOOK.PLACE ? (
+      <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
+        <RowHead
+          unread={unread}
+          faded={done}
+          lead={task === undefined ? <LineGlyph line={line} /> : <HolderMark task={task} />}
+          title={title}
+          ink={titleInk(colors, unread, done)}
+          end={end}
+        />
+        <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+      </VStack>
+    ) : task === undefined ? (
       <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
         <RowHead
           unread={unread}
