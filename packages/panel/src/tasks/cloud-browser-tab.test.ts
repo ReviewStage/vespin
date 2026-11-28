@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   BROWSER_LIVE_CLIENT,
@@ -25,11 +26,13 @@ import { cloudBrowserTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import type { WireBoundaryInput } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Clock, Context, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { browserTabsQuery } from "../live-reads.js";
 import { announcedAsAlert, mountAnnouncer } from "../testing/announcer.js";
 import { fakeActPort } from "../testing/app-bridge.js";
@@ -246,6 +249,21 @@ const PICKED_BUTTON = {
   crop: "QUJD",
 } as const;
 
+/** Another element of the page, picked after the button. */
+const PICKED_SUMMARY = {
+  ...PICKED_BUTTON,
+  ref: "e43",
+  selector: "p.summary",
+  role: "",
+  name: "",
+  tag: '<p class="summary">',
+  text: "Ships in 3 days",
+  crop: "REVG",
+} as const;
+
+/** The service's answer to a message it did not take. */
+const UNTAKEN = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
 type SentNotes = {
   text: string;
   attachments?: readonly { name: string; data: string }[];
@@ -308,11 +326,16 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
   assert.ok(canvas);
 
   // Picks the button and holds a comment on it in the review, as `holds` names the press.
-  const note = async (words: string, holds: string) => {
+  // Picks `element`, opening a comment's card by it.
+  const pick = async (element: typeof PICKED_BUTTON | typeof PICKED_SUMMARY = PICKED_BUTTON) => {
     act(() => {
       canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     });
-    await say({ type: BROWSER_LIVE_SERVER.PICKED, element: PICKED_BUTTON });
+    await say({ type: BROWSER_LIVE_SERVER.PICKED, element });
+  };
+
+  const note = async (words: string, holds: string) => {
+    await pick();
 
     // The card's editor stands once its bundle has loaded, a turn after the card opens.
     const field = await vi.waitFor(
@@ -325,7 +348,7 @@ async function notingPane(answer: (payload: SentNotes) => Promise<WireBoundaryIn
     await press(holds);
   };
 
-  return { sent, say, press, note, canvas };
+  return { sent, say, press, pick, note, canvas };
 }
 
 /** The agent's answer to a message it took. */
@@ -403,6 +426,77 @@ test("a member comments on an element picked and holds it in a review, whose Sen
       "the review emptied as it went",
     ),
   );
+});
+
+test("a note sent at once that did not land is sent again by Retry on the element it was written on, though another was picked since", async () => {
+  const messages: SentNotes[] = [];
+
+  const { press, pick, note } = await notingPane((payload) => {
+    messages.push(payload);
+
+    return Promise.resolve(messages.length === 1 ? UNTAKEN : TOOK);
+  });
+
+  await note("Make this the primary action", "Comment");
+  await vi.waitFor(() => assert.equal(messages.length, 1));
+  await pick(PICKED_SUMMARY);
+  await vi.waitFor(() => buttonNamed("Retry"));
+  await press("Retry");
+
+  await vi.waitFor(() => assert.equal(messages.length, 2));
+  assert.ok(messages[1]?.text.includes("button.btn"), messages[1]?.text);
+  assert.ok(!messages[1]?.text.includes("p.summary"), "never on the element picked since");
+  assert.deepEqual(
+    messages[1]?.attachments?.map(({ data }) => data),
+    ["QUJD"],
+    "with the crop it was first sent with",
+  );
+});
+
+test("a note the review cannot hold beside the rest stays in its card, its words kept, and says so", async () => {
+  const { note } = await notingPane(() => Promise.resolve(TOOK));
+  const long = "x".repeat(4_500);
+
+  await note(long, "Start a review");
+  await note(`${long} too`, "Add to review");
+
+  const field = document.querySelector<HTMLElement>('.composer-editor[aria-label="Add a comment"]');
+  assert.ok(field?.textContent?.endsWith("too"), "the words stand in the card still");
+  assert.ok(document.body.textContent?.includes("Your review fills one message"));
+  buttonNamed("Review, 1 pending comment");
+});
+
+test("a review whose send did not land keeps its summary, and Retry sends it with the notes", async () => {
+  const messages: SentNotes[] = [];
+
+  const { press, note } = await notingPane((payload) => {
+    messages.push(payload);
+
+    return Promise.resolve(messages.length === 1 ? UNTAKEN : TOOK);
+  });
+
+  await note("Make this the primary action", "Start a review");
+  await press("Review, 1 pending comment");
+  const panel = document.querySelector<HTMLElement>('[role="dialog"]');
+  assert.ok(panel, "Review opens its panel");
+
+  // The summary's editor stands once its bundle has loaded, a turn after the panel opens.
+  const summary = await vi.waitFor(
+    () =>
+      panel.querySelector<TiptapEditorHTMLElement>(
+        `${EDITOR_ROOT_SELECTOR}[aria-label="Review comment"]`,
+      )?.editor ?? assert.fail("the panel takes a summary"),
+  );
+
+  act(() => {
+    summary.commands.setContent("Ship it once these are in.", { contentType: "markdown" });
+  });
+  await press("Send review");
+  await vi.waitFor(() => buttonNamed("Retry"));
+  await press("Retry");
+
+  await vi.waitFor(() => assert.equal(messages.length, 2));
+  assert.ok(messages[1]?.text.startsWith("Ship it once these are in."), messages[1]?.text);
 });
 
 test("a note held while the review before it is being sent stays held once it goes", async () => {

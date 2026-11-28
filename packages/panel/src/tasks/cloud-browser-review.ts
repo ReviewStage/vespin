@@ -31,7 +31,7 @@ import {
 } from "@repo/features/browser-notes";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useSelector } from "@tanstack/react-store";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { heldLines } from "../composer-drafts.js";
 import {
   editHeld,
@@ -62,12 +62,23 @@ export type BrowserNoteHeld = Pick<
 export interface BrowserReviewControl extends ReviewControl<HeldBrowserNote> {
   /** Holds a note in the review, starting it where none was held; answers false where it would not fit the one message the review is sent as. */
   readonly hold: (note: BrowserNoteHeld) => boolean;
-  /** Sends one note at once, alone, under the key its field keeps while it is sent again, as a comment's Comment does; answers whether it landed. */
+  /**
+   * Sends one note at once, alone, under the key its field keeps while it is
+   * sent again, as a comment's Comment does; answers whether it landed. A
+   * send under a key that went before goes on the element and page it first
+   * went on, so a Retry after another pick never sends its words on that one.
+   */
   readonly sendNow: (note: BrowserNoteHeld, clientKey: string) => Promise<boolean>;
 }
 
 /** Every note held, the account signed in's alone, in the order they were held. */
 const notes = heldLines<HeldBrowserNote>();
+
+/** What each note sent at once and not yet landed was on, by the key its field sends it under, so a Retry sends it on that again. */
+const sentOn = new Map<
+  string,
+  Pick<BrowserNoteHeld, "picked" | "page" | "moves" | "attachments">
+>();
 
 /** The last move counted, across every pane, so no two moves anywhere share a count. */
 let lastMove = 0;
@@ -109,6 +120,8 @@ export function useBrowserReview(
   const all = useSelector(notes.store);
   const sends = useAsyncAction<true>(() => true);
   const { editing, markEditing } = useHeldEdits();
+  // The summary of a send that did not land, which Retry sends again, since the panel lets its words go as they are sent.
+  const [summaryLeft, setSummaryLeft] = useState("");
 
   const held = useMemo(
     () => all.filter((note) => note.agentId === agentId && note.tabId === tabId),
@@ -131,16 +144,36 @@ export function useBrowserReview(
 
       return true;
     },
-    sendNow: (note, clientKey) =>
-      send(browserNotesMessage([noteOf(note, note.attachments)]), clientKey),
+    sendNow: async (note, clientKey) => {
+      const was = sentOn.get(clientKey);
+
+      // Note that a note sent again keeps the crop it first went with, before the files its words carry now.
+      const on =
+        was === undefined
+          ? note
+          : {
+              ...note,
+              ...was,
+              attachments: [...was.attachments.slice(0, 1), ...note.attachments.slice(1)],
+            };
+
+      sentOn.set(clientKey, on);
+      const landed = await send(browserNotesMessage([noteOf(on, on.attachments)]), clientKey);
+
+      if (landed) sentOn.delete(clientKey);
+
+      return landed;
+    },
     edit: (clientKey, words, attachments) => editHeld(notes, clientKey, words, attachments),
     remove: (clientKey) => removeHeld(notes, clientKey),
     discard: () => {
       sends.clear();
+      setSummaryLeft("");
       notes.set((now) => now.filter((note) => !held.includes(note)));
     },
-    send: async (summary) => {
+    send: async (written) => {
       const [first] = held;
+      const summary = written.trim() === "" ? summaryLeft : written;
 
       // Note that an edit standing open would change words after they went, so it is saved or canceled first.
       if (editing || first === undefined) return false;
@@ -148,12 +181,15 @@ export function useBrowserReview(
 
       // Note that the review goes under its first note's key, so a send whose answer was lost and is sent again reaches the agent once; a summary that would not fit beside the notes is refused, never cut.
       return sends.run(async () => {
+        setSummaryLeft(summary);
+
         if (!notesFit(asNotes(held), summary)) return true;
 
         if (!(await send(browserNotesMessage(asNotes(held), summary), first.clientKey))) {
           return true;
         }
 
+        setSummaryLeft("");
         notes.set((now) => now.filter((note) => !going.has(note.clientKey)));
 
         return undefined;

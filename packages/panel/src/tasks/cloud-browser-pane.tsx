@@ -239,6 +239,9 @@ function frameOf(box: BrowserLivePickedElement["box"]) {
   return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
 }
 
+/** Where a tab's review goes, said before what it holds: words of the app's own alone, since the panel draws them unmasked. */
+const REVIEW_LEAD = "Sent as you to the agent using this browser.";
+
 /** What the Comment press says, as a page's says it. */
 const COMMENT_PRESS = "Comment on the page";
 
@@ -959,7 +962,7 @@ export function CloudBrowserPane({
         {phone ? null : (
           <CommentReviewPress
             review={review}
-            lead={`Sent as you to ${owner.name}.`}
+            lead={REVIEW_LEAD}
             pendingOf={(note, busy) => (
               <PendingPageComment
                 comment={note}
@@ -1094,9 +1097,11 @@ export function CloudBrowserPane({
                       : {
                           open: review.held.length > 0,
                           onHold: (words, files) => {
-                            if (!review.hold(noteOf(writing, words, files))) {
-                              setPickSaid(PICK_SAID.FULL);
-                            }
+                            const held = review.hold(noteOf(writing, words, files));
+
+                            if (!held) setPickSaid(PICK_SAID.FULL);
+
+                            return held;
                           },
                         }
                   }

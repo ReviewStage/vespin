@@ -1207,8 +1207,8 @@ function PostedComment({
 interface CommentReview {
   /** Whether the writer already holds comments in the review, so Return adds to it rather than posting. */
   readonly open: boolean;
-  /** Holds the words and files in the review, unsent. */
-  readonly onHold: (words: string, attachments: readonly AgentAttachment[]) => void;
+  /** Holds the words and files in the review, unsent; answers false where the review refused them, which leaves them in the field. */
+  readonly onHold: (words: string, attachments: readonly AgentAttachment[]) => boolean;
 }
 
 /** The field under a thread that answers it, or starts it where it is the thread being started. */
@@ -1339,10 +1339,11 @@ function ReplyField({
 
     if (review === undefined || trimmed === "" || files.reading || unsent.length > 0) return;
     const { attachments } = files;
+
+    if (!review.onHold(trimmed, attachments)) return;
     attempt.current = undefined;
     setWords("");
     files.set([]);
-    review.onHold(trimmed, attachments);
   };
 
   // Note that once a review is held, every comment joins it until it is sent or discarded, as a batch of notes on a page does; until then Start a review stands beside the send.
@@ -1801,7 +1802,7 @@ function ThreadCard({
               ? undefined
               : {
                   open: review.held.length > 0,
-                  onHold: (words, attachments) =>
+                  onHold: (words, attachments) => {
                     review.hold({
                       clientKey: crypto.randomUUID(),
                       version: thread.page?.version ?? 0,
@@ -1815,7 +1816,10 @@ function ThreadCard({
                       },
                       words,
                       attachments,
-                    }),
+                    });
+
+                    return true;
+                  },
                 }
           }
           onCancel={onClose}
@@ -1888,8 +1892,10 @@ export function NewCommentCard({
             : {
                 open: review.open,
                 onHold: (words, attachments) => {
-                  review.onHold(words, attachments);
+                  if (!review.onHold(words, attachments)) return false;
                   onCancel();
+
+                  return true;
                 },
               }
         }
@@ -4691,14 +4697,17 @@ export function PageCommentLayer({
                   ? undefined
                   : {
                       open: review.held.length > 0,
-                      onHold: (words, attachments) =>
+                      onHold: (words, attachments) => {
                         review.hold({
                           clientKey: crypto.randomUUID(),
                           version: page.version,
                           element: pending.element,
                           words,
                           attachments,
-                        }),
+                        });
+
+                        return true;
+                      },
                     }
               }
             />
