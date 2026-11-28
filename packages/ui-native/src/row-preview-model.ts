@@ -12,7 +12,7 @@ import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { agoText, sinceText, workingTime } from "@repo/features/time-format";
-import { CALL_KIND, madeCallLine } from "@repo/features/turn-rows";
+import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -112,6 +112,9 @@ function stepOf(item: TranscriptItem): string | undefined {
       return `${madeCallLine(CALL_KIND.SHOW_PAGE).verb} ${item.title}`;
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return `${madeCallLine(CALL_KIND.OPEN_PULL_REQUEST).verb} ${item.title}`;
+    // Note that a to-do list's row says how far the list has got after the call's verb, as its row does.
+    case TRANSCRIPT_ITEM.TODOS:
+      return `${CALL_WORDS[CALL_KIND.TODOS].verb} ${item.summary}`;
     // Note that a quiet notice, such as the conversation compacted, is no step of the agent's, so the step before it is said, as the panel's card passes it over (`latestActivity`).
     case TRANSCRIPT_ITEM.NOTICE:
       return undefined;
@@ -125,10 +128,11 @@ function stepOf(item: TranscriptItem): string | undefined {
 
 /**
  * The agent's latest step, as the panel's card says one: its last words as
- * plain words, or its last call's line, or the card a call stands as alone
- * (a page it showed, a pull request it opened), or the fold its last calls
- * stand in; a line someone sent it, what a call showed, and the line a working
- * transcript ends on are passed over. Nothing where it has done nothing yet.
+ * plain words, or its last call's line, a to-do list's how far it has got,
+ * or the card a call stands as alone (a page it showed, a pull request it
+ * opened), or the fold its last calls stand in; a line someone sent it,
+ * what a call showed, and the line a working transcript ends on are passed
+ * over. Nothing where it has done nothing yet.
  */
 export function latestStep(items: readonly TranscriptItem[]): string | undefined {
   for (let at = items.length - 1; at >= 0; at -= 1) {

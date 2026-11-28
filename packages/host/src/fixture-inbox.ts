@@ -257,6 +257,11 @@ import {
   fixtureThinkingTranscript,
 } from "./fixture-thinking-agent.js";
 import {
+  FIXTURE_TODOS_AGENT_ID,
+  fixtureTodosAgent,
+  fixtureTodosTranscript,
+} from "./fixture-todos-agent.js";
+import {
   FIXTURE_USAGE_LIMIT_AGENT_ID,
   fixtureUsageLimitAgent,
   fixtureUsageLimitTranscript,
@@ -1241,6 +1246,14 @@ const THINKING_AGENT = fixtureThinkingAgent(
 
 /** When the release Manager was started, which its chat counts from. */
 const MANAGER_STARTED = LANDED - 2 * HOUR;
+
+/** How long before the fixture landed the to-dos agent was started, which its transcript counts from. */
+const TODOS_AGENT_AGO = 30 * MINUTE;
+
+/** The agent keeping a to-do list on the invitations task, still at work: staged for its page and its transcript alone, in no task's list (`fixture-todos-agent.ts`). */
+const TODOS_AGENT = fixtureTodosAgent(
+  agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
+);
 
 /**
  * The workspace's one Manager, an agent on no task, which the Tasks list
@@ -2501,6 +2514,9 @@ const USAGE_LIMIT_TRANSCRIPT = fixtureUsageLimitTranscript(
 /** The thinking agent's run, its thoughts folded among its calls and its words. */
 const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, ADA);
 
+/** The to-dos agent's run, its to-do lists drawn as the panel draws them (`fixture-todos-agent.ts`). */
+const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2663,7 +2679,7 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
 }
 
-/** The transcripts main holds with the invitations, rounding, digest, and description agents' and the Manager's laid over them, one object for each of main's. */
+/** The transcripts main holds with the invitations, rounding, digest, description, and to-dos agents' and the Manager's laid over them, one object for each of main's. */
 const STAGED_TRANSCRIPTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
@@ -2701,6 +2717,10 @@ function stagedTranscripts(
     [FIXTURE_THINKING_AGENT_ID]: {
       ...held[FIXTURE_THINKING_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: THINKING_TRANSCRIPT },
+    },
+    [FIXTURE_TODOS_AGENT_ID]: {
+      ...held[FIXTURE_TODOS_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: TODOS_TRANSCRIPT },
     },
   };
 
@@ -3685,6 +3705,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     NOTICES_AGENT,
     USAGE_LIMIT_AGENT,
     THINKING_AGENT,
+    TODOS_AGENT,
   ].find((each) => each.id === agentId);
 }
 

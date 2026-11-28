@@ -103,6 +103,51 @@ describe("transcriptItems", () => {
     });
   });
 
+  it("draws Claude Code's task calls as the to-do list each left, the newest live only while the agent writes", () => {
+    const work = {
+      id: "work",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-TaskCreate",
+          toolCallId: "create",
+          state: "output-available",
+          input: { subject: "Resend the invite" },
+          output: "Task #1 created successfully: Resend the invite",
+        },
+        { type: "text", text: "Starting on it." },
+        {
+          type: "tool-TaskUpdate",
+          toolCallId: "update",
+          state: "output-available",
+          input: { taskId: "1", status: "in_progress" },
+          output: "Updated task #1 status",
+        },
+      ],
+      finishedAt: 1,
+    };
+
+    const reading = { readerId: undefined, toggles: NO_TOGGLES, now: 2, pullRequests: [] };
+    const writing = transcriptItems([work], { ...reading, writing: true });
+    const stopped = transcriptItems([work], { ...reading, writing: false });
+
+    expect(writing.filter((item) => item.kind === TRANSCRIPT_ITEM.TODOS)).toMatchObject([
+      {
+        callId: "create",
+        summary: "0 of 1 done",
+        todos: [{ content: "Resend the invite", status: "pending" }],
+        live: false,
+      },
+      {
+        callId: "update",
+        summary: "0 of 1 done",
+        todos: [{ content: "Resend the invite", status: "in_progress" }],
+        live: true,
+      },
+    ]);
+    expect(stopped.filter((item) => item.kind === TRANSCRIPT_ITEM.TODOS && item.live)).toEqual([]);
+  });
+
   it("draws a worker the usage limit stopped with the limit's card in its answer's place, and offers a reset only on a Codex pause still standing", () => {
     const now = new Date(2026, 10, 27, 15, 0).getTime();
     const stopped = { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null };

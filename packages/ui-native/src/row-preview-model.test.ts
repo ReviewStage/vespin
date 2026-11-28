@@ -1,4 +1,4 @@
-import { AGENT_STATUS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_STATUS, AGENT_TODO_STATUS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { ANSWER_TONE } from "@repo/features/inbox-list-model";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { CALL_KIND } from "@repo/features/turn-rows";
@@ -132,6 +132,24 @@ describe("latestStep", () => {
         deletions: undefined,
       },
       step: "Opened Resend expired invites",
+    },
+    {
+      card: {
+        place: PLACE,
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.TODOS,
+        callId: "todos",
+        summary: "1 of 2 done",
+        standing: CALL_STANDING.DONE,
+        open: false,
+        todos: [
+          { content: "Mint a fresh link", status: AGENT_TODO_STATUS.DONE },
+          { content: "Keep the old link", status: AGENT_TODO_STATUS.IN_PROGRESS },
+        ],
+        live: false,
+        body: [],
+      },
+      step: "Updated the to-dos: 1 of 2 done",
     },
   ])("says a call that stands as its card alone as its row would ($step)", ({ card, step }) => {
     expect(latestStep([WORDS_FIRST, card])).toBe(step);
