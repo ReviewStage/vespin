@@ -65,6 +65,7 @@ import { InlineHost } from "./inline-host.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import { Markdown, type MarkdownWordPicture, Picture } from "./markdown.js";
 import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
+import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
@@ -1693,11 +1694,7 @@ function TranscriptRow({
                 onOpenElsewhere={drawing.onOpenElsewhere}
                 onRetry={retryOf(drawing, shown.id)}
               />
-              {shown.caption === "" ? null : (
-                <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
-                  {shown.caption}
-                </Text>
-              )}
+              <MediaCaption caption={shown.caption} />
             </View>
           ))}
         </View>

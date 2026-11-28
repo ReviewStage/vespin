@@ -13,6 +13,7 @@ import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -69,6 +70,7 @@ import {
   markdownBlocks,
 } from "./markdown-model.js";
 import { MediaBox } from "./media-box.js";
+import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
 import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
 import {
@@ -213,6 +215,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   picture: { width: "100%", borderRadius: RADIUS.BLOCK },
+  captioned: { gap: SPACE.TIGHT },
   pending: { alignItems: "center", justifyContent: "center" },
   pictureChip: { paddingLeft: 2, borderWidth: StyleSheet.hairlineWidth },
   measured: { alignSelf: "stretch" },
@@ -1558,6 +1561,24 @@ function PictureBlock({
   );
 }
 
+/** A picture's block over the caption its Markdown's title gives it, as the panel's stands one; the block alone where it gives none, so it stands as it did. */
+function CaptionedMedia({
+  caption,
+  children,
+}: {
+  readonly caption: string | undefined;
+  readonly children: ReactElement;
+}) {
+  if (caption === undefined) return children;
+
+  return (
+    <View style={styles.captioned}>
+      {children}
+      <MediaCaption caption={caption} />
+    </View>
+  );
+}
+
 /** The ink each of GitHub's alerts draws its rule and title in, the panel's own (`prose.css`'s `--ui-markdown-alert-ink`). */
 const ALERT_INK = {
   [ALERT_KIND.NOTE]: "WORKING",
@@ -1725,7 +1746,11 @@ function BlockView({
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.CHIP_EDGE }} />
       );
     case MARKDOWN_BLOCK.PICTURE:
-      return <PictureBlock source={block.source} alt={block.alt} drawing={drawing} />;
+      return (
+        <CaptionedMedia caption={block.caption}>
+          <PictureBlock source={block.source} alt={block.alt} drawing={drawing} />
+        </CaptionedMedia>
+      );
     case MARKDOWN_BLOCK.DETAILS:
       return <DetailsView block={block} drawing={drawing} />;
   }
