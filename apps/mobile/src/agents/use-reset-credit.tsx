@@ -48,10 +48,16 @@ export function useResetCredit(planId: string | undefined, wanted: boolean): Res
   const [asked, setAsked] = useState<AskedSpend | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
-  const spend = ({ subscriptionId, idempotencyKey }: AskedSpend) => {
-    setBusy(true);
+  // Note that the press stands busy inside the act, so a Try again from the failure notice, which sends the act again without this, shows it busy too.
+  const spend = ({ subscriptionId, idempotencyKey }: AskedSpend) =>
     void write(
-      () => acts[ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]({ subscriptionId, idempotencyKey }),
+      () => {
+        setBusy(true);
+
+        return Promise.resolve(
+          acts[ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]({ subscriptionId, idempotencyKey }),
+        ).finally(() => setBusy(false));
+      },
       {
         refused: (answer) =>
           "failure" in answer || answer.resetCredit === undefined
@@ -63,8 +69,7 @@ export function useResetCredit(planId: string | undefined, wanted: boolean): Res
           !("resetCredit" in answer) || answer.resetCredit !== RESET_CREDIT_OUTCOME.NO_CREDIT,
         went: BUZZ.SUCCESS,
       },
-    ).finally(() => setBusy(false));
-  };
+    );
 
   // Note that a question already open stands on the plan it named, whatever the offer reads since.
   const ask =
