@@ -61,6 +61,7 @@ import {
   firingLook,
   GLYPH,
   glyphSymbol,
+  LEAD_COLUMN,
   LIST_LOOK,
   ListColumn,
   type ListScopes,
@@ -519,6 +520,7 @@ function AutomationsList({
             title={automationOwnerName(group.owner, workspace.name, true)}
             count={group.automations.length}
             owner={sectionOwner(group.owner, switcher)}
+            leadColumn={LEAD_COLUMN.FORM}
             {...fold(group.owner)}
           >
             <RowForEach data={group.automations} keyOf={automationKey}>
@@ -531,6 +533,7 @@ function AutomationsList({
             title={AUTOMATION_FINISHED}
             count={finished.length}
             glyph={GLYPH.HISTORY}
+            leadColumn={LEAD_COLUMN.FORM}
             {...fold(AUTOMATION_LIST_GROUP.FINISHED)}
           >
             <RowForEach data={finished} keyOf={automationKey}>
