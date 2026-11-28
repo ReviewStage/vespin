@@ -59,8 +59,6 @@ export const MENTION_OFFER_KIND = {
 
 export type MentionOfferKind = (typeof MENTION_OFFER_KIND)[keyof typeof MENTION_OFFER_KIND];
 
-export type MentionOfferGroup = (typeof MENTION_OFFER_GROUP)[keyof typeof MENTION_OFFER_GROUP];
-
 /** The most rows a group stands. */
 const PER_GROUP = 4;
 
@@ -653,7 +651,7 @@ export function automationCandidate(
   };
 }
 
-/** A machine a workspace owns, as an `@` offers it: its id, its name, who connected it, and what it runs. */
+/** A workspace member's machine, as an `@` offers it: its id, its name, whose it is, and what it runs. */
 export interface OfferedMachine {
   readonly id: string;
   /** What the list calls it, such as This Mac. */

@@ -22,7 +22,7 @@ import { automationTriggerText } from "@repo/features/automation-list-model";
 import { readerZone } from "@repo/features/date-mention";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import {
   LINK_DESTINATION,
@@ -94,9 +94,9 @@ import {
 } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
+import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
 import { useModelCatalog } from "./tasks/use-start.js";
-import { useWorkspaceMachines } from "./workspace-machines.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
 const KIND_GLYPH = {
@@ -267,7 +267,7 @@ export function useMentionOffer(
   const acts = useHostActs();
   const members = useListedMembers(readWorkspace);
   const automations = useWorkspaceAutomations(readWorkspace).rows;
-  const machines = useWorkspaceMachines(readWorkspace).machines;
+  const machines = useMemberMachines(readWorkspace);
   const agents = useListedAgents(reading);
   const tasks = useListedTasks(reading);
   useLiveFollow(reading ? taskId : undefined, (id) =>
@@ -278,11 +278,16 @@ export function useMentionOffer(
   // Note that where the account's database keeps the Inbox, its threads are read from there, every one, only while an `@` is typed.
   const keptRows = useInboxRows(reading && told?.stored === true ? INBOX_WHOLE : undefined);
 
+  // Note that each thread is read as its row, the digest its Inbox row draws its mark from: as kept where the account's database keeps the Inbox, and taken from its whole item otherwise.
   const heldThreads = useMemo(
-    () =>
+    (): Readonly<Record<string, readonly InboxRow[]>> | undefined =>
       told?.stored === true
         ? Object.fromEntries(inboxHoldingsOfRows(keptRows ?? [], told).read)
-        : held?.threads,
+        : held?.threads === undefined
+          ? undefined
+          : Object.fromEntries(
+              Object.entries(held.threads).map(([holder, items]) => [holder, inboxRowsOf(items)]),
+            ),
     [told, keptRows, held],
   );
   // Note that the task's repository's paths are read once and held while the app runs, as the panel holds them, since a repository's files rarely move while a word is typed.
@@ -363,7 +368,7 @@ export function useMentionOffer(
       .map(({ item, holder, own }): ThreadCandidate => {
         const row = threadCandidate(item, holder, step);
         // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
-        const look = INBOX_LINE_LOOK[inboxLineKind(inboxRowOf(item))];
+        const look = INBOX_LINE_LOOK[inboxLineKind(item)];
 
         if (look !== undefined) {
           marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
@@ -416,10 +421,10 @@ export function useMentionOffer(
         (machines ?? []).map((machine) => ({
           id: machine.id,
           name: machine.name,
-          ownerId: machine.connectedBy,
+          ownerId: machine.userId,
           terms: [
-            members.find((member) => member.userId === machine.connectedBy)?.name,
-            machine.platform === undefined ? undefined : DEVICE_PLATFORM_NAME[machine.platform],
+            members.find((member) => member.userId === machine.userId)?.name,
+            DEVICE_PLATFORM_NAME[machine.platform],
           ].filter((term) => term !== undefined),
         })),
         {

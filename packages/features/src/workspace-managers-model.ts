@@ -7,12 +7,16 @@
  * The desktop's sidebar (`@repo/panel`'s `workspace-managers.ts`) and the
  * iOS app's Tasks tab and Search list them alike from here. A reader may
  * sort them otherwise (`MANAGER_SORT`, `sortedManagers`): by when each last
- * moved, by name, or by when each was started, the default.
+ * moved, by name, or by when each was started, the default. The ones the
+ * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
+ * its pin stands.
  */
 
 import { AGENT_KIND, type AgentSummary, type ListedAgent } from "./agent-wire.js";
+import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { readsUnread } from "./read-mark.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
+import type { TaskAgentPin } from "./task-wire.js";
 
 /** An agent as a list of Managers reads it: who it is, where, whether archived, and when it started. */
 type ListedManager = Pick<
@@ -35,6 +39,13 @@ export const MANAGER_SORT = {
 } as const;
 
 export type ManagerSort = (typeof MANAGER_SORT)[keyof typeof MANAGER_SORT];
+
+/** What each sort is called among a Managers list's Sort by choices, in the order they are offered, on every client. */
+export const MANAGER_SORT_WORDS = {
+  [MANAGER_SORT.RECENT_ACTIVITY]: "Recent activity",
+  [MANAGER_SORT.NAME]: "Name",
+  [MANAGER_SORT.CREATED]: "Date created",
+} as const satisfies Record<ManagerSort, string>;
 
 /** What a list of Managers is sorted by where the reader chose nothing: newest started first, as it always stood. */
 export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.CREATED;
@@ -90,14 +101,47 @@ export function workspaceManagersOf<Agent extends ListedManager>(
     .toSorted(newestFirst);
 }
 
-/** Whether a Manager's chat said something after the reader's mark of it (`read-mark.ts`); never a coder's, whose row carries no mark. */
+/** Whether a Manager's chat reads unread for the reader (`read-mark.ts`): marked so by hand (Mark as unread), or said something after their mark of it; never a coder's, whose row carries no mark. */
 export function managerChatUnread(
-  agent: Pick<AgentSummary, "kind" | "saidAt" | "readThrough">,
+  agent: Pick<AgentSummary, "kind" | "saidAt" | "readThrough" | "markedUnread">,
 ): boolean {
-  if (agent.kind !== AGENT_KIND.MANAGER || agent.saidAt === undefined) return false;
+  if (agent.kind !== AGENT_KIND.MANAGER) return false;
+
+  if (agent.markedUnread === true) return true;
+
+  if (agent.saidAt === undefined) return false;
 
   return readsUnread(
     { ...(agent.readThrough === undefined ? undefined : { readThrough: agent.readThrough }) },
     agent.saidAt,
   );
+}
+
+/** A Manager the reader pinned, and where its pin stands among the reader's other pins. */
+export interface PinnedManager<Agent extends AgentSummary = ListedAgent> {
+  readonly agent: Agent;
+  readonly place: PinPlace;
+}
+
+/**
+ * The Managers of `managers` the reader pinned, by `pins`, the reader's pins
+ * of agents, each with where its pin stands, in the order Pinned stands its
+ * pins: those dragged to a place by it, then the rest newest pinned first
+ * (`pin-order.ts`).
+ */
+export function pinnedManagersOf<Agent extends AgentSummary>(
+  managers: readonly Agent[],
+  pins: readonly TaskAgentPin[],
+): readonly PinnedManager<Agent>[] {
+  const byId = new Map(managers.map((agent) => [agent.id, agent]));
+
+  const pinned = pins.flatMap((pin): PinnedManager<Agent>[] => {
+    const agent = pin.taskId === null ? byId.get(pin.agentId) : undefined;
+
+    return agent === undefined
+      ? []
+      : [{ agent, place: { at: pin.pinnedAt, position: pin.pinPosition } }];
+  });
+
+  return inPinOrder(pinned, (each) => each.place);
 }

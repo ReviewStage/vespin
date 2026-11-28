@@ -6,7 +6,6 @@ import {
   type AgentAttachment,
   type AgentBrief,
   type AgentSummary,
-  agentMachineOf,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
@@ -23,7 +22,6 @@ import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
 import { GLYPH, SmileIcon } from "@repo/ui/icons";
-import { ManagerFaceMenuPanel } from "@repo/ui/manager-face-picker";
 import { type InlineRename, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -53,12 +51,12 @@ import { appStateQuery, selectCapability } from "../use-app-state.js";
 import type { MenuAction, MenuEntry, MenuSubmenu } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
-import { RECENT_MANAGER_FACES } from "./manager-face-recent.js";
+import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
 import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
-import { type TranscriptRead, useTranscriptCopier } from "./strip-tabs.js";
+import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 /**
  * agent-actions.tsx -- one coding agent's menu, built once (`agentMenuGroups`) and drawn the same wherever the agent is drawn: its tab's right-click and its column's ⋯ on a task, and its rows in the sidebar, a task's summary, a person's page, the sidebar's pins, and the summary's Archived.
@@ -475,25 +473,18 @@ export function useAgentActions(
 
   const { mutate: openMacTerminal } = useMutation(pressMutation(ACT_KIND.MAC_TERMINAL_LOCAL_AGENT));
   const thisMac = useThisMac();
-  const machine = agentMachineOf(agent);
-  const local = machine !== AGENT_MACHINE.VERCEL;
+  const local = agent.machine === AGENT_MACHINE.DEVICE;
   // Note that a local agent runs in a worktree on its device, which no relayed tab reaches, so its
   // Terminal opens the Mac's own Terminal there, offered only where that device is This Mac.
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
-  const terminal = terminalOf();
-
-  /** The agent's Terminal by where it runs: the cloud's relayed tab, This Mac's own Terminal, and none on a workspace's machine, which opens no terminal to its agents. */
-  function terminalOf(): (() => void) | undefined {
-    switch (machine) {
-      case AGENT_MACHINE.VERCEL:
-        return onOpenTerminal === undefined ? undefined : () => onOpenTerminal(agent.id);
-      case AGENT_MACHINE.DEVICE:
-        return macTerminal && onThisMac ? () => openMacTerminal({ agentId: agent.id }) : undefined;
-      case AGENT_MACHINE.WORKSPACE:
-        return undefined;
-    }
-  }
+  const terminal = local
+    ? macTerminal && onThisMac
+      ? () => openMacTerminal({ agentId: agent.id })
+      : undefined
+    : onOpenTerminal === undefined
+      ? undefined
+      : () => onOpenTerminal(agent.id);
 
   // Note that the host draws the face at once and takes it back should the service refuse it, so a refusal is said in a toast, the menu being gone.
   const changeFace = (face: ManagerFace) => {
@@ -563,9 +554,8 @@ export function useAgentActions(
               icon: <SmileIcon />,
               width: POPOVER_WIDTH.FIT,
               panel: ({ close }) => (
-                <ManagerFaceMenuPanel
+                <RecentManagerFaceMenuPanel
                   face={agent.face}
-                  recent={RECENT_MANAGER_FACES}
                   onChange={(next) => {
                     changeFace(next);
                     close();
@@ -576,12 +566,12 @@ export function useAgentActions(
       onSettings: manager && agents.onUnarchive === undefined ? settings.ask : undefined,
       // Note that an archived agent's sandbox takes no shell, so it offers no terminal.
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
-      // Note that only a cloud agent has a mirror, so an agent on a Mac or a workspace's machine offers no Local tab.
+      // Note that only a cloud agent has a mirror, so an agent on a Mac offers no Local tab.
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined
           ? undefined
           : () => onOpenLocal(agent.id),
-      // Note that only a cloud sandbox runs a browser, so an agent on a Mac or a workspace's machine offers none.
+      // Note that only a cloud sandbox runs a browser, so an agent on a Mac offers none.
       onOpenBrowser:
         agent.archivedAt !== undefined || local || onOpenBrowser === undefined
           ? undefined
