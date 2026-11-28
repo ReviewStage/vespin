@@ -22,7 +22,12 @@
  * host lays it into the host's own (`apps/mobile/src/host/fixture-host.ts`).
  */
 
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import {
+  ACCOUNT_PROVIDER,
+  ACCOUNT_STATUS,
+  type AccountSnapshot,
+  signedInAccountId,
+} from "@repo/credentials/snapshot";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
@@ -182,6 +187,8 @@ import {
   type TasksView,
 } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
+import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
+import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -328,6 +335,9 @@ const AGENT = {
   DIGEST: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
   ROUNDING: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
   MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+  DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
+  TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1185,6 +1195,41 @@ const MANAGER: AgentSummary = {
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
 
+/**
+ * Three more Managers of the workspace, at rest and read, placed where the
+ * reader put them: the docs and alerts ones pinned, so they stand under
+ * Pinned, among its pinned task by when each was pinned, the docs one above
+ * it and the alerts one below; and the triage one kept in the Experiments
+ * section, so it stands there alone, each out of the Managers group, as the
+ * panel's sidebar places a Manager pinned or put in a section.
+ */
+const PLACED_MANAGERS: readonly AgentSummary[] = [
+  {
+    ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
+  },
+  {
+    ...agentOn(AGENT.TRIAGE_MANAGER, "", "Triage manager", AGENT_STATUS.COMPLETED, 2 * DAY),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
+  },
+  {
+    ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
+  },
+];
+
+/** The reader's pins of the docs and alerts Managers, which stand on no task: the docs one pinned after the digest task, the alerts one before it. */
+const MANAGER_PINS = [
+  { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
+  { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
+];
+
 /** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   const agent = AGENTS.get(taskId);
@@ -1389,7 +1434,9 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
     },
   ],
   entries: [{ taskId: LISTED.LAUNCH, sectionId: LISTED.SECTION, addedAt: LANDED - 8 * DAY }],
-  agentEntries: [],
+  agentEntries: [
+    { agentId: AGENT.TRIAGE_MANAGER, sectionId: LISTED.SECTION_GLYPH, addedAt: LANDED - DAY },
+  ],
 };
 
 /** The pull request the reference journey's agent opened, open with its checks passing. */
@@ -1926,6 +1973,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: MANAGER.createdAt,
   };
 
+  const placedManagers = PLACED_MANAGERS.map((agent) => ({
+    ...agent,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: null,
+    settledAt: agent.createdAt,
+  }));
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   // Note that the staged list is the whole answer, so it stands read, because Search waits on a list still being read before it says nothing matched.
@@ -1936,10 +1990,20 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     listStatus: TASKS_READ.READY,
     taskAgents: [
       ...(list.taskAgents ?? []).filter(
-        (agent) => agent.id !== manager.id && !followed.some(({ id }) => id === agent.id),
+        (agent) =>
+          agent.id !== manager.id &&
+          !placedManagers.some(({ id }) => id === agent.id) &&
+          !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
       manager,
+      ...placedManagers,
+    ],
+    taskAgentPins: [
+      ...(list.taskAgentPins ?? []).filter(
+        (pin) => !MANAGER_PINS.some(({ agentId }) => agentId === pin.agentId),
+      ),
+      ...MANAGER_PINS,
     ],
     taskSections: LISTED_SECTIONS,
     workspaces: list.workspaces.some((workspace) => workspace.id === FIXTURE_IDS.WORKSPACE)
@@ -3091,6 +3155,43 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
   return until === null ? rest : { ...rest, remindAt: until };
 }
 
+/** The view choices a fixture run's account keeps, as the service holds its rows. */
+export type KeptViewChoices = readonly ViewChoiceLiveRow[];
+
+/**
+ * The account's view choices once a fixture run kept `write`, as the
+ * service keeps one: over the row standing in its place, under that row's
+ * id, or as a row of its own under the write's id where none stood, and
+ * gone for a null value.
+ */
+export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
+  const { id, key, workspaceId, value } = write;
+  const standing = kept.find((row) => row.key === key && row.workspaceId === workspaceId);
+  const others = kept.filter((row) => row !== standing);
+
+  return value === null ? others : [...others, { id: standing?.id ?? id, key, workspaceId, value }];
+}
+
+/**
+ * The document with the signed-in account's view choices read as a
+ * fixture run keeps them, none until it keeps one, as a new account's read
+ * answers, so a scope, a sort, or a fold the run chooses is drawn as the
+ * host draws a live one, and a screen that waits on the read reads it
+ * answered. The very document where it reads so already, so a staging
+ * settles, and where nobody is signed in.
+ */
+export function viewChoicesAppState(
+  state: AppStateSnapshot,
+  kept: KeptViewChoices,
+): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.VIEW_CHOICES];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
+}
+
 /**
  * The document with the reminders a fixture run set laid over the staged
  * feed's items, as the host draws one the moment it is asked, so a fixture
@@ -3464,9 +3565,9 @@ function stagedItem(itemId: string): InboxItem | undefined {
   return [...INBOXES.values()].flat().find((each) => each.id === itemId);
 }
 
-/** One staged agent by its id, on whichever task it works, or the Manager, on none. */
+/** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return [...AGENTS.values(), MANAGER].find((each) => each.id === agentId);
+  return [...AGENTS.values(), MANAGER, ...PLACED_MANAGERS].find((each) => each.id === agentId);
 }
 
 /* ----- The automations ----- */

@@ -44,6 +44,7 @@ import { useAccessibilitySize, useScaledSize, useTextScale } from "./accessibili
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
+import { useDockAbove } from "./dock-chips.js";
 import {
   BAR_EDGE,
   BAR_FOOT_GAP,
@@ -219,7 +220,7 @@ type ComposerProps = {
   readonly stopping?: boolean | undefined;
   /** What stands over the field inside the same glass: the pictures attached, and what a send that did not go said. */
   readonly head?: ReactNode;
-  /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. */
+  /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. Where none is given, the row standing there holds the dock's Jump to latest alone while its content offers it (`DockChips`). */
   readonly above?: ReactNode;
   /** A queued message's words being edited in the field: Send stands as Save, and, where it may steer, held it offers Steer, as the panel's held Send steers an edit. */
   readonly saving?: ComposerSaving | undefined;
@@ -1042,12 +1043,15 @@ function ComposerRow({
  * follows them, so words a refused send hands back stand in it again; else
  * it empties on Send. Pictures dropped on it, on an iPad, go to its
  * holder's `onDropPictures`. It stands in a React Native bar (`GlassBar`),
- * docked over a compact window's screen (`GlassDock`).
+ * docked over a compact window's screen (`GlassDock`), Jump to latest
+ * standing over its end in the row of capsules over it (`DockChips`).
  */
 export function Composer(props: ComposerProps) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
   const rowed = stacked(props);
+  // Note that a composer with no row of capsules of its own, such as a Manager thread's, stands Jump to latest in a row of its own over it while the dock's content offers it, so it stands where an agent's page stands it.
+  const above = useDockAbove(props.above);
 
   return (
     <GlassBar
@@ -1056,7 +1060,7 @@ export function Composer(props: ComposerProps) {
       head={props.head}
       heads={props.pills !== undefined}
       foot={rowed ? <ComposerRow props={props} parts={parts} /> : undefined}
-      above={props.above}
+      above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
       {rowed ? parts.field : <RowPieces parts={parts} />}

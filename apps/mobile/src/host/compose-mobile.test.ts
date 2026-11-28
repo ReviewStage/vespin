@@ -1,11 +1,14 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_ATTACHMENT_TYPE, QUEUE_CHANGE } from "@repo/features/agent-wire";
+import { INBOX_SHOW } from "@repo/features/inbox-list-model";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASKS_READ } from "@repo/features/tasks-view";
+import { viewChoiceOf } from "@repo/features/view-choice-live";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { OWN_TRANSCRIPT, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { inboxGroupsIn, selectExperiment, selectInboxHoldings } from "@repo/host/app-state-reads";
@@ -15,7 +18,7 @@ import { EXPERIMENT, THEME } from "@repo/settings";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { QueryClient } from "@tanstack/react-query";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { expect, vi } from "vitest";
 import { followAppStateInto } from "./app-state-query.js";
 import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
@@ -316,6 +319,39 @@ it.effect(
 
         expect(moved?.ids).toEqual([secondId, firstId]);
         expect(second).toBe(first);
+      }),
+    ),
+);
+
+it.effect(
+  "a fixture run keeps the Inbox scope its ⋯ chooses, so the Inbox lists that scope rather than standing on Open",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, RUN_PROFILE.INBOX);
+
+        // Note that the account's choices read answered with none at launch, so a screen waiting on the read reads it.
+        const choicesOf = (state: Awaited<ReturnType<typeof bridge.requestAppState>>) =>
+          state[LIVE_READ.VIEW_CHOICES][signedInAccountId(state.account) ?? ""]?.rows;
+
+        expect(choicesOf(yield* Effect.promise(() => bridge.requestAppState()))).toEqual([]);
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.VIEW_CHOICE_WRITE]({
+            id: crypto.randomUUID(),
+            key: VIEW_CHOICE_KEY.INBOX_SHOW,
+            workspaceId: null,
+            value: INBOX_SHOW.REMINDERS,
+          }),
+        );
+
+        yield* settledVersion(bridge);
+        const rows = choicesOf(yield* Effect.promise(() => bridge.requestAppState())) ?? [];
+
+        expect(viewChoiceOf(rows, VIEW_CHOICE_KEY.INBOX_SHOW, null)).toEqual(
+          Option.some(INBOX_SHOW.REMINDERS),
+        );
       }),
     ),
 );
