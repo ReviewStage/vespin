@@ -168,8 +168,9 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
+  // Note that the working line's face starts where the messages' faces do, so it stands at the chat's leading edge over the turn's work Show work opens above it.
   chatWorking: {
-    paddingLeft: SPACE.EDGE + CHANNEL_SEAT,
+    paddingLeft: SPACE.EDGE,
     paddingVertical: SPACE.ROW,
     flexDirection: "row",
     alignItems: "center",
@@ -1158,11 +1159,12 @@ function ShownMediaView({
 }
 
 /**
- * The line a Manager's chat ends on while a turn runs, in its messages'
- * column and no row of the Manager's: its face, working while it works and
- * at rest while it waits on the reader, then what it is doing in the muted
- * ink, or the attention ink while it waits, and Show work after it where
- * the turn has done work, which opens that work above the line.
+ * The line a Manager's chat ends on while a turn runs, no row of the
+ * Manager's: its face, standing where the messages' faces stand, working
+ * while it works and at rest while it waits on the reader; then what it is
+ * doing in the muted ink, or the attention ink while it waits; and Show
+ * work after it where the turn has done work, which opens that work above
+ * the line.
  */
 function ChatWorkingRow({
   item,
