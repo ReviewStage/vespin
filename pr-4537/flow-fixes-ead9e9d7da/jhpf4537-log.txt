@@ -1,0 +1,15 @@
+-- jhpf4537: main pinned to 15ef22811e: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 1e9f2ef9fa
+== bundle PJjhpf4537 base 1e9f2ef9fa
+  built 1e9f2ef9fa base app Vjnat4537c.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+flows from ead9e9d7da, app tree 1e9f2ef9fa
+iphone-dark-description-scroll: fails 2 shots 3   Swiping in UP direction on "Usage alerts", Below "Links"... FAILED
+iphone-dark-picture-scroll: fails 4 shots 4       Assert that "Save to Photos" is visible... FAILED
+iphone-light-description-scroll: fails 2 shots 3   Swiping in UP direction on "Usage alerts", Below "Links"... FAILED
+iphone-light-picture-scroll: fails 4 shots 4       Assert that "Save to Photos" is visible... FAILED
+ipad27-light-description-scroll: fails 2 shots 3   Assert that "Usage alerts", Below "Links" is visible... FAILED
+ipad27-light-picture-scroll: fails 0 shots 1 
