@@ -61,19 +61,15 @@ import {
   selectRepositoryList,
   selectRunsOnPick,
 } from "@repo/host/app-state-reads";
-import {
-  CHOICE_MARK,
-  type ModelOption,
-  type PickOption,
-  useServiceReached,
-} from "@repo/ui-native";
+import { CHOICE_MARK, type ModelOption, type PickOption, useServiceReached } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedTasks } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
+import { useRecentTasks } from "./task-windows.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -389,7 +385,7 @@ export function useRepositoryPick(
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
   const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
-  const tasks = useListedTasks();
+  const tasks = useRecentTasks();
   const [picked, setPicked] = useState<string | undefined>(drafted);
   const recent = useMemo(() => recentRepositories(tasks), [tasks]);
 

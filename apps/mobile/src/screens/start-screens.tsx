@@ -19,7 +19,6 @@ import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relatio
 import { TASK_CREATE_RELATION_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   TASK_CREATE_RELATION_KIND,
-  TASK_SETTLED,
   TASK_STATUS,
   type TaskCreateRelation,
   type TaskCreateRelationKind,
@@ -27,7 +26,7 @@ import {
 } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   type BarMenu,
@@ -54,7 +53,6 @@ import {
   WINDOW_SIZE_CLASS,
   wordsHandedBack,
 } from "@repo/ui-native";
-import { and, eq, inArray, isUndefined, not, or } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -64,7 +62,6 @@ import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
 import {
   forgetNewTaskDraft,
   holdNewTaskPictures,
@@ -73,6 +70,7 @@ import {
   saveNewTaskDraft,
 } from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
+import { useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
   inTree,
@@ -999,6 +997,9 @@ interface RelationPick {
 /** What a menu of tasks to relate to reads of the pick: the tasks it may name, the one named, and how to name one. */
 type RelationChoices = Pick<RelationPick, "tasks" | "relation" | "pick">;
 
+/** No parent named, the same array every render. */
+const NO_PARENT: readonly string[] = [];
+
 /**
  * The relation New task starts its task in: none until one is picked from
  * the +, its kind and its task together, or Sub-task of `parent` where a
@@ -1009,8 +1010,6 @@ function useRelationPick(
   workspaceId: string | undefined,
   parent: string | undefined,
 ): RelationPick {
-  const collections = useTaskListCollections();
-
   const [relation, setRelation] = useState<TaskCreateRelation | undefined>(
     parent === undefined
       ? undefined
@@ -1018,26 +1017,14 @@ function useRelationPick(
   );
 
   // Note that only the workspace's tasks not yet settled, and the parent, are read, in the list's order, which is all the menu offers, so opening New task sorts none of the account's other tasks, and a change to one of them draws the page nothing again.
-  const tasks = windowRows(
-    useWindow((q) =>
-      workspaceId === undefined
-        ? undefined
-        : q
-            .from({ task: collections.tasks })
-            .where(({ task }) => {
-              const open = or(
-                isUndefined(task.status),
-                not(inArray(task.status, [...TASK_SETTLED])),
-              );
-
-              return and(
-                eq(task.workspaceId, workspaceId),
-                parent === undefined ? open : or(eq(task.id, parent), open),
-              );
-            })
-            .orderBy(({ task }) => task.createdAt, "desc")
-            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
-    ),
+  const tasks = useTaskWindow(
+    workspaceId === undefined
+      ? undefined
+      : {
+          kind: TASK_WINDOW.UNSETTLED,
+          workspaceId,
+          ids: parent === undefined ? NO_PARENT : [parent],
+        },
   );
 
   return {

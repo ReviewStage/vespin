@@ -145,6 +145,7 @@ import {
   selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { EXPERIMENT } from "@repo/settings";
 import {
   AGENT_ROW_STATE,
@@ -254,12 +255,7 @@ import {
   useWorkspaceManagers,
 } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useListedAgents,
-  useTaskListCollections,
-  useTaskListRows,
-  useWholeListRead,
-} from "../host/host-provider.js";
+import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useKeeping } from "../keeping.js";
@@ -291,6 +287,7 @@ import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
+import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
 import {
   type CommentAgent,
@@ -3019,8 +3016,13 @@ function useAgentRowParts(agent: ListedAgent, name: string, asking: AgentAsking 
  * (`managerCardCounts`), so the press reads nothing.
  */
 function useManagerPreviewFacts(agent: ListedAgent, name: string) {
-  const listedAgents = useListedAgents();
-  const pullRequests = useTaskListRows(useTaskListCollections().agentPullRequests);
+  // Note that only the agents it started and their pull requests are read, which is all its card counts.
+  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: agent.id });
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
+  );
+
   const waiting = useWaiting(agent.workspaceId).byAgent.get(agent.id) ?? 0;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });

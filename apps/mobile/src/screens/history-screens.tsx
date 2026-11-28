@@ -19,6 +19,7 @@ import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUZZ,
@@ -45,11 +46,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedAgents } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   type DescriptionPictures,
   useDescriptionPictures,
@@ -167,7 +169,13 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const onOwnTab = useOnOwnTab();
   const history = useTaskHistory(id);
   const pictureOf = useMemberPictures();
-  const listedAgents = useListedAgents();
+
+  // Note that a version's writer is one of the task's agents, so those alone are read, the archived among them.
+  const listedAgents = useAgentWindow({
+    kind: AGENT_WINDOW.ON_TASKS,
+    taskIds: [id],
+    archived: true,
+  });
 
   // An agent's version leads with its harness's mark where the task's agents still hold its model, as the panel's version rows do.
   const harnessOf = (agentId: string | undefined): ModelProvider | undefined => {

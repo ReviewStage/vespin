@@ -7,14 +7,13 @@ import { agentName } from "@repo/features/model-label";
 import { type PlainLinkNames, placesSpelledIn } from "@repo/features/place-chip-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
-import { inArray } from "@tanstack/react-db";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections, useTaskListRowsOf } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useTaskWindow } from "../tasks/task-windows.js";
 
 /** No names of a kind. */
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -65,20 +64,8 @@ export function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames |
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const member = useMemberFaces();
 
-  const byNumber = windowRows(
-    useWindow((q) =>
-      ids.numbers.length === 0
-        ? undefined
-        : q
-            .from({ task: tasks })
-            .where(({ task }) => inArray(task.number, [...ids.numbers]))
-            .select(({ task }) => ({
-              id: task.id,
-              name: task.name,
-              number: task.number,
-              workspaceId: task.workspaceId,
-            })),
-    ),
+  const byNumber = useTaskWindow(
+    ids.numbers.length === 0 ? undefined : { kind: TASK_WINDOW.NUMBERS, numbers: ids.numbers },
   );
 
   return useMemo(() => {
