@@ -10,7 +10,7 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
@@ -77,6 +77,7 @@ import {
   startRefusalWords,
   useModelPick,
   useRepositoryPick,
+  useRunsOnPick,
   useStartAgent,
   useStartFork,
   useStartTask,
@@ -333,14 +334,8 @@ function useModelPopover(pick: ModelPick): boolean {
  * A pick takes as it is pressed.
  */
 function startModelChoices(pick: ModelPick): ModelChoices {
-  const models = pick.models.flatMap((option) => {
-    const provider = providerOf(option.id);
-
-    return provider === undefined ? [] : [{ ...option, provider }];
-  });
-
   return {
-    models,
+    models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
     efforts: pick.efforts,
@@ -1272,7 +1267,6 @@ export function NewTaskScreen({
 }) {
   const [prompt, setPrompt] = useState(draft?.prompt ?? "");
   const dictated = useDictation(prompt, setPrompt);
-  const [runsOn, setRunsOn] = useState(CLOUD);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
@@ -1285,6 +1279,7 @@ export function NewTaskScreen({
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn);
   const relation = useRelationPick(workspaceId, parent);
   const pick = useModelPick();
+  const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const [note, setNote] = useState<string | undefined>(undefined);
