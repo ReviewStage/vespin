@@ -1,6 +1,7 @@
 import { agentParts, WHOLE_PART } from "@repo/features/agent-parts";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_BRIEF,
   AGENT_SENDER,
   CHECK_SUMMARY,
   PART_CUT_FIELD,
@@ -11,8 +12,10 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { PULL_REQUEST_MARK_QUEUED } from "@repo/features/pull-request-model";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
+  CARD_LEAD,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -22,7 +25,9 @@ import {
   SHOWN_MEDIA,
   shownFiles,
   shownMediaIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_NOTICE,
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
@@ -96,6 +101,73 @@ describe("transcriptItems", () => {
         { id: "clip-1", caption: "The chime", label: "The chime", kind: SHOWN_MEDIA.AUDIO },
       ],
     });
+  });
+
+  it("draws a worker the usage limit stopped with the limit's card in its answer's place, and offers a reset only on a Codex pause still standing", () => {
+    const now = new Date(2026, 10, 27, 15, 0).getTime();
+    const stopped = { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null };
+
+    const work = (resetsAt: number) => ({
+      id: "work",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        {
+          type: "tool-delegate",
+          toolCallId: "worker",
+          state: "output-available",
+          input: { description: "Check the columns", task: "List the columns." },
+          output: { usageLimit: stopped },
+        },
+        { type: USAGE_LIMIT_PART, data: stopped },
+        { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt } },
+      ],
+      finishedAt: 1,
+    });
+
+    const reading = {
+      writing: false,
+      readerId: undefined,
+      now,
+      pullRequests: [],
+      toggles: { ...NO_TOGGLES, calls: new Set(["worker"]) },
+    };
+
+    const paused = transcriptItems([work(now + 60 * 60_000)], reading);
+    const resumed = transcriptItems([work(now - 60_000)], reading);
+
+    const notices = paused.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.NOTICE ? [item.notice] : [],
+    );
+
+    expect(paused.map((item) => item.kind)).toEqual([
+      TRANSCRIPT_ITEM.CALL,
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.NOTICE,
+      TRANSCRIPT_ITEM.NOTICE,
+    ]);
+    expect(paused[0]).toMatchObject({ body: [{ text: "List the columns." }] });
+    expect(notices).toEqual([
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: undefined,
+        pause: false,
+      },
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: "Send a message to continue",
+        pause: false,
+      },
+      {
+        kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+        title: "Codex usage limit reached",
+        next: "Resumes at 4:00 PM",
+        pause: true,
+      },
+    ]);
+    expect(standsUsagePause(paused)).toBe(true);
+    expect(standsUsagePause(resumed)).toBe(false);
   });
 
   it("stands a computer call's window in its body once opened, never under its row, and reads it only then", () => {
@@ -318,6 +390,61 @@ describe("transcriptItems", () => {
 
     expect(opened[0]).toMatchObject({ card: { title: "Triage the new issues.", open: true } });
   });
+
+  it.each([
+    {
+      opens: "an agent's on the task's description",
+      given: { brief: AGENT_BRIEF.DESCRIPTION },
+      lead: CARD_LEAD.DESCRIPTION,
+    },
+    {
+      opens: "a worker's on the task it was handed",
+      given: { worker: true },
+      lead: CARD_LEAD.WORKER,
+    },
+  ])(
+    "opens $opens in its card, folded under its first line until opened, leaving later lines as sent",
+    ({ given, lead }) => {
+      const read = (toggles: TranscriptToggles) =>
+        transcriptItems(
+          [
+            {
+              id: "description",
+              role: MESSAGE_ROLE.USER,
+              parts: [
+                { type: "text", text: "# Fold long briefs\n\nEvery agent opens on its brief." },
+              ],
+            },
+            { id: "later", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Thanks." }] },
+          ],
+          {
+            writing: false,
+            readerId: undefined,
+            toggles,
+            now: 2,
+            pullRequests: [],
+            ...given,
+          },
+        );
+
+      const items = read(NO_TOGGLES);
+
+      expect(items).toMatchObject([
+        {
+          kind: TRANSCRIPT_ITEM.SAID,
+          card: { lead, title: "Fold long briefs", open: false },
+        },
+        { kind: TRANSCRIPT_ITEM.SAID, words: "Thanks." },
+      ]);
+      expect(items[1]).not.toHaveProperty("card");
+
+      const first = items[0];
+
+      const opened = read(first === undefined ? NO_TOGGLES : toggledAt(NO_TOGGLES, first));
+
+      expect(opened[0]).toMatchObject({ card: { title: "Fold long briefs", open: true } });
+    },
+  );
 
   it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
@@ -563,6 +690,71 @@ describe("transcriptItems", () => {
         ],
       },
     ]);
+  });
+
+  it.each([
+    {
+      kind: "a thread's answer, its header naming the item to the agent dropped",
+      text: 'Thread answer on "Invite limits" (key invite-limits): Approved.\n\nTen is plenty.',
+      metadata: { channel: MESSAGE_CHANNEL.THREAD, event: "answer", item_id: "item-1" },
+      words: "Approved.\n\nTen is plenty.",
+      head: { lead: "answered", subject: "Invite limits", thread: "item-1" },
+    },
+    {
+      kind: "a comment, its quote over the member's words, under the page it is on",
+      text: "Grace sent you a comment thread on the page …",
+      metadata: {
+        channel: MESSAGE_CHANNEL.COMMENT,
+        thread_id: "c1",
+        task_id: "t1",
+        page_id: "p1",
+        page_title: "Invite funnel",
+        quote: "Expired 9",
+        words: "Too many.",
+      },
+      words: "> Expired 9\n\nToo many.",
+      head: {
+        lead: "commented on",
+        subject: "Invite funnel",
+        address: "https://vespin.dev/acme/task/t1/page/p1",
+      },
+    },
+    {
+      kind: "a Slack message, the member's words alone",
+      text: "Grace wrote to you in Slack, and here is what to do about it …",
+      metadata: {
+        channel: MESSAGE_CHANNEL.SLACK,
+        words: "Who sent the invite?",
+        url: "https://acme.slack.com/p1",
+      },
+      words: "Who sent the invite?",
+      head: { lead: "wrote in", subject: "Slack", address: "https://acme.slack.com/p1" },
+    },
+  ])("heads $kind as the panel does, never the instructions the agent read", (line) => {
+    const items = transcriptItems(
+      [
+        {
+          id: "line",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: line.text }],
+          metadata: line.metadata,
+          sentBy: { name: "Grace", userId: "u2" },
+        },
+      ],
+      {
+        writing: false,
+        readerId: "u1",
+        toggles: NO_TOGGLES,
+        now: 2,
+        pullRequests: [],
+        placeAddress: (place) =>
+          place.kind === LINK_DESTINATION.PAGE && "taskId" in place
+            ? `https://vespin.dev/acme/task/${place.taskId}/page/${place.pageId}`
+            : undefined,
+      },
+    );
+
+    expect(items).toMatchObject([{ words: line.words, sender: "Grace", head: line.head }]);
   });
 
   const OPENED = {
@@ -1082,7 +1274,7 @@ describe("managerChatItems", () => {
 
   const run = (opens: boolean, closes: boolean) => ({ opens, closes });
 
-  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and its working line the Manager's", () => {
+  it("draws the chat's rows as a channel's, each headed by who sent it: its greeting first, the reader's own and a teammate's with the picture it kept and the file it carried, the Manager's in the runs placed, a set it showed as its pictures, a message on its way opening a run of its own after a pause past ten minutes, and while the Manager works no row of its own but the quiet line naming it at the chat's end", () => {
     // Note that the chat's rows stand newest first, as the slice holds them.
     const rows = [
       row("a2", 5, {
@@ -1135,7 +1327,7 @@ describe("managerChatItems", () => {
           ? [item.words, item.channel?.name, item.received, item.joinsAbove]
           : item.kind === TRANSCRIPT_ITEM.MEDIA
             ? [item.kind, item.media.map((media) => [media.id, media.label])]
-            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.sender?.name],
+            : [item.kind, item.kind === TRANSCRIPT_ITEM.WORKING && item.words],
       ),
     ).toEqual([
       ["Hi, I'm Pat.", "Pat", true, false],
@@ -1146,7 +1338,7 @@ describe("managerChatItems", () => {
       ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
       ["One more thing.", "Ada", false, false],
-      [TRANSCRIPT_ITEM.WORKING, "Pat"],
+      [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
     expect(items[5]).toMatchObject({
       pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],

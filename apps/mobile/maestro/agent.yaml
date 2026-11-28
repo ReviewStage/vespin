@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it and the working line saying it waits on you, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, Move to ›, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, Move to ›, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -38,22 +38,39 @@ env:
 - extendedWaitUntil:
     visible: "Add a way to resend an invite that expired."
     timeout: 30000
-# The file the account sent with that line stands as its chip over the
-# line's bubble, its kind and its count of lines under its name.
-- assertVisible: "expired-invites.csv.*3 lines"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-latest
 # Its last call, the test run, is held for the account's answer, as Ask mode
 # holds a shell command: its line says so with Deny, Always allow and Allow
 # under it, its answer's only presses, Always allow naming the command's
-# first words it keeps for every agent, and the working line says the agent
-# waits on you.
+# first words it keeps for every agent, the working line says the agent
+# waits on you, and the composer says over its field that a message sent now
+# denies the call, as the panel's box says it.
+- assertVisible: "Sending a message denies the waiting approval\\."
 - assertVisible: "Waiting for approval"
 - assertVisible: "Always allow"
 - assertVisible: "Always allow won.t ask again for pnpm test \\* in any of your agents\\."
 - assertVisible: "Waiting on you · 1 approval"
 - takeScreenshot: agent-held
+# The file the account sent with that line stands as its chip over the
+# line's bubble, its kind and its count of lines under its name. Note that it
+# is scrolled to, since the page opens at its newest row's end, which a short
+# window such as the iPhone Duo's stands the chip above.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "expired-invites.csv.*3 lines"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+# Note that a scroll to the chip is undone by Jump to latest, which stands only
+# once the page has moved off its end, so the calls below stand where the page
+# opened them rather than behind the composer.
+- tapOn:
+    text: "Jump to latest"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
 # A call opens in place on its body: a command as a terminal, its prompt over
 # what it printed.
 - tapOn: "Edited.*"
@@ -204,10 +221,22 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-jump
+# Deny asks why first, as the panel's Deny opens its note: the system's
+# alert with a field, Deny sending the words with the denial or none.
+# Cancel leaves the call waiting.
+- tapOn: "Deny"
+- extendedWaitUntil:
+    visible: "Why you denied it"
+    timeout: 5000
+- assertVisible: "Tell the agent why \\(optional\\)"
+- takeScreenshot: agent-deny-why
+- tapOn: "Cancel"
+- assertVisible: "Waiting for approval"
 # Allowed, the held call says so in a word, and the working line stops waiting.
 - tapOn: "Allow"
 - assertVisible: "Allowed"
 - assertNotVisible: "Waiting on you · 1 approval"
+- assertNotVisible: "Sending a message denies the waiting approval\\."
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-allowed
@@ -445,7 +474,7 @@ env:
 # Its threads line stands over the box, as the panel's threads dock does:
 # the Inbox's glyph, and how many of the threads it posted wait on the
 # reader (the fixture's invitations agent posted several, some open). A
-# press opens the oldest waiting on the agent's own tab, over its page.
+# press opens the agent's own Inbox, listing the threads it posted alone.
 - launchApp:
     clearState: true
     arguments:

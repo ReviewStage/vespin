@@ -2,6 +2,7 @@
 
 import {
   Button,
+  Capsule,
   Divider,
   HStack,
   Image,
@@ -17,9 +18,12 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
+  accessibilityValue,
   buttonStyle,
+  clipped,
   fixedSize,
   font,
   foregroundStyle,
@@ -40,19 +44,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAccessibilitySize, useScaledSize, useTextScale } from "./accessibility.js";
+import {
+  useAccessibilitySize,
+  useReduceMotion,
+  useScaledSize,
+  useTextScale,
+} from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
-import {
-  BAR_EDGE,
-  BAR_FOOT_GAP,
-  BAR_GLASS,
-  BAR_MARGIN,
-  BAR_ROW_SPACING,
-  BarHead,
-  GlassBar,
-} from "./glass-bar.js";
+import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
+import { useDockAbove } from "./dock-chips.js";
+import { BAR_EDGE, BAR_FOOT_GAP, BAR_GLASS, BAR_MARGIN, BarHead, GlassBar } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { dropPictures } from "./interactions.js";
@@ -116,6 +119,12 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
     ...roundFrame(round),
   ];
 }
+
+/** How faded a held Send stands, as Messages' gray Send before a recipient is named. */
+const HELD_OPACITY = 0.3;
+
+/** What VoiceOver hears a held Send as, beside its name. */
+const HELD_HEARD = "Dimmed";
 
 /** What VoiceOver hears the round's spinner as: a Stop out, or words waiting on their holder. */
 const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
@@ -205,6 +214,8 @@ type ComposerProps = {
   readonly sendable?: boolean | undefined;
   /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and nothing while the field is empty. */
   readonly onSend?: ComposerSend | undefined;
+  /** Whether Send stands faded under words and does nothing, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
+  readonly sendHeld?: boolean | undefined;
   /** What Send stands for while the field is empty and `sendable`, where that is an act of its own rather than a message, such as a notice's Got it: its glyph on the same round and its name; Send's own once a word is typed. */
   readonly sendAs?: ComposerSendAs | undefined;
   /** Opens what the + adds, such as a picture; the + is not drawn where neither this nor `addMenu` is given. */
@@ -219,7 +230,7 @@ type ComposerProps = {
   readonly stopping?: boolean | undefined;
   /** What stands over the field inside the same glass: the pictures attached, and what a send that did not go said. */
   readonly head?: ReactNode;
-  /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. */
+  /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. Where none is given, the row standing there holds the dock's Jump to latest alone while its content offers it (`DockChips`). */
   readonly above?: ReactNode;
   /** A queued message's words being edited in the field: Send stands as Save, and, where it may steer, held it offers Steer, as the panel's held Send steers an edit. */
   readonly saving?: ComposerSaving | undefined;
@@ -231,9 +242,9 @@ type ComposerProps = {
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
-  /** The capsules saying where and how the message runs, such as a start's repository or where an agent works, leading the row under the field after the +, as the desktop composer's foot stands them; none on a thread's composer. */
+  /** The capsules saying where and how the message runs, such as a start's repository or where an agent works, leading the row under the field after the +, as the desktop composer's foot stands them; none on a comment's reply. */
   readonly tools?: ReactNode;
-  /** What stands at the end of the row under the field before Send, such as the model chip, as the desktop composer stands its model picker at its foot's end; none on a thread's composer. */
+  /** What stands at the end of the row under the field before Send, such as the model chip, as the desktop composer stands its model picker at its foot's end; none on a comment's reply. */
   readonly trailing?: ReactNode;
   /** Dictate, just before Send at the row's end, and the strip the row becomes while a dictation records, as the desktop composer's (`dictation-strip.tsx`); none where the composer takes none. */
   readonly dictation?: ComposerDictation | undefined;
@@ -263,6 +274,8 @@ export interface ComposerDictation {
   readonly onCancel: () => void;
   /** Sends the recording to be heard as words, as the strip's ✓ does. */
   readonly onFinish: () => void;
+  /** The microphone's average power just now, in decibels below full scale as iOS's recorder meters it, which the strip's wave reads on its own beat while the recording runs, as the desktop's wave reads its analyzer; none metered reads as silence. */
+  readonly readPower: () => number | undefined;
 }
 
 /** The desktop's words for a dictation's presses and its wait (`dictation-strip.tsx`). */
@@ -275,6 +288,19 @@ const DICTATION_WORDS = {
 
 /** How far the row under the field stands in from the glass on each side, so Send's round at its end keeps the room the + keeps at its start, rather than meeting the glass's edge once the reader's text grows it past its press frame. */
 const ROW_SIDES = padding({ horizontal: SPACE.TIGHT });
+
+/** The wave's height at the default text size, in points, as tall as the desktop's. */
+const WAVE_HEIGHT = 20;
+
+/** A bar's width and the room between bars, in points, as the desktop's stand. */
+const WAVE_BAR_WIDTH = 2;
+const WAVE_BAR_GAP = 2;
+
+/** The least a bar stands at, as a share of the wave's height, so silence is a dot rather than nothing. */
+const WAVE_REST = 0.08;
+
+/** How often the wave reads the microphone and adds a bar: ten bars a second, half the desktop's pace, so the wave renders on the JavaScript thread ten times a second rather than twenty. */
+const WAVE_BEAT_MS = 100;
 
 /** How far ahead a recording's clock may count, which no dictation reaches: a day. */
 const CLOCK_REACH_MS = 86_400_000;
@@ -331,10 +357,69 @@ function DictationPress({
 }
 
 /**
+ * The voice as it is heard, as the desktop's strip draws it: one bar per
+ * beat, as loud as the microphone was, scrolling in at the trailing end and
+ * clipped at the leading one, each bar centered on the line so silence is a
+ * row of dots. Note that the bars are SwiftUI's own capsules, because neither
+ * SwiftUI nor `@expo/ui` nor Expo offers a level meter to stand in their
+ * place, and each bar is named by its beat, so a beat adds one bar and lets
+ * one go rather than redrawing every bar. Where the reader reduces motion
+ * the bars rest, as the desktop holds its own still, while the clock counts.
+ */
+function DictationWave({ readPower }: { readonly readPower: () => number | undefined }) {
+  const colors = useColors();
+  const reduced = useReduceMotion();
+  const height = useScaledSize(WAVE_HEIGHT);
+  const [wave, setWave] = useState<Wave>(QUIET_WAVE);
+
+  useEffect(() => {
+    if (reduced) return;
+
+    const beat = setInterval(
+      () => setWave((held) => pushedWave(held, levelOfPower(readPower()))),
+      WAVE_BEAT_MS,
+    );
+
+    return () => clearInterval(beat);
+  }, [readPower, reduced]);
+
+  return (
+    <HStack
+      spacing={WAVE_BAR_GAP}
+      modifiers={[
+        frame({
+          minWidth: 0,
+          maxWidth: Infinity,
+          minHeight: height,
+          maxHeight: height,
+          alignment: "trailing",
+        }),
+        clipped(),
+        accessibilityHidden(),
+      ]}
+    >
+      {wave.levels.map((level, index) => (
+        <Capsule
+          key={wave.first + index}
+          modifiers={[
+            frame({
+              width: WAVE_BAR_WIDTH,
+              height: Math.max(WAVE_BAR_WIDTH, Math.max(WAVE_REST, level) * height),
+            }),
+            foregroundStyle(colors.TEXT_MUTED),
+          ]}
+        />
+      ))}
+    </HStack>
+  );
+}
+
+/**
  * The row under the field while a dictation stands, as the desktop's strip
  * stands at its box's foot: ✕, which drops the recording, how long it has
- * run, and ✓, which sends it to be heard; and, once sent, that it is being
- * heard, under the system's spinner, until the words land in the field.
+ * run, the voice as it is heard, and ✓, which sends it to be heard; and,
+ * once sent, that it is being heard, under the system's spinner, until the
+ * words land in the field.
  */
 function DictationStrip({ dictation }: { readonly dictation: ComposerDictation }) {
   const colors = useColors();
@@ -361,7 +446,7 @@ function DictationStrip({ dictation }: { readonly dictation: ComposerDictation }
         onPress={dictation.onCancel}
       />
       <DictationClock startedAt={dictation.startedAt} />
-      <Spacer />
+      <DictationWave readPower={dictation.readPower} />
       <DictationPress
         glyph={GLYPH.CHECK}
         label={DICTATION_WORDS.FINISH}
@@ -447,6 +532,7 @@ function SaveButton({
 function SendButton({
   empty,
   typed,
+  held,
   onSend,
   sendAs,
   onStop,
@@ -456,6 +542,8 @@ function SendButton({
   readonly empty: boolean;
   /** Whether the field holds words, which make the round Send whatever it stood for while empty. */
   readonly typed: boolean;
+  /** Whether Send stands dimmed and takes no press, its message having nowhere to go yet. */
+  readonly held: boolean;
   readonly onSend: (() => void) | undefined;
   readonly sendAs: ComposerSendAs | undefined;
   readonly onStop: (() => void) | undefined;
@@ -495,6 +583,22 @@ function SendButton({
 
   // Note that an empty field with nothing for Send to stand for draws no Send, as Messages draws none before a word is typed, rather than a dimmed round that reads as a broken button; Dictate, where the composer offers it, then ends the row.
   if (empty) return null;
+
+  // Note that a held Send stands as the same round faded, as Messages' gray Send stands before a recipient, with no act and heard as dimmed; the system's disabled style was used first and drew the round all but invisible on the composer's light glass.
+  if (held) {
+    return (
+      <Button
+        modifiers={[
+          ...roundModifiers(colors, round),
+          SwiftModifiers.opacity(HELD_OPACITY),
+          accessibilityLabel("Send"),
+          accessibilityValue(HELD_HEARD),
+        ]}
+      >
+        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+      </Button>
+    );
+  }
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
@@ -612,17 +716,11 @@ export function AddPress({
   );
 }
 
-/** The composer's pieces: the +, the field, a call's presses, and Send or Stop, each laid out by its holder. */
+/** The composer's pieces: the field, a call's presses, and Send or Stop, laid out by the row under the field (`ComposerRow`). */
 interface ComposerParts {
-  readonly add: ReactElement | null;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
-}
-
-/** Whether the composer stands its controls in a row under its field, as the desktop composer does: one that starts work or speaks to an agent, holding capsules (`tools`, `trailing`). */
-function stacked(props: ComposerProps): boolean {
-  return props.tools !== undefined || props.trailing !== undefined;
 }
 
 /** The composer's pieces, the field holding its words and Send sending them. */
@@ -634,8 +732,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
     sendable = false,
     onSend,
     sendAs,
-    onAdd,
-    addMenu,
     call,
     onStop,
     stopping = false,
@@ -673,7 +769,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
 
   const empty = words.trim() === "" && !sendable;
   const lines = useAccessibilitySize() ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
-  const rowed = stacked(props);
 
   // Note that a press sends what the field holds, once (`pressSend`), read against the words this render drew Send over; words given back are what the field last held, never a paste, so they are read against themselves and stand as words whatever their length.
   const takeFor = (act: ComposerSend) => {
@@ -698,14 +793,12 @@ function useComposerParts(props: ComposerProps): ComposerParts {
   const send = onSend === undefined ? undefined : () => takeFor(onSend);
   const { onSave, onSteer } = props.saving ?? {};
 
-  // Note that a field standing over its row keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard.
+  // Note that the field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard.
   const room = padding({
     top: FIELD_INSET,
-    bottom: rowed ? 0 : FIELD_INSET,
+    bottom: 0,
     trailing: FIELD_TRAILING,
-    ...((rowed || (addMenu === undefined && onAdd === undefined)) && {
-      leading: FIELD_LEADING,
-    }),
+    leading: FIELD_LEADING,
   });
 
   // Note that the field with its room stands at least as tall as its buttons' frames, so one line sits level with them in a row laid along its foot, and a longer field grows up from there. It takes every point of width its container leaves it, so its text view is sized at that one width as its words change, rather than asking its ideal width too.
@@ -738,7 +831,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
   );
 
   return {
-    add: rowed ? null : <AddPress menu={addMenu} onAdd={onAdd} />,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -747,6 +839,7 @@ function useComposerParts(props: ComposerProps): ComposerParts {
         <SendButton
           empty={empty}
           typed={words.trim() !== ""}
+          held={props.sendHeld === true}
           onSend={send}
           sendAs={sendAs}
           onStop={onStop}
@@ -760,18 +853,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
         />
       ),
   };
-}
-
-/** The composer's pieces in one row, the field between the + and Send, as a thread's reply stands. */
-function RowPieces({ parts }: { readonly parts: ComposerParts }) {
-  return (
-    <>
-      {parts.add}
-      {parts.field}
-      {parts.call}
-      {parts.send}
-    </>
-  );
 }
 
 /** How far apart the capsules stand in the row under the field. */
@@ -940,6 +1021,7 @@ function ComposerRow({
       <HStack modifiers={[onGeometryChange(({ width }) => measured("add")(width))]}>
         <AddPress menu={addMenu} onAdd={onAdd} testId={testIds?.add} />
       </HStack>
+      {/* Note that the capsules' scroll stands even with no capsules in it, since it is what takes the row's middle and stands Dictate and Send at the row's end, as on a comment's reply. */}
       <CapsuleScroll onWhole={measured("capsules")}>{tools}</CapsuleScroll>
     </HStack>
   );
@@ -1035,45 +1117,48 @@ function ComposerRow({
 
 /**
  * A composer in the system's Liquid Glass at the screen's foot, above the tab
- * bar: the + for what a message carries, the field, which grows with its
- * words, and Send filled with the ink, or Stop while the field is empty and
- * a turn runs, and, where it starts work, the + and the start's capsules in
- * a row under the field. Where its holder keeps the words, the field
- * follows them, so words a refused send hands back stand in it again; else
- * it empties on Send. Pictures dropped on it, on an iPad, go to its
- * holder's `onDropPictures`. It stands in a React Native bar (`GlassBar`),
- * docked over a compact window's screen (`GlassDock`).
+ * bar, one shape wherever it stands, as the desktop's box is one box: the
+ * field, which grows with its words, and under it the row of the + for what
+ * a message carries, the capsules saying where it runs, what is picked for
+ * it, Dictate, and Send filled with the ink, or Stop while the field is
+ * empty and a turn runs, each where its holder gives it. Where its holder
+ * keeps the words, the field follows them, so words a refused send hands
+ * back stand in it again; else it empties on Send. Pictures dropped on it,
+ * on an iPad, go to its holder's `onDropPictures`. It stands in a React
+ * Native bar (`GlassBar`), docked over a compact window's screen
+ * (`GlassDock`), Jump to latest standing over its end in the row of
+ * capsules over it (`DockChips`). Note that the field keeps one place, the
+ * bar's row, under one parent whatever the row under it holds, so nothing a
+ * holder gives or takes away draws it anew and lets go of its keyboard.
  */
 export function Composer(props: ComposerProps) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
-  const rowed = stacked(props);
+  // Note that a composer with no row of capsules of its own, such as a Manager thread's, stands Jump to latest in a row of its own over it while the dock's content offers it, so it stands where an agent's page stands it.
+  const above = useDockAbove(props.above);
 
   return (
     <GlassBar
-      // Note that a field over a row of controls stands on the glass alone, as the desktop's box stands its field and its row on one ground, with no filled box of ours behind the words.
-      field={!rowed}
       head={props.head}
       heads={props.pills !== undefined}
-      foot={rowed ? <ComposerRow props={props} parts={parts} /> : undefined}
-      above={props.above}
+      foot={<ComposerRow props={props} parts={parts} />}
+      above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
-      {rowed ? parts.field : <RowPieces parts={parts} />}
+      {parts.field}
     </GlassBar>
   );
 }
 
 /**
  * The same composer at the foot of a SwiftUI column, such as a split view's
- * detail, where no React Native bar can stand: its pieces in a row of the
+ * detail, where no React Native bar can stand: its field over its row in the
  * system's own glass, rounded as the bar is (`BAR_GLASS`), taking pictures
  * dropped on it as the bar does.
  */
 export function ComposerFoot(props: ComposerProps) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
-  const rowed = stacked(props);
 
   const glass = [
     padding({ all: BAR_EDGE }),
@@ -1082,42 +1167,17 @@ export function ComposerFoot(props: ComposerProps) {
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 
-  // Note that a field over a row of controls stands alone in the glass's column, at its width, with no row of its own around it to size it again.
-  const pieces = rowed ? (
-    parts.field
-  ) : (
-    <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-      <RowPieces parts={parts} />
-    </HStack>
-  );
-
-  // Note that a composer with a row under its field stands it there inside the same glass, as the bar does, and that a field of pills keeps the column even with no head over it, so the `@` offer coming and going never draws the field anew and drops its keyboard.
-  const foot =
-    props.head === undefined && !rowed && props.pills === undefined ? (
-      <HStack alignment="bottom" spacing={BAR_ROW_SPACING} modifiers={glass}>
-        <RowPieces parts={parts} />
-      </HStack>
-    ) : (
-      <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
-        {props.head === undefined ? null : <BarHead>{props.head}</BarHead>}
-        {rowed ? (
-          <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
-            {pieces}
-            <ComposerRow props={props} parts={parts} />
-          </VStack>
-        ) : (
-          pieces
-        )}
-      </VStack>
-    );
-
-  // Note that the composer keeps its place under what stands over it whether or not anything stands there, so its field is never drawn anew as the queue comes and goes.
+  // Note that the composer keeps its place under what stands over it whether or not anything stands there, and its field keeps its column whether or not a head stands over it, so neither the queue nor the `@` offer coming and going draws the field anew and drops its keyboard.
   return (
     <VStack spacing={SPACE.TIGHT * 2}>
-      {props.above === undefined ? null : (
-        <VStack modifiers={[padding({ horizontal: BAR_MARGIN })]}>{props.above}</VStack>
-      )}
-      {foot}
+      {props.above ?? null}
+      <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
+        {props.head === undefined ? null : <BarHead>{props.head}</BarHead>}
+        <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
+          {parts.field}
+          <ComposerRow props={props} parts={parts} />
+        </VStack>
+      </VStack>
     </VStack>
   );
 }

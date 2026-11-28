@@ -1,5 +1,6 @@
 // agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, Continue in new agent over it where only a new agent goes on, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
+import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import {
   CONTINUE_AGAIN_LABEL,
   CONTINUE_LABEL,
@@ -9,7 +10,7 @@ import {
   failedLineWords,
   settledFailure,
 } from "@repo/features/agent-continue-model";
-import { TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
+import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
 import {
   AGENT_PORTS_WORDS,
   PORT_ACT,
@@ -61,9 +62,11 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import {
   type FollowedAgent,
+  selectExperiment,
   selectInboxReader,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -75,6 +78,7 @@ import {
   type BarSubtitle,
   BUTTON_LOOK,
   CallCardRow,
+  ChipMarkProvider,
   COMPOSER_CALL,
   Composer,
   type ComposerCall,
@@ -90,6 +94,7 @@ import {
   GlassDock,
   type Glyph,
   glyphSymbol,
+  HeadNote,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -109,6 +114,7 @@ import {
   shownMediaIds,
   shownPictureIds,
   shownRecordingIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptReveal,
@@ -119,9 +125,11 @@ import {
   transcriptOriginOf,
   type UndeliveredLine,
   useAnnounced,
+  useChipMarkOf,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  withKeptAppIcons,
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
@@ -171,10 +179,11 @@ import {
 } from "../agents/use-agent-composer.js";
 import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
-import { useAgentHasPorts, useAgentPorts } from "../agents/use-agent-ports.js";
+import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
+import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
   type OpenedSuggestion,
   useOpenedSuggestion,
@@ -186,6 +195,7 @@ import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -201,6 +211,7 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
+import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
@@ -234,6 +245,7 @@ const MENU_WORDS = {
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
+  HIDE_THREAD: "Hide thread",
 } as const;
 
 /** What Copy transcript offers, in the panel's words: the transcript concise or whole, copied, and the same words handed to the share sheet. */
@@ -390,7 +402,7 @@ function continueOffer(
   };
 }
 
-/** The agent's composer at the page's foot: that a message denies the call waiting, a call waiting that no row draws, the queue, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
+/** The agent's composer at the page's foot: a call waiting that no row draws and that a message denies the calls waiting, inside it over the field, as the panel's box says it, the queue over it, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
 function AgentComposerBar({
   composer,
   approvals,
@@ -457,18 +469,25 @@ function AgentComposerBar({
     picking,
   );
 
+  // Note that the panel's line saying a message denies the calls waiting stands over the field, stepping aside with the call's banner while a `/` or an `@` offers its list.
+  const deniesLine = denies && !picking;
+
   const head =
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     otherCall === undefined &&
     ending === undefined &&
+    dock.held === undefined &&
+    !deniesLine &&
     note === undefined ? undefined : (
       <>
         {ending}
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
+        {dock.held}
+        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -507,7 +526,7 @@ function AgentComposerBar({
     stopping: composer.stopping,
     call,
     head,
-    above: dock ?? undefined,
+    above: dock.above ?? undefined,
     saving: composer.saving,
     focusAsk: composer.focusAsk,
     pills: composer.pills,
@@ -544,7 +563,7 @@ function AgentComposerArea({
   ending,
   tools,
   trailing,
-  onOpenThread,
+  onOpenInbox,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -569,8 +588,8 @@ function AgentComposerArea({
   readonly tools: ReactNode;
   /** What stands at the end of the row under the field, before Send: the model chip. */
   readonly trailing: ReactNode;
-  /** Opens one of the agent's Inbox threads by its id. */
-  readonly onOpenThread: (threadId: string) => void;
+  /** Opens the agent's own Inbox, its threads alone, which the row's threads capsule opens. */
+  readonly onOpenInbox: () => void;
   /** The pull request the agent opened, which the row over the field opens; none before it opened one. */
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -605,9 +624,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={
-          threadsLine === undefined ? undefined : { line: threadsLine, onOpen: onOpenThread }
-        }
+        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -687,8 +704,7 @@ function agentSubtitle(
  * Messages names a conversation, since the transcript opens at its newest
  * row and its head scrolls away, its back button leading to the task, with
  * a ⋯ menu, as the panel's agent menu offers it: Copy link and Open in
- * browser, Rename, typed in the system's alert, Pin or Unpin, a
- * cloud agent's Ports, which opens the sheet of its listening ports, and
+ * browser, Rename, typed in the system's alert, Pin or Unpin, and
  * Run ›, its repository's run actions where its workspace offers them, each
  * run in its sandbox or stopped while it runs, as the panel's narrow ⋯
  * offers them, Archive, asked first, which goes back once the agent is
@@ -845,6 +861,11 @@ const AgentConversation = memo(function AgentConversation({
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+
+  // A goal's notices stand behind the Goals experiment, as the panel's do.
+  const goalsOn =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
+
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -956,6 +977,9 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
+  // Whether the transcript is read back to its first line: a page read, and none older left.
+  const fromStart = (transcript?.pages ?? 0) > 0 && transcript?.before === undefined;
+
   // The member's messages on their way stand as their own lines at the end, as the host draws them.
   const transcriptRows = useMemo(
     () =>
@@ -969,11 +993,15 @@ const AgentConversation = memo(function AgentConversation({
             pullRequests,
             wholePart: whole.read,
             origin,
+            // Note that the description's card stands on the transcript's first line, so it waits until a page is read and no older one is left, as the panel's `fromStart` does, since a line sent before any page lands would stand first.
+            brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
+            goalsOn,
           }),
     [
       chat,
+      goalsOn,
       waitingCalls,
       messages,
       sending,
@@ -983,6 +1011,8 @@ const AgentConversation = memo(function AgentConversation({
       pullRequests,
       whole.read,
       origin,
+      fromStart,
+      shown?.brief,
       placeAddress,
     ],
   );
@@ -992,6 +1022,10 @@ const AgentConversation = memo(function AgentConversation({
   // A call opened on an answer its page carried cut reads it whole.
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
+
+  // A Codex pause still standing offers a reset credit on the plan the agent runs on, as the panel's notice does.
+  const usagePause = useMemo(() => standsUsagePause(items), [items]);
+  const resetCredit = useResetCredit(transcript?.word?.payerSubscriptionId, usagePause);
 
   // The apps the agent uses on the reader's Mac this turn, which stand as capsules over its composer, as the panel's stack floats over its box; their icons and newest windows are read beside the rows'.
   const inUse = useMemo(
@@ -1096,11 +1130,22 @@ const AgentConversation = memo(function AgentConversation({
   const media = useAgentMedia(id, mediaIds);
   const dockFiles = useAgentPictureFiles(id, dockIds);
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
+  const markOf = useChipMarkOf();
+
+  // Note that a chip of an app on a Mac no machine of the reader's sent an icon for wears the icon a `computer` call kept for it in this conversation, as the panel's chip reads the conversation's calls.
+  const keptMarks = useMemo(
+    () =>
+      messages === undefined
+        ? markOf
+        : withKeptAppIcons(markOf, computerAppsOf(messages), pictures.refOf),
+    [markOf, messages, pictures.refOf],
+  );
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
-  const title =
-    cardTitle(shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown)) ||
-    UNLISTED_AGENT;
+  const barWords =
+    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
+
+  const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
 
   useScreenActivity((workspaces) =>
     shown === undefined || shown.taskId === null
@@ -1154,8 +1199,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const runActions = useAgentRun(id);
   useWarmAgent(id);
-  const hasPorts = useAgentHasPorts(id);
-  const openPorts = () => router.push({ pathname: "/agent-ports", params: { agent: id } });
 
   const askRename = () =>
     askForName({
@@ -1253,9 +1296,9 @@ const AgentConversation = memo(function AgentConversation({
   const openThread = (threadId: string) =>
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: threadId })));
 
-  // Note that a chat message's thread opens on its own page pushed over the chat, on iPhone and iPad alike, as Slack's app pushes a thread.
-  const openChatThread = (root: string) =>
-    router.push({ pathname: onOwnTab("/tasks/agent/[id]/thread/[root]"), params: { id, root } });
+  // Note that a chat message's thread opens beside the chat in an iPad's inspector, as Slack's iPad app stands a thread, and pushed over the chat in a compact window, as Slack's phone app does.
+  const openChatThread = useOpenChatThread(id);
+  const threadPanel = useChatThreadPanel(id);
 
   // The message a link named that the page has landed on, so it lands once.
   const landedOn = useRef<string | undefined>(undefined);
@@ -1340,7 +1383,9 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenThread={openThread}
+      onOpenInbox={() =>
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
+      }
       submenus={box.submenus}
       note={note}
       call={talk.call}
@@ -1361,55 +1406,59 @@ const AgentConversation = memo(function AgentConversation({
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <AgentTranscript
-        items={rows}
-        onRowsShown={showRows}
-        reveal={reveal}
-        head={null}
-        empty={{
-          title: failed
-            ? TRANSCRIPT_WORDS.FAILED
-            : read
-              ? TRANSCRIPT_WORDS.EMPTY
-              : TRANSCRIPT_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-          loading: !failed && !read,
-          action: failed
-            ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        heldCall={approvals.heldCall}
-        suggestion={suggestion}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-        onOpenPage={openPage}
-        mediaSource={(mediaId) =>
-          addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-        }
-        fileSource={sentFiles.source}
-        onRetryFile={sentFiles.retry}
-        onRetryMedia={(mediaId) =>
-          addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-        }
-        onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-        onOpenAddress={openInSafari}
-        messageLink={messageLink}
-        messageMore={messageActs.more}
-        channel={chatFaces?.faces}
-        onOpenChatThread={chat ? openChatThread : undefined}
-        onOpenThread={openThread}
-        undelivered={undelivered}
-        onOpenPullRequest={(item) => openPullRequest(item.url)}
-        pullRequestActs={(item) => {
-          const key = keyOf(item.url);
+      <ChipMarkProvider markOf={keptMarks}>
+        <AgentTranscript
+          items={rows}
+          onRowsShown={showRows}
+          reveal={reveal}
+          head={null}
+          empty={{
+            title: failed
+              ? TRANSCRIPT_WORDS.FAILED
+              : read
+                ? TRANSCRIPT_WORDS.EMPTY
+                : TRANSCRIPT_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+            loading: !failed && !read,
+            readFailed: failed,
+            action: failed
+              ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          heldCall={approvals.heldCall}
+          suggestion={suggestion}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+          onOpenPage={openPage}
+          mediaSource={(mediaId) =>
+            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
+          }
+          fileSource={sentFiles.source}
+          onRetryFile={sentFiles.retry}
+          onRetryMedia={(mediaId) =>
+            addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+          }
+          onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+          onOpenAddress={openInSafari}
+          messageLink={messageLink}
+          messageMore={messageActs.more}
+          channel={chatFaces?.faces}
+          onOpenChatThread={chat ? openChatThread : undefined}
+          onOpenThread={openThread}
+          undelivered={undelivered}
+          onOpenPullRequest={(item) => openPullRequest(item.url)}
+          pullRequestActs={(item) => {
+            const key = keyOf(item.url);
 
-          return key === undefined || cardMergeOf(offers(key)) === undefined
-            ? []
-            : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-        }}
-      />
+            return key === undefined || cardMergeOf(offers(key)) === undefined
+              ? []
+              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+          }}
+          usageLimitReset={resetCredit.reset}
+        />
+      </ChipMarkProvider>
     </PicturesProvider>
   );
 
@@ -1423,6 +1472,7 @@ const AgentConversation = memo(function AgentConversation({
           onDone={() => setMerging(undefined)}
         />
       )}
+      {resetCredit.ask}
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
       <ConfirmAsk
@@ -1522,22 +1572,16 @@ const AgentConversation = memo(function AgentConversation({
                   ],
           },
           {
-            items: openable
-              ? [
-                  ...(address === undefined
-                    ? []
-                    : [
-                        {
-                          label: VERB.OPEN_IN_BROWSER,
-                          symbol: GLYPH.OPEN_EXTERNALLY,
-                          onPress: () => openInSafari(address),
-                        },
-                      ]),
-                  ...(agent !== undefined && hasPorts
-                    ? [{ label: AGENT_PORTS_WORDS.PORTS, symbol: GLYPH.PLUG, onPress: openPorts }]
-                    : []),
-                ]
-              : [],
+            items:
+              address === undefined
+                ? []
+                : [
+                    {
+                      label: VERB.OPEN_IN_BROWSER,
+                      symbol: GLYPH.OPEN_EXTERNALLY,
+                      onPress: () => openInSafari(address),
+                    },
+                  ],
           },
           {
             items:
@@ -1638,6 +1682,16 @@ const AgentConversation = memo(function AgentConversation({
           </Stack.Toolbar.View>
         )}
         {/* Note that a right bar's first item stands at its edge, so the ⋯ leads the list and Archive then Pin stand before it, as Mail stands its acts before More. Each glyph is named as the ⋯'s is, since a top bar loads an `xcasset` icon through React Native's image loader, which reads no symbol set, and drew an empty capsule. */}
+        {/* Note that a thread open beside the chat is hidden from the chat's own bar, as an iPad's apps stand the inspector's toggle in the content's toolbar, since the system draws no close of its own on the inspector. */}
+        {threadPanel.open ? (
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(GLYPH.INSPECTOR)}
+            accessibilityLabel={MENU_WORDS.HIDE_THREAD}
+            onPress={threadPanel.close}
+          >
+            {MENU_WORDS.HIDE_THREAD}
+          </Stack.Toolbar.Button>
+        ) : null}
         {/* Note that a Manager's Overview stands as a glyph in every window, nearest the ⋯, since on the desktop it is never hidden beside the chat. */}
         {openOverview === undefined ? null : (
           <Stack.Toolbar.Button
