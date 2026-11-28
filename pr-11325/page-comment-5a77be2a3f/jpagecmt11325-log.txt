@@ -1,0 +1,26 @@
+pinned to 5a77be2a3f
+== bundle PJjpagecmt11325 base 5a77be2a3f
+  built 5a77be2a3f base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after/iphone-light-page-comment: fails NOSTART (steps 0, shots 0): WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldB 
+after/iphone-light-zpagecmt-probe: fails 0 shots 4 
+after/iphone-dark-page-comment: fails NOSTART (steps 0, shots 0): WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldB 
+after/iphone-dark-zpagecmt-probe: fails 0 shots 4 
+after/ipad-light-page-comment: fails NOSTART (steps 0, shots 0): WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldB 
+after/ipad-light-zpagecmt-probe: fails 0 shots 4 
+after/ipad-dark-page-comment: fails NOSTART (steps 0, shots 0): WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldB 
+after/ipad-dark-zpagecmt-probe: fails 0 shots 4 
+== bundle PJpagecmt11325b base 83fc2c9e9c
+  built 83fc2c9e9c base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== before bundle 83fc2c9e9c over Vmain-current.app
+before/iphone-light-zpagecmt-probe: fails 0 shots 4 
+before/iphone-dark-zpagecmt-probe: fails 0 shots 4 
+before/ipad-light-zpagecmt-probe: fails 0 shots 4 
+before/ipad-dark-zpagecmt-probe: fails 0 shots 4 
