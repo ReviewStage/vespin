@@ -115,6 +115,9 @@ function stepOf(item: TranscriptItem): string | undefined {
     // Note that a quiet notice, such as the conversation compacted, is no step of the agent's, so the step before it is said, as the panel's card passes it over (`latestActivity`).
     case TRANSCRIPT_ITEM.NOTICE:
       return undefined;
+    // Note that what the agent thought is no step either, so the step before it is said, as the panel's card passes reasoning over (`latestActivity`).
+    case TRANSCRIPT_ITEM.THOUGHT:
+      return undefined;
     default:
       return undefined;
   }

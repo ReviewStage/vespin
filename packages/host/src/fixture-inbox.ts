@@ -251,6 +251,12 @@ import {
   fixtureSteeredTranscript,
 } from "./fixture-steered-agent.js";
 import {
+  FIXTURE_THINKING_AGENT_ID,
+  fixtureThinkingAgent,
+  fixtureThinkingPart,
+  fixtureThinkingTranscript,
+} from "./fixture-thinking-agent.js";
+import {
   FIXTURE_USAGE_LIMIT_AGENT_ID,
   fixtureUsageLimitAgent,
   fixtureUsageLimitTranscript,
@@ -1225,6 +1231,13 @@ const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
   model: CODEX_MODEL,
   runtime: AGENT_RUNTIME.CODEX,
 });
+
+/** The agent that thinks, whose page draws its thoughts folded: staged for its page, its transcript, and its cut thought's read alone, in no task's list (`fixture-thinking-agent.ts`). */
+const THINKING_AGENT_AGO = 2 * DAY;
+
+const THINKING_AGENT = fixtureThinkingAgent(
+  agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, THINKING_AGENT_AGO),
+);
 
 /** When the release Manager was started, which its chat counts from. */
 const MANAGER_STARTED = LANDED - 2 * HOUR;
@@ -2485,6 +2498,9 @@ const USAGE_LIMIT_TRANSCRIPT = fixtureUsageLimitTranscript(
   ADA,
 );
 
+/** The thinking agent's run, its thoughts folded among its calls and its words. */
+const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, ADA);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2681,6 +2697,10 @@ function stagedTranscripts(
     [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
       ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [FIXTURE_THINKING_AGENT_ID]: {
+      ...held[FIXTURE_THINKING_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: THINKING_TRANSCRIPT },
     },
   };
 
@@ -3664,6 +3684,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     STEERED_AGENT,
     NOTICES_AGENT,
     USAGE_LIMIT_AGENT,
+    THINKING_AGENT,
   ].find((each) => each.id === agentId);
 }
 
@@ -4167,6 +4188,9 @@ const ANSWERS: StagedAnswers = {
   },
   // The invitations agent's pictures and recording, by the ids its transcript names them by; an older page of it stands nowhere.
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
+  // The thinking agent's thought its page carried cut, read whole as the service reads it.
+  [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
+    fixtureThinkingPart(agentId, messageId, index),
   // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),

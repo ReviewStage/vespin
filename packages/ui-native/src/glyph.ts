@@ -300,6 +300,8 @@ export const GLYPH = {
   READ: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   MODELS: lucide(LUCIDE_SYMBOL.CPU),
   TOOL: lucide(LUCIDE_SYMBOL.WRENCH),
+  // What the agent thought, as the panel's thought leads its line with the brain.
+  THOUGHT: catalogLucide("Brain"),
   SIGN_OUT: system("rectangle.portrait.and.arrow.right"),
   SIDEBAR: lucide(LUCIDE_SYMBOL.PANEL_LEFT),
   SCHEDULES: lucide(LUCIDE_SYMBOL.CALENDAR_CLOCK),
