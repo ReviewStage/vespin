@@ -10,10 +10,12 @@
  * it is pressed, so a menu left open never undoes a choice the Mac made
  * since.
  *
- * A view an earlier build kept on this device (`tasksTreeViews` in
+ * The View options stand dimmed until the account's choices are read, since
+ * a choice made over the first view would write it over the account's. A
+ * view an earlier build kept on this device (`tasksTreeViews` in
  * `NSUserDefaults`), which read the Tasks page's choices, moves up once for
  * each workspace as it is listed, as the sidebar's where the account keeps
- * none (`keptTreeViewMoved`), and is let go either way.
+ * none (`keptTreeViewMoved`), and is let go once the account keeps a view.
  */
 
 import { DEFAULT_TASK_LIST_VIEW, type TaskListView } from "@repo/features/task-list-model";
@@ -35,17 +37,32 @@ const VIEW_REFUSED = "Couldn't change how Tasks are shown.";
 /** The views an earlier build kept on this device, each workspace's moved up as it is listed. */
 const KEPT = deviceKept<KeptTreeViews>("tasksTreeViews", keptTreeViewsSchema);
 
-/** A workspace's view and the press that changes part of it. */
+/** A workspace's view, whether the account's choices are read, and the press that changes part of it. */
 export interface TreeViewControl {
   readonly view: TaskListView;
-  /** Keeps the fields `part` names over the view standing. */
+  /** Whether the account's choices are read, before which a press would write the defaults over the account's view, so the View options stand dimmed. */
+  readonly ready: boolean;
+  /** Keeps the fields `part` names over the view standing; nothing before the account's choices are read. */
   readonly change: (part: Partial<TaskListView>) => void;
+}
+
+/** The workspaces whose kept view this launch already tried to move up, so a write that failed is tried again only next launch. */
+const tried = new Set<string>();
+
+/** Lets go of the view an earlier build kept for `workspaceId`, on the device and in memory. */
+function forgetKept(workspaceId: string): void {
+  const { [workspaceId]: _moved, ...rest } = KEPT.left.read() ?? {};
+  const remaining = Object.keys(rest).length === 0 ? undefined : rest;
+  Settings.set({ [KEPT.name]: remaining === undefined ? null : JSON.stringify(remaining) });
+  KEPT.left.set(remaining);
 }
 
 /**
  * Moves the view an earlier build kept for `workspaceId` up to the account
- * once the account's choices are read: kept where the account keeps none,
- * and the device's let go either way.
+ * once the account's choices are read: where the account keeps none, kept
+ * there and let go here once the account kept it, so a write that did not
+ * go is tried again next launch; where the account keeps one, let go at
+ * once, since another device chose since.
  */
 function useKeptViewMovedUp(
   workspaceId: string | undefined,
@@ -57,14 +74,19 @@ function useKeptViewMovedUp(
   const unkept = Option.isNone(choice.value);
 
   useEffect(() => {
-    if (!answered || kept === undefined || workspaceId === undefined) return;
+    if (!answered || kept === undefined || workspaceId === undefined || tried.has(workspaceId))
+      return;
 
-    if (unkept) choose(keptTreeViewMoved(kept));
+    if (!unkept) {
+      forgetKept(workspaceId);
 
-    const { [workspaceId]: _moved, ...rest } = KEPT.left.read() ?? {};
-    const remaining = Object.keys(rest).length === 0 ? undefined : rest;
-    Settings.set({ [KEPT.name]: remaining === undefined ? null : JSON.stringify(remaining) });
-    KEPT.left.set(remaining);
+      return;
+    }
+
+    tried.add(workspaceId);
+    void choose(keptTreeViewMoved(kept)).then((keptThere) => {
+      if (keptThere) forgetKept(workspaceId);
+    });
   }, [answered, kept, workspaceId, unkept, choose]);
 }
 
@@ -75,11 +97,17 @@ export function useTreeView(workspaceId: string | undefined): TreeViewControl {
   useKeptViewMovedUp(workspaceId, choice);
 
   const view = Option.getOrElse(choice.value, () => DEFAULT_TASK_LIST_VIEW);
-  const { choose } = choice;
+  const { answered: ready, choose } = choice;
 
-  // Note that the control holds its identity until the view it reads or the workspace it writes to changes, since the Tasks tab builds its whole listing again on a new one.
+  // Note that the control holds its identity until the view it reads, its readiness, or the workspace it writes to changes, since the Tasks tab builds its whole listing again on a new one.
   return useMemo(
-    () => ({ view, change: (part: Partial<TaskListView>) => choose({ ...view, ...part }) }),
-    [view, workspaceId],
+    () => ({
+      view,
+      ready,
+      change: (part: Partial<TaskListView>) => {
+        if (ready) void choose({ ...view, ...part });
+      },
+    }),
+    [view, ready, workspaceId],
   );
 }

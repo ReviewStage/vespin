@@ -3813,7 +3813,7 @@ function useTasksScreen({ search, setSearch }: TasksSearch) {
 
 /** The list's View options, its members' photos read as files for the menu, built anew only as the view or the members change. */
 function useViewMenu(read: ReadListing): BarMenu {
-  const { treeView, changeTreeView, shared, members } = read;
+  const { treeView, treeViewReady, changeTreeView, shared, members } = read;
   const pictureOf = useMemberPictures();
 
   const photoOf = useMenuPhotos(
@@ -3822,8 +3822,16 @@ function useViewMenu(read: ReadListing): BarMenu {
   );
 
   return useMemo(
-    () => tasksViewMenu({ view: treeView, change: changeTreeView, shared, members, photoOf }),
-    [treeView, changeTreeView, shared, members, photoOf],
+    () =>
+      tasksViewMenu({
+        view: treeView,
+        ready: treeViewReady,
+        change: changeTreeView,
+        shared,
+        members,
+        photoOf,
+      }),
+    [treeView, treeViewReady, changeTreeView, shared, members, photoOf],
   );
 }
 

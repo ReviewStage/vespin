@@ -713,6 +713,31 @@ export function childTaskCounts(
   return servedCounts(tasks, held);
 }
 
+/**
+ * The parents whose sub-task count, the service's on its row
+ * (`TaskSummary.subTasks`), names more children than `tasks` holds, which a
+ * list showing finished sub-tasks asks the host for, since it keeps only
+ * some tasks live. Note that a finished parent at the top is left out, since
+ * a list stands none to hold its sub-tasks under, while a finished sub-task
+ * stands under its own parent and its children under it.
+ */
+export function unheldSubTaskParents(tasks: readonly TaskSummary[]): readonly string[] {
+  const held = new Map<string, number>();
+
+  for (const { id, parentTaskId } of tasks) {
+    if (parentTaskId === undefined || parentTaskId === id) continue;
+    held.set(parentTaskId, (held.get(parentTaskId) ?? 0) + 1);
+  }
+
+  return tasks.flatMap(({ id, parentTaskId, status, subTasks }) =>
+    subTasks !== undefined &&
+    (held.get(id) ?? 0) < subTasks.total &&
+    (!isTaskSettled(status) || parentTaskId !== undefined)
+      ? [id]
+      : [],
+  );
+}
+
 /** `held`, each parent's count among `parents` read beside the service's on its row (`countBeside`). */
 export function servedCounts(
   parents: readonly { readonly id: string; readonly subTasks?: ChildTaskCount | undefined }[],

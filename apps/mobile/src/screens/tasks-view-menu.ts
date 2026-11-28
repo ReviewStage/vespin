@@ -29,9 +29,11 @@ type MenuChoice = BarMenu["choices"][number];
 /** What the menu is called, on its button and to VoiceOver. */
 const VIEW_OPTIONS = "View options";
 
-/** What the menu reads and changes: the view, the press that changes part of it, whether the workspace is shared, its members, and each one's photo. */
+/** What the menu reads and changes: the view, whether the account's choices are read, the press that changes part of it, whether the workspace is shared, its members, and each one's photo. */
 export interface TasksViewMenuInput {
   readonly view: TaskListView;
+  /** Whether the account's choices are read; until then the menu stands dimmed, so no choice writes the first view over the account's. */
+  readonly ready: boolean;
   readonly change: (part: Partial<TaskListView>) => void;
   readonly shared: boolean;
   readonly members: readonly ListedMember[];
@@ -82,7 +84,7 @@ function assignedToChoices(input: TasksViewMenuInput): readonly MenuChoice[] {
 
 /** The Tasks list's View options menu, for its bar. */
 export function tasksViewMenu(input: TasksViewMenuInput): BarMenu {
-  const { view, change, shared } = input;
+  const { view, ready, change, shared } = input;
 
   const groupBy: BarMenu = {
     label: TASK_LIST_VIEW_WORDS.GROUP_BY,
@@ -106,6 +108,7 @@ export function tasksViewMenu(input: TasksViewMenuInput): BarMenu {
   return {
     label: VIEW_OPTIONS,
     symbol: GLYPH.FILTER,
+    disabled: !ready,
     choices: [],
     actions: [],
     submenus: [groupBy],
