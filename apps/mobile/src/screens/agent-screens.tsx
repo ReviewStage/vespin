@@ -967,6 +967,9 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
+  // Whether the transcript is read back to its first line: a page read, and none older left.
+  const fromStart = (transcript?.pages ?? 0) > 0 && transcript?.before === undefined;
+
   // The member's messages on their way stand as their own lines at the end, as the host draws them.
   const transcriptRows = useMemo(
     () =>
@@ -980,6 +983,8 @@ const AgentConversation = memo(function AgentConversation({
             pullRequests,
             wholePart: whole.read,
             origin,
+            // Note that the description's card stands on the transcript's first line, so it waits until a page is read and no older one is left, as the panel's `fromStart` does, since a line sent before any page lands would stand first.
+            brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
           }),
@@ -994,6 +999,8 @@ const AgentConversation = memo(function AgentConversation({
       pullRequests,
       whole.read,
       origin,
+      fromStart,
+      shown?.brief,
       placeAddress,
     ],
   );
