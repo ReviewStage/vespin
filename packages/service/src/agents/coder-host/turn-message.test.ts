@@ -251,6 +251,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
                 clientKey: randomUUID(),
               },
               unparsedWire({ text: "The invite email is sent." }),
+              noSandbox,
             );
           });
 
@@ -316,6 +317,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           runSendToUser(
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
+            noSandbox,
           );
 
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });

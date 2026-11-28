@@ -1009,7 +1009,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list words a Manager's inbox_post for a decision or a to-do alone, and a Manager with no Inbox is told of no Inbox thread by chat_send",
+    "tools/list offers a Manager no inbox_post, its chat_send words the ask it carries instead, and a Manager with no Inbox is told of no ask by chat_send",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -1021,23 +1021,27 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .where(eq(agentTable.id, agent.agentId)),
         );
 
-        const described = (name: string) =>
-          Effect.gen(function* () {
-            const client = yield* connected(fetch, agent.bearer);
-            const listed = yield* Effect.promise(() => client.listTools());
-            yield* Effect.promise(() => client.close());
+        const listedTools = Effect.gen(function* () {
+          const client = yield* connected(fetch, agent.bearer);
+          const listed = yield* Effect.promise(() => client.listTools());
+          yield* Effect.promise(() => client.close());
 
-            return listed.tools.find((tool) => tool.name === name)?.description ?? "";
-          });
+          return listed.tools;
+        });
 
-        const posting = yield* described("inbox_post");
-        assert.ok(posting.includes("Use this whenever you need a person to decide"), posting);
-        assert.ok(!posting.includes("whenever you need something"), posting);
+        const asking = yield* listedTools;
+        assert.equal(
+          asking.find((tool) => tool.name === "inbox_post"),
+          undefined,
+        );
+        const sending = asking.find((tool) => tool.name === "chat_send")?.description ?? "";
+        assert.ok(sending.includes("add an ask to that message"), sending);
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
-        const sending = yield* described("chat_send");
-        // Note that a chat's own threads are told of all the same, never an Inbox thread.
-        assert.ok(sending.length > 0 && !sending.includes("Inbox thread"), sending);
+        const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
+        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread.
+        const words = unasked?.description ?? "";
+        assert.ok(words.length > 0 && !words.includes("ask") && !words.includes("Inbox"), words);
       }),
   );
 

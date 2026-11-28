@@ -6,16 +6,19 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, startTask, storeAttachmentInBlob } from "@repo/database/testing";
@@ -26,6 +29,7 @@ import {
 } from "@repo/features/account-inbox-wire";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_KIND,
   AGENT_STATUS,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
@@ -75,13 +79,19 @@ import {
   sessionKey,
   TURN_ORIGIN,
   TURN_TRIGGER,
+  unparsedWire,
   userMessage,
   userMetadataOf,
 } from "../core.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
+import {
+  agentInboxItemOfKey,
+  answerInboxAsk,
+  closeInboxItem,
+  postInboxThread,
+} from "../inbox/inbox-store.js";
 import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "../storage/attachment-blob-paths.js";
 import {
   ACCOUNT_INBOX,
@@ -113,7 +123,9 @@ import {
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { AGENT_CALLER } from "./agent-tools.js";
 import { CODER } from "./coder-host/bounds.js";
+import { runSendToUser } from "./coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { SESSION_SEND_OUTCOME } from "./sessions/agent-sessions.js";
 
@@ -287,6 +299,66 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             },
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat_send with an ask writes one chat message and one Inbox thread keyed by its id, and the member's answer reaches the Manager naming that message as thread_ts",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, message } = yield* openInbox(agentSessions);
+        // The agent stands as a Manager on no task, as every Manager does.
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const sessions = agentSessions.agentSessions("deployment");
+
+        const sent = yield* runSendToUser(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            agentSessions: sessions,
+            agentSessionsAs: () => sessions,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            text: "Which base should the invite page ship from?",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "main" }, { label: "release" }],
+              recommended: "main",
+            },
+          }),
+          () => Promise.reject(new Error("the sandbox was opened")),
+        );
+
+        const messageId = String(sent.message_id);
+        const row = yield* readManagerChatMessage(owner, agent.id, messageId);
+        assert.equal(Option.getOrThrow(row).text, "Which base should the invite page ship from?");
+        const keyed = { userId: owner, agentId: agent.id };
+        const item = Option.getOrThrow(yield* agentInboxItemOfKey(keyed, messageId));
+        assert.deepEqual(
+          [item.title, item.status, item.waitsOn?.userId],
+          ["Which base should the invite page ship from?", INBOX_STATUS.OPEN, owner],
+        );
+
+        const before = agentSessions.sent.length;
+
+        const answered = yield* message(item.id, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: openAskOf(item), reply: INBOX_REPLY.CHOSE, choices: ["main"] },
+        });
+
+        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
+        assert.equal(agentSessions.sent.length, before + 1, "the Manager hears the answer");
+        const handed = JSON.stringify(agentSessions.sent.at(-1)?.message.message);
+        assert.ok(handed.includes(`chat_send in thread_ts ${messageId}`), handed);
       }),
   );
 
