@@ -10,7 +10,7 @@ export interface ChipNamed {
   readonly names: KnownNames | undefined;
   /** The id of the task its link names by its number, as the app found it, which its mark is read by; none for any other link, or while it is found. */
   readonly foundTaskId: string | undefined;
-  /** Its mark as a read of its link's own workspace holds it, an automation's, which wins over the one the app's root holds (`ChipMarkProvider`); none where that read holds none. */
+  /** Its mark as a read of its link's own workspace holds it, an automation's or a machine's, which wins over the one the app's root holds (`ChipMarkProvider`); none where that read holds none. */
   readonly mark?: ChipMark | undefined;
 }
 

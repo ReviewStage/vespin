@@ -1,4 +1,4 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, the app's own mark, an app on a Mac's icon.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, the app's own mark, an app on a Mac's icon.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
@@ -171,6 +171,48 @@ function AppIconMark({
   );
 }
 
+/** The share of a glyph its status dot stands at, as the panel's status glyph's 6 px dot on a 16 px glyph. */
+const STATUS_DOT_SCALE = 6 / 16;
+
+/**
+ * A machine's device glyph wearing its standing's dot at its lower trailing
+ * corner, as the panel's status glyph wears one. Note that the dot is ringed
+ * in the chip's own fill, since a chip stands on that one fill alone, where
+ * the panel cuts a hole that reads on any ground.
+ */
+function MachineChipMark({
+  glyph,
+  dot,
+  size,
+  colors,
+}: {
+  readonly glyph: Glyph;
+  readonly dot: string;
+  readonly size: number;
+  readonly colors: BrandColors;
+}) {
+  const side = size * STATUS_DOT_SCALE;
+
+  return (
+    <View style={{ width: size, height: size }} accessibilityElementsHidden>
+      <ChipSymbol glyph={glyph} size={size} color={colors.TEXT_MUTED} />
+      <View
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          width: side,
+          height: side,
+          borderRadius: side / 2,
+          borderWidth: side / 4,
+          borderColor: colors.FILL_STRONG,
+          backgroundColor: dot,
+        }}
+      />
+    </View>
+  );
+}
+
 /** A chip's mark at `size` points, as the panel's chip draws its entity's. */
 export function ChipMarkView({
   mark,
@@ -257,6 +299,15 @@ export function ChipMarkView({
         />
       ) : (
         <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
+      );
+    case CHIP_MARK.MACHINE:
+      return (
+        <MachineChipMark
+          glyph={mark.glyph}
+          dot={toneColor(colors, mark.tone)}
+          size={size}
+          colors={colors}
+        />
       );
     case CHIP_MARK.BRAND:
       return (

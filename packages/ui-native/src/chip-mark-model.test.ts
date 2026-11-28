@@ -8,6 +8,7 @@ import {
   AUTOMATION_TRIGGER,
   type AutomationRunSummary,
 } from "@repo/features/automation-wire";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_SITE } from "@repo/features/link-site";
@@ -22,6 +23,7 @@ import {
   type ChipMarksHeld,
   chipMarkOf,
   entityFound,
+  machineChipMark,
   withKeptAppIcons,
 } from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
@@ -190,6 +192,20 @@ describe("a chip's mark", () => {
       icon: `kept:${kept}`,
     });
     expect(markOf({ kind: ENTITY_KIND.MAC_APP, app: "com.apple.Notes" })).toBeUndefined();
+  });
+
+  // Note that the regression this catches is a machine's chip drawn as a bare Mac whatever it is and wherever it stands, as the panel's never is.
+  it("is a machine's device glyph wearing the dot of whether it is online", () => {
+    expect(machineChipMark({ platform: DEVICE_PLATFORM.LINUX, online: true })).toEqual({
+      kind: CHIP_MARK.MACHINE,
+      glyph: GLYPH.HOST,
+      tone: STATUS_TONE.COMPLETE,
+    });
+    expect(machineChipMark({ platform: DEVICE_PLATFORM.DARWIN, online: false })).toEqual({
+      kind: CHIP_MARK.MACHINE,
+      glyph: GLYPH.MAC,
+      tone: STATUS_TONE.NEUTRAL,
+    });
   });
 
   it("is none, leaving its kind's glyph, where the app holds nothing of it or the kind wears no mark of its own", () => {

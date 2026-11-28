@@ -6,12 +6,18 @@ import { agentName } from "@repo/features/model-label";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { automationChipMark, type ChipMark, type ChipNamed } from "@repo/ui-native";
+import {
+  automationChipMark,
+  type ChipMark,
+  type ChipNamed,
+  machineChipMark,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useMemberMachines } from "../member-machines.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useFoundTask } from "./use-found-task.js";
 
@@ -34,6 +40,48 @@ function namedAutomationOf(entity: Entity | undefined): string | undefined {
     : undefined;
 }
 
+/** The machine an entity names; none for any other entity. */
+function namedMachineOf(entity: Entity | undefined): string | undefined {
+  return entity?.kind === ENTITY_KIND.MACHINE ? entity.machineId : undefined;
+}
+
+/** The id of the workspace `workspace`'s slug names, while `asked` names something to read in it; none otherwise, or where the account holds no such workspace. */
+function useAskedWorkspaceId(
+  asked: string | undefined,
+  workspace: string | undefined,
+): string | undefined {
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+
+  return asked === undefined || workspace === undefined
+    ? undefined
+    : workspaceOfSlug(workspaces ?? [], workspace)?.id;
+}
+
+/**
+ * The mark of the machine `machineId` names, as the machines of
+ * `workspace`'s members hold it (`machineChipMark`), read only while a chip
+ * names one, as the panel's chip reads its workspace's machines
+ * (`MachineMark`); none while they are read, or where they hold no such
+ * machine, which leaves the chip a Mac's glyph.
+ */
+function useMachineMark(
+  machineId: string | undefined,
+  workspace: string | undefined,
+): ChipMark | undefined {
+  const machines = useMemberMachines(useAskedWorkspaceId(machineId, workspace));
+  const machine = machines?.find((each) => each.id === machineId);
+  const platform = machine?.platform;
+  const online = machine?.online;
+
+  return useMemo(
+    () =>
+      platform === undefined || online === undefined
+        ? undefined
+        : machineChipMark({ platform, online }),
+    [platform, online],
+  );
+}
+
 /**
  * The mark of the automation `automationId` names, as the automations of
  * `workspace`, the slug its link was written under, hold it
@@ -45,14 +93,7 @@ function useAutomationMark(
   automationId: string | undefined,
   workspace: string | undefined,
 ): ChipMark | undefined {
-  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-
-  const workspaceId =
-    automationId === undefined || workspace === undefined
-      ? undefined
-      : workspaceOfSlug(workspaces ?? [], workspace)?.id;
-
-  const { rows } = useWorkspaceAutomations(workspaceId);
+  const { rows } = useWorkspaceAutomations(useAskedWorkspaceId(automationId, workspace));
   const automation = rows?.find((each) => each.id === automationId);
 
   return useMemo(
@@ -80,7 +121,8 @@ function oneName(id: string | undefined, name: string | undefined): ReadonlyMap<
  * one in (`useTaskReadIn`), so the chip wears its name and its status ring
  * once it lands; the host asks nothing for a task the list holds. An
  * automation's chip, or a run's, wears its mark as its workspace's
- * automations hold it (`useAutomationMark`).
+ * automations hold it (`useAutomationMark`), and a machine's as its
+ * workspace's machines hold it (`useMachineMark`).
  */
 export function useChipNames(entity: Entity | undefined, workspace: string | undefined): ChipNamed {
   const acts = useHostActs();
@@ -100,7 +142,9 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
   const taskName = task?.name;
   const agentNamed = agent === undefined ? undefined : agentName(agent);
   const outside = !numbered && task === undefined ? ids.taskId : undefined;
-  const mark = useAutomationMark(namedAutomationOf(entity), workspace);
+  const automationMark = useAutomationMark(namedAutomationOf(entity), workspace);
+  const machineMark = useMachineMark(namedMachineOf(entity), workspace);
+  const mark = automationMark ?? machineMark;
 
   useEffect(() => {
     if (outside !== undefined)
