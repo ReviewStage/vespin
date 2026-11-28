@@ -75,7 +75,7 @@ import {
   StatusRing,
   useNestColumn,
 } from "./list-row.js";
-import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
+import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -923,6 +923,8 @@ type WordsRowProps = {
   readonly change?: VersionUnit["change"] | undefined;
   /** Takes a press on the words, by how far in from their start it landed, as a description edited in place puts the caret there; none where the words are read alone. A link or a chip pressed still opens. */
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
+  /** Muted words standing in the words' place while they are blank, as a field's placeholder stands, so a press on them starts writing them, as an empty Notion page's prompt does; none leaves blank words blank. */
+  readonly placeholder?: string | undefined;
   /** Where its words start: the screen's edge, or the rows' leading marks'; the screen's edge where none is given. */
   readonly edge?: WordsEdge | undefined;
   /** Groups its long press menu holds after its acts, such as a pull request description's Add reaction; none where it offers nothing more. */
@@ -1112,6 +1114,7 @@ export function WordsRow({
   githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
+  placeholder,
   folded = false,
   menuGroups = [],
   reactions,
@@ -1121,17 +1124,23 @@ export function WordsRow({
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
 
-  // Note that the press is the words' own, not VoiceOver's: the words stay read as words, and the section's Edit edits them.
+  // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
+  const blank = placeholder !== undefined && words.trim() === "";
+
+  // Note that the press on written words is theirs, not VoiceOver's: the words stay read as words, each chip its own action, and the page's ⋯ edits them.
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
       <Pressable
-        accessible={false}
+        accessible={blank}
+        accessibilityRole={blank ? "button" : undefined}
+        accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
         onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
       >
         <ChangedWords change={change}>
           <Markdown
-            words={words}
+            words={blank ? placeholder : words}
+            look={blank ? MARKDOWN_LOOK.STEPPED_BACK : undefined}
             repository={repository}
             onOpenLink={onOpenLink}
             pictureSource={pictureSource}

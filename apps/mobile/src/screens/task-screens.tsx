@@ -386,8 +386,6 @@ const WORDS = {
   TRY_AGAIN: "Try again",
   PAGES: "Pages",
   DESCRIPTION: "Description",
-  /** The press at the Description header's end that opens it to edit, as Notes' and Reminders' sections end. */
-  EDIT: "Edit",
   EDIT_DESCRIPTION: "Edit description",
   DONE: "Done",
   DONE_EDITING: "Done editing description",
@@ -3400,13 +3398,6 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
 /** The name a flow finds the description's field by, edited in place, as the sheet's was. */
 const DESCRIPTION_FIELD_ID = "description-words";
 
-/** Edit at the Description header's end: its word, what it is heard as, and the sheet it opens. */
-interface SectionEdit {
-  readonly label: string;
-  readonly heard: string;
-  readonly onPress: () => void;
-}
-
 /** What a long press on a block of the description offers, and how its count of open comments is heard. */
 const COMMENT_WORDS = {
   COMMENT: "Comment",
@@ -3424,14 +3415,11 @@ const COMMENT_WORDS = {
 function OverviewDescription({
   overview,
   body,
-  edit,
   onPressBlock,
 }: {
   readonly overview: TaskOverview;
   readonly body: string;
-  /** Edit at the header's end; none where the description can't be edited here. */
-  readonly edit: SectionEdit | undefined;
-  /** Edits the words in place, the caret where a press on a block landed, by where the block starts in the Markdown; none where they can't be edited here. */
+  /** Edits the words on a deliberate press, never a scroll: in place, the caret where the press on a block landed, by where the block starts in the Markdown, or in the sheet where they are too long to edit in place; none where they can't be edited. */
   readonly onPressBlock?: ((at: number, x: number, y: number) => void) | undefined;
 }) {
   const openCommentThread = useOpenCommentThread();
@@ -3460,7 +3448,7 @@ function OverviewDescription({
 
   if (blocks.length === 0) {
     return (
-      <ListSection title={WORDS.DESCRIPTION} act={edit}>
+      <ListSection title={WORDS.DESCRIPTION}>
         <WordsRow
           words={shown}
           repository={task.repository}
@@ -3476,7 +3464,7 @@ function OverviewDescription({
   }
 
   return (
-    <ListSection title={WORDS.DESCRIPTION} act={edit}>
+    <ListSection title={WORDS.DESCRIPTION}>
       {/* Note that the blocks are recycled as the page scrolls, as the Inbox's rows are, so a long description mounts only the blocks near the screen, each its own host of words, rather than every one as the page opens. */}
       <RowForEach data={blocks} keyOf={(block) => `${block.from}`}>
         {(block) => {
@@ -3711,10 +3699,13 @@ function TaskReading() {
 }
 
 /**
- * The Description section edited in place, as the desktop's and Notion's
- * are: read as its blocks until a press on its words, or Edit, puts it in
- * its field there, the caret where the press landed, and Done, in the
- * section's header and the page's bar, takes it back. Note that it holds
+ * The Description section edited in place, as the desktop's, Notes' and
+ * Notion's are: read as its blocks until a tap on its words puts it in its
+ * field there, the caret where the tap landed, or, while it is blank, a tap
+ * on its placeholder puts the caret at its start; a scroll that starts on
+ * the words never does (`HostedViews`). Done, in the page's bar, or the
+ * keyboard put away takes it back, as Notes' and Notion's editing ends with
+ * the keyboard; its header holds no press of its own. Note that it holds
  * the editor itself and publishes to the page's `chrome` only what the page
  * stands of it, so a press and each key draw this section, the bar's Done
  * and the dock again, never the page's other sections.
@@ -3734,18 +3725,9 @@ function InlineDescriptionSection({
   // Note that what an `@` offers docks over the keyboard on a pushed page, so the caret's line keeps clear of it as of the keyboard; a split view's column ends over the offer at its foot, which the field clears on its own, and no dock stands around it there.
   const room = useDockRoom();
 
-  const start: SectionEdit = {
-    label: WORDS.EDIT,
-    heard: WORDS.EDIT_DESCRIPTION,
-    onPress: () => inline.start(),
-  };
-
   if (inline.editing) {
     return (
-      <ListSection
-        title={WORDS.DESCRIPTION}
-        act={{ label: WORDS.DONE, heard: WORDS.DONE_EDITING, onPress: inline.done }}
-      >
+      <ListSection title={WORDS.DESCRIPTION}>
         {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
         <FieldRow>
           <DocumentField
@@ -3759,6 +3741,7 @@ function InlineDescriptionSection({
             fitsWords
             keepClear={inline.mentions === undefined ? undefined : room}
             opensAt={inline.opensAt}
+            onBlur={inline.onBlur}
             testID={DESCRIPTION_FIELD_ID}
           />
         </FieldRow>
@@ -3766,21 +3749,37 @@ function InlineDescriptionSection({
     );
   }
 
-  if (body.trim() === "") {
-    return (
-      <ListSection title={WORDS.DESCRIPTION} footer={WORDS.NO_DESCRIPTION} act={start}>
-        {null}
-      </ListSection>
-    );
-  }
+  if (body.trim() === "") return <DescriptionPrompt overview={overview} onPress={inline.start} />;
 
   return (
     <OverviewDescription
       overview={overview}
       body={body}
-      edit={start}
       onPressBlock={(at, x, y) => inline.start({ at, x, y })}
     />
+  );
+}
+
+/** A blank description as its section stands it: the field's own placeholder where the field will stand, so a tap on it starts writing, as an empty Notion page's prompt does. */
+function DescriptionPrompt({
+  overview,
+  onPress,
+}: {
+  readonly overview: TaskOverview;
+  readonly onPress: () => void;
+}) {
+  const openLink = useOpenLink(overview.task.workspaceId);
+
+  return (
+    <ListSection title={WORDS.DESCRIPTION}>
+      <WordsRow
+        words=""
+        placeholder={DESCRIPTION_EDIT_WORDS.PLACEHOLDER}
+        repository={overview.task.repository}
+        onOpenLink={openLink}
+        onPressAt={() => onPress()}
+      />
+    </ListSection>
   );
 }
 
@@ -3868,7 +3867,7 @@ function OverviewPage({
   entered,
   chrome,
 }: {
-  /** What the page holds of its description edited in place, its section editing it where a press on its words or Edit starts; none edits it in the sheet. */
+  /** What the page holds of its description edited in place, its section editing it where a tap on its words starts; none edits it in the sheet. */
   readonly chrome?: InlineChrome | undefined;
   readonly overview: TaskOverview;
   readonly onRefresh: () => Promise<void>;
@@ -3899,14 +3898,11 @@ function OverviewPage({
   const threads = useTaskComments(descriptions ? task.id : undefined);
   const editDoor = useEditDescriptionDoor(task.workspaceId);
 
-  // Note that Edit, and a press on the words, edit the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which Edit opens in the sheet; the door says whether it may be edited at all.
+  // Note that a tap on the words edits the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which a tap opens in the sheet; the door says whether it may be edited at all.
   const inPlace =
     chrome !== undefined && (document?.description.body.length ?? 0) <= INLINE_EDIT_MOST_CHARS;
 
-  const edit: SectionEdit | undefined =
-    editDoor === undefined
-      ? undefined
-      : { label: WORDS.EDIT, heard: WORDS.EDIT_DESCRIPTION, onPress: () => editDoor(task) };
+  const inSheet = editDoor === undefined ? undefined : () => editDoor(task);
 
   const related = new Set(overview.tasks.map((each) => each.id));
   // Note that an archived agent's row opens its page too, where its transcript is read and it is brought back.
@@ -3938,18 +3934,26 @@ function OverviewPage({
         <ListSection title={WORDS.DESCRIPTION}>
           <EmptyState title={WORDS.DESCRIPTION_READING} symbol={GLYPH.FILE_TEXT} loading />
         </ListSection>
-      ) : chrome !== undefined && inPlace && edit !== undefined ? (
+      ) : chrome !== undefined && inPlace && inSheet !== undefined ? (
         <InlineDescriptionSection
           overview={overview}
           body={document.description.body}
           chrome={chrome}
         />
       ) : document.description.body.trim() === "" ? (
-        <ListSection title={WORDS.DESCRIPTION} footer={WORDS.NO_DESCRIPTION} act={edit}>
-          {null}
-        </ListSection>
+        inSheet === undefined ? (
+          <ListSection title={WORDS.DESCRIPTION} footer={WORDS.NO_DESCRIPTION}>
+            {null}
+          </ListSection>
+        ) : (
+          <DescriptionPrompt overview={overview} onPress={inSheet} />
+        )
       ) : (
-        <OverviewDescription overview={overview} body={document.description.body} edit={edit} />
+        <OverviewDescription
+          overview={overview}
+          body={document.description.body}
+          onPressBlock={inSheet === undefined ? undefined : () => inSheet()}
+        />
       )}
       {described && descriptions ? (
         <OverviewComments overview={overview} threads={threads} />
@@ -4127,13 +4131,6 @@ function useTaskDetail(
   useTaskReadOnOpen(overview?.task.id);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
-  // Note that a description edited in place offers no Edit description, since its words are the way in, a press on them taking the keyboard there, as Notion's and Linear's are; one too long to stands read as its rows, and the menu opens it in the sheet.
-  const inPlace =
-    overview?.document !== undefined &&
-    overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
-
-  const editDescription = inPlace ? undefined : editDoor;
-
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
@@ -4168,7 +4165,8 @@ function useTaskDetail(
               descriptions,
               newSubTask,
               history,
-              editDescription,
+              // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.
+              editDescription: editDoor,
               openRelation,
               moveDoor,
             }),
@@ -4435,13 +4433,6 @@ export function TaskScreen() {
   // What the page holds of its description edited in place, its section editing it, so its Done stands in the bar and what an `@` offers docks over the keyboard.
   const chrome = useInlineChrome();
 
-  // Note that a description edited in place offers no Edit description, since its words are the way in, a press on them taking the keyboard there, as Notion's and Linear's are; one too long to stands read as its rows, and the menu opens it in the sheet.
-  const inPlace =
-    overview?.document !== undefined &&
-    overview.document.description.body.length <= INLINE_EDIT_MOST_CHARS;
-
-  const editDescription = inPlace ? undefined : editDoor;
-
   const menu =
     overview === undefined
       ? undefined
@@ -4451,7 +4442,8 @@ export function TaskScreen() {
           descriptions,
           newSubTask,
           history,
-          editDescription,
+          // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.
+          editDescription: editDoor,
           openRelation,
           moveDoor,
         });
