@@ -4,7 +4,6 @@ import {
   Button,
   HStack,
   Image,
-  RNHostView,
   ScrollView,
   Spacer,
   Toolbar,
@@ -29,10 +28,12 @@ import {
   monospacedDigit,
   padding,
   scrollDismissesKeyboard,
+  strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import { type ReactNode, useDeferredValue, useMemo } from "react";
@@ -40,15 +41,18 @@ import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
+import { type ReactionPill, ReactionPills } from "./button.js";
 import { FileChip } from "./file-chip.js";
 import { useDockRoom } from "./glass-bar.js";
-import { GLYPH, glyphImage } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
+import { HostedViews } from "./hosted-views.js";
 import { Markdown, type MarkdownVideo, Picture } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
+import { PendingTag } from "./pull-request-page.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import {
   type BarFootItem,
@@ -64,6 +68,9 @@ import { MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
+
+/** What a message edited since it was sent says under its words, the panel's word for it. */
+const EDITED_WORDS = "edited";
 
 /** What a press on a message's writer is heard to do. */
 const WRITER_HINT = "Opens their page";
@@ -85,6 +92,7 @@ const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
 
 const styles = StyleSheet.create({
   words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE, gap: SPACE.ROW },
+  excerpt: { paddingHorizontal: SPACE.EDGE },
 });
 
 /** What a message's file is drawn as after its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
@@ -159,23 +167,35 @@ export type ThreadMessage = {
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   /** What happened to the thread after it, such as a member resolving it or the agent withdrawing its ask. */
   readonly after?: readonly ThreadEvent[] | undefined;
+  /** The ask the answer it carries answered, as the answer left it, such as its options with the picks checked, standing at the head of its words, as the panel's answered card stands in the reply; none where it answered none, or one of words alone. */
+  readonly answered?: ReactNode | undefined;
+  /** The ask it carried, withdrawn or asked again since, stepped back with nothing picked after its words, as the panel's held ask stands; none otherwise. */
+  readonly held?: ReactNode | undefined;
+  /** How the ask it carries stood once answered, "Answered", ending its words with the done check, where no reply's card says so; none otherwise. */
+  readonly settled?: string | undefined;
   /** The form's values the answer filled, each field's name and what was put in it, which stand under the stamp, as the panel lists them. */
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   /** That the reader sent it and it did not go, which it says under its words with what mends it; none for a message that went. */
   readonly undelivered?: UndeliveredLine | undefined;
-  /** The reactions it wears as one line, such as "👍 2  ❤️ 1", under its words; none where it wears none. */
-  readonly reactions?: string | undefined;
+  /** Whether it is the reader's own comment of a review they have not yet submitted, which nobody else sees, tagged Pending after their name, as the panel and GitHub tag one. */
+  readonly pending?: boolean | undefined;
+  /** The reactions it wears, drawn as pills under its words (`ReactionPills`), a tap giving or taking one where it takes one; none where it wears none. */
+  readonly reactions?: readonly ReactionPill[] | undefined;
+  /** Whether its words were edited since it was sent, which it says under them, as the panel's comment says it beside its time. */
+  readonly edited?: boolean | undefined;
   /** What its long press menu holds after Copy message, such as Add reaction; none where it offers nothing more. */
   readonly menu?: readonly LongPressGroup[] | undefined;
 };
 
 /** A line of what happened to a thread: who did it, what they did in the panel's words, when, and an agent's why for a withdrawn ask. */
-type ThreadEvent = {
+export type ThreadEvent = {
   readonly key: string;
   readonly who: { readonly name: string; readonly agent: boolean };
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  /** The glyph leading it; the resolved glyph for a member's line and the undo glyph for an agent's where none is given, as an Inbox thread's resolve and withdrawn ask stand. */
+  readonly glyph?: Glyph | undefined;
 };
 
 type ThreadPageProps = {
@@ -198,6 +218,8 @@ type ThreadPageProps = {
   readonly opening?: readonly ThreadEvent[] | undefined;
   /** The task's repository, `owner/name`, whose GitHub pages are its files' chips. */
   readonly repository?: string | null | undefined;
+  /** Whether its messages are GitHub's, a review thread's comments, whose raw HTML is read as GitHub's page draws it, every other tag unseen. */
+  readonly githubWords?: boolean | undefined;
   /** Opens a link or a chip pressed, by the address it was written as, where the app draws it or in Safari. */
   readonly onOpenLink: (address: string) => void;
   /** The address a picture its words draw is drawn from, by the address they name it by; none while it is on its way, and `null` where it could not be read. */
@@ -212,8 +234,12 @@ type ThreadPageProps = {
   readonly now?: number | undefined;
   /** How a settled thread ended, in one word under its heading, as the panel's card says it: "Answered", "Resolved", "Withdrawn"; none while it stands open. */
   readonly standing?: string | undefined;
-  /** The open ask's card, such as its options, steps, or fields, under the messages. */
-  readonly ask?: ReactNode | undefined;
+  /** What the thread is on, drawn under its heading in React Native views, such as a review thread's lines (`DiffExcerpt`); none for a thread on nothing more than its title says. */
+  readonly excerpt?: ReactNode | undefined;
+  /** The replies the thread holds that were not read, which open where they are kept, said under its messages as the panel's card says them ("2 more replies on GitHub"); none where every one was read. */
+  readonly more?: { readonly words: string; readonly onPress: () => void } | undefined;
+  /** That the words a quoted title stands on were deleted since, said over it, led by the delete glyph, the title struck through under it, as the panel's thread says "Original content deleted" over its old quote; none while they stand. */
+  readonly gone?: string | undefined;
   /** The thread's main acts as glyphs before its ⋯ in a split view's detail bar, such as Resolve; none in a compact window, whose ⋯ holds them. */
   readonly acts?: readonly BarFootItem[] | undefined;
   /** The thread's ⋯ menu, such as Copy link, in a split view's detail bar; a compact window's stack holds it in its own bar. */
@@ -227,8 +253,9 @@ function ThreadHead({
   title,
   quoted = false,
   standing,
+  gone,
   path,
-}: Pick<ThreadPageProps, "title" | "quoted" | "standing"> & {
+}: Pick<ThreadPageProps, "title" | "quoted" | "standing" | "gone"> & {
   readonly path?: ReactNode | undefined;
 }) {
   const colors = useColors();
@@ -248,7 +275,34 @@ function ThreadHead({
       modifiers={[padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT })]}
     >
       {path}
-      <Text modifiers={[...look, accessibilityAddTraits(["isHeader"])]}>{title}</Text>
+      {gone === undefined ? null : (
+        <HStack spacing={SPACE.TIGHT} modifiers={[accessibilityElement("combine")]}>
+          <Image
+            {...glyphImage(GLYPH.DELETE)}
+            size={MARK_SIZE.GLYPH - 2}
+            color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden()]}
+          />
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {gone}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+      <Text
+        modifiers={[
+          ...look,
+          ...(gone === undefined ? [] : [strikethrough({ isActive: true, pattern: "solid" })]),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {title}
+      </Text>
       {standing === undefined ? null : (
         <Text
           modifiers={[
@@ -361,7 +415,7 @@ function EventLine({
   readonly now?: number | undefined;
 }) {
   const colors = useColors();
-  const resolved = !event.who.agent;
+  const glyph = event.glyph ?? (event.who.agent ? GLYPH.UNDO : GLYPH.RESOLVED);
   const moment = now ?? Date.now();
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
@@ -378,7 +432,7 @@ function EventLine({
     >
       <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
         <Image
-          {...glyphImage(resolved ? GLYPH.RESOLVED : GLYPH.UNDO)}
+          {...glyphImage(glyph)}
           size={MARK_SIZE.GLYPH - 2}
           color={colors.TEXT_MUTED}
           modifiers={[frame({ width: MARK_SIZE.WRITER }), accessibilityHidden()]}
@@ -462,6 +516,7 @@ function MessageView({
   message,
   head,
   repository,
+  githubWords,
   onOpenLink,
   pictureSource,
   onRetryPicture,
@@ -477,7 +532,8 @@ function MessageView({
   | "pathInHead"
   | "title"
   | "messages"
-  | "ask"
+  | "excerpt"
+  | "more"
   | "menu"
   | "foot"
 > & {
@@ -525,26 +581,33 @@ function MessageView({
     <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={MARK_SIZE.WRITER} />
   );
 
+  const pending = message.pending === true ? <PendingTag /> : null;
+
   const writerLine = (
     <>
       {face}
       {large ? (
         <VStack alignment="leading" spacing={2}>
           {name}
+          {pending}
           {time}
         </VStack>
       ) : (
         <>
           {name}
+          {pending}
           {time}
         </>
       )}
     </>
   );
 
+  // Note that a pending comment is heard so between who wrote it and when, as it reads.
+  const who = message.pending === true ? `${writer.name}, ${PENDING_WORD}` : writer.name;
+
   const writerHeard = [
     accessibilityElement("ignore"),
-    accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
+    accessibilityLabel(`${who}, ${sinceHeard(message.at, moment)}`),
     accessibilityAddTraits(["isHeader"]),
   ];
 
@@ -587,14 +650,20 @@ function MessageView({
           </HStack>
         ) : null}
         {message.stamp === undefined ? null : <AnswerStamp stamp={message.stamp} />}
+        {message.answered === undefined ? null : (
+          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+            {message.answered}
+          </HStack>
+        )}
         {message.values === undefined ? null : <AnswerValues values={message.values} />}
-        <RNHostView matchContents={{ vertical: true }}>
+        <HostedViews matchContents={{ vertical: true }}>
           <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
             <View style={styles.words}>
               {message.words.trim() === "" ? null : (
                 <Markdown
                   words={message.words}
                   repository={repository}
+                  githubWords={githubWords}
                   onOpenLink={onOpenLink}
                   typed={message.typed}
                   pictureSource={pictureSource}
@@ -612,23 +681,37 @@ function MessageView({
               )}
             </View>
           </PictureOriginProvider>
-        </RNHostView>
+        </HostedViews>
+        {message.held === undefined ? null : (
+          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+            {message.held}
+          </HStack>
+        )}
+        {message.settled === undefined ? null : (
+          <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+        )}
         {message.undelivered === undefined ? null : (
           <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
             <UndeliveredMark line={message.undelivered} />
             <Spacer />
           </HStack>
         )}
-        {message.reactions === undefined ? null : (
+        {message.reactions === undefined || message.reactions.length === 0 ? null : (
+          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+            <ReactionPills pills={message.reactions} />
+            <Spacer />
+          </HStack>
+        )}
+        {message.edited === true ? (
           <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
             <Text
               modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
             >
-              {message.reactions}
+              {EDITED_WORDS}
             </Text>
             <Spacer />
           </HStack>
-        )}
+        ) : null}
       </VStack>
     </CopyWordsSwiftMenu>
   );
@@ -644,7 +727,8 @@ function MessageView({
  * over its title, as a split view's detail column does, so its narrow bar
  * holds the thread's acts with the path's words uncut. It opens at its
  * newest message, as Messages and the panel's board do. A message that lands while it is open is drawn at its foot, as the
- * thread's document moves, and the open ask's card stands under the last.
+ * thread's document moves; the open ask's controls stand in the box under
+ * it (`foot`, or the composer the screen docks), as the panel's box holds them.
  */
 export function ThreadPage(props: ThreadPageProps) {
   const {
@@ -657,13 +741,17 @@ export function ThreadPage(props: ThreadPageProps) {
     quoted,
     messages,
     opening,
-    ask,
+    excerpt,
+    more,
     acts = [],
     menu,
     foot,
     standing,
+    gone,
     ...drawing
   } = props;
+
+  const colors = useColors();
 
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
@@ -707,7 +795,7 @@ export function ThreadPage(props: ThreadPageProps) {
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
                 padding({ bottom: SPACE.PAGE + footRoom }),
-                // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do, and the ask's card it answered steps away on the same one, since it goes as the reply lands; with Reduce Motion on they stand at once.
+                // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do; with Reduce Motion on it stands at once.
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
             >
@@ -715,8 +803,14 @@ export function ThreadPage(props: ThreadPageProps) {
                 title={title}
                 quoted={quoted}
                 standing={standing}
+                gone={gone}
                 path={pathInHead ? pathTitle : undefined}
               />
+              {excerpt === undefined ? null : (
+                <HostedViews matchContents={{ vertical: true }}>
+                  <View style={styles.excerpt}>{excerpt}</View>
+                </HostedViews>
+              )}
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
@@ -733,14 +827,23 @@ export function ThreadPage(props: ThreadPageProps) {
                   ))}
                 </VStack>
               ))}
-              {/* Note that the ask stands where the messages' words do, past the writers' faces, so a notice's Got it and a card line up under what they answer. */}
-              {ask === undefined ? null : (
-                <VStack
-                  alignment="leading"
-                  modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
-                >
-                  {ask}
-                </VStack>
+              {more === undefined ? null : (
+                <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+                  <Button
+                    onPress={more.onPress}
+                    modifiers={[buttonStyle("plain"), accessibilityAddTraits(["isLink"])]}
+                  >
+                    <Text
+                      modifiers={[
+                        font({ textStyle: TYPE_ROLE.TIME }),
+                        foregroundStyle(colors.TEXT_MUTED),
+                      ]}
+                    >
+                      {more.words}
+                    </Text>
+                  </Button>
+                  <Spacer />
+                </HStack>
               )}
             </VStack>
           </ScrollView>
