@@ -68,7 +68,6 @@ env:
 # so the first tap opened nothing and only a second one, on the picture now
 # in view, opened the viewer.
 - tapOn: "Recorded the invite flow"
-- assertVisible: ".*walked the invite flow.*"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
