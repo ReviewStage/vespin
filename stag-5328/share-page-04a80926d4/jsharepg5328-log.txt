@@ -1,0 +1,11 @@
+pinned to 04a80926d4
+== bundle PJjsharepg5328 base 04a80926d4
+  built 04a80926d4 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-share-page: fails 0 shots 4 
+  shots: share-page-one.png share-page-search.png share-page-two.png share-page.png 
+ipad27-light-share-page: fails 0 shots 4 
+  shots: share-page-one.png share-page-search.png share-page-two.png share-page.png 
