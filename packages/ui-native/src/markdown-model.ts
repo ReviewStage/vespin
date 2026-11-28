@@ -1315,6 +1315,13 @@ export function heardLine(
   return runs.some(holdsChip) ? runs.map((run) => heardRun(run, hearing)).join("") : undefined;
 }
 
+/** A line's words as read aloud where nothing more is known of its chips: each link's words, each chip by its kind and name, and each line break as a new line, as a press's accessible name reads them whole. */
+export function lineWords(runs: readonly MarkdownRun[]): string {
+  const hearing = { chip: chipHeardAsWritten, suggestion: suggestionHeardAsWritten };
+
+  return runs.map((run) => heardRun(run, hearing)).join("");
+}
+
 /**
  * Whether Markdown draws anything at all once read, such as a pull request
  * body that holds only a template's HTML comments. Note that the reader's

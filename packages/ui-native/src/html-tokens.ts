@@ -118,42 +118,33 @@ function commentEnd(html: string, at: number): number | undefined {
   return end === -1 ? undefined : end + 3;
 }
 
-/** Finds a character from a place on, each search starting where the last found it, so places asked in order cost one pass of the words in all. */
-function finder(html: string, character: string): (from: number) => number {
-  let found = html.indexOf(character);
-
-  return (from) => {
-    if (found !== -1 && found < from) found = html.indexOf(character, from);
-
-    return found;
-  };
-}
-
-/** How many double quotes words hold. */
-function quotes(words: string): number {
-  return words.split('"').length - 1;
-}
-
 /**
  * Where a tag opened at `at` ends, past its `>`: the first `>` outside a
- * quoted value, as `title="a > b"` holds one inside; none where it never
- * ends, or runs past `MAX_TAG_CHARS`, which drops the rest, as a browser
- * drops a tag left open.
+ * quoted value, either quote opening one only right after an attribute's
+ * `=`, and only the same quote closing it, so `alt='13" display'` and
+ * `title="a > b"` hold theirs inside; none where it never ends within
+ * `MAX_TAG_CHARS`, which drops the rest, as a browser drops a tag left open.
+ * Note that each tag is read once from its `<`, and the words after it from
+ * its end, so the scan is bounded by the words' length.
  */
-function tagEnd(
-  html: string,
-  at: number,
-  closeAfter: (from: number) => number,
-  quoteAfter: (from: number) => number,
-): number | undefined {
-  let end = closeAfter(at);
+function tagEnd(html: string, at: number): number | undefined {
+  const last = Math.min(html.length, at + MAX_TAG_CHARS);
+  let quote: string | undefined;
+  let afterEquals = false;
 
-  while (end !== -1 && end - at <= MAX_TAG_CHARS) {
-    if (quotes(html.slice(at, end)) % 2 === 0) return end + 1;
-    const quote = quoteAfter(end);
+  for (let place = at + 1; place < last; place += 1) {
+    const character = html[place] ?? "";
 
-    if (quote === -1) return undefined;
-    end = closeAfter(quote);
+    if (quote !== undefined) {
+      if (character === quote) quote = undefined;
+    } else if (character === ">") {
+      return place + 1;
+    } else if ((character === '"' || character === "'") && afterEquals) {
+      quote = character;
+    }
+
+    // Note that space between an `=` and its value keeps the value's quote a quote.
+    if (quote === undefined && !/\s/u.test(character)) afterEquals = character === "=";
   }
 
   return undefined;
@@ -165,16 +156,14 @@ function tagEnd(
  * read, and every comment, declaration and instruction left out. A `<`
  * that opens no markup, as in `a < b`, stays words, and markup left
  * unclosed drops the words after it, as a browser does. Note that it reads
- * in one pass: each `<` looks for its `>` from the one found last, and a
- * tag runs no further than `MAX_TAG_CHARS`, so no input of any length or
- * shape costs much more than its length. Nothing is nested or checked here: a
+ * in one pass: each tag is read from its `<` to its `>` once, and runs no
+ * further than `MAX_TAG_CHARS`, so no input of any length or shape costs
+ * much more than its length. Nothing is nested or checked here: a
  * tag left open, or closed twice, is read as written, and the reader that
  * draws them decides what each means.
  */
 export function htmlTokens(html: string): readonly HtmlToken[] {
   const tokens: HtmlToken[] = [];
-  const closeAfter = finder(html, ">");
-  const quoteAfter = finder(html, '"');
   let words = 0;
   let at = html.indexOf("<");
 
@@ -194,7 +183,7 @@ export function htmlTokens(html: string): readonly HtmlToken[] {
     }
 
     wordsUntil(at);
-    const end = comment ? commentEnd(html, at) : tagEnd(html, at, closeAfter, quoteAfter);
+    const end = comment ? commentEnd(html, at) : tagEnd(html, at);
 
     if (end === undefined) return tokens;
 

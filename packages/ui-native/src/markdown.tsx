@@ -47,6 +47,7 @@ import {
   heardLine,
   LINK_TARGET,
   type LinkTarget,
+  lineWords,
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
   type MarkdownBlock,
@@ -1412,14 +1413,13 @@ function DetailsView({
   const { colors, fontScale } = drawing;
   const [open, setOpen] = useState(false);
   const chevron = ROLE_SIZE.TIME * fontScale;
-  const summary = block.summary.map((run) => ("text" in run ? run.text : "")).join("");
 
   return (
     <View>
       <Press
         onPress={() => setOpen(!open)}
         accessibilityRole="button"
-        accessibilityLabel={heardLine(block.summary) ?? summary}
+        accessibilityLabel={lineWords(block.summary)}
         accessibilityState={{ expanded: open }}
         accessibilityHint={DETAILS_HEARD.HINT}
         style={styles.summary}
