@@ -3703,8 +3703,9 @@ function TaskReading() {
  * Notion's are: read as its blocks until a tap on its words puts it in its
  * field there, the caret where the tap landed, or, while it is blank, a tap
  * on its placeholder puts the caret at its start; a scroll that starts on
- * the words never does (`HostedViews`). Done, in the page's bar, takes it
- * back; its header holds no press of its own. Note that it holds
+ * the words never does (`HostedViews`). Done, in the page's bar, or the
+ * keyboard put away takes it back, as Notes' and Notion's editing ends with
+ * the keyboard; its header holds no press of its own. Note that it holds
  * the editor itself and publishes to the page's `chrome` only what the page
  * stands of it, so a press and each key draw this section, the bar's Done
  * and the dock again, never the page's other sections.
@@ -3740,6 +3741,7 @@ function InlineDescriptionSection({
             fitsWords
             keepClear={inline.mentions === undefined ? undefined : room}
             opensAt={inline.opensAt}
+            onBlur={inline.onBlur}
             testID={DESCRIPTION_FIELD_ID}
           />
         </FieldRow>
