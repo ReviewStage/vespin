@@ -810,6 +810,12 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
+    remindThread: (agentId, thread, until) =>
+      Effect.sync(() => {
+        asked.push(`remindThread:${agentId}:${thread}:${until ?? "none"}`);
+
+        return { thread, remindAt: until };
+      }),
     agent: (agentId) =>
       Effect.sync(() => {
         asked.push(`page:${agentId}`);

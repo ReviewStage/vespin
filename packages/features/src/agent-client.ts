@@ -57,6 +57,7 @@ import {
   type AgentPictureFileView,
   type AgentPullRequestAnswerView,
   type AgentQueueAnswerView,
+  type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
   type AgentTurnChangesAnswerView,
@@ -1447,14 +1448,21 @@ export class HostedAgentClient {
     );
   }
 
-  /** Moves the account's own read mark of a Manager's chat, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
+  /** Moves the account's own read mark of a Manager's chat, or of its one thread `thread` names by its root message's id where it names one, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
   markRead(
     agentId: string,
     readMark: ReadMark,
     key?: string,
-    unreadFrom?: string,
+    {
+      unreadFrom,
+      thread,
+    }: { readonly unreadFrom?: string | undefined; readonly thread?: string | undefined } = {},
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const body = unreadFrom === undefined ? { readMark } : { readMark, unreadFrom };
+    const body = {
+      readMark,
+      ...(unreadFrom === undefined ? undefined : { unreadFrom }),
+      ...(thread === undefined ? undefined : { thread }),
+    };
 
     return Effect.map(
       hostedCall(
@@ -1463,6 +1471,23 @@ export class HostedAgentClient {
         { as: AGENT_NOT_FOUND_RENAMES, ...keyed(key) },
       ),
       rowWritten,
+    );
+  }
+
+  /** The account's own reminder on one thread of a Manager's chat set for `until`, in epoch milliseconds, or cleared where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: the thread and when it comes due; not found where the account reaches no such thread. */
+  remindThread(
+    agentId: string,
+    thread: string,
+    until: number | null,
+    key?: string,
+  ): Effect.Effect<AgentRemindThreadView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.remindThread,
+        { params: { id: agentId, thread }, body: { until } },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
     );
   }
 

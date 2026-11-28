@@ -31,6 +31,8 @@ import {
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
+  type AgentRemindThreadParams,
+  type AgentRemindThreadView,
   type AgentRenameParams,
   type AgentServersParams,
   type AgentStartParams,
@@ -303,6 +305,7 @@ export type AgentClient = Pick<
   | "archive"
   | "pin"
   | "markRead"
+  | "remindThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -1361,16 +1364,41 @@ function composed(
    * A look at a Manager's chat, drawn on the reader's mark of its row at
    * once, never moved back, or Mark unread from one of its messages, drawn
    * just before it; each kept once the list carries the service's instant.
+   * Note that a look at one of its threads draws nothing on the row, since
+   * the row's mark is the whole chat's, which the thread's leaves alone.
    */
   const markedRead = agentWrite<AgentMarkReadParams>(
-    ({ readMark, unreadFrom }) =>
-      (row) =>
-        unreadFrom === undefined
+    ({ readMark, unreadFrom, thread }) =>
+      (row) => {
+        if (thread !== undefined) return {};
+
+        return unreadFrom === undefined
           ? markedAs(readMark, row, kernel.now())
-          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true },
-    ({ agentId, readMark, unreadFrom }, key) =>
-      asked(client.markRead(agentId, readMark, key, unreadFrom?.messageId)),
+          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true };
+      },
+    ({ agentId, readMark, unreadFrom, thread }, key) =>
+      asked(client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread })),
   );
+
+  /**
+   * The reader's reminder on one thread of a Manager's chat set or cleared,
+   * which draws nothing on the agent's row, whose mark is the whole chat's;
+   * kept on the transaction the service names.
+   */
+  const remindedThread: WriteDeclaration<
+    AgentRow,
+    FieldChange<AgentRow>,
+    AgentRemindThreadParams,
+    AgentRemindThreadView
+  > = {
+    kind: listKinds.agent,
+    keys: () => [],
+    change: () => () => ({}),
+    send: ({ agentId, thread, until }, { key }) =>
+      Effect.map(asked(client.remindThread(agentId, thread, until, key)), (answered) =>
+        "thread" in answered ? { answer: answered, txid: answered.txid } : { refused: answered },
+      ),
+  };
 
   /**
    * A Start, on a task or from another agent, which draws no row, since
@@ -1740,6 +1768,7 @@ function composed(
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
     AGENTS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
+    AGENTS_REMIND_THREAD: declaredWrite(dependencies.pool, remindedThread),
     // Note that a repository added draws nothing on the agent's row, which lists no repositories, so it is asked and answered alone.
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),

@@ -1204,12 +1204,16 @@ export type AgentPinRequest = typeof agentPinRequestSchema.Type;
  * look reads it through the service's now, never back. A mark by hand
  * naming a message of the chat (`unreadFrom`, its id) moves the mark back
  * to just before it, as Mark unread does, and one naming none changes
- * nothing. A coder's mark moves too, though nothing reads it. The answer is
- * the agent as it then stands.
+ * nothing. A coder's mark moves too, though nothing reads it. Naming a
+ * thread of the chat (`thread`, its root message's id) moves the member's
+ * mark of that thread alone and leaves the chat's and its other threads'
+ * as they stand; its `unreadFrom` must then be a message of that thread.
+ * The answer is the agent as it then stands.
  */
 export const agentReadRequestSchema = EffectSchema.Struct({
   readMark: readMarkSchema,
   unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  thread: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentReadRequest = typeof agentReadRequestSchema.Type;
@@ -1538,6 +1542,21 @@ export type AgentSummary = typeof agentSummarySchema.Type;
  * the write, as Neon's mutations guide says.
  */
 const agentTxidSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[0-9]+$/u));
+
+/**
+ * What setting or clearing the asking member's reminder on a thread of a
+ * Manager's chat answers (PUT, `inboxRemindRequestSchema`'s body): the
+ * thread's root message's id, when the reminder comes due, in epoch
+ * milliseconds, or null where it was cleared, and the transaction that
+ * wrote it, none where nothing changed.
+ */
+export const agentThreadRemindAnswerSchema = EffectSchema.Struct({
+  thread: EffectSchema.NonEmptyString,
+  remindAt: EffectSchema.NullOr(countedNumber),
+  txid: EffectSchema.optionalKey(agentTxidSchema),
+});
+
+export type AgentThreadRemindAnswer = typeof agentThreadRemindAnswerSchema.Type;
 
 export const agentAnswerSchema = EffectSchema.Struct({
   agent: agentSummarySchema,
