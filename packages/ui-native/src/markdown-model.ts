@@ -571,7 +571,8 @@ function escapedInWords(node: Text, count: number, reader: Reader): readonly boo
  * panel draws a sent message's. Note that words in code never come here, so
  * a marker in code stays the code's words, as `fileMarkers` reads it, and a
  * marker escaped into words, `\[Picture 1]`, stays its words too, as a
- * marker typed in a message box is sent.
+ * marker typed in a message box is sent. The words between markers link
+ * what GitHub links on its own where they are GitHub's (`wordsOrLinks`).
  */
 function wordsWithPictures(
   node: Text,
@@ -581,7 +582,7 @@ function wordsWithPictures(
 ): MarkdownRun[] {
   const { pictures } = reader.reading;
 
-  if (pictures === undefined) return wordsRun(text, marks);
+  if (pictures === undefined) return wordsOrLinks(text, marks, reader);
   const runs: MarkdownRun[] = [];
   const markers = writtenMarkers(text);
   const escaped = escapedInWords(node, markers.length, reader);
@@ -590,12 +591,12 @@ function wordsWithPictures(
   for (const [index, marker] of markers.entries()) {
     if (escaped[index] === true || !isPictureName(marker.name) || !pictures.has(marker.name))
       continue;
-    runs.push(...wordsRun(text.slice(at, marker.start), marks));
+    runs.push(...wordsOrLinks(text.slice(at, marker.start), marks, reader));
     runs.push({ kind: MARKDOWN_RUN.PICTURE, name: marker.name });
     at = marker.end;
   }
 
-  return [...runs, ...wordsRun(text.slice(at), marks)];
+  return [...runs, ...wordsOrLinks(text.slice(at), marks, reader)];
 }
 
 /** The runs an inline node draws, under the marks of the nodes around it. */
@@ -614,9 +615,7 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
 
       return node.type === "html"
         ? wordsRun(text, marks)
-        : reader.reading.githubWords === true
-          ? wordsOrLinks(text, marks, reader)
-          : wordsWithPictures(node, text, marks, reader);
+        : wordsWithPictures(node, text, marks, reader);
     }
 
     case "inlineCode":

@@ -20,16 +20,19 @@ const SHORT_HASH = 7;
  * (`#123`, `owner/name#123`), and a commit by its whole hash, of this
  * repository or another (`owner/name@hash`). Note that a short hash is
  * linked by GitHub only where the commit is known to it, which words alone
- * cannot say, so it stays words.
+ * cannot say, so it stays words; that a team's name ends before a
+ * sentence's period; and that an owner's and a repository's names are held
+ * to GitHub's own longest (39 and 100), so a long word with no `/` in it is
+ * read once rather than again from each of its letters.
  */
 const AUTOLINK =
-  /@([a-zA-Z\d](?:[a-zA-Z\d]|-(?=[a-zA-Z\d])){0,38})(?:\/([a-zA-Z\d][\w.-]*))?|(?:([a-zA-Z\d][\w.-]*)\/([\w.-]+))?#(\d{1,10})|(?:([a-zA-Z\d][\w.-]*)\/([\w.-]+)@)?([\da-f]{40})/gu;
+  /@([a-zA-Z\d](?:[a-zA-Z\d]|-(?=[a-zA-Z\d])){0,38})(?:\/([a-zA-Z\d](?:[\w-]|\.(?=[\w-])){0,99}))?|(?:([a-zA-Z\d][\w.-]{0,38})\/([\w.-]{1,100}))?#(\d{1,10})|(?:([a-zA-Z\d][\w.-]{0,38})\/([\w.-]{1,100})@)?([\da-f]{40})/gu;
 
 /** What may not stand right before a linked word, which would make it part of a longer one: an address's or a path's character. */
 const JOINED_BEFORE = /[\w./@#&+-]/u;
 
-/** What may not stand right after one: a word's character. */
-const JOINED_AFTER = /\w/u;
+/** What may not stand right after one: a word's character, or a path's next step. */
+const JOINED_AFTER = /[\w/]/u;
 
 /** The repository a reference names, its own where it names none; none where neither is known. */
 function repositoryOf(

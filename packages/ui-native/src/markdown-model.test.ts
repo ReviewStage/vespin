@@ -269,6 +269,25 @@ describe("markdownBlocks", () => {
     ]);
   });
 
+  // GitHub's words read for links dropped the pictures a message's markers name, which every other reading draws as their chips.
+  it("draws a picture's marker as its chip in GitHub's words too, linking the words around it", () => {
+    const [paragraph] = markdownBlocks("see [Picture 1] by @ada", {
+      ...READING,
+      githubWords: true,
+      pictures: new Set(["Picture 1"]),
+    });
+
+    expect(paragraph).toMatchObject({
+      kind: MARKDOWN_BLOCK.PARAGRAPH,
+      runs: [
+        words("see "),
+        { kind: MARKDOWN_RUN.PICTURE, name: "Picture 1" },
+        words(" by "),
+        { kind: MARKDOWN_RUN.CHIP, chip: { name: "ada" } },
+      ],
+    });
+  });
+
   it.each([
     ['<a href="javascript:alert(1)">x</a>'],
     ['<a href="data:text/html,<p>hi</p>">x</a>'],

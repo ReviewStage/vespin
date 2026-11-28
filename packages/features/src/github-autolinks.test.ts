@@ -42,9 +42,21 @@ describe("githubAutolinks", () => {
     ["an email address", "mail ada@example.com"],
     ["a reference joined to a word", "issue#12 and #12abc"],
     ["a short hash, which GitHub links only where it knows the commit", "fixed in e096160"],
-    ["a path", "see docs/@ada and a/b/#3"],
+    ["a path", `see docs/@ada and a/b/#3 and ${HASH}/notes`],
+    // A word of letters with no `/` was read again from each of its letters, so a long one froze the screen drawing it.
+    ["a long word with no reference in it", "z".repeat(60_000)],
   ])("leaves %s as words", (_, words) => {
     expect(linked(words, "acme/app")).toEqual([]);
+  });
+
+  it("ends a team's name before the sentence's period", () => {
+    expect(linked("cc @acme/core.", "acme/app")).toEqual([
+      {
+        written: "@acme/core",
+        label: "@acme/core",
+        href: "https://github.com/orgs/acme/teams/core",
+      },
+    ]);
   });
 
   it("leaves a reference to no named repository as words where the words have none", () => {
