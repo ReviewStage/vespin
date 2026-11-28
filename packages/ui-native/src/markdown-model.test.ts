@@ -165,6 +165,30 @@ describe("markdownBlocks", () => {
     ]);
   });
 
+  // A picture's caption, its Markdown's title, was dropped, so a thread's or a description's picture stood with nothing under it where the panel draws its line.
+  it("keeps a picture's title as the caption under it, and none for a picture with no title", () => {
+    const written = [
+      '![Inbox, unread rows bold](https://example.com/inbox.png "The Inbox after the change")',
+      "",
+      "![Plain](https://example.com/plain.png)",
+    ].join("\n");
+
+    expect(markdownBlocks(written, READING)).toStrictEqual([
+      {
+        kind: MARKDOWN_BLOCK.PICTURE,
+        source: "https://example.com/inbox.png",
+        alt: "Inbox, unread rows bold",
+        caption: "The Inbox after the change",
+      },
+      {
+        kind: MARKDOWN_BLOCK.PICTURE,
+        source: "https://example.com/plain.png",
+        alt: "Plain",
+        caption: undefined,
+      },
+    ]);
+  });
+
   // A bot's table, a folded log, and a screenshot pasted on GitHub are raw HTML in a comment's Markdown, which the app hid in a row and printed as tags on a thread's screen.
   it("reads GitHub's raw HTML as GitHub's page draws it, every other tag and comment unseen", () => {
     const body = [

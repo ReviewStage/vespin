@@ -182,6 +182,14 @@ interface MarkdownListItem {
   readonly blocks: readonly MarkdownBlock[];
 }
 
+/** A picture standing as a block of its own: where it is drawn from, what it shows, and the line under it. */
+export interface PictureBlock {
+  readonly source: string;
+  readonly alt: string;
+  /** The words drawn under it, as its Markdown's title gives them (`![alt](address "caption")`); none where it gives none. */
+  readonly caption: string | undefined;
+}
+
 export type MarkdownBlock =
   | {
       readonly kind: typeof MARKDOWN_BLOCK.HEADING;
@@ -220,7 +228,7 @@ export type MarkdownBlock =
   /** A Mermaid fence, drawn as its diagram where the words are read for diagrams (`MarkdownReading`'s `diagrams`). */
   | { readonly kind: typeof MARKDOWN_BLOCK.DIAGRAM; readonly code: string }
   | { readonly kind: typeof MARKDOWN_BLOCK.RULE }
-  | { readonly kind: typeof MARKDOWN_BLOCK.PICTURE; readonly source: string; readonly alt: string }
+  | ({ readonly kind: typeof MARKDOWN_BLOCK.PICTURE } & PictureBlock)
   | {
       readonly kind: typeof MARKDOWN_BLOCK.DETAILS;
       /** What its summary says, standing while it is folded. */
@@ -656,15 +664,22 @@ function runsOf(node: PhrasingContent, marks: WordMarks, reader: Reader): Markdo
   }
 }
 
-/** A picture's source, where it is one the app draws; nothing for any other. */
-function pictureSource(node: PhrasingContent, reader: Reader): string | undefined {
-  const url = Match.value(node).pipe(
-    Match.when({ type: "image" }, (image) => image.url),
-    Match.when({ type: "imageReference" }, (reference) => referenced(reference, reader)?.url),
+/** A caption as a picture block keeps it: its words, or none where they are missing or empty, as the panel draws none (`PictureBlock`). */
+function captionOf(title: string | null | undefined): string | undefined {
+  return title === null || title === undefined || title === "" ? undefined : title;
+}
+
+/** A picture as the block it stands as, where its source is one the app draws; nothing for any other. */
+function pictureOf(node: PhrasingContent, reader: Reader): PictureBlock | undefined {
+  const written = Match.value(node).pipe(
+    Match.when({ type: "image" }, (image) => ({ url: image.url, title: image.title })),
+    Match.when({ type: "imageReference" }, (reference) => referenced(reference, reader)),
     Match.orElse(() => undefined),
   );
 
-  return url !== undefined && PICTURE_SOURCE.test(url) ? url : undefined;
+  if (written === undefined || !PICTURE_SOURCE.test(written.url)) return undefined;
+
+  return { source: written.url, alt: wordsOf(node), caption: captionOf(written.title) };
 }
 
 /** Whether a run is only space, which a paragraph cut at a picture drops at its ends. */
@@ -710,9 +725,9 @@ function inlineBlocks(inlines: readonly Inline[]): MarkdownBlock[] {
 
 /** An inline node as what it draws: a picture of its own, or its runs. */
 function nodeInlines(node: PhrasingContent, marks: WordMarks, reader: Reader): Inline[] {
-  const source = pictureSource(node, reader);
+  const picture = pictureOf(node, reader);
 
-  if (source !== undefined) return [{ picture: { source, alt: wordsOf(node) } }];
+  if (picture !== undefined) return [{ picture }];
 
   return runsOf(node, marks, reader).map((run) => ({ run }));
 }
@@ -885,10 +900,7 @@ type Piece<Node> =
 /** What an inline piece draws: a run, or a picture, which a paragraph stands as a block of its own. */
 type Inline =
   | { readonly run: MarkdownRun; readonly picture?: undefined }
-  | {
-      readonly picture: { readonly source: string; readonly alt: string };
-      readonly run?: undefined;
-    };
+  | { readonly picture: PictureBlock; readonly run?: undefined };
 
 /** The tags whose words GitHub marks, and how. */
 const MARK_TAGS: ReadonlyMap<string, Partial<WordMarks>> = new Map([
@@ -1064,7 +1076,9 @@ function tagInlines(token: Extract<HtmlToken, { kind: "open" }>, marks: WordMark
   const source = (token.attributes.get("src") ?? "").trim();
   const alt = token.attributes.get("alt") ?? "";
 
-  if (WEB_ADDRESS.test(source)) return [{ picture: { source, alt } }];
+  if (WEB_ADDRESS.test(source)) {
+    return [{ picture: { source, alt, caption: captionOf(token.attributes.get("title")) } }];
+  }
 
   return wordsRun(alt, marks).map((run) => ({ run }));
 }
