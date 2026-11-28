@@ -59,14 +59,19 @@ env:
 # over its words, its picture drawn where the words name it, and its recording
 # after the message that sent it, played in place from its MP4 copy.
 # Note that a thread opens at its end, its newest message in view, as a
-# transcript does (#11181), so the first message, the one with the picture,
-# is scrolled back up to; on an iPad, inside the page beside the list
-# (`scroll-in.yaml`'s `BESIDE`).
+# transcript does (#11181), so the picture is scrolled back up to; on an
+# iPad, inside the page beside the list (`scroll-to.yaml`'s `BESIDE`). It is
+# scrolled to itself, clear of the bar, rather than until the message's words
+# show, because on an iPad the thread opens with the picture's top under the
+# detail column's floating bar, which Maestro counts as visible: the tap at
+# the picture's middle landed on the bar, which scrolls the page to its top,
+# so the first tap opened nothing and only a second one, on the picture now
+# in view, opened the viewer.
 - tapOn: "Recorded the invite flow"
 - runFlow:
-    file: subflows/scroll-in.yaml
+    file: subflows/scroll-to.yaml
     env:
-      ELEMENT: ".*walked the invite flow.*"
+      ELEMENT: "The invite page"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
