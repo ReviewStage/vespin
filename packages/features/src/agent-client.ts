@@ -81,6 +81,7 @@ import {
   type LiveActivityEndedParams,
   type LiveActivityTokenAnswerView,
   type LiveActivityTokenParams,
+  type MacAppIconAnswerView,
   type MachineAllowedAppsAnswerView,
   type MachineAskAnsweredView,
   type MachineChangeParams,
@@ -524,6 +525,11 @@ export class HostedAgentClient {
   /** The apps the account's own machines always allow agents to use, each machine's by its name. */
   machineAllowedApps(): Effect.Effect<MachineAllowedAppsAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.hosts.allowedApps, undefined);
+  }
+
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of one of them where the service keeps none fresh. */
+  macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.hosts.appIcon, { app });
   }
 
   /** A declared live read sealed for following, or polled where `poll` asks (`askLiveRead`). */
