@@ -1079,6 +1079,9 @@ importers:
 
   packages/brand:
     devDependencies:
+      '@pierre/trees':
+        specifier: 1.0.0-beta.6
+        version: 1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -13638,6 +13641,13 @@ snapshots:
       react-dom: 19.2.8(react@19.2.8)
       shiki: 4.6.0
 
+  '@pierre/theming@1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+    optionalDependencies:
+      '@shikijs/themes': 4.6.0
+      react: 19.3.0
+      react-dom: 19.2.8(react@19.3.0)
+      shiki: 4.6.0
+
   '@pierre/theming@1.0.2(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.2.8)(shiki@4.6.0)':
     optionalDependencies:
       '@pierre/theme': 2.0.0
@@ -13653,6 +13663,18 @@ snapshots:
       preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
+    transitivePeerDependencies:
+      - '@pierre/theme'
+      - '@shikijs/themes'
+      - shiki
+
+  '@pierre/trees@1.0.0-beta.6(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)':
+    dependencies:
+      '@pierre/theming': 1.0.0(@shikijs/themes@4.6.0)(react-dom@19.2.8)(react@19.3.0)(shiki@4.6.0)
+      preact: 11.0.0-beta.0
+      preact-render-to-string: 6.6.5(preact@11.0.0-beta.0)
+      react: 19.3.0
+      react-dom: 19.2.8(react@19.3.0)
     transitivePeerDependencies:
       - '@pierre/theme'
       - '@shikijs/themes'

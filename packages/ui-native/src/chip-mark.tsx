@@ -1,4 +1,4 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, the app's own mark, an app on a Mac's icon.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, a file's type, the app's own mark, an app on a Mac's icon.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
@@ -381,6 +381,15 @@ export function ChipMarkView({
         />
       ) : (
         <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
+      );
+    case CHIP_MARK.FILE:
+      return (
+        <Photo
+          source={{ uri: mark.asset }}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          accessibilityElementsHidden
+        />
       );
     case CHIP_MARK.MACHINE:
       return (

@@ -1,10 +1,11 @@
-// file-chip.tsx -- a file a message carried that is neither a picture nor a video, such as a PDF: its chip after the message's words, naming it and its size, which opens the file full screen in the system's Quick Look, and whose long press offers Share and, for a text file, Copy.
+// file-chip.tsx -- a file a message carried that is neither a picture nor a video, such as a PDF: its chip after the message's words, led by its type's icon as the panel's file chip is, naming it and its size, which opens the file full screen in the system's Quick Look, and whose long press offers Share and, for a text file, Copy.
 
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { SymbolView } from "expo-symbols";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
-import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { fileTypeAsset } from "./file-type-look.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs, useQuickLook } from "./held-menu.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { NativeText as Text } from "./native-text.js";
@@ -15,12 +16,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 
 /** The type a PDF is read as, which its chip names as a PDF. */
 const PDF_TYPE = "application/pdf";
-
-/** The glyph a file's chip leads with, as the panel's: a page of words for a PDF or a text file, a blank page for any other. */
-const FILE_SYMBOL = {
-  DOCUMENT: GLYPH.FILE_TEXT,
-  OTHER: GLYPH.FILE,
-} as const satisfies Record<string, Glyph>;
 
 /** What a file's chip says. */
 const FILE_WORDS = {
@@ -60,11 +55,6 @@ function kindOf(name: string, mediaType: string): string {
   return extension === "" || extension.length > MAX_EXTENSION
     ? FILE_WORDS.FILE
     : extension.toUpperCase();
-}
-
-/** Whether a file is drawn as a page of words: a PDF or a text file. */
-function isDocument(mediaType: string): boolean {
-  return mediaType === PDF_TYPE || mediaType.startsWith("text/");
 }
 
 type FileChipProps = {
@@ -152,17 +142,18 @@ export function FileChip({
       >
         {waiting ? (
           <ActivityIndicator color={colors.TEXT_MUTED} style={{ width: MARK_SIZE.LEAD }} />
-        ) : (
+        ) : unread ? (
           <SymbolView
-            name={glyphSymbol(
-              unread
-                ? GLYPH.FAILED
-                : isDocument(mediaType)
-                  ? FILE_SYMBOL.DOCUMENT
-                  : FILE_SYMBOL.OTHER,
-            )}
+            name={glyphSymbol(GLYPH.FAILED)}
             size={MARK_SIZE.LEAD}
             tintColor={colors.TEXT_MUTED}
+          />
+        ) : (
+          <Image
+            source={{ uri: fileTypeAsset(name) }}
+            style={{ width: MARK_SIZE.LEAD, height: MARK_SIZE.LEAD }}
+            resizeMode="contain"
+            accessibilityElementsHidden
           />
         )}
         <View style={styles.words}>
