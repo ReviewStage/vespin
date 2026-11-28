@@ -1,6 +1,7 @@
 import {
   WORKSPACE_SWITCHER_WORDS,
   waitingInOthers,
+  waitingWords,
   workspaceSharedWords,
 } from "@repo/features/workspace-tile";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -95,7 +96,7 @@ export function useWorkspaceMenuDoors(admin: AdminMenuDoor): WorkspaceMenuDoors 
   };
 }
 
-/** The menu's items: every workspace by its tile, wearing the attention dot while `waiting` counts a thread there, with who shares it under its name, in the workspaces' order, the listed one checked, and the chord that switches to it at its end; then New workspace, Workspace settings, which opens Settings on the listed workspace's page, and Admin where its door is given. */
+/** The menu's items: every workspace by its tile, wearing the attention dot while `waiting` counts a thread there, which a reader hears as "3 waiting", with who shares it under its name, in the workspaces' order, the listed one checked, and the chord that switches to it at its end; then New workspace, Workspace settings, which opens Settings on the listed workspace's page, and Admin where its door is given. */
 export function workspaceMenuGroups(
   listed: Workspace,
   tasks: SidebarTasksControl,
@@ -104,15 +105,17 @@ export function workspaceMenuGroups(
 ): MenuAction[][] {
   const first = tasks.workspaces[0]?.id;
 
-  const choices = tasks.workspaces.map(
-    (workspace, index): MenuAction => ({
+  const choices = tasks.workspaces.map((workspace, index): MenuAction => {
+    const count = waiting[index] ?? 0;
+
+    return {
       label: workspace.name,
       key: workspace.id,
       replayMasked: true,
       icon: (
         <ReplayMask>
           <CornerDot
-            shown={(waiting[index] ?? 0) > 0}
+            shown={count > 0}
             tone={CORNER_DOT_TONE.ATTENTION}
             place={CORNER_DOT_PLACE.CUTOUT}
           >
@@ -121,6 +124,8 @@ export function workspaceMenuGroups(
         </ReplayMask>
       ),
       detail: workspaceSharedWords(workspace.memberCount, workspace.id === first),
+      // The dot is hidden from a reader, so the row says how many threads wait there in words.
+      markWords: count > 0 ? waitingWords(count) : undefined,
       card: <WorkspaceCard workspace={workspace} personal={workspace.id === first} />,
       checked: workspace.id === listed.id,
       chord: doors.chords[index],
@@ -128,8 +133,8 @@ export function workspaceMenuGroups(
       onSelect: () => {
         if (workspace.id !== listed.id) tasks.onChooseWorkspace(workspace.id);
       },
-    }),
-  );
+    };
+  });
 
   return [
     choices,
