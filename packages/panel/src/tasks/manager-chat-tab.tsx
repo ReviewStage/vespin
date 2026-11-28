@@ -18,7 +18,7 @@
  * line the chat ends on says, never a row of the Manager's
  * (`chat-working-line.tsx`), and each turn's work, which Show work opens
  * under the Manager's first message of the turn, among its actions and in
- * its menu, and which the working line's Show work opens above it for the
+ * its menu, and which the working line opens below it, as a fold, for the
  * turn under way.
  * A call the Manager holds for the reader's answer stands at the chat's
  * foot, its answers under it, since the work it stands in is a press away. A
@@ -1192,7 +1192,7 @@ export function ManagerChatTab({
       }),
   });
 
-  // Note that the line over the box says a phase in its own words only where the turn is neither starting nor working, so a send reads as the Manager at work at once.
+  // Note that the working line says a phase in its own words only where the turn is neither starting nor working, so a send reads as the Manager at work at once.
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
       ? undefined
@@ -1204,8 +1204,6 @@ export function ManagerChatTab({
     waiting: approvals.waiting,
     phase,
   });
-
-  const liveShown = workingLine?.work === true && liveWork.shown;
 
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =
@@ -1226,8 +1224,12 @@ export function ManagerChatTab({
         )}
         {workingLine === undefined ? null : (
           <div className="manager-turn-under-way">
-            {liveShown ? <TurnWorkRows parts={view.live} moving delegation={delegation} /> : null}
-            <ChatWorkingLine line={workingLine} face={agent.face} toggle={liveWork} />
+            <ChatWorkingLine
+              line={workingLine}
+              face={agent.face}
+              toggle={liveWork}
+              work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
+            />
           </div>
         )}
         {ended === undefined && endTrail === undefined ? null : (
