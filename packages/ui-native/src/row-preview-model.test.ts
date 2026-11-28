@@ -182,6 +182,25 @@ describe("latestStep", () => {
       },
       step: "Updated the to-dos: 1 of 2 done",
     },
+    {
+      card: {
+        place: PLACE,
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.WORKER,
+        callId: "explore",
+        job: "Find the export's callers",
+        pair: undefined,
+        harness: undefined,
+        standing: CALL_STANDING.DONE,
+        startedAt: undefined,
+        failure: undefined,
+        native: true,
+        task: "List every caller of exportCsv.\n\nSay which file each is in.",
+        open: false,
+        body: [],
+      },
+      step: "Asked the worker: List every caller of exportCsv.",
+    },
   ])("says a call that stands as its card alone as its row would ($step)", ({ card, step }) => {
     expect(latestStep([WORDS_FIRST, card])).toBe(step);
   });

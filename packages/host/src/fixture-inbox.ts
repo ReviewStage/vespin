@@ -271,6 +271,13 @@ import {
   fixtureUsageLimitAgent,
   fixtureUsageLimitTranscript,
 } from "./fixture-usage-limit-agent.js";
+import {
+  FIXTURE_DONE_WORKER_CALL,
+  FIXTURE_WORKER_AGENT_ID,
+  fixtureDoneWorkerTranscript,
+  fixtureWorkerAgent,
+  fixtureWorkerTranscript,
+} from "./fixture-worker-agent.js";
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
@@ -1254,6 +1261,14 @@ const ORCHESTRATOR_AGO = 5 * HOUR;
 
 const ORCHESTRATOR = fixtureOrchestratorAgent(
   agentOn(AGENT.DIGEST, TASK.DIGEST, "", AGENT_STATUS.COMPLETED, ORCHESTRATOR_AGO),
+);
+
+/** How long before the fixture landed the agent that hands its work to workers was started, a few minutes, so its worker still at work counts a short while. */
+const WORKER_AGENT_AGO = 3 * MINUTE;
+
+/** The agent that hands its work to workers, whose page draws each delegation's row and opens its finished worker: staged for its page and its transcripts alone, in no task's list (`fixture-worker-agent.ts`). */
+const WORKER_AGENT = fixtureWorkerAgent(
+  agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, WORKER_AGENT_AGO),
 );
 
 /** When the release Manager was started, which its chat counts from. */
@@ -2547,6 +2562,10 @@ const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRA
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
+/** The run of the agent that hands its work to workers, and its finished worker's, which its row opens. */
+const WORKER_AGENT_TRANSCRIPT = fixtureWorkerTranscript(LANDED - WORKER_AGENT_AGO, ADA);
+const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT_AGO);
+
 /** The release Manager's turn, which its two messages were sent in (`fixtureManagerTranscript`). */
 const MANAGER_TURN = "fixture-manager-turn";
 
@@ -2706,7 +2725,7 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
 }
 
-/** The transcripts main holds with the invitations, rounding, digest, description, and to-dos agents' and the Manager's laid over them, one object for each of main's. */
+/** The transcripts main holds with the invitations, rounding, digest, description, and to-dos agents' and the Manager's laid over them, and the worker agent's with its finished worker's, one object for each of main's. */
 const STAGED_TRANSCRIPTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
@@ -2752,6 +2771,11 @@ function stagedTranscripts(
     [FIXTURE_ORCHESTRATOR_AGENT_ID]: {
       ...held[FIXTURE_ORCHESTRATOR_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: ORCHESTRATOR_TRANSCRIPT },
+    },
+    [FIXTURE_WORKER_AGENT_ID]: {
+      ...held[FIXTURE_WORKER_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: WORKER_AGENT_TRANSCRIPT },
+      [FIXTURE_DONE_WORKER_CALL]: { rows: DONE_WORKER_TRANSCRIPT },
     },
   };
 
@@ -3738,6 +3762,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     THINKING_AGENT,
     TODOS_AGENT,
     ORCHESTRATOR,
+    WORKER_AGENT,
   ].find((each) => each.id === agentId);
 }
 

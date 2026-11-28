@@ -578,6 +578,7 @@ export {
 } from "./transcript.js";
 
 export {
+  delegatedWorker,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -599,6 +600,7 @@ export {
   transcriptOriginOf,
   withSending,
   withWaitingLine,
+  workerTranscriptItems,
 } from "./transcript-model.js";
 
 export type { UsageLimitReset } from "./transcript-notice.js";

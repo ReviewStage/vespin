@@ -7,7 +7,7 @@ import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-lis
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { plainWords } from "@repo/features/plain-words";
+import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
@@ -94,7 +94,7 @@ export function previewMessages(
     .slice(-PREVIEW_MESSAGES);
 }
 
-/** An item's step as the preview says it, where it is one of the agent's own: its words, a call's line or the card it stands as, or a fold's summary. */
+/** An item's step as the preview says it, where it is one of the agent's own: its words, a call's line or the card it stands as, a worker's job, or a fold's summary. */
 function stepOf(item: TranscriptItem): string | undefined {
   switch (item.kind) {
     case TRANSCRIPT_ITEM.WORDS:
@@ -104,6 +104,14 @@ function stepOf(item: TranscriptItem): string | undefined {
       return [item.line.verb, item.chip, item.line.subject]
         .filter((words) => words !== undefined && words !== "")
         .join(" ");
+
+    // Note that a worker says the worker's verb, then its task's first line after a colon, as the panel's card says a delegation (`latestActivity`), whatever its row names it by.
+    case TRANSCRIPT_ITEM.WORKER: {
+      const task = cardTitle(item.task);
+      const { verb } = CALL_WORDS[CALL_KIND.WORKER];
+
+      return task === "" ? verb : `${verb}: ${task}`;
+    }
 
     case TRANSCRIPT_ITEM.FOLD:
       return item.summary;

@@ -45,14 +45,17 @@ import {
   type AgentPart,
   type AgentPartCut,
   agentPart,
+  agentParts,
   agentRows,
   type ComputerApps,
   CUT_PART_WORDS,
   callUsageLimit,
   computerAppsOf,
   cutPartText,
+  isDelegation,
   isTodos,
   messageWords,
+  nativeSubagent,
   placedMessages,
   thoughtPreview,
   thoughtWords,
@@ -60,6 +63,7 @@ import {
   WHOLE_PART,
   type WholePartRead,
   wholeCallOf,
+  workerToolState,
   workRows,
 } from "@repo/features/agent-parts";
 import {
@@ -78,6 +82,7 @@ import {
   type AgentOrigin,
   type AgentPullRequest,
   type AgentSender,
+  type AgentSubagentStanding,
   type AgentTodos,
   type AgentTranscriptMessage,
   agentMessageWords,
@@ -112,6 +117,9 @@ import {
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
+import { effortLabel } from "@repo/features/model-effort";
+import { modelLabel, providerOf } from "@repo/features/model-label";
+import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/models-wire";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -137,6 +145,8 @@ import {
 import {
   calledAgent,
   callRefused,
+  type DelegationView,
+  delegationView,
   type SentWords,
   sentWords,
   shownPageVersion,
@@ -169,11 +179,13 @@ import {
   WAKEUP_LINE_LEAD,
   wakeupDelayOf,
   wakeupLineSubject,
+  workerLines,
 } from "@repo/features/transcript-lines";
 import {
   agentCallLine,
   CALL_KIND,
   CALL_MARK,
+  CALL_WORDS,
   type CallKind,
   type CallLine,
   calledFile,
@@ -206,6 +218,8 @@ export const TRANSCRIPT_ITEM = {
   THOUGHT: "thought",
   /** One tool call, its line, and its body where it stands open. */
   CALL: "call",
+  /** One delegation to a worker, as the panel's subagent row: its job, the pair it runs on, how long it has worked, and where it stands. */
+  WORKER: "worker",
   /** A run of calls, as one line that opens on the rows it holds. */
   FOLD: "fold",
   /** The pictures or recordings a call showed, under its line. */
@@ -536,6 +550,30 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly answered: readonly ShownMedia[];
     }
   | {
+      readonly kind: typeof TRANSCRIPT_ITEM.WORKER;
+      /** The call that started the worker, which its page is read under and which opens and closes its row. */
+      readonly callId: string;
+      /** The job it was handed, as the panel's row names it: the few words the agent named it by, or its task's first line. */
+      readonly job: string;
+      /** The model and effort it runs on, as the panel's row says them ("Opus 5.5 High"); none where no pair is known. */
+      readonly pair: string | undefined;
+      /** The provider whose harness its model runs in, whose mark leads its row, as the panel's row wears it; none where its model is not known, when the worker's glyph stands in. */
+      readonly harness: ModelProvider | undefined;
+      /** Where it stands, read from its own session where the page says, since its call may settle the moment it is under way. */
+      readonly standing: CallStanding;
+      /** When it began, which its row counts how long it has worked from while it runs; none where the page does not say. */
+      readonly startedAt: number | undefined;
+      /** Why its call failed, under its line; none where it did not, or where the error only repeats the job. */
+      readonly failure: string | undefined;
+      /** Whether it is a native harness's subagent, whose work no page keeps, so its row folds open on its task and answer rather than opening the worker. */
+      readonly native: boolean;
+      /** The task it was handed, whose first line the agent's preview names it by, as the panel's card says a delegation (`latestActivity`). */
+      readonly task: string;
+      readonly open: boolean;
+      /** Its task and its answer while it stands open, for a row that opens no worker's page. */
+      readonly body: readonly CallBodyBlock[];
+    }
+  | {
       readonly kind: typeof TRANSCRIPT_ITEM.FOLD;
       readonly summary: string;
       readonly open: boolean;
@@ -674,6 +712,10 @@ interface TranscriptReading {
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
   /** The calls the agent holds for the reader's answer, by id, whose fold stands open until the reader folds it, so their rows and their answers stay drawn rather than standing in a banner over the composer. */
   readonly waitingCalls?: ReadonlySet<string> | undefined;
+  /** Where each of the agent's workers stands as its own session reads, by the call that started it (`subagents`), which its row says over the call's own state; none from a page that says none, as a worker's own. */
+  readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
+  /** When each worker the newest turn still waits on began, by the call that started it (`delegations`), which its row counts from where its standing says nothing. */
+  readonly delegations?: ReadonlyMap<string, number> | undefined;
   /** Whether the Goals experiment is on, which a goal's notices stand behind, as the panel's do; off where not said. */
   readonly goalsOn?: boolean | undefined;
 }
@@ -1704,6 +1746,131 @@ function callItems(
   return [call, ...limited, ...page, ...mediaItem];
 }
 
+/**
+ * A pair as a worker's row says it, as the panel's model label does: the
+ * model's name, then its effort where the model has one of its own. Note
+ * that the speed and the context window the panel's label reads off the
+ * catalog are left out, since the transcript reads no catalog, and a fast
+ * model's id names its speed in its name anyway.
+ */
+function pairWords(choice: ModelChoice): string {
+  const model = modelLabel(choice.model);
+
+  return choice.effort === NO_EFFORT ? model : `${model} ${effortLabel(choice.effort)}`;
+}
+
+/** The job a delegation's row names, as the panel's does: the few words the agent named it by, else its task's first line, else what a worker's call is called. */
+function jobOf(view: DelegationView): string {
+  return view.title ?? (cardTitle(view.task) || CALL_WORDS[CALL_KIND.WORKER].verb);
+}
+
+/** A worker as its own page names it, read off the delegation that started it: the task it was handed, which its page opens on (`workerLines`), the job its row names, and the pair it runs on. */
+export interface DelegatedWorker {
+  readonly task: string;
+  readonly job: string;
+  readonly pair: string | undefined;
+}
+
+/**
+ * The worker the delegation call `callId` started, as the agent's messages
+ * hold the call, with the pair its own session says it runs on where its
+ * standing is known (`subagents`); none where the messages hold no such
+ * call, as where the page that held it is not read.
+ */
+export function delegatedWorker(
+  messages: readonly AgentTranscriptMessage[],
+  callId: string,
+  standing: AgentSubagentStanding | undefined,
+): DelegatedWorker | undefined {
+  const part = messages
+    .flatMap((message) => agentParts(message))
+    .filter(isDelegation)
+    .find((each) => each.callId === callId);
+
+  if (part === undefined) return undefined;
+  const view = delegationView(part, undefined);
+  const choice = standing ?? view.choice;
+
+  return {
+    task: view.task,
+    job: jobOf(view),
+    pair: choice === undefined ? undefined : pairWords(choice),
+  };
+}
+
+/**
+ * One delegation to a worker as its row, as the panel's subagent row
+ * (`TranscriptSubagent`) stands: the job, the pair it runs on, and where it
+ * stands, each read from the worker's own session where the page says
+ * (`workers`), since its call may settle the moment the worker is under
+ * way, and when it began, which a running row counts from. A failure stands
+ * under its line unless it only repeats the job. A press opens the
+ * worker's own page where the screen offers one; a native harness's
+ * subagent, whose work no page keeps, and a worker the screen opens no page
+ * for, fold open on the task and the answer instead.
+ */
+function workerItems(
+  part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>,
+  base: ItemBase,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
+  const view = delegationView(part, undefined);
+  const standing = reading.workers?.get(part.callId);
+  const choice = standing === undefined ? view.choice : standing;
+  const state = standing === undefined ? part.state : workerToolState(standing.status);
+  const job = jobOf(view);
+  const native = nativeSubagent(part);
+  const open = reading.toggles.calls.has(part.callId);
+  const call = native && open ? toolCallView(part) : undefined;
+  // A worker the plan's limit ended draws the limit's notice under its row, in its answer's place, as the panel's row does.
+  const limit = callUsageLimit(part);
+
+  const limited: readonly TranscriptItem[] =
+    limit === undefined
+      ? []
+      : [
+          {
+            ...base,
+            place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
+            kind: TRANSCRIPT_ITEM.NOTICE,
+            notice: usageLimitNotice(limit, reading.now, false),
+          },
+        ];
+
+  const body = !open
+    ? []
+    : call !== undefined
+      ? callBody(call.input, limit === undefined ? call.output : undefined, undefined)
+      : callBody(
+          { kind: TOOL_BLOCK.TEXT, text: view.task },
+          view.result === undefined ? undefined : { kind: TOOL_BLOCK.TEXT, text: view.result },
+          undefined,
+        );
+
+  return [
+    {
+      ...base,
+      kind: TRANSCRIPT_ITEM.WORKER,
+      callId: part.callId,
+      job,
+      pair: choice === undefined ? undefined : pairWords(choice),
+      harness: choice === undefined ? undefined : providerOf(choice.model),
+      standing: standingOf(state, false),
+      startedAt: standing?.startedAt ?? reading.delegations?.get(part.callId),
+      // Note that an error that only repeats the job says nothing the row's failed mark does not.
+      failure:
+        part.errorText === undefined || part.errorText.trim() === job.trim()
+          ? undefined
+          : part.errorText,
+      native,
+      task: view.task,
+      open,
+      body,
+    },
+    ...limited,
+  ];
+}
+
 /** What leads a goal's trail, as the panel's glyph for each move of its standing. */
 function goalMark(event: GoalNoticeShown["event"]): NoticeMark {
   switch (event) {
@@ -1832,7 +1999,7 @@ function partItems(
     case AGENT_PART.REASONING:
       return thoughtItems(part, base, reading);
     case AGENT_PART.TOOL:
-      return callItems(part, base, reading);
+      return isDelegation(part) ? workerItems(part, base, reading) : callItems(part, base, reading);
     case AGENT_PART.ARRIVED:
       return [saidItem(part.line, base, reading)];
     case AGENT_PART.COMPACTED:
@@ -2074,6 +2241,13 @@ export function transcriptItems(
 
   const writing = newest?.finishedAt === undefined ? newest?.id : undefined;
 
+  // Note that a turn holding a worker still at work reads as running, as the panel's does, since its call may settle the moment the worker is under way.
+  const running = new Map(
+    [...(reading.workers?.values() ?? [])].map(
+      (standing) => [standing.callId, workerToolState(standing.status)] as const,
+    ),
+  );
+
   const items = placed.flatMap(({ message, arrived }, index): readonly TranscriptItem[] => {
     if (message.role === MESSAGE_ROLE.USER) {
       const base = { place: linePlace(message.id, message.id), depth: 0 };
@@ -2092,7 +2266,12 @@ export function transcriptItems(
     }
 
     const moving = message.id === writing;
-    const rows = agentRows(message, moving, { arrived, delegated: delegated.has(message.id) });
+
+    const rows = agentRows(message, moving, {
+      workers: running,
+      arrived,
+      delegated: delegated.has(message.id),
+    });
 
     const turn = turnStretches(rows).flatMap((stretch) =>
       stretch.line === undefined
@@ -2140,6 +2319,29 @@ export function transcriptItems(
       words: WORKING_LINE,
     },
   ];
+}
+
+/** No rows, while a worker's page has read nothing yet, the same array each time so a page reading it reads no change. */
+const NO_ITEMS: readonly TranscriptItem[] = [];
+
+/**
+ * A worker's transcript as its own page's items: the task it was handed
+ * first (`workerLines`), standing as the panel's Subagent task card, then
+ * its own turns, read as an agent's are. Note that it holds nothing until a
+ * page of it has been read, because the task's row would otherwise stand
+ * alone over a first read that failed and hide the page's empty state,
+ * which says so with Try again.
+ */
+export function workerTranscriptItems(
+  transcript:
+    | { readonly messages: readonly AgentTranscriptMessage[]; readonly pages: number }
+    | undefined,
+  task: string,
+  reading: Omit<TranscriptReading, "worker">,
+): readonly TranscriptItem[] {
+  if (transcript === undefined || transcript.pages === 0) return NO_ITEMS;
+
+  return transcriptItems(workerLines(task, transcript.messages), { ...reading, worker: true });
 }
 
 /** What a picture, a recording, or a sound clip a chat message carried is heard as where it has no caption or name. */
@@ -2604,7 +2806,11 @@ export function toggledAt(toggles: TranscriptToggles, item: TranscriptItem): Tra
     };
   }
 
-  if (item.kind === TRANSCRIPT_ITEM.CALL || item.kind === TRANSCRIPT_ITEM.TODOS) {
+  if (
+    item.kind === TRANSCRIPT_ITEM.CALL ||
+    item.kind === TRANSCRIPT_ITEM.TODOS ||
+    item.kind === TRANSCRIPT_ITEM.WORKER
+  ) {
     const calls = new Set(toggles.calls);
 
     if (!calls.delete(item.callId)) calls.add(item.callId);
