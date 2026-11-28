@@ -228,6 +228,11 @@ import {
   fixtureDescriptionTranscript,
 } from "./fixture-description-agent.js";
 import {
+  FIXTURE_ENDED_AGENT_IDS,
+  fixtureEndedAgent,
+  fixtureEndedTranscript,
+} from "./fixture-ended-agents.js";
+import {
   FIXTURE_PICTURE_PNG,
   FIXTURE_PLAN_PDF,
   FIXTURE_SCREENSHOT_PNG,
@@ -1269,6 +1274,17 @@ const WORKER_AGENT_AGO = 3 * MINUTE;
 /** The agent that hands its work to workers, whose page draws each delegation's row and opens its finished worker: staged for its page and its transcripts alone, in no task's list (`fixture-worker-agent.ts`). */
 const WORKER_AGENT = fixtureWorkerAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, WORKER_AGENT_AGO),
+);
+
+/** How long before the fixture landed the ended agents were started, which their transcripts count from. */
+const ENDED_AGENTS_AGO = 3 * HOUR;
+
+/** The agents on the rounding task whose last turn was stopped or failed, whose pages end on their end lines: staged for their pages and transcripts alone, in no task's list (`fixture-ended-agents.ts`). */
+const ENDED_AGENTS: readonly AgentSummary[] = FIXTURE_ENDED_AGENT_IDS.map((agentId) =>
+  fixtureEndedAgent(
+    agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, ENDED_AGENTS_AGO),
+    agentId,
+  ),
 );
 
 /** When the release Manager was started, which its chat counts from. */
@@ -2559,6 +2575,14 @@ const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
 /** The orchestrating agent's finished run, its calls to the invitations and digest agents. */
 const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
 
+/** The ended agents' runs, by agent, each ending on its turn stopped or failed. */
+const ENDED_TRANSCRIPTS = new Map(
+  FIXTURE_ENDED_AGENT_IDS.map((agentId) => [
+    agentId,
+    fixtureEndedTranscript(agentId, LANDED - ENDED_AGENTS_AGO, ADA),
+  ]),
+);
+
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
@@ -2777,6 +2801,12 @@ function stagedTranscripts(
       [OWN_TRANSCRIPT]: { rows: WORKER_AGENT_TRANSCRIPT },
       [FIXTURE_DONE_WORKER_CALL]: { rows: DONE_WORKER_TRANSCRIPT },
     },
+    ...Object.fromEntries(
+      [...ENDED_TRANSCRIPTS].map(([agentId, rows]) => [
+        agentId,
+        { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
+      ]),
+    ),
   };
 
   STAGED_TRANSCRIPTS.set(held, staged);
@@ -3763,6 +3793,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     TODOS_AGENT,
     ORCHESTRATOR,
     WORKER_AGENT,
+    ...ENDED_AGENTS,
   ].find((each) => each.id === agentId);
 }
 

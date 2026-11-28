@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar, ContinueLine } from "./agent-end.js";
+export { ArchivedBar } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -580,6 +580,7 @@ export {
 export {
   delegatedWorker,
   drawnCallIds,
+  type EndPress,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -593,11 +594,13 @@ export {
   shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
+  type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  withEndLine,
   withSending,
   withWaitingLine,
   workerTranscriptItems,
