@@ -25,13 +25,12 @@ env:
 - extendedWaitUntil:
     visible: "Example Domain"
     timeout: 30000
-# Note that an iPad's Safari stands Share in its bar, and an iPhone's narrow Safari under its Page Menu (iOS 27.2).
+# Note that an iPad's Safari stands Share in its bar, and an iPhone's narrow Safari under its Page Menu (iOS 27.2), found by its label, since its id's button opened Reader on the rig.
 - runFlow:
     when:
       notVisible: "Share"
     commands:
-      - tapOn:
-          id: "MoreMenuButton"
+      - tapOn: "Page Menu.*"
 - tapOn: "Share"
 # The share sheet's row of apps holds Vespin, past the first few on a phone.
 - scrollUntilVisible:
