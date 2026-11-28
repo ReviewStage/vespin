@@ -1,11 +1,13 @@
 import { ServiceReach } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
   LIVE_SIGNED_OUT,
   liveDigestOf,
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
+import { ForegroundClock, foregroundAfter, foregroundPassed } from "@repo/runtime/effect";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Cause,
@@ -560,17 +562,17 @@ function liveAnswers<Part extends string>(
       let cursor = cursorOf(first);
       /** The sync id the last answer named, past which the next poll reads; kept through a failed poll, and a whole answer that names none. */
       let sync = syncStandingOf(first)?.next;
-      /** When the sync id last moved, or a stall was last asked around, by the host's clock. */
-      let syncMovedAt = yield* Clock.currentTimeMillis;
+      const foreground = yield* ForegroundClock;
+      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, or a stall was last asked around, in foreground time. */
+      let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       /** How many polls have failed in a row since the last answer. */
       let failures = 0;
       yield* answered(first);
 
       const pollOnce = Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const stalled = sync !== undefined && now - syncMovedAt > Duration.toMillis(SYNC_STALL);
+        const stalled = sync !== undefined && foregroundPassed(foreground, stallAt);
 
-        if (stalled) syncMovedAt = now;
+        if (stalled) stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         const read = yield* dependencies.poll(seen, cursor, stalled ? undefined : sync);
 
         if ("failure" in read) {
@@ -598,7 +600,7 @@ function liveAnswers<Part extends string>(
 
         if (next !== undefined && next !== sync) {
           sync = next;
-          syncMovedAt = yield* Clock.currentTimeMillis;
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
         return yield* answered(read);
@@ -659,6 +661,19 @@ export function decodedLiveRows<Part extends string, Rows>(
   );
 }
 
+/** How an answer's rows are decoded: whole under `schema`, or a slice at a time where it is a read's sliced rows (`liveRowsInSlices`). */
+function rowsDecoder<Rows>(
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
+): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
+  if ("decodeInSlices" in schema) {
+    return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
+  }
+
+  const decode = Schema.decodeUnknownOption(schema);
+
+  return (carried) => Effect.sync(() => decode(carried));
+}
+
 /**
  * A read followed until it is gone, each answer's rows, every part's,
  * decoded under `schema` and handed to `take` the moment its poll answers,
@@ -684,10 +699,10 @@ export function followTakingRows<
     ) => Effect.Effect<Read | LiveFailure>;
   },
   first: Read,
-  schema: Schema.Decoder<Rows>,
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
   take: (rows: Rows, standing: SyncStanding | undefined, read: Read) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = rowsDecoder(schema);
   const parts = Object.keys(first.queries).filter((part): part is Part => part in first.queries);
 
   /** Takes the answer's rows where it carries them, answering whether they decoded. */
@@ -696,10 +711,12 @@ export function followTakingRows<
 
     if (carried === undefined) return Effect.succeed(true);
 
-    return Option.match(decode(carried), {
-      onNone: () => Effect.succeed(false),
-      onSome: (rows) => Effect.as(take(rows, syncStandingOf(read), read), true),
-    });
+    return Effect.flatMap(decode(carried), (decoded) =>
+      Option.match(decoded, {
+        onNone: () => Effect.succeed(false),
+        onSome: (rows) => Effect.as(take(rows, syncStandingOf(read), read), true),
+      }),
+    );
   };
 
   return Effect.gen(function* () {
@@ -727,7 +744,9 @@ export function followTakingRows<
  * delta back, as a migration during a deploy does, or a database nothing
  * writes to, where a whole answer each 30 s costs nothing. The host cannot
  * see the wakes behind a stalled id, since a delta held over one answers
- * empty and carries no txids.
+ * empty and carries no txids. It is foreground time (`ForegroundClock`), so
+ * an app back from the background, its id standing where it was left, asks
+ * past it rather than whole.
  */
 const SYNC_STALL = Duration.seconds(30);
 

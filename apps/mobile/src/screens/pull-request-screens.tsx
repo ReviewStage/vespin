@@ -2,14 +2,16 @@
 
 import {
   type AgentOverviewPullRequest,
-  CHECK_SUMMARY,
+  type CheckSummary,
   PULL_REQUEST_STATE,
+  type PullRequestCheck,
   type ReviewThread,
 } from "@repo/features/agent-wire";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { filesWords } from "@repo/features/changed-files";
 import {
   iosAgentPullRequestOf,
+  iosPullRequestChaptersRoute,
   iosPullRequestChecksRoute,
   iosPullRequestCommentRoute,
   iosPullRequestFilesRoute,
@@ -18,10 +20,17 @@ import {
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
 import { GITHUB_PAGE, gitHubPageLink, samePullRequest } from "@repo/features/link-grammar";
 import { MERGE_QUEUE_PAGE_WORDS } from "@repo/features/merge-queue-model";
+import { formatCount } from "@repo/features/number-format";
+import {
+  CHAPTERS_SHOWN,
+  CHAPTERS_WORDS,
+  type ChaptersShown,
+  chaptersShown,
+} from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_SUMMARY_WORDS,
   CLOSE_WORDS,
-  checksLineOf,
+  checksCountOf,
   checksSummaryOf,
   conversationCount,
   descriptionFolds,
@@ -75,7 +84,6 @@ import {
   GLYPH,
   type Glyph,
   githubFace,
-  glyphSymbol,
   LIST_LOOK,
   LinkRow,
   ListSection,
@@ -89,9 +97,11 @@ import {
   REVIEW_LOOK,
   ROW_ACTION_TONE,
   type RowAction,
+  type RowCount,
   RowList,
   Screen,
   STATUS_TONE,
+  StackBarMenu,
   ThreadRow,
   useColors,
   useFailureNotices,
@@ -114,6 +124,7 @@ import {
   usePullRequestRetry,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -139,6 +150,7 @@ const CONVERSATION_WORDS = "Conversation";
 /** The ids of the rows that push a screen of their own: the checks, and the files changed. */
 const PAGE_ROW = {
   CHECKS: "checks",
+  CHAPTERS: "chapters",
   FILES: "files",
   COMMENT: "comment",
 } as const;
@@ -146,6 +158,7 @@ const PAGE_ROW = {
 /** What those rows say, as the screens they push are titled. */
 const PAGE_ROW_WORDS = {
   CHECKS: "Checks",
+  CHAPTERS: CHAPTERS_WORDS.CHAPTERS,
   FILES_CHANGED: "Files changed",
   COMMENT: "Comment",
 } as const;
@@ -317,6 +330,89 @@ function methodsOffered(pullRequest: AgentOverviewPullRequest | undefined): read
   return chooses ? (pullRequest?.merging?.methods ?? []) : [];
 }
 
+/** What the Files changed row counts, as the panel's tab counts the files: how many, heard with its noun. */
+function filesRowCount(files: number): RowCount {
+  return {
+    words: formatCount(files),
+    tone: STATUS_TONE.NEUTRAL,
+    heard: filesWords(files),
+  };
+}
+
+/**
+ * What the Checks row counts, as the panel's tab counts the checks
+ * (`checksCount`): how they went, by its glyph in its tone from the first
+ * frame, and how many once read (`checksCountOf`): those that failed, those
+ * still running, or every one once they passed; nothing where neither
+ * stands.
+ */
+function checksRowCount(
+  summary: CheckSummary | undefined,
+  checks: readonly PullRequestCheck[] | undefined,
+): RowCount | undefined {
+  if (summary === undefined) return undefined;
+  const look = CHECK_SUMMARY_LOOK[summary];
+  const count = checks === undefined ? undefined : checksCountOf(checks, summary);
+
+  if (look === undefined && count === undefined) return undefined;
+  const words = count === undefined ? "" : formatCount(count);
+
+  return {
+    words,
+    tone: look?.tone ?? STATUS_TONE.NEUTRAL,
+    glyph: look?.symbol,
+    heard: [words, CHECK_SUMMARY_WORDS[summary]].filter((part) => part !== "").join(" "),
+  };
+}
+
+/** What the Chapters row says of where they stand beside its glyph, to a reader who cannot see it, as the panel's tab says it. */
+const CHAPTERS_ROW_HEARD = {
+  GENERATING: "generating",
+  FAILED: "failed",
+  STALE: "out of date",
+} as const;
+
+/**
+ * What the Chapters row counts, as the panel's Chapters tab does
+ * (`chaptersTabCount`): the wait's mark while they are made, a cross in
+ * the danger tone where the generation failed, and once ready their count,
+ * in the attention tone under a warning where new commits came since, as
+ * `headKnown` lets it say; nothing while there are none.
+ */
+function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | undefined {
+  switch (shown.kind) {
+    case CHAPTERS_SHOWN.GENERATING:
+      return {
+        words: "",
+        tone: STATUS_TONE.NEUTRAL,
+        glyph: GLYPH.CHECK_RUNNING,
+        heard: CHAPTERS_ROW_HEARD.GENERATING,
+      };
+    case CHAPTERS_SHOWN.GENERATION_FAILED:
+      return {
+        words: "",
+        tone: STATUS_TONE.DANGER,
+        glyph: GLYPH.REMOVE,
+        heard: CHAPTERS_ROW_HEARD.FAILED,
+      };
+    case CHAPTERS_SHOWN.READY: {
+      const words = formatCount(shown.chapters.length);
+
+      return shown.stale && headKnown
+        ? {
+            words,
+            tone: STATUS_TONE.ATTENTION,
+            glyph: GLYPH.FAILED,
+            heard: `${words}, ${CHAPTERS_ROW_HEARD.STALE}`,
+          }
+        : { words, tone: STATUS_TONE.NEUTRAL, heard: words };
+    }
+
+    default:
+      return undefined;
+  }
+}
+
 /** The glyph each change to where the pull request stands leads its item with, the panel's own. */
 const STATE_ACTION_GLYPHS = {
   [PULL_REQUEST_ACTION.READY_FOR_REVIEW]: GLYPH.PULL_REQUEST,
@@ -349,22 +445,32 @@ const DESCRIPTION_WORDS = "Description";
 function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
   return (
     <Stack.Toolbar placement="right">
-      <Stack.Toolbar.Menu icon={glyphSymbol(GLYPH.MORE)} accessibilityLabel={MENU_WORDS.MORE}>
-        <Stack.Toolbar.Label>{MENU_WORDS.MORE}</Stack.Toolbar.Label>
-        {url === undefined ? null : (
-          <Stack.Toolbar.Menu inline>
-            <Stack.Toolbar.MenuAction icon={glyphSymbol(GLYPH.LINK)} onPress={() => copyLink(url)}>
-              {MENU_WORDS.COPY_GITHUB_LINK}
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction
-              icon={glyphSymbol(GLYPH.OPEN_EXTERNALLY)}
-              onPress={() => openInSafari(url)}
-            >
-              {MENU_WORDS.OPEN_ON_GITHUB}
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        )}
-      </Stack.Toolbar.Menu>
+      {/* Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ stands (`StackBarMenu`), dimmed until the pull request's address is read. */}
+      <Stack.Toolbar.View>
+        <StackBarMenu
+          menu={{
+            label: MENU_WORDS.MORE,
+            symbol: GLYPH.MORE,
+            choices: [],
+            disabled: url === undefined,
+            actions:
+              url === undefined
+                ? []
+                : [
+                    {
+                      label: MENU_WORDS.COPY_GITHUB_LINK,
+                      symbol: GLYPH.LINK,
+                      onPress: () => copyLink(url),
+                    },
+                    {
+                      label: MENU_WORDS.OPEN_ON_GITHUB,
+                      symbol: GLYPH.OPEN_EXTERNALLY,
+                      onPress: () => openInSafari(url),
+                    },
+                  ],
+          }}
+        />
+      </Stack.Toolbar.View>
     </Stack.Toolbar>
   );
 }
@@ -375,9 +481,12 @@ function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
  * its heading, where it stands as the panel's pill says it and its
  * branches, with GitHub's sentence of whether it merges; its description
  * as its author wrote it, in Markdown, where it has one; a row for its
- * checks, how many stand where, a failure first, and a row for the files
- * it changes, how many and their lines where its agent's listing counts
- * them, each pushing its own screen, as GitHub's app pushes its Checks and
+ * checks and a row for the files it changes, each counting them as the
+ * panel's tabs do, the checks by how they went and how many, and the files
+ * by how many where its agent's listing counts them, their lines standing
+ * after its branches, and a row for its chapters between them, counting
+ * them as the panel's Chapters tab does and held live with the page, each
+ * row pushing its own screen, as GitHub's app pushes its Checks and
  * Files changed; its reviewers' faces in its heading, each wearing where
  * they stand, as the panel's people line draws them; and its conversation
  * inline, as GitHub's app runs its timeline under the page: each comment
@@ -479,6 +588,7 @@ function PullRequestPage({
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
   const writes = usePullRequestWrites(key);
+  const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
   // The conversation's entries and threads opened whole, by their row's id.
@@ -688,7 +798,13 @@ function PullRequestPage({
   }
 
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
-  const summary = checks === undefined ? undefined : checksSummaryOf(checks);
+
+  // Note that how the checks went is said from the first frame, by the merge read's word for them or what the agent published, and their own read's once it lands, as the panel's Checks tab counts them.
+  const summary =
+    checks === undefined
+      ? (pullRequest?.merging?.checks ?? listed?.checks)
+      : checksSummaryOf(checks);
+
   // Note that a pull request with no description, one read from a service before it, or one that holds only HTML GitHub's page hides (a template's comments, a bot's badges), shows no Description section, rather than the panel's "No description provided.", since the phone draws no empty section.
   const description = pullRequest?.body ?? "";
   // Note that the review threads still unresolved are said beside GitHub's sentence, as a branch that requires them resolved holds the merge for them, so the reader sees why before scrolling to them.
@@ -711,6 +827,7 @@ function PullRequestPage({
   // Each row a press pushes a screen of its own for, by its id: the checks, the files changed, and a new comment.
   const pushes = new Map<string, string>([
     [PAGE_ROW.CHECKS, iosPullRequestChecksRoute(key)],
+    [PAGE_ROW.CHAPTERS, iosPullRequestChaptersRoute(key)],
     [PAGE_ROW.FILES, iosPullRequestFilesRoute(key)],
     [PAGE_ROW.COMMENT, iosPullRequestCommentRoute(key)],
   ]);
@@ -791,6 +908,11 @@ function PullRequestPage({
                 }
           }
           labels={pullRequest?.labels}
+          lines={
+            listed === undefined
+              ? undefined
+              : { additions: listed.additions, deletions: listed.deletions }
+          }
           reviewers={reviewers.map((reviewer) => ({
             by: githubFace(reviewer.by),
             state: reviewer.state,
@@ -856,30 +978,29 @@ function PullRequestPage({
       <ListSection>
         <MarkRow
           id={PAGE_ROW.CHECKS}
-          mark={
-            (summary === undefined ? undefined : CHECK_SUMMARY_LOOK[summary]) ?? {
-              symbol: GLYPH.CHECK,
-              tone: STATUS_TONE.NEUTRAL,
-            }
-          }
+          mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
-          detail={
-            checks === undefined
-              ? undefined
-              : (checksLineOf(checks) ?? CHECK_SUMMARY_WORDS[CHECK_SUMMARY.NONE])
-          }
+          count={checksRowCount(summary, checks)}
+          pushes
+        />
+        <MarkRow
+          id={PAGE_ROW.CHAPTERS}
+          mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
+          title={PAGE_ROW_WORDS.CHAPTERS}
+          count={chaptersRowCount(
+            chaptersShown(chapters.answer, chapters.generating, {
+              pullRequest: pullRequest?.merging?.headSha,
+              files: pullRequest?.merging?.headSha,
+            }),
+            pullRequest?.merging?.headSha !== undefined,
+          )}
           pushes
         />
         <MarkRow
           id={PAGE_ROW.FILES}
           mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.FILES_CHANGED}
-          detail={listed === undefined ? undefined : filesWords(listed.changedFiles)}
-          lines={
-            listed === undefined
-              ? undefined
-              : { additions: listed.additions, deletions: listed.deletions }
-          }
+          count={listed === undefined ? undefined : filesRowCount(listed.changedFiles)}
           pushes
         />
       </ListSection>

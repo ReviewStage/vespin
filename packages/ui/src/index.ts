@@ -300,6 +300,8 @@ export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
 export * from "./components/photo-pick/photo-pick.js";
 
+export * from "./components/pick-notes/pick-notes.js";
+
 export * from "./components/picture-set/picture-set.js";
 
 export * from "./components/picture-tile/picture-tile.js";
@@ -394,11 +396,11 @@ export * from "./components/settings-row/settings-row-fold.js";
 
 export * from "./components/settings-section/settings-section.js";
 
-export * from "./components/shimmer/shimmer.js";
-
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
+
+export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";
 

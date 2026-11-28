@@ -1,4 +1,4 @@
-import { CommandPrefixSchema } from "@repo/wire";
+import { CommandPrefixSchema, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { accountInboxAnswerSchema } from "./account-inbox-wire.js";
 import {
@@ -63,7 +63,10 @@ import {
   liveActivityTokenRequestSchema,
 } from "./live-activity-wire.js";
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
-import { managerChatReactRequestSchema } from "./manager-chat-live.js";
+import {
+  managerChatEditRequestSchema,
+  managerChatReactRequestSchema,
+} from "./manager-chat-live.js";
 import {
   MEMORY_QUERY,
   memoryIdSchema,
@@ -101,6 +104,7 @@ import {
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
 import { MP4_TYPE, playableVideoTypeSchema } from "./video-signature.js";
+import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
 
 /**
@@ -167,6 +171,7 @@ const AGENT_ACCOUNT_CALLS = {
     renameSound: accountContract.renameSound,
     removeSound: accountContract.removeSound,
     chooseSound: accountContract.chooseSound,
+    writeViewChoice: accountContract.writeViewChoice,
   },
 };
 
@@ -616,6 +621,16 @@ export const soundChoiceAnswerViewSchema = answerView(accountContract.chooseSoun
 
 export type SoundChoiceAnswerView = typeof soundChoiceAnswerViewSchema.Type;
 
+/** One of the account's view choices kept or forgotten, as a surface asks it. */
+export const viewChoiceWriteParamsSchema = viewChoiceWriteSchema;
+
+export type ViewChoiceWriteParams = typeof viewChoiceWriteParamsSchema.Type;
+
+/** A view choice's write, as the window hears it: the transaction it committed in, or why there is no answer. */
+export const viewChoiceWrittenViewSchema = answerView(accountContract.writeViewChoice);
+
+export type ViewChoiceWrittenView = typeof viewChoiceWrittenViewSchema.Type;
+
 /** A workspace's memories, as the window hears one forgotten: the memories as they stand, or why there are none. */
 export const memoriesAnswerViewSchema = answerView(accountContract.forgetMemory);
 
@@ -859,6 +874,20 @@ export const managerChatReactAnswerViewSchema = answerView(messagesContract.chat
 
 export type ManagerChatReactAnswerView = typeof managerChatReactAnswerViewSchema.Type;
 
+/** A member's edit of their own message of a Manager's chat, as the window asks it: the Manager, the message, and the edit as the service takes it (`managerChatEditRequestSchema`). */
+export const managerChatEditParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatEditRequestSchema.fields,
+});
+
+export type ManagerChatEditParams = typeof managerChatEditParamsSchema.Type;
+
+/** A member's edit of a message of a Manager's chat, as the host hears the service answer it: whether it changed the words, or why it was not taken. */
+export const managerChatEditAnswerViewSchema = answerView(messagesContract.chatEdit);
+
+export type ManagerChatEditAnswerView = typeof managerChatEditAnswerViewSchema.Type;
+
 /**
  * One change of an agent's queue, as the window asks it: the agent, the
  * change, and for a message queued or edited with files, the ids the window
@@ -1019,8 +1048,6 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   before: countedNumber,
 });
-
-export type ManagerChatOlderParams = typeof managerChatOlderParamsSchema.Type;
 
 /**
  * Messaging an agent, as the window asks it: the agent, and the message
@@ -1483,6 +1510,21 @@ export const agentInboxReadAllViewSchema = answerView(inboxContract.markAllRead,
 
 export type AgentInboxReadAllView = typeof agentInboxReadAllViewSchema.Type;
 
+/** A page of the account's settled items older than its feed holds, as an Inbox listing every item asks the host for it: the cursor the page reads past, the service's own word, where it is not the first. */
+export const agentInboxOlderPageParamsSchema = EffectSchema.Struct({
+  before: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type AgentInboxOlderPageParams = typeof agentInboxOlderPageParamsSchema.Type;
+
+/** A page of older items read into the host, as the window hears it: the cursor the next page reads past, none after the last, or that the service did not answer. The items reach the window on app state (`LIVE_READ.INBOX_OLDER`), never here. */
+export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ next: EffectSchema.optionalKey(EffectSchema.NonEmptyString) }),
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
+
 /** What waits across the account, as main hears it each time it moves: every open item, or why there is none. */
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   accountInboxAnswerSchema,
@@ -1516,8 +1558,6 @@ export const agentPictureFileParamsSchema = EffectSchema.Struct({
   path: EffectSchema.NonEmptyString,
 });
 
-export type AgentPictureFileParams = typeof agentPictureFileParamsSchema.Type;
-
 /** One part of a message of an agent's transcript, or one of its workers' where `callId` names the delegation call that started it, by the message's id and the part's index among its parts: what the page carried cut (`cutParts`). */
 export const agentPartParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
@@ -1533,13 +1573,19 @@ export const agentPartViewSchema = answerView(messagesContract.agentPart);
 
 export type AgentPartView = typeof agentPartViewSchema.Type;
 
-/** The type a served file stands under: a transcript's picture may be a WebM an agent recorded, its MP4 copy to a window that plays MP4, or a sound clip, as well as a picture or a file. */
-const servedFileTypeSchema = EffectSchema.Literals([
-  ...Object.values(AGENT_ATTACHMENT_TYPE),
-  CONVERSATION_MEDIA_TYPE.WEBM,
-  MP4_TYPE,
-  ...Object.values(AUDIO_TYPE),
-]);
+/**
+ * The type a served file stands under: a transcript's picture may be a WebM an agent recorded, its MP4 copy to a window that plays MP4, or a sound clip, as well as a picture or a file.
+ * Note that a type this build does not know reads as a file of any other kind, whose chip saves its bytes, so a type a later build serves is never a failed read.
+ */
+const servedFileTypeSchema = literalsReadingUnknown(
+  [
+    ...Object.values(AGENT_ATTACHMENT_TYPE),
+    CONVERSATION_MEDIA_TYPE.WEBM,
+    MP4_TYPE,
+    ...Object.values(AUDIO_TYPE),
+  ],
+  AGENT_ATTACHMENT_TYPE.OTHER,
+);
 
 /**
  * The image, or the file an inbox answer carried, as the window hears it:

@@ -4,8 +4,9 @@
  * A Manager is an agent on no task that its workspace shares, which the
  * task list's live read carries beside the tasks' agents, so the list is
  * the host's listed agents narrowed to the workspace's unarchived Managers,
- * newest started first (`@repo/features/workspace-managers-model`), as the
- * desktop's sidebar lists them. It stands only where the workspace has the
+ * in the account's sort for the workspace, newest started first until one is
+ * chosen (`@repo/features/workspace-managers-model`, `manager-sort.ts`), as
+ * the desktop's sidebar lists them. It stands only where the workspace has the
  * Managers experiment on, as the sidebar's does, and moves as the live read
  * hears a Manager made, renamed, archived, or at work. New Manager makes one
  * (`useCreateManager`), as the desktop's card does. Its chat heads each
@@ -14,29 +15,40 @@
 
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { AGENT_KIND, type AgentRunsOnRequest, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
-import { placeIdOf } from "@repo/features/runs-on-places";
-import { workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import { NO_TASK_SECTIONS, sectionedTasks } from "@repo/features/task-sections-model";
+import type { TaskAgentPin } from "@repo/features/task-wire";
+import {
+  pinnedManagersOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { windowRows } from "@repo/host/read-window";
 import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
-import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
+import { and, eq, isNull, isUndefined } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
+import { useWindow } from "../host/use-window.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { startRefusalWords } from "../tasks/use-start.js";
+import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
+
+/** No pin of an agent, the same array every render. */
+const NO_AGENT_PINS: readonly TaskAgentPin[] = [];
 
 /** Says on the console a look the host refused, which the next delivery of the document corrects. */
 function lookRefused(cause: unknown): void {
@@ -54,7 +66,8 @@ export function useManagersListed(workspaceId: string | undefined): boolean {
 }
 
 /**
- * The unarchived Managers of `workspaceId`, newest started first; none while
+ * The unarchived Managers of `workspaceId`, in the account's sort for it
+ * (`manager-sort.ts`), newest started first until one is chosen; none while
  * it has the Managers experiment off. Note that the live query holds the
  * workspace's unarchived Managers alone, as the panel's sidebar reads them,
  * so a step of any other agent's turn tells it nothing, and nothing is read
@@ -64,27 +77,31 @@ export function useWorkspaceManagers(workspaceId: string | undefined): readonly 
   const listed = useManagersListed(workspaceId);
   const { agents } = useTaskListCollections();
 
-  const held = useLiveQuery((q) =>
-    !listed || workspaceId === undefined
-      ? undefined
-      : q
-          .from({ agent: agents })
-          .where(({ agent }) =>
-            and(
-              eq(agent.kind, AGENT_KIND.MANAGER),
-              isNull(agent.taskId),
-              eq(agent.workspaceId, workspaceId),
-              isUndefined(agent.archivedAt),
+  const held = windowRows(
+    useWindow((q) =>
+      !listed || workspaceId === undefined
+        ? undefined
+        : q
+            .from({ agent: agents })
+            .where(({ agent }) =>
+              and(
+                eq(agent.kind, AGENT_KIND.MANAGER),
+                isNull(agent.taskId),
+                eq(agent.workspaceId, workspaceId),
+                isUndefined(agent.archivedAt),
+              ),
             ),
-          ),
-  ).data;
+    ),
+  );
+
+  const { sort } = useManagerSort(listed ? workspaceId : undefined);
 
   return useMemo(
     () =>
-      held === undefined || workspaceId === undefined
+      workspaceId === undefined
         ? NO_MANAGERS
-        : workspaceManagersOf(held, workspaceId),
-    [held, workspaceId],
+        : sortedManagers(workspaceManagersOf(held, workspaceId), sort),
+    [held, workspaceId, sort],
   );
 }
 
@@ -120,6 +137,56 @@ function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined)
     newAfter: marked || said ? mark?.readThrough : undefined,
     newOverOwn: marked,
   };
+}
+
+/** Where the reader placed a workspace's Managers: those pinned, those kept in each of their sections, and the rest. */
+export interface PlacedManagers {
+  /** The pinned ones, in the order Pinned stands its pins. */
+  readonly pinned: readonly ListedAgent[];
+  /** Each section's, by the section's id, in the section's order. */
+  readonly bySection: ReadonlyMap<string, readonly ListedAgent[]>;
+  /** Those neither pinned nor in a section, which the Managers group lists. */
+  readonly rest: readonly ListedAgent[];
+}
+
+/**
+ * The workspace's Managers split by where the reader placed them, as the
+ * panel's sidebar places them (`sidebar-managers.tsx`): one pinned stands
+ * under Pinned alone (`pinnedManagersOf`); one put in a section, and not
+ * pinned, stands in that section alone (`sectionedTasks`); the rest stand
+ * in the Managers group.
+ */
+export function usePlacedManagers(
+  managers: readonly ListedAgent[],
+  workspaceId: string | undefined,
+): PlacedManagers {
+  const { data: pins = NO_AGENT_PINS } = useQuery({
+    ...appStateQuery,
+    select: (snapshot) => snapshot.tasks.taskAgentPins ?? NO_AGENT_PINS,
+  });
+
+  const { data: sections = NO_TASK_SECTIONS } = useQuery({
+    ...appStateQuery,
+    select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
+  });
+
+  return useMemo(() => {
+    const pinned = pinnedManagersOf(managers, pins).map(({ agent }) => agent);
+    const pinnedIds = new Set(pinned.map(({ id }) => id));
+    const unpinned = managers.filter(({ id }) => !pinnedIds.has(id));
+    const sectioned = sectionedTasks(sections, workspaceId, [], unpinned);
+
+    return {
+      pinned,
+      bySection: new Map(
+        sectioned.sections.map((drawn) => [
+          drawn.section.id,
+          drawn.managers.map(({ agent }) => agent),
+        ]),
+      ),
+      rest: unpinned.filter(({ id }) => !sectioned.agentIds.has(id)),
+    };
+  }, [managers, pins, sections, workspaceId]);
 }
 
 /**
@@ -223,7 +290,7 @@ export function useManagerChatLooks(
 export interface ManagerAsk {
   readonly name: string;
   readonly repositories: readonly [string, ...string[]];
-  readonly runsOn: AgentRunsOnRequest;
+  readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;
 }
@@ -235,8 +302,7 @@ export type ManagerMade = { readonly agentId: string } | { readonly refused: str
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
     one.name === other.name &&
-    one.runsOn.machine === other.runsOn.machine &&
-    placeIdOf(one.runsOn) === placeIdOf(other.runsOn) &&
+    one.runsOn === other.runsOn &&
     one.choice.model === other.choice.model &&
     one.choice.effort === other.choice.effort &&
     one.face?.character === other.face?.character &&
@@ -275,7 +341,7 @@ export function useCreateManager(
       workspaceId,
       name: ask.name,
       repositories: [...ask.repositories],
-      runsOn: ask.runsOn,
+      runsOn: runsOnOf(ask.runsOn),
       model: ask.choice.model,
       effort: ask.choice.effort,
       // Note that a face is sent only once picked, so one left alone is the service's pick, as the desktop's card sends it.

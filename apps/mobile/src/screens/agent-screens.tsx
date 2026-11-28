@@ -162,6 +162,7 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { type AgentApprovals, useAgentApprovals } from "../agents/use-agent-approvals.js";
 import {
   type AgentComposer,
+  heldFiles,
   type SuggestedSend,
   type UndeliveredActs,
   undeliveredWhole,
@@ -184,6 +185,7 @@ import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -541,7 +543,7 @@ function AgentComposerArea({
   ending,
   tools,
   trailing,
-  onOpenThread,
+  onOpenInbox,
   pullRequest,
   onOpenPullRequest,
   apps,
@@ -566,8 +568,8 @@ function AgentComposerArea({
   readonly tools: ReactNode;
   /** What stands at the end of the row under the field, before Send: the model chip. */
   readonly trailing: ReactNode;
-  /** Opens one of the agent's Inbox threads by its id. */
-  readonly onOpenThread: (threadId: string) => void;
+  /** Opens the agent's own Inbox, its threads alone, which the row's threads capsule opens. */
+  readonly onOpenInbox: () => void;
   /** The pull request the agent opened, which the row over the field opens; none before it opened one. */
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -602,9 +604,7 @@ function AgentComposerArea({
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
         apps={apps}
-        threads={
-          threadsLine === undefined ? undefined : { line: threadsLine, onOpen: onOpenThread }
-        }
+        threads={threadsLine === undefined ? undefined : { line: threadsLine, onOpenInbox }}
       />
       <ConfirmAsk destructive {...composer.removing} />
       <ConfirmAsk destructive {...composer.sendingEdit} />
@@ -620,7 +620,11 @@ function AgentComposerArea({
  */
 function agentAddMenu(composer: AgentComposer, submenus: readonly BarMenu[]): ComposerMenu {
   return {
-    actions: [{ label: ADD_WORDS.PHOTOS, symbol: GLYPH.ATTACH, onPress: composer.attach }],
+    // Note that Photos steps aside while the field holds a Manager chat message's words to save, which takes no file.
+    actions:
+      composer.attach === undefined
+        ? []
+        : [{ label: ADD_WORDS.PHOTOS, symbol: GLYPH.ATTACH, onPress: composer.attach }],
     submenus,
   };
 }
@@ -954,7 +958,7 @@ const AgentConversation = memo(function AgentConversation({
     () =>
       chat
         ? undefined
-        : transcriptItems(withSending(messages ?? [], sending ?? []), {
+        : transcriptItems(withSending(messages ?? [], sending ?? [], heldFiles), {
             writing,
             readerId,
             toggles,
@@ -1091,9 +1095,10 @@ const AgentConversation = memo(function AgentConversation({
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
-  const title =
-    cardTitle(shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown)) ||
-    UNLISTED_AGENT;
+  const barWords =
+    shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
+
+  const title = cardTitle(barWords, useTitleLinkNames(barWords)) || UNLISTED_AGENT;
 
   useScreenActivity((workspaces) =>
     shown === undefined || shown.taskId === null
@@ -1203,12 +1208,9 @@ const AgentConversation = memo(function AgentConversation({
   const talk = useAgentTalk(id, taskId);
   const otherCall = useStandingCallCard(id);
 
-  // Each chat message by its row, to the line it went as, which its Edit rewinds to; null for the Manager's own, which went as none.
-  const chatLines = useMemo(
-    () =>
-      chat
-        ? new Map((chatPage?.messages ?? []).map((message) => [message.id, message.lineId]))
-        : undefined,
+  // Note that only a message the chat holds is edited in place, never one still on its way or refused, which goes by its send's key.
+  const chatMessages = useMemo(
+    () => (chat ? new Set((chatPage?.messages ?? []).map((message) => message.id)) : undefined),
     [chat, chatPage?.messages],
   );
 
@@ -1219,7 +1221,7 @@ const AgentConversation = memo(function AgentConversation({
     readerId,
     composer,
     calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
-    chatLines,
+    chatMessages,
     markUnread: chatMark.markUnread,
   });
 
@@ -1333,7 +1335,9 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenThread={openThread}
+      onOpenInbox={() =>
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
+      }
       submenus={box.submenus}
       note={note}
       call={talk.call}
