@@ -113,7 +113,7 @@ describe("notesFit", () => {
   });
 
   it("holds no more words than the line the transcript draws them in", () => {
-    const note = { words: "x".repeat(1_000), element: SUMMARY, page: CHECKOUT };
+    const note = { words: "x".repeat(1_000), element: SUMMARY, page: CHECKOUT, attachments: [] };
 
     expect(notesFit([note, note, note, note, note, note, note])).toBe(true);
     expect(notesFit([note, note, note, note, note, note, note, note])).toBe(false);
