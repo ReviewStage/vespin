@@ -1,0 +1,9 @@
+pinned to da3a12cff9
+== bundle PJjpic10979 base da3a12cff9
+  built da3a12cff9 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+9ffb6e095b-inbox: fails 0 shots 15 
+9ffb6e095b-agent: fails 0 shots 33 
