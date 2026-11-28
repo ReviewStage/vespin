@@ -22,8 +22,9 @@ import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
  * a key lets them go, or a finger's rests, and that none are once they go;
  * and it says a press landed in the page that selected nothing, which
  * dismisses a card standing over it, as a press anywhere else does; that
- * a press let go in an element marked, by its path, so a client with no
- * pins opens the threads on it, as the iPhone does; and
+ * a press let go on the words a thread quotes, or in an element a thread is
+ * on whole, by the element's path, so a client with no pins opens the
+ * threads on it, as the iPhone does; and
  * which element marked the pointer is over, so the panel tells its
  * comments as it does over the element's pin.
  * The outline is a stylesheet the document adopts over an attribute set on
@@ -132,9 +133,10 @@ export type PagePicked = typeof pickedSchema.Type;
  * none where the page holds it no more; the words selected, in the shape
  * of an element picked whose quote they are, or none once they go; that
  * a press landed in the page, selecting nothing; the element marked a
- * press selecting nothing let go in, the innermost where several hold it,
- * outside a link; or the element marked that the pointer is over, the
- * innermost where several hold it, or none as it leaves them.
+ * press selecting nothing let go in, on the words a thread quotes where it
+ * quotes words, the innermost where several hold it, outside a link; or the
+ * element marked that the pointer is over, the innermost where several hold
+ * it, or none as it leaves them.
  */
 export const pagePickAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(PAGE_PICK_TYPE), picked: pickedSchema }),
@@ -194,6 +196,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const CROP_SIDE = ${CROP_SIDE};
   const PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
   const WORDS = "ui-comment-words";
+  const SLOP = 6;
   const pick = { on: false, hovered: null, shown: null, hinted: null, styled: false };
   const painted = typeof CSS !== "undefined" && CSS.highlights !== undefined && typeof Highlight === "function";
 
@@ -466,19 +469,14 @@ export const PAGE_PICK_SCRIPT = `(() => {
     else told.settle = setTimeout(tellSelected, 300);
   });
 
-  // The element marked that holds an element, the innermost, by its path; none where none does, or while picking.
-  const markedAround = (element) => {
-    let around = null;
-    for (const { path } of pick.on || element === null ? [] : told.marks) {
-      const marked = find(path);
-      if (marked !== null && marked.contains(element) && (around === null || around.element.contains(marked))) around = { path, element: marked };
-    }
-    return around === null ? null : around.path;
-  };
-
   // The element marked that the pointer is over, the innermost, said as it changes; none while picking, which outlines what it is over instead.
   const tellOver = (element) => {
-    const path = markedAround(element);
+    let over = null;
+    for (const { path } of pick.on || element === null ? [] : told.marks) {
+      const marked = find(path);
+      if (marked !== null && marked.contains(element) && (over === null || over.element.contains(marked))) over = { path, element: marked };
+    }
+    const path = over === null ? null : over.path;
     if (path === told.over) return;
     told.over = path;
     post({ over: path });
@@ -523,11 +521,27 @@ export const PAGE_PICK_SCRIPT = `(() => {
     if (getSelection()?.isCollapsed !== false) post({ pressed: true });
   }, true);
 
-  // Note that the element marked is told as a press lets go rather than on its click, because WebKit on a phone clicks no element that listens for none itself, and a finger that scrolls or selects lets go of nothing, its press canceled; one on a link is the link's.
+  // Whether a point stands on the words a range takes, as drawn, or within a finger's slop of them.
+  const onWords = (range, x, y) => [...range.getClientRects()].some((rect) => x >= rect.left - SLOP && x <= rect.right + SLOP && y >= rect.top - SLOP && y <= rect.bottom + SLOP);
+
+  // The element marked that a press let go on, the innermost, by its path: on the words a thread quotes where it quotes words, as they are tinted, and anywhere in it where a thread is on it whole; none where none is, or while picking.
+  const openedBy = (element, event) => {
+    let opened = null;
+    for (const each of pick.on || element === null ? [] : told.marks) {
+      const marked = find(each.path);
+      if (marked === null || !marked.contains(element) || (opened !== null && !opened.element.contains(marked))) continue;
+      const range = typeof each.words === "string" ? wordsIn(marked, each.words) : null;
+      if (typeof each.words === "string" && (range === null || !onWords(range, event.clientX, event.clientY))) continue;
+      opened = { path: each.path, element: marked };
+    }
+    return opened === null ? null : opened.path;
+  };
+
+  // Note that the element marked is told as a press lets go rather than on its click, because WebKit on a phone clicks no element that listens for none itself, and a finger that scrolls or selects lets go of nothing, its press canceled; one on a link is the link's, and follows it.
   addEventListener("pointerup", (event) => {
     const element = target(event);
     if (element === null || element.closest("a[href]") !== null || getSelection()?.isCollapsed === false) return;
-    const opened = markedAround(element);
+    const opened = openedBy(element, event);
     if (opened !== null) post({ opened });
   }, true);
 

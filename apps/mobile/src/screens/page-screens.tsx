@@ -19,7 +19,7 @@ import {
   StackBarMenu,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { PAGE_NEWEST, usePageHtml } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -69,7 +69,9 @@ function usePageCommenting(
   const openThread = useOpenCommentThread();
   const openNew = useOpenNewPageComment();
   const openList = useOpenPageThreads();
-  const marks = useMemo(() => pageMarks(threads), [threads]);
+  const focused = useIsFocused();
+  // Note that the marks are handed anew as the page comes back into focus, so they are posted to it again: WebKit leaves unpainted the tint of words marked while a sheet covered the page, such as those a thread just started on.
+  const marks = useMemo(() => pageMarks(threads), [threads, focused]);
 
   const commented =
     taskId === undefined || version === undefined ? undefined : { taskId, pageId, version, title };

@@ -68,9 +68,32 @@ env:
 - takeScreenshot: page-comment-sent
 - tapOn: "Close"
 - waitForAnimationToEnd
-# The words commented on now stand tinted in the page, and a tap on them
-# opens their thread in the sheet again.
+# The words commented on now stand tinted in the page. A tap elsewhere in
+# the same paragraph, on its first word, opens nothing, since a thread on
+# words opens from those words alone.
+# Note that the first word is tapped at a point, since the web view hands
+# the paragraph to accessibility as one run of words; the point is the
+# device's, where the paragraph stands on its page (an iPad's beside its
+# list, landscape).
 - takeScreenshot: page-comment-marked
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          point: "10%,27.7%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          point: "58%,32%"
+- waitForAnimationToEnd
+- assertNotVisible: "Reply"
+- takeScreenshot: page-comment-elsewhere
+# A tap on the words commented on opens their thread in the sheet again.
+# Note that the tap lands on the paragraph's center, where the long press
+# above selected them.
 - tapOn: "Invites sent in the staging workspace.*"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
