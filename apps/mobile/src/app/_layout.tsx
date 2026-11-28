@@ -16,9 +16,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useMemo } from "react";
+import { Profiler, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { withTapTraces } from "../crash-reports.js";
+import { onScreensCommit, startDeliveryProbe } from "../delivery-probe.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
@@ -193,6 +194,9 @@ function KeptScreens() {
  * drew light beside the dark tab bar. Every tap on it is traced
  * (`withTapTraces`).
  */
+// Rig-only probe (never merged): starts on a busy-account launch alone.
+startDeliveryProbe();
+
 function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
@@ -205,7 +209,9 @@ function RootLayout() {
           <FailureNoticeProvider>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
-                <KeptScreens />
+                <Profiler id="screens" onRender={onScreensCommit}>
+                  <KeptScreens />
+                </Profiler>
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </FailureNoticeProvider>

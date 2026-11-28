@@ -108,6 +108,13 @@ import { planTallies } from "./task-list-tallies.js";
 import { apartPlans, taskListTasks } from "./task-list-tasks.js";
 import { timeOrdered } from "./time-ordered.js";
 
+/** Rig-only probe (never merged): times a stage through the app's `__deliveryProbe`, where a busy-account launch set one. */
+const probeMark = (stage: string, at: number): void => {
+  const mark: unknown = Reflect.get(globalThis, "__deliveryProbe");
+
+  if (typeof mark === "function") mark(stage, at);
+};
+
 /** How many times a task the follow let go while a cold read of it was out is read again before it is left undrawn. */
 const RECHECKS = 3;
 
@@ -552,6 +559,7 @@ export function taskListCollections(
     /** Draws the list as it stands now, what every standing write drew among it, the graces ended by `at` written first, and arms the next grace's end. */
     const drawn: Effect.Effect<void> = yield* drawnAtEdges((at) => {
       if (!open) return undefined;
+      const drawAt = performance.now();
       const edge = gracesAt(at);
       const listed = tasks.plans();
 
@@ -568,6 +576,7 @@ export function taskListCollections(
         ),
         pendingTasks: plans.pending(),
       });
+      probeMark("host:taskListDraw", drawAt);
 
       return edge;
     });

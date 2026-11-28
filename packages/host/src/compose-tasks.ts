@@ -199,6 +199,13 @@ import type { PlanRow } from "./task-list-rows.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
 
+/** Rig-only probe (never merged): times a stage through the app's `__deliveryProbe`, where a busy-account launch set one. */
+const probeMark = (stage: string, at: number): void => {
+  const mark: unknown = Reflect.get(globalThis, "__deliveryProbe");
+
+  if (typeof mark === "function") mark(stage, at);
+};
+
 /**
  * compose-tasks.ts -- the panel's named tasks, read from the service: the list, the one active task, and the descriptions the windows opened.
  *
@@ -949,6 +956,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * summary against its neighbor where a row came or moved mid-list.
    */
   function publish(): void {
+    const publishAt = performance.now();
+    try {
+      publishNow();
+    } finally {
+      probeMark("host:publish", publishAt);
+    }
+  }
+
+  function publishNow(): void {
     const told = listedApart(published).tasks;
     const { tasks: standing, lists } = listedApart(view);
     const kept = keepIdentity(told, standing);

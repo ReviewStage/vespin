@@ -66,6 +66,13 @@ import {
  * stalls is answered around (`SYNC_STALL`).
  */
 
+/** Rig-only probe (never merged): times a stage through the app's `__deliveryProbe`, where a busy-account launch set one. */
+const probeMark = (stage: string, at: number): void => {
+  const mark: unknown = Reflect.get(globalThis, "__deliveryProbe");
+
+  if (typeof mark === "function") mark(stage, at);
+};
+
 /**
  * Each time the service answers again after a call it left unanswered, as
  * the host's reach says (`ServiceReach`), heard from the moment the stream
@@ -711,10 +718,24 @@ export function followTakingRows<
 
     if (carried === undefined) return Effect.succeed(true);
 
+    const decodeAt = performance.now();
+    const stage = `host:take:${parts.join("+")}`;
+
     return Effect.flatMap(decode(carried), (decoded) =>
       Option.match(decoded, {
         onNone: () => Effect.succeed(false),
-        onSome: (rows) => Effect.as(take(rows, syncStandingOf(read), read), true),
+        onSome: (rows) => {
+          probeMark(`${stage}:decode`, decodeAt);
+          const takeAt = performance.now();
+
+          return Effect.as(
+            Effect.ensuring(
+              take(rows, syncStandingOf(read), read),
+              Effect.sync(() => probeMark(stage, takeAt)),
+            ),
+            true,
+          );
+        },
       }),
     );
   };

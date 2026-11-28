@@ -14,6 +14,13 @@ import type { AppBridge, PushPayloadFor } from "../bridge.js";
 import type { PushMethod } from "../contract/pushes.js";
 import { type AppStateStore, publishAppStateChanges } from "./app-state-store.js";
 
+/** Rig-only probe (never merged): times a stage through the app's `__deliveryProbe`, where a busy-account launch set one. */
+const probeMark = (stage: string, at: number): void => {
+  const mark: unknown = Reflect.get(globalThis, "__deliveryProbe");
+
+  if (typeof mark === "function") mark(stage, at);
+};
+
 /**
  * The one-shot events a shell feeds the page: an app link. Each is said once
  * and never bootstrapped from.
@@ -125,14 +132,19 @@ export function createInProcessBridge(
       state,
       () =>
         Effect.sync(() => {
+          const diffAt = performance.now();
           const next = snapshot();
           const lists = state.taskList();
           const rows = taskListDelivery(sentLists, lists, next.version);
           const delivery = appStateDelivery(sent, next, rows);
           sent = next;
           sentLists = lists;
+          probeMark(rows === undefined ? "bridge:diff" : "bridge:diffWithTaskList", diffAt);
+
+          const emitAt = performance.now();
 
           if (delivery !== undefined) appState.emit(delivery);
+          probeMark("bridge:emit", emitAt);
         }),
       report,
     );

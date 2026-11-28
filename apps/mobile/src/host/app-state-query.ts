@@ -27,6 +27,7 @@ import {
 } from "@repo/host/app-state-reads";
 import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { probeMark } from "../delivery-probe.js";
 import { noteDelivered } from "../launch-phases.js";
 
 /** The one key the document is held under in the app's client. */
@@ -68,7 +69,9 @@ export function followAppStateInto(
   const followed = followAppStateOver(
     bridge,
     (state) => {
+      const writeAt = performance.now();
       client.setQueryData(appStateQuery.queryKey, state);
+      probeMark("client:setQueryData", writeAt);
       noteDelivered();
 
       return undefined;
@@ -78,7 +81,10 @@ export function followAppStateInto(
     },
     {
       heard: ({ taskList: rows }) => {
-        if (rows !== undefined) taskList.deliver(rows);
+        if (rows === undefined) return;
+        const takeAt = performance.now();
+        taskList.deliver(rows);
+        probeMark("client:taskListDeliver", takeAt);
       },
       read: (read, lists) => taskList.write(read.version, lists),
     },
