@@ -9,6 +9,7 @@ import {
   failedLineWords,
   settledFailure,
 } from "@repo/features/agent-continue-model";
+import { computerAppsOf } from "@repo/features/agent-parts";
 import {
   AGENT_PORTS_WORDS,
   PORT_ACT,
@@ -74,6 +75,7 @@ import {
   type BarSubtitle,
   BUTTON_LOOK,
   CallCardRow,
+  ChipMarkProvider,
   COMPOSER_CALL,
   Composer,
   type ComposerCall,
@@ -118,9 +120,11 @@ import {
   transcriptOriginOf,
   type UndeliveredLine,
   useAnnounced,
+  useChipMarkOf,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  withKeptAppIcons,
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
@@ -1094,6 +1098,16 @@ const AgentConversation = memo(function AgentConversation({
   const media = useAgentMedia(id, mediaIds);
   const dockFiles = useAgentPictureFiles(id, dockIds);
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
+  const markOf = useChipMarkOf();
+
+  // Note that a chip of an app on a Mac no machine of the reader's sent an icon for wears the icon a `computer` call kept for it in this conversation, as the panel's chip reads the conversation's calls.
+  const keptMarks = useMemo(
+    () =>
+      messages === undefined
+        ? markOf
+        : withKeptAppIcons(markOf, computerAppsOf(messages), pictures.refOf),
+    [markOf, messages, pictures.refOf],
+  );
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
   const barWords =
@@ -1357,52 +1371,54 @@ const AgentConversation = memo(function AgentConversation({
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <AgentTranscript
-        items={rows}
-        onRowsShown={showRows}
-        reveal={reveal}
-        head={null}
-        empty={{
-          title: failed ? TRANSCRIPT_WORDS.FAILED : TRANSCRIPT_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-          loading: !failed,
-          readFailed: failed,
-          action: failed
-            ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        heldCall={approvals.heldCall}
-        suggestion={suggestion}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-        onOpenPage={openPage}
-        mediaSource={(mediaId) =>
-          addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-        }
-        fileSource={sentFiles.source}
-        onRetryFile={sentFiles.retry}
-        onRetryMedia={(mediaId) =>
-          addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-        }
-        onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-        onOpenAddress={openInSafari}
-        messageLink={messageLink}
-        messageMore={messageActs.more}
-        channel={chatFaces?.faces}
-        onOpenChatThread={chat ? openChatThread : undefined}
-        onOpenThread={openThread}
-        undelivered={undelivered}
-        onOpenPullRequest={(item) => openPullRequest(item.url)}
-        pullRequestActs={(item) => {
-          const key = keyOf(item.url);
+      <ChipMarkProvider markOf={keptMarks}>
+        <AgentTranscript
+          items={rows}
+          onRowsShown={showRows}
+          reveal={reveal}
+          head={null}
+          empty={{
+            title: failed ? TRANSCRIPT_WORDS.FAILED : TRANSCRIPT_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+            loading: !failed,
+            readFailed: failed,
+            action: failed
+              ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          heldCall={approvals.heldCall}
+          suggestion={suggestion}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+          onOpenPage={openPage}
+          mediaSource={(mediaId) =>
+            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
+          }
+          fileSource={sentFiles.source}
+          onRetryFile={sentFiles.retry}
+          onRetryMedia={(mediaId) =>
+            addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+          }
+          onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+          onOpenAddress={openInSafari}
+          messageLink={messageLink}
+          messageMore={messageActs.more}
+          channel={chatFaces?.faces}
+          onOpenChatThread={chat ? openChatThread : undefined}
+          onOpenThread={openThread}
+          undelivered={undelivered}
+          onOpenPullRequest={(item) => openPullRequest(item.url)}
+          pullRequestActs={(item) => {
+            const key = keyOf(item.url);
 
-          return key === undefined || cardMergeOf(offers(key)) === undefined
-            ? []
-            : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-        }}
-      />
+            return key === undefined || cardMergeOf(offers(key)) === undefined
+              ? []
+              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+          }}
+        />
+      </ChipMarkProvider>
     </PicturesProvider>
   );
 
