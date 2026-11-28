@@ -4,7 +4,6 @@ import {
   Button,
   HStack,
   Image,
-  RNHostView,
   ScrollView,
   Spacer,
   Toolbar,
@@ -47,6 +46,7 @@ import { FileChip } from "./file-chip.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
+import { HostedViews } from "./hosted-views.js";
 import { Markdown, type MarkdownVideo, Picture } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
@@ -656,7 +656,7 @@ function MessageView({
           </HStack>
         )}
         {message.values === undefined ? null : <AnswerValues values={message.values} />}
-        <RNHostView matchContents={{ vertical: true }}>
+        <HostedViews matchContents={{ vertical: true }}>
           <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
             <View style={styles.words}>
               {message.words.trim() === "" ? null : (
@@ -681,7 +681,7 @@ function MessageView({
               )}
             </View>
           </PictureOriginProvider>
-        </RNHostView>
+        </HostedViews>
         {message.held === undefined ? null : (
           <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
             {message.held}
@@ -807,9 +807,9 @@ export function ThreadPage(props: ThreadPageProps) {
                 path={pathInHead ? pathTitle : undefined}
               />
               {excerpt === undefined ? null : (
-                <RNHostView matchContents={{ vertical: true }}>
+                <HostedViews matchContents={{ vertical: true }}>
                   <View style={styles.excerpt}>{excerpt}</View>
-                </RNHostView>
+                </HostedViews>
               )}
               {(opening ?? []).map((event) => (
                 <EventLine key={event.key} event={event} now={drawing.now} />
