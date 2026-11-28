@@ -15,6 +15,10 @@ export interface ShareDraftOpened {
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
   readonly repository: string | undefined;
+  /** The key each place's write went under in the share sheet, by its id, which a send here reuses, so a write that landed unanswered is never made twice. */
+  readonly keys: ReadonlyMap<string, string>;
+  /** The id New task's task was minted under in the share sheet, where it sent New task. */
+  readonly taskId: string | undefined;
 }
 
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
@@ -27,8 +31,8 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const [sending, setSending] = useState(false);
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
-  const keys = useRef(new Map<string, string>());
-  const [taskId] = useState(randomUUID);
+  const keys = useRef(new Map(draft.keys));
+  const [taskId] = useState(() => draft.taskId ?? randomUUID());
 
   const keyOf = (to: string) => {
     const kept = keys.current.get(to) ?? randomUUID();
