@@ -18,6 +18,7 @@ import {
   browserNotesMessage,
   notesFit,
 } from "@repo/features/browser-notes";
+import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { BROWSER_TAB_OPEN_FAILURE, type BrowserTabOpenFailure } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -83,6 +84,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
+import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { CloudBrowserCursor, cursorPlacement } from "./cloud-browser-cursor.js";
 import {
   CLOUD_BROWSER_PHASE,
@@ -229,15 +231,28 @@ const PICK_SAID = {
 
 type PickSaid = (typeof PICK_SAID)[keyof typeof PICK_SAID];
 
-/** Whose browser a cloud Browser tab lives in: its agent's name, and the glyph its strip tab and its card wear. */
+/** What the bar says after the agent's chip while it has used the tab lately. */
+const USING_THIS_TAB = "is using this tab";
+
+/** Whose browser a cloud Browser tab lives in: its agent's name, the glyph its strip tab wears, and the agent as its chip names it (`AgentActorRef`). */
 export interface CloudBrowserOwner {
   readonly name: string;
   readonly icon: React.JSX.Element;
+  readonly subject: AgentSubject;
+  /** The catalog as last read, which names the agent's model on its card. */
+  readonly models: readonly CatalogModel[] | undefined;
+  /** Opens the agent's tab. */
+  readonly onOpen: () => void;
+}
+
+/** What follows a name to say its browser: "'s browser", and "' browser" for a name that ends in an s. */
+export function browserAfter(name: string): string {
+  return name.endsWith("s") ? "' browser" : "'s browser";
 }
 
 /** What a browser is called by whose it is: "Invite expiry's browser", and "Invite emails' browser" for a name that ends in an s. */
 export function browserOf(name: string): string {
-  return name.endsWith("s") ? `${name}' browser` : `${name}'s browser`;
+  return `${name}${browserAfter(name)}`;
 }
 
 /** Why a draft did not open, in words, naming the agent where the reason is its. */
@@ -471,6 +486,12 @@ function useAgentLately(lastActedAt: number): boolean {
     : Date.now() - lastActedAt < Duration.toMillis(CLOUD_BROWSER_AGENT_RECENT);
 }
 
+/** Who has the tab, as the bar says it: its words, and whether they name its agent, whose chip then leads them. */
+interface Standing {
+  readonly words: string;
+  readonly agent: boolean;
+}
+
 /** What the bar says of who has the tab: the member, another member, its agent lately, or nothing. */
 function standingOf(input: {
   view: CloudBrowserView;
@@ -479,15 +500,17 @@ function standingOf(input: {
   memberName: (userId: string) => string | undefined;
   /** Whether the agent acted within `CLOUD_BROWSER_AGENT_RECENT`, as `useAgentLately` reads it. */
   lately: boolean;
-}): string | undefined {
+}): Standing | undefined {
   const { view, tab, owner, memberName, lately } = input;
   const driver = view.driver?.driver ?? tab.driver;
 
-  if (view.driver?.yours === true) return "You're driving";
+  if (view.driver?.yours === true) return { words: "You're driving", agent: false };
 
-  if (driver !== null) return `${memberName(driver.userId) ?? "A teammate"} is driving`;
+  if (driver !== null) {
+    return { words: `${memberName(driver.userId) ?? "A teammate"} is driving`, agent: false };
+  }
 
-  return lately ? `${owner.name} is using this tab` : undefined;
+  return lately ? { words: `${owner.name} ${USING_THIS_TAB}`, agent: true } : undefined;
 }
 
 /** What stands over the body while no page stands to drive: a wait, drawn as the window's spinner, or words. */
@@ -898,9 +921,20 @@ export function CloudBrowserPane({
       ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
       : undefined;
 
-  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standing);
+  // Note that the agent's lately standing names it by its chip, which hangs its card and opens its tab.
+  const standingSaid =
+    standing?.agent === true ? (
+      <>
+        <AgentActorRef subject={owner.subject} models={owner.models} onOpen={owner.onOpen} />
+        {` ${USING_THIS_TAB}`}
+      </>
+    ) : (
+      standing?.words
+    );
+
+  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standingSaid);
   // Note that who has the tab is said politely as it changes, and a refusal as an alert, since it answers a press.
-  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing ?? "") : "");
+  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing?.words ?? "") : "");
   useAnnounceShown(ANNOUNCE.POLITE, pickSaid ?? "");
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");

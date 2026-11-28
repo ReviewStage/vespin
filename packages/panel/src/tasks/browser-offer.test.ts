@@ -256,7 +256,7 @@ test("a tab an agent's cloud browser holds is offered under the panel's + Browse
   assert.deepEqual(task.chosen, [cloudBrowserTab(SIGN_IN.id)]);
 });
 
-test("a cloud Browser tab wears its agent's glyph in the strip and hangs a card naming the agent's browser and the page's address", async () => {
+test("a cloud Browser tab wears its agent's glyph in the strip and hangs a card naming the page's address and the agent's browser by the agent's chip", async () => {
   listSignIn();
   const tab = SIGN_IN;
   await mount([AGENT, OTHER_AGENT], undefined, [SIDE_PANEL_TAB.COMMENTS, cloudBrowserTab(tab.id)]);
@@ -270,9 +270,13 @@ test("a cloud Browser tab wears its agent's glyph in the strip and hangs a card 
   restOn(drawn);
   const card = document.querySelector(".ui-tooltip-card [data-browser-card]");
   assert.equal(card?.querySelector(".ui-hover-card-name")?.textContent, "Sign in");
-  assert.equal(card?.querySelector(".ui-hover-card-sub")?.textContent, "In Invite emails' browser");
   assert.equal(
-    card?.querySelector(".ui-hover-card-note")?.textContent,
+    card?.querySelector(".ui-hover-card-sub")?.textContent,
     "https://accounts.test/sign-in",
+  );
+  assert.equal(card?.querySelector(".ui-hover-card-row")?.textContent, "In Invite emails' browser");
+  assert.ok(
+    card?.querySelector('.ui-hover-card-row [role="button"], .ui-hover-card-row button'),
+    "the agent is named by its chip, which opens its tab",
   );
 });
