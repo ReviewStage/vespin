@@ -1,10 +1,11 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, the app's own mark.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
 import {
@@ -204,6 +205,15 @@ export function ChipMarkView({
           template={INTEGRATION_MARK_TEMPLATE.has(mark.site)}
           size={size}
           colors={colors}
+        />
+      );
+    case CHIP_MARK.BRAND:
+      return (
+        <Photo
+          source={{ uri: BRAND_MARK_ASSET }}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          accessibilityElementsHidden
         />
       );
     case CHIP_MARK.TILE:

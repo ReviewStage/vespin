@@ -80,7 +80,7 @@ export {
   chipMarkOf,
 } from "./chip-mark-model.js";
 
-export { ChipNamesProvider, type UseChipNames } from "./chip-names.js";
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 

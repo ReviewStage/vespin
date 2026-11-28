@@ -1,5 +1,6 @@
 // markdown.tsx -- a message's Markdown drawn in React Native views, since SwiftUI has no piece for the panel's: headings, lists, task lists, quotes, tables, code, drafts to send elsewhere, links, mention chips, and pictures that open full screen and zoom.
 
+import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
 import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
@@ -33,7 +34,7 @@ import {
 } from "react-native";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
-import type { ChipMarkOf } from "./chip-mark-model.js";
+import { type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
@@ -173,6 +174,9 @@ type FirstLine = {
 /** Reports a list item's first line once it is laid out; none where nothing asks. */
 type OnFirstLine = ((line: FirstLine) => void) | undefined;
 
+/** How strongly a suggestion's or a diff's row is tinted, as a hex alpha: 14%, as the panel mixes `bg-code-added`. */
+const ROW_TINT_ALPHA = "24";
+
 /** A quote's rule, the line down its left. */
 const QUOTE_RULE = 3;
 
@@ -184,6 +188,9 @@ const styles = StyleSheet.create({
   quote: { borderLeftWidth: QUOTE_RULE, paddingLeft: SPACE.ROW },
   well: { borderRadius: RADIUS.BLOCK, paddingVertical: SPACE.ROW, overflow: "hidden" },
   wellLines: { paddingHorizontal: SPACE.ROW },
+  wellTitle: { paddingHorizontal: SPACE.ROW, paddingBottom: SPACE.TIGHT },
+  rows: { alignSelf: "flex-start", minWidth: "100%" },
+  codeRow: { paddingHorizontal: SPACE.ROW },
   table: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
@@ -353,26 +360,29 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-/** A chip's name and what VoiceOver hears of it. */
-type ChipWords = Pick<MarkdownChip, "name" | "heard">;
+/** A chip's name and what VoiceOver hears of it, and the entity its mark is read by. */
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of">;
 
 /**
  * A chip's name and what VoiceOver hears of it, by the name the app holds
  * now for what it names (`useChipNames`, `heldChipName`): a bare task
  * link's title, as the panel's chip says it, and its words or its kind
- * where the app holds none.
+ * where the app holds none; and the entity its mark is read by, a task its
+ * link names by its number by the id the app found for it (`entityFound`),
+ * so it wears its status ring as a link by its id does.
  */
-function useNamedChip(chip: MarkdownChip): ChipWords {
+function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const known = useChipNames(chip.of, workspace);
+  const { names: known, foundTaskId } = useChipNames(chip.of, workspace);
+  const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
 
-  if (known === undefined || chip.of === undefined) return chip;
+  if (known === undefined || chip.of === undefined) return { ...chip, of };
   const name = heldChipName(chip.of, chip.name, chip.bare === true, known);
 
-  if (name === chip.name) return chip;
+  if (name === chip.name) return { ...chip, of };
   const word = entityWordHeard(chip.entity, name);
 
-  return { name, heard: word === undefined ? name : `${word} ${name}` };
+  return { name, heard: word === undefined ? name : `${word} ${name}`, of };
 }
 
 /** A mention as its chip, standing in the line of words: its kind's glyph and its name, pressed open where it goes anywhere, and held for Open link and Copy link (`useChipMenu`). */
@@ -400,7 +410,7 @@ function MentionChip({
 
   // Note that a GitHub page's standing wins over the entity's mark, since only the provider's answer says where it stands.
   const mark =
-    standing === undefined && chip.of !== undefined ? drawing.markOf(chip.of) : undefined;
+    standing === undefined && named.of !== undefined ? drawing.markOf(named.of) : undefined;
 
   const markSize = size * fontScale;
 
@@ -1240,24 +1250,65 @@ function TableView({
   );
 }
 
+/** The tint each row of a suggestion or a diff stands on, by what it does: the done tone for a line added and the danger tone for one removed, faint, as the panel's `bg-code-added` and `bg-code-removed` mix them at 14%, and none for a line as it stood. */
+function rowTint(kind: CodeRow, colors: BrandColors): string | undefined {
+  if (kind === CODE_ROW.ADDED) return `${colors.COMPLETE}${ROW_TINT_ALPHA}`;
+
+  return kind === CODE_ROW.REMOVED ? `${colors.DANGER}${ROW_TINT_ALPHA}` : undefined;
+}
+
 /**
  * A block of code, in the monospaced face on a well, scrolling sideways
  * rather than wrapping its lines, which run under the well's edge into a
- * fade where more of them stands past it.
+ * fade where more of them stands past it. A fence that names its language
+ * is headed by it, muted, as the panel's code card heads one ("TypeScript",
+ * "Suggested change"), and a suggestion's or a diff's lines stand as rows on
+ * the added and removed lines' tints, each as wide as the widest, edge to
+ * edge.
  */
-function CodeView({ text, drawing }: { readonly text: string; readonly drawing: Drawing }) {
+function CodeView({
+  text,
+  title,
+  rows,
+  drawing,
+}: {
+  readonly text: string;
+  readonly title?: string | undefined;
+  readonly rows?: readonly FenceRow[] | undefined;
+  readonly drawing: Drawing;
+}) {
   const { colors } = drawing;
+  const face = { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT };
 
   return (
     <View style={[styles.well, { backgroundColor: colors.WELL }]}>
-      <SidewaysScroll ground={colors.WELL} lines={styles.wellLines}>
-        <Text
-          selectable
-          style={{ fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT }}
-        >
-          {text}
+      {title === undefined ? null : (
+        <Text style={[styles.wellTitle, { fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }]}>
+          {title}
         </Text>
-      </SidewaysScroll>
+      )}
+      {rows === undefined ? (
+        <SidewaysScroll ground={colors.WELL} lines={styles.wellLines}>
+          <Text selectable style={face}>
+            {text}
+          </Text>
+        </SidewaysScroll>
+      ) : (
+        <SidewaysScroll ground={colors.WELL}>
+          <View style={styles.rows}>
+            {rows.map((row, at) => (
+              // Note that two rows may hold the same words, so each is keyed by its place.
+              <Text
+                key={`${at}`}
+                selectable
+                style={[face, styles.codeRow, { backgroundColor: rowTint(row.kind, colors) }]}
+              >
+                {row.text === "" ? " " : row.text}
+              </Text>
+            ))}
+          </View>
+        </SidewaysScroll>
+      )}
     </View>
   );
 }
@@ -1490,7 +1541,7 @@ function BlockView({
     case MARKDOWN_BLOCK.TABLE:
       return <TableView key={drawing.fontScale} block={block} drawing={drawing} />;
     case MARKDOWN_BLOCK.CODE:
-      return <CodeView text={block.text} drawing={drawing} />;
+      return <CodeView text={block.text} title={block.title} rows={block.rows} drawing={drawing} />;
     case MARKDOWN_BLOCK.DIAGRAM:
       return (
         <DiagramBlock
