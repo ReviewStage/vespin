@@ -1883,6 +1883,55 @@ it.effect(
     }),
 );
 
+// Note that the regression this catches is an icon read and posted after the developer turned apps off while the request waited for the helper.
+it.effect(
+  "an app's icon asked for while apps are turned off as it waits for the helper is refused, and nothing is posted",
+  () =>
+    Effect.gen(function* () {
+      const scripted = scriptedHelper([SIMULATOR]);
+      const service = scriptedService();
+      const computer = { helper: scripted.helper, enabled: true, allowed: [] };
+
+      // The developer turns apps off while the request waits its turn, as one queued behind a long action does.
+      computer.helper = {
+        ask: (request, within, stillLet) =>
+          Effect.gen(function* () {
+            if (request.op !== COMPUTER_HELPER_OP.DESCRIBE_APP)
+              return yield* scripted.helper.ask(request, within, stillLet);
+
+            computer.enabled = false;
+            const why = stillLet === undefined ? undefined : yield* stillLet;
+
+            if (why !== undefined)
+              return { failure: COMPUTER_HELPER_FAILURE.REFUSED, message: why };
+
+            return yield* scripted.helper.ask(request, within, stillLet);
+          }),
+      };
+
+      service.queue(
+        {
+          id: COMMAND.id,
+          kind: MACHINE_COMMAND_KIND.APP_ICON,
+          app: "com.apple.iphonesimulator",
+          timeoutSeconds: 10,
+        },
+        NOW,
+      );
+
+      const { composer } = yield* subject(
+        service,
+        scriptedSpawner(() => ({ exitCode: 0 })),
+        { mode: MACHINE_COMMAND_MODE.ASK, signedIn: true, computer },
+      );
+
+      yield* Effect.scoped(Effect.andThen(composer.lifetime, settled));
+
+      const answered = service.settledResults.get(COMMAND.id);
+      assert.ok(answered !== undefined && "refused" in answered, "no icon is posted");
+    }),
+);
+
 it.effect(
   "Computer use turned on asks macOS once for the grants the Mac lacks, and nothing before",
   () =>

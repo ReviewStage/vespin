@@ -1163,9 +1163,13 @@ export function composeMachineCommands(
 
         if (!(yield* computer.enabled)) return yield* settled(command.id, APPS_SWITCHED_OFF);
 
+        // Note that the switch is read again once the helper takes the request, since it may be turned off while the request waits behind another.
+        const stillLet = Effect.map(computer.enabled, (on) => (on ? undefined : APPS_OFF_WORDS));
+
         const named = yield* computer.helper.ask(
           { op: COMPUTER_HELPER_OP.DESCRIBE_APP, app: command.app },
           DESCRIBE_WITHIN,
+          stillLet,
         );
 
         if ("described" in named) {
