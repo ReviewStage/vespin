@@ -24,6 +24,7 @@ import {
 import {
   type AccessibilityActionEvent,
   ActivityIndicator,
+  PixelRatio,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
@@ -53,6 +54,7 @@ import {
   usePictureView,
 } from "./held-menu.js";
 import { ISSUE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import {
   COLUMN_ALIGN,
@@ -123,9 +125,6 @@ const EDGE_SLACK = 1;
 const SCROLL_EDGE = { START: "left", END: "right" } as const;
 
 type ScrollEdge = (typeof SCROLL_EDGE)[keyof typeof SCROLL_EDGE];
-
-/** The share of a line's size an inline chip sits below the baseline by, so it centers on the words rather than standing on them. */
-const CHIP_DROP = 0.22;
 
 /** How much taller a picture chip's thumbnail stands than its words' glyph, in points, as the panel's thumbnail stands a hair taller than the words (`AttachmentRef`). */
 const THUMBNAIL_LIFT = 2;
@@ -224,6 +223,24 @@ const styles = StyleSheet.create({
   summaryWords: { flexShrink: 1 },
 });
 
+/**
+ * Moves a chip standing in a line of words down onto the line's baseline
+ * (`inlineChipDrop`), by its words and the tallest mark beside them. Note that
+ * a transform moves the chip without changing the line it is laid out in.
+ */
+function chipDrop(drawing: Drawing, markSide: number, edge = 0): ViewStyle {
+  const drop = inlineChipDrop({
+    lineSize: drawing.lineSize,
+    labelSize: ROLE_SIZE.ROW_LINE,
+    markSide,
+    edge,
+    fontScale: drawing.fontScale,
+    pixelRatio: PixelRatio.get(),
+  });
+
+  return { transform: [{ translateY: drop }] };
+}
+
 /** What VoiceOver hears of each chip by the name the app found for it, by chip, for the blocks the chips were read from. */
 interface NamedChips {
   readonly blocks: readonly MarkdownBlock[];
@@ -239,6 +256,8 @@ interface Drawing {
   readonly fontScale: number;
   /** What a line's words are set in, by the words' look (`MARKDOWN_LOOK`). */
   readonly prose: TextStyle;
+  /** The size of the words of the line a run stands in, before the reader's scale, which sets where a chip in it stands (`chipDrop`). */
+  readonly lineSize: number;
   /** The widest a chip may stand, the window's width, which a chip's name is cut to. */
   readonly lineWidth: number;
   readonly openLink: (address: string) => void;
@@ -427,7 +446,7 @@ function MentionChip({
   const markSize = size * fontScale;
 
   return (
-    <View style={{ transform: [{ translateY: PROSE_SIZE * CHIP_DROP * fontScale }] }}>
+    <View style={chipDrop(drawing, markSize)}>
       <ContextMenu groups={menu} title={name}>
         <Press
           onPress={onPress}
@@ -491,7 +510,7 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   const thumbnail = { width: side, height: side, borderRadius: THUMBNAIL_CORNER };
 
   return (
-    <View style={{ transform: [{ translateY: PROSE_SIZE * CHIP_DROP * fontScale }] }}>
+    <View style={chipDrop(drawing, side, StyleSheet.hairlineWidth)}>
       <Press
         onPress={onPress}
         disabled={onPress === undefined}
@@ -563,7 +582,7 @@ function SuggestionChip({
   const offered = look.look === SUGGESTION_LOOK.OFFERED;
 
   return (
-    <View style={{ transform: [{ translateY: PROSE_SIZE * CHIP_DROP * fontScale }] }}>
+    <View style={chipDrop(drawing, size * fontScale)}>
       <Press
         onPress={look.onPress}
         accessibilityRole="button"
@@ -849,6 +868,7 @@ function Line({
 }) {
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
+  const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
 
   const actions =
     openings.length === 0
@@ -868,7 +888,7 @@ function Line({
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
       style={[drawing.prose, style]}
     >
-      <Runs runs={runs} drawing={drawing} />
+      <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
         <Text style={{ fontSize: ROLE_SIZE.TIME, color: drawing.colors.TEXT_MUTED }}>
           {` ${after}`}
@@ -1993,10 +2013,13 @@ export function Markdown({
 
   if (named.blocks !== blocks) setNamed({ blocks, chips: NO_NAMED_CHIPS });
 
+  const prose = proseOf(look, colors);
+
   const drawing: Drawing = {
     colors,
     fontScale,
-    prose: proseOf(look, colors),
+    prose,
+    lineSize: prose.fontSize ?? PROSE_SIZE,
     lineWidth: measured ?? known ?? width - SPACE.PAGE * 2,
     openLink: onOpenLink,
     pictureSource,
