@@ -62,7 +62,13 @@ export const TASK_WINDOW = {
   RECENT: "recent",
   /** A workspace's live list (`standsLive`, a pinned agent aside): every task not settled, every pinned one, and every one touched at or after an instant. */
   LIVE: "live",
-  /** Every task of a workspace, whatever its status: read only while a search is typed, or a sheet picks among them. */
+  /**
+   * The tasks a search, a picker, or the `@` offer finds among in a
+   * workspace: the live list as `LIVE` holds it, and every task read
+   * outside it, as the service's search draws the older tasks it finds.
+   */
+  FOUND: "found",
+  /** Every task of a workspace, whatever its status. */
   WORKSPACE: "workspace",
 } as const;
 
@@ -99,6 +105,11 @@ export type TaskWindow =
   | { readonly kind: typeof TASK_WINDOW.RECENT; readonly since: number }
   | {
       readonly kind: typeof TASK_WINDOW.LIVE;
+      readonly workspaceId: string | undefined;
+      readonly since: number;
+    }
+  | {
+      readonly kind: typeof TASK_WINDOW.FOUND;
       readonly workspaceId: string | undefined;
       readonly since: number;
     }
@@ -208,6 +219,7 @@ export function taskWindowWhere(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
         or(taskOpen(task), not(isUndefined(task.pinnedAt)), gte(task.updatedAt, window.since)),
       );
+    case TASK_WINDOW.FOUND:
     case TASK_WINDOW.WORKSPACE:
       return inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id));
   }
@@ -301,9 +313,26 @@ export function planWindowWhere(
         workspace(window.workspaceId),
         or(planOpen(plan), not(isNull(plan.pinnedAt)), gte(plan.updatedAt, window.since)),
       );
+    case TASK_WINDOW.FOUND:
+      return planWindowWhere(plan, { ...window, kind: TASK_WINDOW.LIVE });
     case TASK_WINDOW.WORKSPACE:
       return workspace(window.workspaceId);
   }
+}
+
+/**
+ * The filter a live query reads `window` of the tasks read outside the list
+ * by, over `plan`: as `planWindowWhere` reads the kept plans, but the tasks
+ * a search finds among, which are every such task of the workspace, since
+ * none stands in the live list.
+ */
+export function coldPlanWindowWhere(
+  plan: Ref<PlanRow>,
+  window: TaskWindow,
+): IR.BasicExpression<boolean> {
+  return window.kind === TASK_WINDOW.FOUND
+    ? planWindowWhere(plan, { kind: TASK_WINDOW.WORKSPACE, workspaceId: window.workspaceId })
+    : planWindowWhere(plan, window);
 }
 
 /** The filter a live query reads `window` of the agents' rows by, over `agent`, keeping the agents `agentWindowWhere` keeps of their summaries. */

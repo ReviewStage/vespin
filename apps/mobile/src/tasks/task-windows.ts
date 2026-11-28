@@ -45,6 +45,7 @@ import {
   type AgentWindow,
   agentRowWindowWhere,
   agentWindowWhere,
+  coldPlanWindowWhere,
   continuingWhere,
   planWindowWhere,
   TASK_WINDOW,
@@ -133,6 +134,7 @@ function useGraceNow(agents: readonly AgentRow[]): number {
  */
 function useKeptPlans(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
+  coldWhere: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined = where,
 ): ReadWindow<PlanRow> {
   const source = useTaskListRowsSource();
   const standing = useStanding(source, source.plans);
@@ -151,8 +153,8 @@ function useKeptPlans(
 
   const coldRows = windowRows(
     useWindow((q) =>
-      where !== undefined && cold !== undefined
-        ? q.from({ plan: cold }).where(({ plan }) => where(plan))
+      coldWhere !== undefined && cold !== undefined
+        ? q.from({ plan: cold }).where(({ plan }) => coldWhere(plan))
         : undefined,
     ),
   );
@@ -231,10 +233,14 @@ function windowOf<Value>(
  */
 function useKeptTasks(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
+  coldWhere: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined = where,
+  named?: readonly string[],
 ): ReadWindow<TaskSummary> {
-  const plans = useKeptPlans(where);
+  const plans = useKeptPlans(where, coldWhere);
   const planRows = windowRows(plans);
-  const taskIds = useIdsOf(planRows);
+  const foundIds = useIdsOf(planRows);
+  // Note that a window of named tasks reads their agents by the names, so a task read outside the list landing among them, as the Inbox's holders take them in turn, asks the agents again of none.
+  const taskIds = named ?? foundIds;
 
   const agents = useKeptAgents(
     taskIds.length === 0
@@ -331,6 +337,7 @@ export function useTaskWindowRead(window: TaskWindow | undefined): ReadWindow<Ta
 
   const kept = useKeptTasks(
     stored && window !== undefined ? (plan) => planWindowWhere(plan, window) : undefined,
+    stored && window !== undefined ? (plan) => coldPlanWindowWhere(plan, window) : undefined,
   );
 
   return stored ? kept : copied;
@@ -368,10 +375,14 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   const { tasks } = useTaskListCollections();
   const copied = useTaskListRow(tasks, stored ? undefined : taskId);
 
+  const named = useMemo(() => (taskId === undefined ? NO_IDS : [taskId]), [taskId]);
+
   const kept = useKeptTasks(
     stored && taskId !== undefined
-      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
+      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: named })
       : undefined,
+    undefined,
+    named,
   );
 
   return stored ? windowRows(kept)[0] : copied;
@@ -427,6 +438,8 @@ export function useTaskRowsOf(taskIds: readonly string[]): readonly TaskSummary[
       stored && taskIds.length > 0
         ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: taskIds })
         : undefined,
+      undefined,
+      taskIds,
     ),
   );
 
@@ -471,6 +484,21 @@ export function useRecentTasksRead(reading = true): ReadWindow<TaskSummary> {
 /** The tasks a list newest started first leads with (`useRecentTasksRead`); none while it reads, or `reading` is false. */
 export function useRecentTasks(reading = true): readonly TaskSummary[] {
   return windowRows(useRecentTasksRead(reading));
+}
+
+/**
+ * The tasks of `workspaceId` a search, a picker, or the `@` offer finds
+ * among, newest started first (`TASK_WINDOW.FOUND`): its live list as of the
+ * live list's window (`TASK_LIVE_WINDOW_MILLIS`) before the reader first
+ * drew, and every task read outside it, as the service's search draws the
+ * older ones it finds; none while no workspace is named.
+ */
+export function useFoundTasks(workspaceId: string | undefined): readonly TaskSummary[] {
+  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
+
+  return useTaskWindow(
+    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.FOUND, workspaceId, since },
+  );
 }
 
 /** The kept agents `window` holds, as their rows, for a window's pull requests to be drawn from; none while none is asked. */

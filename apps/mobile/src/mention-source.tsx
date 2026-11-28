@@ -28,7 +28,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   CHIP_MARK,
   type ChipMark,
@@ -53,7 +53,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
+import { useAgentWindow, useFoundTasks } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The workspace's one source as a box reads it: its rows, the entity and mark each row wears, and what a box reads off it of its own task. */
@@ -236,9 +236,7 @@ function useSourceReads(workspaceId: string | undefined): SourceReads | undefine
       : { kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: false },
   );
 
-  const tasks = useTaskWindow(
-    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
-  );
+  const tasks = useFoundTasks(workspaceId);
 
   const held = useQuery({
     ...appStateQuery,

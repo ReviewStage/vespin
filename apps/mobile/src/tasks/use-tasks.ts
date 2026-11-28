@@ -136,6 +136,7 @@ import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
   useAgentWindow,
+  useFoundTasks,
   useTaskPullRequestsOf,
   useTaskRow,
   useTaskRowsOf,
@@ -973,11 +974,7 @@ export function useTasksListing(
   const listed = useTreeRows(reading && drawsTree, workspace?.id);
   const tokens = useMemo(() => searchTokens(search), [search]);
 
-  const searched = useTaskWindow(
-    reading && tokens.length > 0
-      ? { kind: TASK_WINDOW.WORKSPACE, workspaceId: workspace?.id }
-      : undefined,
-  );
+  const searched = useFoundTasks(reading && tokens.length > 0 ? workspace?.id : undefined);
 
   const { held, setStatus } = useStatusWrites();
   const { rename, setPriority, setAssignee } = useTaskWrites();
@@ -1243,14 +1240,12 @@ function usePageRows(
 }
 
 /**
- * Every task of `workspaceId`, whatever its status, each with the status a
- * press set over the one the list holds, as a sheet that picks among them
- * draws them (`TASK_WINDOW.WORKSPACE`); none before a workspace is named.
+ * The tasks of `workspaceId` a sheet picks among (`useFoundTasks`), each
+ * with the status a press set over the one the list holds; none before a
+ * workspace is named.
  */
 export function useWorkspaceTasks(workspaceId: string | undefined): readonly TaskSummary[] {
-  const tasks = useTaskWindow(
-    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
-  );
+  const tasks = useFoundTasks(workspaceId);
 
   const held = useHeldValue(heldStatuses);
   const writes = useHeldValue(heldWrites);
