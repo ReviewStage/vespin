@@ -208,7 +208,7 @@ import {
   type ScopeInboxes,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
   followTranscript,
@@ -369,6 +369,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
   inboxKeeping?: InboxKeeping;
+  /** The kinds the task list's plans and agents stand in (`taskListKinds`), every write to an agent drawn over the agents'; in memory where none is named. */
+  taskListKinds?: TaskListKinds;
   /** The words the kept Inbox messages say, which a search reads, where the Inbox is kept lean (`LocalCopy.words`). */
   keptWords?: KeptWords;
   /**
@@ -944,6 +946,7 @@ function composed(
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
+  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const gate = gateOf(dependencies);
   /** What a follow the gate keeps from the service is told; no account where the gate stands open but names none. */
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
@@ -1189,7 +1192,7 @@ function composed(
     };
 
     return {
-      kind: AGENT,
+      kind: listKinds.agent,
       keys: ({ agentId }) => [agentId],
       change,
       send: (input, { key }) =>
@@ -1327,7 +1330,7 @@ function composed(
     { readonly agentId: string },
     AgentDeleteAnswerView
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: ({ agentId }) => [agentId],
     change: () => () => ROW_GONE,
     send: ({ agentId }) =>
@@ -1384,7 +1387,7 @@ function composed(
     AgentStartParams,
     AgentAgentAnswer
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: () => [],
     change: () => () => ({}),
     send: ({ taskId, ...request }) =>

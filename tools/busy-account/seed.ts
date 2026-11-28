@@ -15,8 +15,10 @@
  * - `accounts/<account>/local.sqlite`: the local copy, the task list kept at
  *   a sync id and the Inbox to the host's 1 MB cut, as a phone keeps them;
  * - `accounts/<account>/collections.sqlite`: the Inbox kept on disk whole,
- *   at its sync id, as a phone whose Inbox kind is stored keeps it, so a
- *   catch-up launch reads past that id rather than whole.
+ *   at its sync id, as a phone whose Inbox kind is stored keeps it, and the
+ *   task list's plans and agents kept there at the list's sync id, as a
+ *   phone whose task list is stored keeps them, so a catch-up launch reads
+ *   each past its id rather than whole.
  * - `busy-account/`: the stub's answers. `inbox-whole.json`, the Inbox read
  *   whole; `inbox-pages/<n>.json`, the same read in pages, as a build that
  *   reads pages is answered it; `tasks-delta.json`, the task list past its kept id;
@@ -66,6 +68,7 @@ import type { WireRecord } from "@repo/wire";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { INBOX_ITEM, placedItem } from "../../packages/host/src/inbox-collections.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
@@ -887,6 +890,57 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
     yield* Effect.promise(() => database.close());
   });
 
+/**
+ * The account's task list kept whole in its database of stored kinds
+ * (`collections.sqlite`), at the sync id the stub answers the list past, as
+ * the host keeps its plans and agents where the phone keeps them on disk
+ * (`taskListKinds`, `TASK_LIST_KEEPING.STORED`): written through TanStack
+ * DB's own persistence, under the follow's own kept names and cursor
+ * (`task-list-collections.ts`), so a catch-up launch reads past that id
+ * rather than whole. Note that the pool's scope closes before the database
+ * does, since its collections' release waits on their writes.
+ */
+const keepTaskListWhole = (
+  file: string,
+  plans: readonly PlanRow[],
+  agents: readonly AgentRow[],
+  cursor: { readonly at: string; readonly taskWorkspaces: readonly string[] },
+) =>
+  Effect.gen(function* () {
+    const database = nodeKeptCollections(file);
+    const scope = yield* Scope.make();
+    const kinds = taskListKinds(TASK_LIST_KEEPING.STORED);
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const pool = yield* entityPool({
+          mintKey: () => "busy-account",
+          replayRefused: Effect.void,
+          store: { collections: () => ({ keep: database.keep, scope }) },
+        });
+
+        const read = {
+          owns: true,
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+        } as const;
+
+        const kept = yield* pool.stand(kinds.plan, { ...read, kept: KEPT_LIST.TASK_LIST_PLANS });
+
+        const keptAgents = yield* pool.stand(kinds.agent, {
+          ...read,
+          kept: KEPT_LIST.TASK_LIST_AGENTS,
+        });
+
+        yield* kept.answer(plans, { cursor });
+        yield* keptAgents.answer(agents, { cursor });
+      }),
+    );
+
+    yield* Scope.close(scope, Exit.void);
+    yield* Effect.promise(() => database.close());
+  });
+
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
 /** Writes the account's local copy, through the host's own writer, and the stub's answers beside it. */
@@ -1004,6 +1058,11 @@ const seed = Effect.gen(function* () {
   );
 
   yield* keepInboxWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, inbox);
+
+  yield* keepTaskListWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, plans, agents, {
+    at: String(BUSY_SYNC.TASKS_KEPT),
+    taskWorkspaces: [WORKSPACE_TEAM, WORKSPACE_OWN],
+  });
 
   const answers = `${root}/busy-account`;
   mkdirSync(`${answers}/task-rows`, { recursive: true });
