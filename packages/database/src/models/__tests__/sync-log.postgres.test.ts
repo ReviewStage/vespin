@@ -169,6 +169,10 @@ it.layer(probeDB)("the sync log's settled id", (it) => {
 
         assert.ok(held.settled <= aTxid, "the settled id passed a write still to commit");
         assert.ok(
+          held.settled + held.behind > Math.max(aTxid, bTxid),
+          "the settled id is said to stand behind both writes' ids while one is still to commit",
+        );
+        assert.ok(
           passed.settled > Math.max(aTxid, bTxid),
           "the settled id passed both once committed",
         );

@@ -52,6 +52,12 @@ export const SYNC_LOG = {
 export interface SyncStanding {
   /** The settled id: every transaction below it has ended. */
   readonly settled: number;
+  /**
+   * How many transaction ids the settled id stands behind the newest: none
+   * where no transaction is running, and as many as began since where one
+   * holds the settled id back, as a long write does.
+   */
+  readonly behind: number;
   /** The oldest transaction id pruning left; undefined where nothing is logged. */
   readonly floor: number | undefined;
 }
@@ -101,22 +107,27 @@ export interface SyncWindowAsk {
 const SETTLED_TXID = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
 
 /**
- * The settled id and the oldest logged transaction's id, in one statement
- * written as SQL, since the builder takes no select of expressions alone,
- * each read as text so every driver answers them alike.
+ * The settled id, how far it stands behind the newest id, and the oldest
+ * logged transaction's id, in one statement written as SQL, since the
+ * builder takes no select of expressions alone, each read as text so every
+ * driver answers them alike. Note that both ids are read from one snapshot,
+ * so the distance between them is never negative.
  */
 const findStanding = SqlSchema.findOne({
   Request: Schema.Void,
   Result: Schema.Struct({
     settled: Schema.NumberFromString,
+    behind: Schema.NumberFromString,
     floor: Schema.NullOr(Schema.NumberFromString),
   }),
   execute: () =>
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        select pg_snapshot_xmin(pg_current_snapshot())::text as settled,
-          (select txid from sync_log order by txid limit 1)::text as floor`,
+        select pg_snapshot_xmin(standing)::text as settled,
+          (pg_snapshot_xmax(standing)::text::bigint - pg_snapshot_xmin(standing)::text::bigint)::text as behind,
+          (select txid from sync_log order by txid limit 1)::text as floor
+        from pg_current_snapshot() as standing`,
     ),
 });
 
@@ -195,7 +206,7 @@ const deletePrunable = SqlSchema.findAll({
 export function syncStanding(): SyncLogEffect<SyncStanding> {
   // Note that a select of expressions alone answers one row, so no row is a defect rather than a failure a caller reads.
   return findStanding(undefined).pipe(
-    Effect.map(({ settled, floor }) => ({ settled, floor: floor ?? undefined })),
+    Effect.map(({ settled, behind, floor }) => ({ settled, behind, floor: floor ?? undefined })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }
