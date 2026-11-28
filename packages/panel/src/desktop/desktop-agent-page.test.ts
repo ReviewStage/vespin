@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { type AgentInboxMessageParams, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -757,5 +757,75 @@ test("a Manager's Inbox tab lists its threads as the window's Inbox's view choos
     threads.textContent ?? "",
     /Rename the branch\?/u,
     "the answered thread is left out under the window's Inbox's Open",
+  );
+});
+
+test("a Manager's open ask keyed by the id of a reply in its chat stands in that reply's thread's box, whose Send answers it through the Inbox with the option picked", async () => {
+  const root = "a1b2c3d4";
+  const reply = "b2c3d4e5";
+
+  const asking = {
+    ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d04", "Cut the release?", 10),
+    key: reply,
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [said(reply, 2, "Tagging now?", root), said(root, 1, "Cut it?", null)],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [asking] } } });
+
+  const messaged: AgentInboxMessageParams[] = [];
+
+  const agents = taskAgentsOf(
+    agentsControl({
+      messageInbox: (params) => {
+        messaged.push(params);
+
+        return new Promise(() => undefined);
+      },
+    }),
+  );
+
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager], agents });
+  const container = await mountAgentPage(history, tasks);
+  await openThread(container);
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the Inbox's box stands");
+
+  const yes =
+    [...box.querySelectorAll<HTMLElement>("button")].find(
+      (button) => button.textContent === "Yes",
+    ) ?? assert.fail("the box holds the ask's options");
+
+  act(() => yes.click());
+  await settleQueries();
+
+  const send =
+    box.querySelector<HTMLButtonElement>('button[type="submit"]') ??
+    assert.fail("the box has its Send");
+
+  act(() => send.click());
+  await settleQueries();
+
+  assert.deepEqual(
+    messaged.map(({ itemId, answers }) => ({ itemId, choices: answers?.choices })),
+    [{ itemId: asking.id, choices: ["Yes"] }],
   );
 });

@@ -960,13 +960,30 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
 
+/** The release Manager's chat message that carries its ask on the audit log line, the key of the Inbox item it asks in (`manager-chat-ask.ts`). */
+const MANAGER_ASK_ROOT = "a3c9e1f4";
+
 /**
- * Each agent on no task's inbox, by the agent's id: the release Manager's one
- * question, which the Inbox lists under the Manager rather than a task, as
- * the account's feed carries it (`AppInboxItems`' `agents`).
+ * Each agent on no task's inbox, by the agent's id: the release Manager's
+ * questions, which the Inbox lists under the Manager rather than a task, as
+ * the account's feed carries it (`AppInboxItems`' `agents`): one keyed by a
+ * name, and one keyed by its chat message, which that message's thread holds
+ * in its box.
  */
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
+    item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
+      agentSaid(
+        610,
+        20 * MINUTE,
+        "The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
+          ...OPEN,
+        },
+      ),
+    ]),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(
         600,
@@ -2679,7 +2696,7 @@ const MANAGER_CHAT: AppManagerChat = {
       editedAt: null,
     },
     {
-      id: "a3c9e1f4",
+      id: MANAGER_ASK_ROOT,
       clientKey: "fixture-manager-chat-a3c9e1f4",
       seq: 3,
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,

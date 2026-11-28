@@ -103,6 +103,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery, managerChatRetryMutation } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
@@ -140,6 +141,7 @@ import { useChatMessageMenu } from "./chat-message-menu.js";
 import { type ChatWorkToggle, WorkMessageAction } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { CopyMessageAction } from "./copy-message.js";
+import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
 import {
   type ChatEdit,
   ChatEditField,
@@ -159,7 +161,7 @@ import {
   ThreadSummary,
   useThreadDoors,
 } from "./manager-chat-threads.js";
-import { CHAT_MESSAGE_GONE, useMessageReveal } from "./message-links.js";
+import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
 import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -407,6 +409,7 @@ function ManagerMessage({
                 {files.length === 0 ? null : <KeptFileChips files={files} />}
               </div>
             )}
+            <ChatMessageAsk messageId={message.id} />
             <ChatReactions message={message} react={doors.react} />
             {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
             {workDrawn ? (
@@ -1143,6 +1146,20 @@ export function ManagerChatTab({
   const rowClassOf = useChatRowClass(rows, newKey);
   const asks = approvals.asks;
 
+  // Note that a row of a Manager's ask asks for the thread its message stands in, root or reply, which opens beside the chat once the message is read.
+  const asked = useMessageAsked(agent.id);
+
+  const askedLine =
+    asked?.thread === true
+      ? view.messages.find((line) => line.message.id === asked.messageId)?.message
+      : undefined;
+
+  const askedRoot = askedLine === undefined ? undefined : (askedLine.threadRoot ?? askedLine.id);
+  const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
+  useEffect(() => {
+    if (askedRoot !== undefined) openAsked(askedRoot);
+  }, [asked?.ask, askedRoot, openAsked]);
+
   // A link to a message of the chat lands on it once read, older pages read for it: on its row in the chat,
   // or, for a reply that stands in its thread alone, in the thread's tab, which the chat opens beside it to land there.
   const toast = useToast();
@@ -1443,6 +1460,14 @@ export function ManagerThreadTab({
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  // The thread's messages by id, its root first, any of which may carry the ask its box holds.
+  const replies = view.threads.get(root);
+
+  const threadIds = useMemo(
+    () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],
+    [root, replies],
+  );
+
   const ownLast = ownLastOf(rows, control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
@@ -1531,14 +1556,20 @@ export function ManagerThreadTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            {chatBox.dock({
-              box: threadBoxOf(box),
-              approvalsWaiting: chatBox.approvals.waiting,
-              transcript: THREAD_USAGE,
-              queue: undefined,
-              wording: THREAD_BOX_WORDS,
-              talks: false,
-            })}
+            {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
+            <ChatThreadBox
+              messages={threadIds}
+              agent={agent}
+              replyScope={list}
+              chatBox={chatBox.dock({
+                box: threadBoxOf(box),
+                approvalsWaiting: chatBox.approvals.waiting,
+                transcript: THREAD_USAGE,
+                queue: undefined,
+                wording: THREAD_BOX_WORDS,
+                talks: false,
+              })}
+            />
           </AgentTabFoot>
         </UndeliveredLines>
       </AgentPicturesProvider>
