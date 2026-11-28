@@ -44,6 +44,7 @@ import {
   GlassDock,
   type Glyph,
   glyphSymbol,
+  LEAD_COLUMN,
   LIST_LOOK,
   ListRow,
   ListSection,
@@ -296,7 +297,11 @@ export function SharePage(props: SharePageProps) {
               </ListSection>
             )}
             {sections.recent.length === 0 ? null : (
-              <ListSection title={SHARE_PAGE_WORDS.RECENT} glyph={GLYPH.HISTORY} leadColumn>
+              <ListSection
+                title={SHARE_PAGE_WORDS.RECENT}
+                glyph={GLYPH.HISTORY}
+                leadColumn={LEAD_COLUMN.ROW}
+              >
                 {sections.recent.map((row) => (
                   <DestinationRow key={row.id} row={row} />
                 ))}
@@ -307,7 +312,7 @@ export function SharePage(props: SharePageProps) {
                 key={section.kind}
                 title={SHARE_KIND_HEADING[section.kind]}
                 glyph={KIND_GLYPH[section.kind]}
-                leadColumn
+                leadColumn={LEAD_COLUMN.ROW}
                 count={section.rows.length}
               >
                 {section.rows.map((row) => (
