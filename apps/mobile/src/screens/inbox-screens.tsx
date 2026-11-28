@@ -3,7 +3,7 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
+import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
   type InboxFields,
@@ -43,6 +43,7 @@ import {
   inboxThreadMessages,
   isDone,
   isUnread,
+  knownAsk,
   MARK_ALL_READ,
   MINE,
   narrowedByWhose,
@@ -60,7 +61,7 @@ import {
   UNDELIVERED_FILES_LOST,
   type UndeliveredReply,
 } from "@repo/features/inbox-undelivered";
-import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -106,6 +107,7 @@ import {
   LoadingRow,
   type MarkdownVideo,
   menuWithout,
+  NewerAskCard,
   NoSelection,
   PATH_PART,
   previewMessages,
@@ -270,6 +272,13 @@ function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
 
   return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
+}
+
+/** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
+function newerAskMessages(item: InboxItem): ReadonlySet<string> {
+  const newer = (item.thread ?? []).filter((each) => each.ask !== undefined && !knownAsk(each.ask));
+
+  return new Set(newer.map((each) => each.id));
 }
 
 type InboxRowsProps = {
@@ -948,6 +957,8 @@ function ThreadDetail({
     };
   }, [undelivered.item]);
 
+  const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
+
   const hostActs = useHostActs();
 
   // Note that the closers are named from the thread's own workspace's members, followed here, since a link may open a thread outside the workspace the phone works in.
@@ -1149,6 +1160,7 @@ function ThreadDetail({
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
+    const newer = newerAsks.has(message.id);
     const links = { repository: holderRepository(holder), openLink };
 
     return {
@@ -1163,10 +1175,13 @@ function ThreadDetail({
             links={links}
           />
         ),
+      // Note that an ask of a type this build does not know says where to answer it on its own message, as the panel's card does, rather than vanishing; the box still replies.
       held:
-        held === undefined ? undefined : (
+        held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
-        ),
+        ) : newer ? (
+          <NewerAskCard words={NEWER_APP_ASK} />
+        ) : undefined,
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
       // Note that the card says what its stamp and values would, but for a do's press, which its stamp still says.
       values: answered === undefined ? message.values : undefined,

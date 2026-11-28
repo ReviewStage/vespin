@@ -169,7 +169,7 @@ export type ThreadMessage = {
   readonly after?: readonly ThreadEvent[] | undefined;
   /** The ask the answer it carries answered, as the answer left it, such as its options with the picks checked, standing at the head of its words, as the panel's answered card stands in the reply; none where it answered none, or one of words alone. */
   readonly answered?: ReactNode | undefined;
-  /** The ask it carried, withdrawn or asked again since, stepped back with nothing picked after its words, as the panel's held ask stands; none otherwise. */
+  /** The ask it carried that takes no answer here, after its words: one withdrawn or asked again since, stepped back with nothing picked, as the panel's held ask stands, or one of a type this build does not know, saying where to answer it; none otherwise. */
   readonly held?: ReactNode | undefined;
   /** How the ask it carries stood once answered, "Answered", ending its words with the done check, where no reply's card says so; none otherwise. */
   readonly settled?: string | undefined;
