@@ -2,6 +2,7 @@
 
 import type { Entity, KnownNames } from "@repo/features/entity-kind";
 import { createContext, type ReactNode, useContext } from "react";
+import type { ChipMark } from "./chip-mark-model.js";
 
 /** What the app holds of the one entity a chip names. */
 export interface ChipNamed {
@@ -9,6 +10,8 @@ export interface ChipNamed {
   readonly names: KnownNames | undefined;
   /** The id of the task its link names by its number, as the app found it, which its mark is read by; none for any other link, or while it is found. */
   readonly foundTaskId: string | undefined;
+  /** Its mark as a read of its link's own workspace holds it, an automation's, which wins over the one the app's root holds (`ChipMarkProvider`); none where that read holds none. */
+  readonly mark?: ChipMark | undefined;
 }
 
 /**
