@@ -465,6 +465,12 @@ export function storedTaskList(
 
           for (const id of gone) letGoAt.set(id, answers);
 
+          // Note that a whole answer names every row there is, so it holds its rows alone; one past a sync id lets go only what it names.
+          if (!past) {
+            planKeys.clear();
+            agentKeys.clear();
+          }
+
           for (const id of gone) {
             planKeys.delete(id);
             agentKeys.delete(id);
