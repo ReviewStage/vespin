@@ -75,6 +75,7 @@ export type { ChannelFaces } from "./channel-row.js";
 export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
 
 export {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   type ChipMarkOf,
