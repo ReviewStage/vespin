@@ -10,7 +10,7 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
@@ -334,14 +334,8 @@ function useModelPopover(pick: ModelPick): boolean {
  * A pick takes as it is pressed.
  */
 function startModelChoices(pick: ModelPick): ModelChoices {
-  const models = pick.models.flatMap((option) => {
-    const provider = providerOf(option.id);
-
-    return provider === undefined ? [] : [{ ...option, provider }];
-  });
-
   return {
-    models,
+    models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
     efforts: pick.efforts,

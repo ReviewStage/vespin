@@ -20,7 +20,7 @@ import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { effortFor, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { modelLabel } from "@repo/features/model-label";
+import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
   type CatalogModel,
   MODEL_SPEED,
@@ -29,7 +29,7 @@ import {
   standardModelIdOf,
 } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { PickOption } from "@repo/ui-native";
+import type { ModelOption, PickOption } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { atSpeed, effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
@@ -41,7 +41,7 @@ const NO_MODELS: readonly CatalogModel[] = [];
 
 /** The agent's model and effort, and the pickers that change them. */
 export interface AgentModelPick {
-  readonly models: readonly PickOption[];
+  readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   /** The model the agent runs, by its standard version's id, as the picker lists it; none before the agent is read. */
   readonly model: string | undefined;
@@ -60,13 +60,25 @@ export interface AgentModelPick {
  * it empty, as the agent's model did before the catalog was read, or where
  * the catalog no longer offers it for the agent's harness.
  */
-function withRunning(
-  options: readonly PickOption[],
-  running: PickOption | undefined,
-): readonly PickOption[] {
+function withRunning<Option extends PickOption>(
+  options: readonly Option[],
+  running: Option | undefined,
+): readonly Option[] {
   if (running === undefined || options.some(({ id }) => id === running.id)) return options;
 
   return [...options, running];
+}
+
+/** The model the agent runs as the sheet lists it where the catalog no longer offers it for the agent's harness, under the harness its id names; none before the agent is read, or for an id that names no harness. */
+function runningOption(
+  model: string | undefined,
+  catalog: readonly CatalogModel[],
+): ModelOption | undefined {
+  const provider = model === undefined ? undefined : providerOf(model);
+
+  if (model === undefined || provider === undefined) return undefined;
+
+  return { id: model, label: modelLabel(model, catalog), provider };
 }
 
 /** The agent's model and effort, and the picks that change them from its next step. */
@@ -84,11 +96,7 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
   const model = agent === undefined ? undefined : standardModelIdOf(agent.model);
 
   const models = useMemo(
-    () =>
-      withRunning(
-        modelOptions(offered),
-        model === undefined ? undefined : { id: model, label: modelLabel(model, catalog) },
-      ),
+    () => withRunning(modelOptions(offered, model), runningOption(model, catalog)),
     [offered, model, catalog],
   );
 

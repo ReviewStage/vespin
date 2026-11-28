@@ -14,7 +14,7 @@
  */
 
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { modelLabel, providerOf } from "@repo/features/model-label";
+import { modelLabel } from "@repo/features/model-label";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { MCP_SERVER_LABEL } from "@repo/features/words";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
@@ -143,14 +143,8 @@ function AgentMachineChip({
  * where its harness takes one, which takes effect from its next turn.
  */
 function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): ModelChoices {
-  const models = pick.models.flatMap((option) => {
-    const provider = providerOf(option.id);
-
-    return provider === undefined ? [] : [{ ...option, provider }];
-  });
-
   return {
-    models,
+    models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
     efforts: pick.efforts,
