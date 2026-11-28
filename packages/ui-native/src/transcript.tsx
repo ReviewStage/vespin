@@ -101,6 +101,16 @@ const DEPTH_INSET = 18;
 /** How near its newest row, as a share of the list's height, the reader stands for a row that lands to be scrolled into view, as FlashList's chat lists keep their end. */
 const AUTOSCROLL_SHARE = 0.1;
 
+/** How the list keeps its place as rows land while it follows its end: opening at its newest row, keeping it in view as rows land while the reader stands near it, and leaving the row the reader reads where it stood as an older page lands before the oldest row, as FlashList's chat lists do. */
+const FOLLOWING_END = {
+  startRenderingFromBottom: true,
+  autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
+  animateAutoScrollToBottom: false,
+} as const;
+
+/** The same without scrolling to the end as rows land, while a row the reader opened stands where they pressed it. */
+const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
@@ -1843,6 +1853,8 @@ export function AgentTranscript({
   const list = useRef<FlashListRef<TranscriptItem>>(null);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
+  // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
+  const [followsEnd, setFollowsEnd] = useState(true);
   const [away, setAway] = useState(false);
   // The list's own width, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
@@ -1891,6 +1903,7 @@ export function AgentTranscript({
     placeCall,
     onToggle: (item) => {
       anchored.current = false;
+      setFollowsEnd(false);
       drawing.onToggle(item);
     },
   };
@@ -1918,6 +1931,7 @@ export function AgentTranscript({
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
     anchored.current = true;
+    setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
@@ -1929,6 +1943,7 @@ export function AgentTranscript({
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
     anchored.current = false;
+    setFollowsEnd(true);
   }, []);
 
   // The older pages as they stand now, which the scroll reads without being made anew for each.
@@ -2070,12 +2085,8 @@ export function AgentTranscript({
           initialScrollIndexParams={
             revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
           }
-          // Note that the list opens at its newest row, keeps it in view as rows land while the reader stands near it, and, as an older page lands before the oldest row, leaves the row the reader reads where it stood, as FlashList's chat lists do.
-          maintainVisibleContentPosition={{
-            startRenderingFromBottom: true,
-            autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
-            animateAutoScrollToBottom: false,
-          }}
+          // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+          maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
           // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
           automaticallyAdjustKeyboardInsets
           // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
@@ -2099,6 +2110,7 @@ export function AgentTranscript({
           end={right + sides + BAR_MARGIN + BAR_EDGE}
           onPress={() => {
             anchored.current = true;
+            setFollowsEnd(true);
             // Note that the jump scrolls at once where the reader asked for less motion.
             list.current?.scrollToEnd({ animated: !reduceMotion });
           }}
