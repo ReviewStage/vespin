@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as `inbox.yaml` is, so the thread and
 # its picture's bytes are the fixture's (`@repo/host/fixture-inbox`) and no
@@ -102,22 +104,53 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - tapOn:
     id: "picture-viewer-share"
-- assertVisible: "Save Image"
-- assertVisible: "Copy"
-- waitForAnimationToEnd
-- takeScreenshot: keep-viewer-share
-# The share sheet is put away as the system puts a sheet away, by a swipe down
-# on the sheet itself. Note that the swipe starts on the sheet's own header,
-# the file's name, since iOS 26 floats the sheet over the viewer with nothing
-# dimmed above it, and a swipe begun just above it drags the viewer closed
-# instead; the viewer is then asserted still open.
-- swipe:
-    start: "50%, 63%"
-    end: "50%, 98%"
-- waitForAnimationToEnd
-- assertNotVisible: "Save Image"
-- assertVisible:
-    id: "picture-viewer-close"
+# In a compact window the share sheet floats over the viewer, its acts read
+# by their names; it is put away as the system puts a sheet away, by a swipe
+# down on the sheet itself. Note that the swipe starts on the sheet's own
+# header, the file's name, since iOS 26 floats the sheet over the viewer with
+# nothing dimmed above it, and a swipe begun just above it drags the viewer
+# closed instead; the viewer is then asserted still open.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "Save Image"
+      - assertVisible: "Copy"
+      - waitForAnimationToEnd
+      - takeScreenshot: keep-viewer-share
+      - swipe:
+          start: "50%, 63%"
+          end: "50%, 98%"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Save Image"
+      - assertVisible:
+          id: "picture-viewer-close"
+# On an iPad the share sheet is a popover from the share button, whose acts
+# stand in the system's own process, out of the app's tree, and which takes
+# the viewer's controls out of the tree while it stands, as a context menu
+# does. So the popover is read by the region UIKit stands behind it,
+# `PopoverDismissRegion` ("dismiss popup"), the one named control it leaves,
+# and put away by a tap on that region, as a tap beside a popover puts it
+# away; the viewer's controls are then asserted back. Note that the region's
+# middle falls above the popover, which stands from the share button at the
+# window's foot, so the tap lands on the region and never on an act.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible:
+          id: "PopoverDismissRegion"
+      - assertNotVisible:
+          id: "picture-viewer-close"
+      - waitForAnimationToEnd
+      - takeScreenshot: keep-viewer-share
+      - tapOn:
+          id: "PopoverDismissRegion"
+      - waitForAnimationToEnd
+      - assertNotVisible:
+          id: "PopoverDismissRegion"
+      - assertVisible:
+          id: "picture-viewer-close"
 - tapOn:
     id: "picture-viewer-close"
 - waitForAnimationToEnd
