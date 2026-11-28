@@ -1223,14 +1223,12 @@ export function ManagerChatTab({
           </ApprovalsProvider>
         )}
         {workingLine === undefined ? null : (
-          <div className="manager-turn-under-way">
-            <ChatWorkingLine
-              line={workingLine}
-              face={agent.face}
-              toggle={liveWork}
-              work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
-            />
-          </div>
+          <ChatWorkingLine
+            line={workingLine}
+            face={agent.face}
+            toggle={liveWork}
+            work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
+          />
         )}
         {ended === undefined && endTrail === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">

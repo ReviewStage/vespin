@@ -4,12 +4,14 @@
  * A chat holds only what was said, so a turn under way draws no row of the
  * Manager's: its chat ends on one quiet line in its messages' column
  * instead, with no name or picture of a message's, as an agent's transcript
- * ends on its working line (`managerWorkingLine`). The Manager's face leads
- * its words, typing while it works and at rest while it waits on the
- * reader's answer. Once the turn has done work, the line is a fold, the
- * transcript's own (`Disclosure`), its chevron before the face: open, it
- * draws the turn's work so far below it, still moving; it stands open only
- * for the turn it was opened in, so the next turn's work opens folded. The
+ * ends on its working line (`managerWorkingLine`). The Manager's face stands
+ * in the faces' column, centered under the messages' faces, as an agent
+ * session stands its status's mark, typing while it works and at rest while
+ * it waits on the reader's answer; its words and the work they fold stand in
+ * the words column. Once the turn has done work, the line is a fold, the
+ * transcript's own (`Disclosure`): open, it draws the turn's work so far
+ * below it, still moving; it stands open only for the turn it was opened
+ * in, so the next turn's work opens folded. The
  * line stands in the chat's log, which a reader hears it land in, as a
  * message is heard.
  */
@@ -22,9 +24,7 @@ import {
   Disclosure,
   DisclosureBody,
   DisclosureSummary,
-  GAP,
   GlyphSlot,
-  Inline,
 } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -62,27 +62,13 @@ function LineFace({
   );
 }
 
-/** The face and the words the line says, as the summary of its fold or standing alone. */
-function LineHead({
-  line,
-  face,
-}: {
-  line: ManagerWorkingLine;
-  face: ManagerFaceValue | undefined;
-}): ReactNode {
-  return (
-    <Inline gap={GAP.ICON} wrap={false}>
-      <LineFace face={face} working={!line.waiting} />
-      <WorkingLine startedAt={undefined} words={line.words} />
-    </Inline>
-  );
-}
-
 /**
- * The line a chat ends on while a turn runs: once the turn has done work, a
- * fold as the transcript's folds are, its chevron leading the face and the
- * words, which opens the work so far below it in the messages' column;
- * before then the face and the words alone, since there is nothing to open.
+ * The line a chat ends on while a turn runs: the Manager's face in the
+ * messages' faces' column, centered under them, then from the words column
+ * a fold as the transcript's are, once the turn has done work, whose
+ * chevron stands where the work's own folds stand theirs and which opens the
+ * work so far below it, flush with the messages' words; before then the
+ * words alone, since there is nothing to open.
  */
 export function ChatWorkingLine({
   line,
@@ -96,26 +82,32 @@ export function ChatWorkingLine({
   /** The turn's work so far, drawn only while the fold stands open. */
   work: () => ReactNode;
 }): ReactNode {
-  if (!line.work) {
-    return (
-      <div data-manager-working="">
-        <LineHead line={line} face={face} />
-      </div>
-    );
-  }
+  const words = <WorkingLine startedAt={undefined} words={line.words} />;
 
   return (
-    <Disclosure
-      open={toggle.shown}
-      onOpenChange={(open) => {
-        if (open !== toggle.shown) toggle.onToggle();
-      }}
+    <div
+      className="manager-turn-under-way"
       data-manager-working=""
+      data-folds={line.work ? "" : undefined}
     >
-      <DisclosureSummary>
-        <LineHead line={line} face={face} />
-      </DisclosureSummary>
-      <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>{work()}</DisclosureBody>
-    </Disclosure>
+      <span className="manager-turn-face">
+        <LineFace face={face} working={!line.waiting} />
+      </span>
+      <div className="manager-turn-line">
+        {line.work ? (
+          <Disclosure
+            open={toggle.shown}
+            onOpenChange={(open) => {
+              if (open !== toggle.shown) toggle.onToggle();
+            }}
+          >
+            <DisclosureSummary>{words}</DisclosureSummary>
+            <DisclosureBody inset={DISCLOSURE_BODY.NONE}>{work()}</DisclosureBody>
+          </Disclosure>
+        ) : (
+          words
+        )}
+      </div>
+    </div>
   );
 }
