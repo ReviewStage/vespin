@@ -27,9 +27,11 @@
  * the service's word.
  */
 
-import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { type InboxRow, inboxRowDrawn, inboxRowOf } from "@repo/features/inbox-digest";
+import { INBOX_STATUS, type InboxItem, inboxItemSchema } from "@repo/features/inbox-wire";
 import type { Refused, RowKind, Written } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
+import { INBOX_KEPT_VERSION } from "./inbox-messages.js";
 import { confirmWrite, type TxWait } from "./live-follow.js";
 
 /** What a member's write does to the items it names. */
@@ -141,10 +143,141 @@ export function changedIds(change: InboxChange): readonly string[] {
   }
 }
 
-/** An inbox item as the pool holds it, by its id, every write to it a change the item's reads draw over it. */
-export const INBOX_ITEM: RowKind<InboxItem, InboxChange> = {
+/**
+ * An inbox item as the pool holds it: the item, and the task it stands on,
+ * null for one on no task, which the item names nowhere of its own and every
+ * read that answers it knows, the account's read from its stamps and a
+ * plan's read as the plan it reads. Note that the row stays open to more of
+ * the read's own fields, as the generation of the whole read that last wrote
+ * it once whole reads come in pages.
+ */
+export const placedInboxItemSchema = Schema.Struct({
+  ...inboxItemSchema.fields,
+  taskId: Schema.NullOr(Schema.String),
+});
+
+export type PlacedInboxItem = typeof placedInboxItemSchema.Type;
+
+/** `item` placed on the task `taskId` names, none for one on no task. */
+export function placedItem(item: InboxItem, taskId: string | null): PlacedInboxItem {
+  return { ...item, taskId };
+}
+
+/** Each item as `itemOf` last read it out, by the row it read, so a row that did not move reads out as the very item. */
+const itemsOf = new WeakMap<PlacedInboxItem, InboxItem>();
+
+/**
+ * The item a row holds without the task it stands on, as a window is told
+ * it: the document groups items by task itself, so it never carries the
+ * pool's own field. A row read again while it stands reads out as the very
+ * item read before.
+ */
+export function itemOf(row: PlacedInboxItem): InboxItem {
+  const read = itemsOf.get(row);
+
+  if (read !== undefined) return read;
+  const { taskId: _placed, ...item } = row;
+  itemsOf.set(row, item);
+
+  return item;
+}
+
+/** An inbox item as the pool holds it, by its id, every write to it a change the item's reads draw over it, on the task it stood on. */
+export const INBOX_ITEM: RowKind<PlacedInboxItem, InboxChange> = {
   key: (item) => item.id,
-  drawn: (change, item) => (item === undefined ? undefined : changedItem(change, item)),
+  drawn: (change, item) => {
+    const changed = item === undefined ? undefined : changedItem(change, item);
+
+    // Note that a change names the item alone, so the task it stands on is carried over from the row it was drawn over.
+    return changed === undefined || item === undefined
+      ? undefined
+      : placedItem(changed, item.taskId);
+  },
+};
+
+/**
+ * An inbox thread as the pool keeps it where the account's database keeps
+ * the Inbox: the item without its thread, the digest its list draws from
+ * (`InboxDigest`), and the task it stands on. Its messages are a kind of
+ * their own (`inbox-messages.ts`), read only as a thread opens, so a launch
+ * reads the threads a list draws and never their messages.
+ */
+export type PlacedInboxRow = InboxRow & { readonly taskId: string | null };
+
+/** `item`'s row placed on the task `taskId` names, its digest taken from its thread whole. */
+export function placedRow(item: InboxItem, taskId: string | null): PlacedInboxRow {
+  return { ...inboxRowOf(item), taskId };
+}
+
+/**
+ * The row as the change leaves it, from the row as a read holds it; none
+ * where it leaves it alone. A change is drawn over the thread the digest
+ * still carries (`inboxRowDrawn`), so a reply or a settle draws at once,
+ * and the service's own item, which a write stands as once answered,
+ * carries the thread whole, so its digest is taken from all of it.
+ */
+function drawnRow(change: InboxChange, row: PlacedInboxRow): PlacedInboxRow | undefined {
+  if (change.kind === INBOX_CHANGE.ANSWERED) {
+    return row.id === change.item.id && row.updatedAt <= change.item.updatedAt
+      ? placedRow(change.item, row.taskId)
+      : undefined;
+  }
+
+  const drawn = inboxRowDrawn(threadRowOf(row), (item) => changedItem(change, item));
+
+  return drawn === undefined ? undefined : { ...drawn, taskId: row.taskId };
+}
+
+/** Each item as `threadItemOf` last read it out, by the row it read, so a row that did not move reads out as the very item. */
+const threadItems = new WeakMap<PlacedInboxRow, InboxItem>();
+
+/**
+ * The item a lean row holds, without its digest or the task it stands on,
+ * and with no thread, which the row never carries: the item a write's own
+ * answer names where it is answered from the pool, whose readers read where
+ * it stands, never its messages.
+ */
+export function threadItemOf(row: PlacedInboxRow): InboxItem {
+  const read = threadItems.get(row);
+
+  if (read !== undefined) return read;
+  const { digest: _digest, taskId: _placed, thread: _none, ...item } = row;
+  threadItems.set(row, item);
+
+  return item;
+}
+
+/** Each row as `threadRowOf` last read it out, by the placed row it read. */
+const threadRows = new WeakMap<PlacedInboxRow, InboxRow>();
+
+/** The row a lean row holds without the task it stands on, as the list draws it; a row read again reads out as the very row. */
+export function threadRowOf(row: PlacedInboxRow): InboxRow {
+  const read = threadRows.get(row);
+
+  if (read !== undefined) return read;
+  const { taskId: _placed, ...listed } = row;
+  threadRows.set(row, listed);
+
+  return listed;
+}
+
+/** How a platform keeps the Inbox's items in the pool: whole, as the desktop's and the web's document tells them, or as lean rows kept on disk beside their messages, as the iPhone's screens read them. */
+export const INBOX_KEEPING = {
+  WHOLE: "whole",
+  LEAN: "lean",
+} as const;
+
+export type InboxKeeping = (typeof INBOX_KEEPING)[keyof typeof INBOX_KEEPING];
+
+/** What every Inbox row the pool keeps carries, whole or lean: the item's own fields, and the task it stands on. */
+export type PlacedInboxFields = Omit<InboxItem, "thread"> & { readonly taskId: string | null };
+
+/** An inbox thread as the pool keeps it where the account's database keeps the Inbox, by its id, every write to it drawn over its digest. */
+export const INBOX_THREAD: RowKind<PlacedInboxRow, InboxChange> = {
+  key: (row) => row.id,
+  // Note that the version moves with the row's shape or the message's, so a build that changes either reads its threads, their messages, and their words again (`INBOX_KEPT_VERSION`).
+  stored: { name: "inboxThread", version: INBOX_KEPT_VERSION },
+  drawn: (change, row) => (row === undefined ? undefined : drawnRow(change, row)),
 };
 
 /**

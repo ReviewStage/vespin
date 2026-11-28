@@ -64,12 +64,8 @@ import {
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
-import {
-  agentName,
-  CATALOG_ID_SEPARATOR,
-  modelLabel,
-  providerOf,
-} from "@repo/features/model-label";
+import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { type OfferedModel, offeredModels } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -81,7 +77,6 @@ import {
   type ModelSpeed,
   modelSpeedOf,
   NO_EFFORT,
-  standardModelIdOf,
 } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
 import { plainWords } from "@repo/features/plain-words";
@@ -588,7 +583,7 @@ export function turnUnderWay(agent: Pick<AgentSummary, "status" | "stoppable">):
 /** Why a Start cannot run where no task is open, which no draft is drawn without. */
 export const START_NEEDS_TASK = "Open a task to start an agent";
 
-/** What a message no answer came back for says while the app does not reach the service, in place of `NOT_HEARD_BACK`: in the composer, whose Retry stands again once the app does (`RetryOffered`), and alone where only the words are drawn, as an Inbox answer's are. */
+/** What a message no answer came back for says while the app does not reach the service, in place of `NOT_HEARD_BACK`: in the composer, whose Retry stands again once the app does (`ServiceReached`), and alone where only the words are drawn, as an Inbox answer's are. */
 export const UNHEARD_OFFLINE = {
   BESIDE_RETRY: "You're offline.",
   ALONE: "You're offline. Try again once you're back online.",
@@ -1176,103 +1171,6 @@ export function closesComposer(failure: AgentCallFailure): boolean {
  */
 export { agentName, modelLabel, providerOf };
 
-/** The first run of digits and points in a model's own name, which is its version: `claude-opus-5.5` is 5.5, `gpt-6-astra` is 6. */
-const MODEL_VERSION = /\d+(?:\.\d+)*/u;
-
-/** A word of a model's own name that is its version whole: `5.5` in `claude-opus-5.5`. */
-const VERSION_WORD = /^\d+(?:\.\d+)*$/u;
-
-/** What separates the words of a model's own name. */
-const NAME_WORD_SEPARATOR = "-";
-
-/** A model's own name, past its provider: `claude-opus-5.5` of `anthropic/claude-opus-5.5`. */
-function ownName(modelId: string): string {
-  const separator = modelId.indexOf(CATALOG_ID_SEPARATOR);
-
-  return separator === -1 ? modelId : modelId.slice(separator + 1);
-}
-
-/** The version's numbers, most significant first; none for a name that carries no version. */
-function modelVersion(modelId: string): number[] {
-  const found = MODEL_VERSION.exec(ownName(modelId))?.[0];
-
-  return found === undefined ? [] : found.split(".").map(Number);
-}
-
-/** Which of two versions is the newer: positive where `a` is, with a missing part counted as 0, so 5.1 is newer than 5. */
-function compareVersions(a: readonly number[], b: readonly number[]): number {
-  for (let part = 0; part < Math.max(a.length, b.length); part += 1) {
-    const difference = (a[part] ?? 0) - (b[part] ?? 0);
-
-    if (difference !== 0) return difference;
-  }
-
-  return 0;
-}
-
-/** The providers in the order the menu groups them. */
-const PROVIDER_ORDER: readonly string[] = Object.values(MODEL_PROVIDER);
-
-/**
- * The model families the menus lead with, in the order they list them,
- * Anthropic's, then OpenAI's, then Cursor's: the newest of each is listed before
- * anything is searched, and every other version only once something is. A
- * new version needs nothing here; a new family is one word.
- */
-const LEAD_FAMILIES: readonly string[] = [
-  "opus",
-  "fable",
-  "sonnet",
-  "haiku",
-  "astra",
-  "sol",
-  "luna",
-  "terra",
-  "composer",
-  "auto",
-  "grok",
-];
-
-/**
- * Where a model's family stands in `LEAD_FAMILIES`: the last word of its
- * own name, its version and any speed's suffix aside, so `claude-opus-5.5` is
- * Opus and `gpt-6-astra` Astra, while `gpt-6-astra-mini` is no lead family's
- * and stands after them all.
- */
-function familyRank(modelId: string): number {
-  const name = ownName(baseIdOf(modelId) ?? modelId);
-  const words = name.split(NAME_WORD_SEPARATOR).filter((word) => !VERSION_WORD.test(word));
-  const rank = LEAD_FAMILIES.indexOf(words.at(-1) ?? "");
-
-  return rank === -1 ? LEAD_FAMILIES.length : rank;
-}
-
-/**
- * The models as the menus list them: grouped by provider, Anthropic's first,
- * within each by family in `LEAD_FAMILIES`' order and the rest after, and
- * within a family the newest version first, so a catalog that lists forty
- * models leads with the ones worth starting on. The catalog carries no
- * release date, so the version in the id stands for one; models of one
- * version keep the catalog's own order between them.
- */
-function orderedModels(models: readonly CatalogModel[]): readonly CatalogModel[] {
-  return models
-    .map((model, index) => ({
-      model,
-      index,
-      family: familyRank(model.id),
-      version: modelVersion(model.id),
-    }))
-    .sort(
-      (a, b) =>
-        PROVIDER_ORDER.indexOf(a.model.provider) - PROVIDER_ORDER.indexOf(b.model.provider) ||
-        a.family - b.family ||
-        compareVersions(b.version, a.version) ||
-        a.index - b.index,
-    )
-    .map((each) => each.model);
-}
-
 /** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
@@ -1285,82 +1183,6 @@ export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 /** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
 
-/** A model as the menus offer it: the base model, and its fast and Ultrafast versions where the catalog lists each beside it. */
-export interface OfferedModel {
-  readonly model: CatalogModel;
-  readonly fast: CatalogModel | undefined;
-  readonly ultrafast: CatalogModel | undefined;
-}
-
-/** The id a fast or Ultrafast version's id is a version of, or nothing for an id without a speed's suffix. */
-function baseIdOf(id: string): string | undefined {
-  return modelSpeedOf(id) === MODEL_SPEED.STANDARD ? undefined : standardModelIdOf(id);
-}
-
-/**
- * The catalog folded to its base models, each with its fast and Ultrafast
- * versions, in the menus' order. The signal is the id: a model whose id is
- * another offered model's with a speed's suffix is that model's version at
- * that speed, and is not listed on its own. Neither the name's "(Fast)" nor
- * the catalog's `fast` tag would do: the tag sits on the base and the fast
- * version alike, the wire carries no tags in any case, and a name is
- * display text. A suffixed id with no base beside it is a model of its own.
- */
-export function offeredModels(models: readonly CatalogModel[]): readonly OfferedModel[] {
-  const ids = new Set(models.map((model) => model.id));
-  const versionsOf = new Map<string, Map<ModelSpeed, CatalogModel>>();
-
-  for (const model of models) {
-    const base = baseIdOf(model.id);
-
-    if (base === undefined || !ids.has(base)) continue;
-    const versions = versionsOf.get(base) ?? new Map<ModelSpeed, CatalogModel>();
-    versions.set(modelSpeedOf(model.id), model);
-    versionsOf.set(base, versions);
-  }
-
-  return orderedModels(models)
-    .filter((model) => !isSpeedVersion(model.id, ids))
-    .map((model) => ({
-      model,
-      fast: versionsOf.get(model.id)?.get(MODEL_SPEED.FAST),
-      ultrafast: versionsOf.get(model.id)?.get(MODEL_SPEED.ULTRAFAST),
-    }));
-}
-
-/**
- * The base models a menu lists before anything is searched: the newest of
- * each lead family the catalog offers, every Cursor model, and the one
- * chosen, which stays on screen however old; every model where the catalog
- * offers no lead family, so the list is never empty for want of a search.
- * Note that Cursor's are listed whole, because they are the account's own
- * list as its Cursor key reads it, families of every provider among them,
- * which a lead family of Anthropic's or OpenAI's would otherwise hide.
- */
-export function unsearchedModels(
-  models: readonly CatalogModel[],
-  chosen: string | undefined,
-): ReadonlySet<string> {
-  const offered = offeredModels(models).map((each) => each.model);
-  const cursor = offered.filter((model) => model.provider === MODEL_PROVIDER.CURSOR);
-  const others = offered.filter((model) => model.provider !== MODEL_PROVIDER.CURSOR);
-  const leads = new Map<number, string>();
-
-  for (const { id } of others) {
-    const family = familyRank(id);
-
-    if (family < LEAD_FAMILIES.length && !leads.has(family)) leads.set(family, id);
-  }
-
-  const listed = leads.size === 0 ? others.map((model) => model.id) : [...leads.values()];
-
-  return new Set([
-    ...listed,
-    ...cursor.map((model) => model.id),
-    ...(chosen === undefined ? [] : [chosen]),
-  ]);
-}
-
 /** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
 export function fastRestingNote(
   baseId: string,
@@ -1372,13 +1194,6 @@ export function fastRestingNote(
   if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
 
   return `No fast version of ${modelLabel(baseId, models)}`;
-}
-
-/** Whether the id is the fast or Ultrafast version of a model the catalog offers. */
-function isSpeedVersion(id: string, ids: ReadonlySet<string>): boolean {
-  const base = baseIdOf(id);
-
-  return base !== undefined && ids.has(base);
 }
 
 /** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */

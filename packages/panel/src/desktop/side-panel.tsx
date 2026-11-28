@@ -5,7 +5,6 @@ import {
   type AgentPullRequest,
   type AgentStatus,
   type AgentSummary,
-  agentMachineOf,
 } from "@repo/features/agent-wire";
 import {
   agentGlyphState,
@@ -20,6 +19,7 @@ import {
 } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
 import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
@@ -192,6 +192,7 @@ import {
   useTaskAgents,
 } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
+import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { OnLeavingHere, PullRequestsOnGitHub } from "../tasks/use-open-link.js";
 import {
   type ChangesKindTab,
@@ -221,6 +222,7 @@ import { type KeptPage, keptPagesAfter } from "./kept-pages.js";
 import { AgentMenuTab } from "./main-tabs.js";
 import { PULL_REQUEST_TAB, pullRequestTabLoaded, TURN_CHANGES_TAB } from "./pages-on-demand.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
+import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
   type AddEntry,
   AddTabButton,
@@ -236,13 +238,12 @@ import {
   type TabLook,
   type TabPin,
   type TabViews,
-  type TranscriptCopier,
-  useTranscriptCopier,
   type WorkerStandings,
 } from "./strip-tabs.js";
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 /** A phone's Activity, as the panel's strip is handed it: where it lists the tabs, how a row's press leaves the list, none where the panel lists none (a task's), and where the tab shown is handed on. */
 interface StripActivity {
@@ -1070,12 +1071,12 @@ export function panelOffers(input: {
     return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
   };
 
-  // Note that an agent on a Mac or a workspace's machine is offered none, because only a cloud sandbox runs a browser.
+  // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
   const cloudOffers: readonly CloudBrowserOffer[] =
     holder === SIDE_PANEL_HOLDER.INBOX
       ? []
       : (agents.agents ?? [])
-          .filter((agent) => agentMachineOf(agent) === AGENT_MACHINE.VERCEL)
+          .filter((agent) => agent.machine !== AGENT_MACHINE.DEVICE)
           .filter((agent) => mine(agent.id))
           .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
           .map((agent) => ({ agentId: agent.id, agent, owner: ownerOf(agent.id) }));
@@ -1090,20 +1091,17 @@ export function panelOffers(input: {
       ? undefined
       : {
           terminals: {
-            // Note that a workspace's machine opens no terminal to its agents, as a cloud sandbox and a Mac do.
-            offers: terminalOffers(agents, panel).filter(
-              ({ agent }) => agentMachineOf(agent) !== AGENT_MACHINE.WORKSPACE && mine(agent.id),
-            ),
+            offers: terminalOffers(agents, panel).filter(({ agent }) => mine(agent.id)),
             onNew: onNewTerminal,
           },
         }),
-    // Note that only a cloud agent has a mirror, so an agent on a Mac or a workspace's machine is offered no Local tab.
+    // Note that only a cloud agent has a mirror, so an agent on a Mac is offered no Local tab.
     ...(input.onNewLocal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
       ? undefined
       : {
           locals: {
             offers: terminalOffers(agents, panel).filter(
-              ({ agent }) => agentMachineOf(agent) === AGENT_MACHINE.VERCEL && mine(agent.id),
+              ({ agent }) => agent.machine !== AGENT_MACHINE.DEVICE && mine(agent.id),
             ),
             onNew: input.onNewLocal,
           },
@@ -1981,6 +1979,7 @@ function drawnSubagent(
   tab: SubagentStripTab,
   status: AgentStatus,
   held: HeldTranscripts,
+  links: PlainLinkNames | undefined,
 ): DrawnSubagent | undefined {
   const { delegation, subagent } = tab;
 
@@ -1994,7 +1993,7 @@ function drawnSubagent(
   return {
     tab,
     delegation,
-    label: title ?? cardTitle(delegation.task),
+    label: title ?? cardTitle(delegation.task, links),
     untitled: title === undefined,
     state: agentGlyphState(status),
     stateWords: agentStateWords(status),
@@ -2007,11 +2006,12 @@ function drawnSubagents(
   standings: WorkerStandings,
   held: HeldTranscripts,
   drawn: Pick<DrawnTabs, "agents" | "subagents">,
+  links: PlainLinkNames,
 ): readonly DrawnSubagent[] {
   return tabs.flatMap((tab): DrawnSubagent[] => {
     if (!drawsSubagent(tab, drawn)) return [];
     const status = standings.get(tab.subagent) ?? AGENT_STATUS.RUNNING;
-    const subagent = drawnSubagent(tab, status, held);
+    const subagent = drawnSubagent(tab, status, held, links);
 
     return subagent === undefined ? [] : [subagent];
   });
@@ -2138,8 +2138,10 @@ export function taskCards(input: {
   pages: PagePlace | undefined;
   /** The description's task, which an agent's description card names as its sender. */
   task?: BriefTask | undefined;
+  /** What the window holds to say a place of ours a worker's title spells bare by its chip's name (`usePlainLinkNames`); none keeps it as written. */
+  links?: PlainLinkNames | undefined;
 }): TaskCards {
-  const { held, chosen, pages, task } = input;
+  const { held, chosen, pages, task, links } = input;
   const { models } = input.agents;
   // Note that the agents are read as each card or tile is drawn, so the cards stand the same value across a step of a turn.
   const agentsAt = () => agentsNow(input.agents);
@@ -2213,7 +2215,9 @@ export function taskCards(input: {
         task,
         standsOn: pages,
         worker: ({ callId, task: job, status }) =>
-          card(drawnSubagent(subagentTab(callId, { agent: agentId, task: job }), status, held)),
+          card(
+            drawnSubagent(subagentTab(callId, { agent: agentId, task: job }), status, held, links),
+          ),
       };
 
       byAgent.set(agentId, cards);
@@ -2862,10 +2866,15 @@ export function SidePanel({
   // The subagents with a tab open, in the strip's order: a delegated worker's tab stands while its agent's does.
   const { held: drawnTranscripts, standings } = views;
 
-  const subagents = drawnSubagents(panel.subagents, standings, drawnTranscripts, {
-    agents: openAgents,
-    subagents: NO_SUBAGENTS,
-  });
+  const links = usePlainLinkNames();
+
+  const subagents = drawnSubagents(
+    panel.subagents,
+    standings,
+    drawnTranscripts,
+    { agents: openAgents, subagents: NO_SUBAGENTS },
+    links,
+  );
 
   // A worker's tab hangs the cards its agent's rows hang, each read as its tab reads its own, the tab chosen here or the agent's followed in the column.
   const chosenTab = panel.tab;
@@ -2880,8 +2889,9 @@ export function SidePanel({
           (chosenTab !== undefined && sameTab(chosen, chosenTab)) ||
           (shownAgent !== undefined && sameTab(chosen, agentTab(shownAgent))),
         pages: pagePlace,
+        links,
       }),
-    [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace],
+    [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace, links],
   );
 
   // The file tabs of files opened on the task, in the strip's order.
@@ -3446,6 +3456,8 @@ function PanelFrame({
 }): React.JSX.Element {
   const toggleRoom = useSelector(fullScreenRoomStore);
   const beside = besideToggle ? toggleRoom : null;
+  useShellMark(SHELL_MARK.SIDE_PANEL);
+  useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
   // Escape takes the panel out of filling the window, wherever it fills it: beside its document again, or shut by
   // its way back where the room holds it only full screen (`places/narrow-backs.ts`).

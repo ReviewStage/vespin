@@ -11,6 +11,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateDelivery } from "@repo/host/app-state";
 import { type AppBridge, bridgeEntries } from "@repo/host/bridge";
 import { PUSH_METHOD } from "@repo/host/contract";
@@ -97,6 +98,23 @@ function graceInvited(connected: boolean): ListedAppState {
   };
 }
 
+/** Grace's own first workspace, as a new account's is made. */
+const GRACE_OWN: Workspace = { ...TEAM, id: "workspace-grace", name: "Grace", personal: true };
+
+/** Grace signed in new, with her own workspace alone and no task, where her models read as `models` says. */
+function graceNew(models: { failed?: true }): ListedAppState {
+  return {
+    ...GRACE,
+    tasks: {
+      tasks: [],
+      listStatus: TASKS_READ.READY,
+      workspaces: [GRACE_OWN],
+      workspacesStatus: TASKS_READ.READY,
+    },
+    [LIVE_READ.MODELS]: { "account-grace": models },
+  };
+}
+
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -145,6 +163,12 @@ async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 24; tick += 1) await Promise.resolve();
   });
+}
+
+/** Lets the window's reads resume, which they do on a later task than a promise's. */
+async function turn(): Promise<void> {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  await settle();
 }
 
 /** Delivers `snapshot` as main would, and lets the window draw what it draws. */
@@ -229,4 +253,37 @@ test("an account a team invited stays in setup once it connects an agent, until 
     "Home stands under the team's workspace",
   );
   assert.ok(document.querySelector(".home-composer"), "Home's route draws Home");
+});
+
+test("a new account whose models fail is let in to Home, which asks them once", async () => {
+  let version = 3;
+  let grace = false;
+  let retries = 0;
+  // Note that the host tells Grace's read unread while a Try again is out, and failed again once the service's 503 lands.
+  fakeActPortAnswering(async (request) => {
+    if (request.kind !== ACT_KIND.AGENTS_MODELS_RETRY) throw refusedOnPort("Not here.");
+
+    if (!grace) return undefined;
+    retries += 1;
+    version += 2;
+    await deliver(graceNew({}), version - 1);
+    await turn();
+    await deliver(graceNew({ failed: true }), version);
+
+    return undefined;
+  });
+
+  await writeHandedAppState();
+  const held = windowRouter();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root?.render(withQueryClient(held.drawn())));
+  await settle();
+  await deliver({ ...ADA, account: { status: ACCOUNT_STATUS.SIGNED_OUT } }, 2);
+  grace = true;
+  await deliver(graceNew({ failed: true }), 3);
+
+  for (let round = 0; round < 12; round += 1) await turn();
+
+  assert.ok(document.querySelector(".home-composer"), "Home stands");
+  assert.equal(retries, 1, "the models are asked once, as Home's composer opens");
 });
