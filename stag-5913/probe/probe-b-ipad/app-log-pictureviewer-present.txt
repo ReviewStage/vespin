@@ -1,0 +1,15 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "process == "Vespin" AND (composedMessage CONTAINS[c] "PictureViewer" OR composedMessage CONTAINS[c] "present")"
+Timestamp               Ty Process[PID:TID]
+2026-11-28 07:58:00.247 Df Vespin[79564:da93062] [com.apple.FrontBoard:SceneExtension] Realizing settings extension <_UISceneHostingSheetPresentationSettings> on FBSSceneSettings
+2026-11-28 07:58:00.247 Df Vespin[79564:da93062] [com.apple.FrontBoard:SceneExtension] Realizing settings extension <_UISceneHostingSheetPresentationClientSettings> on FBSSceneClientSettings
+2026-11-28 07:58:00.514 E  Vespin[79564:da93065] [com.apple.app_launch_measurement:General] Failed to send CA Event for app launch measurements for ca_event_type: 0 event_name: com.apple.app_launch_measurement.FirstFramePresentationMetric
+2026-11-28 07:58:00.676 E  Vespin[79564:da9301a] [com.apple.Accessibility:AXAppAccessibility] Got a keyboard will change frame notification, but keyboard was not even present.
+2026-11-28 07:58:00.677 E  Vespin[79564:da9301a] [com.apple.Accessibility:AXAppAccessibility] Got a keyboard will hide notification, but keyboard was not even present.
+2026-11-28 07:58:00.807 Df Vespin[79564:da9301a] [com.apple.UIKit:KeyboardUI] -[_UIKeyboardStateManager initWithPresentationDelegateView:forCustomInputView:] UIDevice.currentDevice._hardwareKeyboardAvailable = YES
+2026-11-28 07:58:06.597 Df Vespin[79564:da9301a] [com.apple.avkit:AVKit] -[AVMobileFullscreenController updatePresentationStateTo:] current presentation state: 0 -> new presentation state: 2
+2026-11-28 07:58:07.135 Df Vespin[79564:da9319e] [com.apple.coremedia:player] <<<< FigFilePlayer >>>> itemfig_reportVideoPlaybackThroughFigLogForTrackWithID: [QE Critical][0x125cd3700|P/JG]: <0x10a28f200|I/RFK.01>: TrackID: 1, Codec: avc1, VidDims: (192 x 108), PresentationDims: (192.000 x 108.000) (px asp ratio: Y + cleanAp: Y), CleanAperture: (192.000 x 108.000) (origin top left: Y), ColorPrimaries: (null), TransferFunction: (null), YCbCrMatrix: (null), ProjectionKind: (null), Packing: (null)
+2026-11-28 07:58:07.328 Df Vespin[79564:da9301a] [com.apple.avkit:AVKit] -[AVPlayerController(AVMediaPresentationSettings) enableMediaPresentationSettingsDisplayStyleIfNecessary] cmss preferredCustomMediaSelectionSchemes: (
+)
+2026-11-28 07:58:16.073 Df Vespin[79564:da9301a] [com.apple.UIKit:PointerLockState] preferredPointerLockStatus updated: scene: <UIWindowScene: 0x10a0a1680; role: UIWindowSceneSessionRoleApplication; persistentIdentifier: 5AA84003-9916-4542-B850-41C075F6D993; activationState: UISceneActivationStateForegroundActive>; viewController: <VespinPictureViewer.PictureViewerController: 0x121e97000>; preferredPointerLockStatus: _UIPointerLockStatusUnlocked
+Child process terminated with signal 15: Terminated
