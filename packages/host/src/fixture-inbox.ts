@@ -22,7 +22,12 @@
  * host lays it into the host's own (`apps/mobile/src/host/fixture-host.ts`).
  */
 
-import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
+import {
+  ACCOUNT_PROVIDER,
+  ACCOUNT_STATUS,
+  type AccountSnapshot,
+  signedInAccountId,
+} from "@repo/credentials/snapshot";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
@@ -182,6 +187,8 @@ import {
   type TasksView,
 } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
+import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
+import type { ViewChoiceWrite } from "@repo/features/view-choice-wire";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -3089,6 +3096,43 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
   const { remindAt: _held, ...rest } = item;
 
   return until === null ? rest : { ...rest, remindAt: until };
+}
+
+/** The view choices a fixture run's account keeps, as the service holds its rows. */
+export type KeptViewChoices = readonly ViewChoiceLiveRow[];
+
+/**
+ * The account's view choices once a fixture run kept `write`, as the
+ * service keeps one: over the row standing in its place, under that row's
+ * id, or as a row of its own under the write's id where none stood, and
+ * gone for a null value.
+ */
+export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
+  const { id, key, workspaceId, value } = write;
+  const standing = kept.find((row) => row.key === key && row.workspaceId === workspaceId);
+  const others = kept.filter((row) => row !== standing);
+
+  return value === null ? others : [...others, { id: standing?.id ?? id, key, workspaceId, value }];
+}
+
+/**
+ * The document with the signed-in account's view choices read as a
+ * fixture run keeps them, none until it keeps one, as a new account's read
+ * answers, so a scope, a sort, or a fold the run chooses is drawn as the
+ * host draws a live one, and a screen that waits on the read reads it
+ * answered. The very document where it reads so already, so a staging
+ * settles, and where nobody is signed in.
+ */
+export function viewChoicesAppState(
+  state: AppStateSnapshot,
+  kept: KeptViewChoices,
+): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.VIEW_CHOICES];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
 /**

@@ -64,6 +64,7 @@ import {
   inboxSentReply,
   inboxTasksView,
   type KeptQueues,
+  type KeptViewChoices,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   NEW_MEMORY_ID,
@@ -78,6 +79,8 @@ import {
   savedMemoriesAppState,
   type ThreadResolves,
   threadResolveOf,
+  viewChoicesAppState,
+  viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
@@ -217,6 +220,12 @@ const QUEUES = new WeakMap<object, KeptQueues>();
 
 /** No queue changed yet. */
 const NO_QUEUES: KeptQueues = new Map();
+
+/** The view choices each run's account kept, by the store the run stages, each list replaced whole as one is kept. */
+const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
+
+/** No view choice kept: the account's read, answered with none. */
+const NO_VIEW_CHOICES: KeptViewChoices = [];
 
 /** The read marks each run's screens set on the fixture's tasks, by the store the run stages. */
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
@@ -507,8 +516,10 @@ export function stageFixture(
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
 
+  const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
+
   const staged = {
-    ...withInboxOff(withSetupOwed(reminded, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+    ...withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox),
@@ -623,6 +634,25 @@ function keepReadMark(
   const { taskId, readMark } = act.payload;
   const kept: KeptReadMark = { mark: readMark, at: Date.now() };
   READ_MARKS.set(state, new Map(READ_MARKS.get(state) ?? NO_READ_MARKS).set(taskId, kept));
+  stageFixture(state);
+
+  return true;
+}
+
+/**
+ * Keeps a view choice the fixture took, kept or forgotten, and lays the
+ * account's choices over the document at once, as the host draws a live
+ * one; nothing for any other act. Note that the fixture answers the write
+ * itself, since a run with no service never reads the account's choices,
+ * so the host's own drawing of it never reached the document and the
+ * Inbox's scope never moved.
+ */
+function keepViewChoice(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): boolean {
+  if (act.kind !== ACT_KIND.VIEW_CHOICE_WRITE) return false;
+  VIEW_CHOICES.set(state, viewChoicesKept(VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES, act.payload));
   stageFixture(state);
 
   return true;
@@ -865,7 +895,9 @@ function memberAt<Member>(
  * and a change to its queue moves the queue there, a Stop pausing it, so a
  * flow may move a queued message and Resume, and a description comment
  * thread started, replied to, resolved, or reopened stands so on its task's
- * comments there (`keepCommentThread`).
+ * comments there (`keepCommentThread`), and a view choice kept or forgotten,
+ * such as the Inbox's scope, stands so on the account's choices there
+ * (`keepViewChoice`).
  * Where `refusesWrites`, the writes `REFUSED_WRITES` names are refused
  * before anything else answers them, so a flow sees the failure notice.
  */
@@ -907,6 +939,8 @@ export function fixtureActs(
         if (older !== undefined) return Promise.resolve(older);
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
+
+        if (keepViewChoice(state, act)) return Promise.resolve({});
 
         const remote = remoteRecording(mediaOrigin, act);
 
