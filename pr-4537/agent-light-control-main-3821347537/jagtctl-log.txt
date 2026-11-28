@@ -1,0 +1,14 @@
+-- jagtctl: main pinned to 15ef22811e: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 3821347537
+== bundle PJjagtctl base 3821347537
+  built 3821347537 base app Vmain19.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+main-light-agent-run1: fails 0 shots 33 
+  main-light-agent-run1 shots: agent-allowed.png agent-archive.png agent-call.png agent-edit.png agent-empty.png agent-fold.png agent-fork-started.png agent-fork.png agent-held.png agent-jump.png agent-latest.png agent-line-menu.png agent-menu.png agent-model-menu.png agent-model-picked.png agent-move-to.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options-mode.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pinned.png agent-pull-request.png agent-recording.png agent-rename.png agent-rewind-ask.png agent-threads-line-opened.png agent-threads-line.png agent-turn-more.png 
+main-light-agent-run2: fails 0 shots 33 
+  main-light-agent-run2 shots: agent-allowed.png agent-archive.png agent-call.png agent-edit.png agent-empty.png agent-fold.png agent-fork-started.png agent-fork.png agent-held.png agent-jump.png agent-latest.png agent-line-menu.png agent-menu.png agent-model-menu.png agent-model-picked.png agent-move-to.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options-mode.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pinned.png agent-pull-request.png agent-recording.png agent-rename.png agent-rewind-ask.png agent-threads-line-opened.png agent-threads-line.png agent-turn-more.png 
+main-light-agent-run3: fails 0 shots 33 
+  main-light-agent-run3 shots: agent-allowed.png agent-archive.png agent-call.png agent-edit.png agent-empty.png agent-fold.png agent-fork-started.png agent-fork.png agent-held.png agent-jump.png agent-latest.png agent-line-menu.png agent-menu.png agent-model-menu.png agent-model-picked.png agent-move-to.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options-mode.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pinned.png agent-pull-request.png agent-recording.png agent-rename.png agent-rewind-ask.png agent-threads-line-opened.png agent-threads-line.png agent-turn-more.png 
