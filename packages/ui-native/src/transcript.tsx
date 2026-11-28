@@ -168,9 +168,9 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
-  // Note that the working line's face starts where the messages' faces do, so it stands at the chat's leading edge over the turn's work Show work opens above it.
+  // Note that the working line stands in the messages' words column, as the turn's work Show work opens above it does, and the faces' column is left to who sent each message.
   chatWorking: {
-    paddingLeft: SPACE.EDGE,
+    paddingLeft: SPACE.EDGE + CHANNEL_SEAT,
     paddingVertical: SPACE.ROW,
     flexDirection: "row",
     alignItems: "center",
@@ -313,6 +313,23 @@ function inset(depth: number): InsetResult {
 /** How wide a row's own content stands, inside its sides and the steps it is held in, in a column of `column` points. */
 function rowWidth(column: number, depth = 0): number {
   return column - SPACE.EDGE * 2 - depth * DEPTH_INSET;
+}
+
+/** How much further a Manager's chat's work stands in than a transcript's: its first step is the messages' words column, past their faces, as the panel's chat stands a turn's work; none for any other row. */
+function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
+  return item.place.work !== undefined && drawing.channel !== undefined
+    ? CHANNEL_SEAT - DEPTH_INSET
+    : 0;
+}
+
+/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column. */
+function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
+  return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
+}
+
+/** How wide a row's own content stands, inside its sides and wherever it stands in (`rowInset`). */
+function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
+  return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
 /** The widest a sent line's words stand inside its bubble, in a column of `column` points, past any room its sender's face takes (`room`). */
@@ -616,7 +633,7 @@ function CallRow({
   const standing = held?.waiting === true ? HELD_HEARD : CALL_STANDING_HEARD[item.standing];
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         ref={press}
         onPress={() => onToggle(item)}
@@ -1160,7 +1177,7 @@ function ShownMediaView({
 
 /**
  * The line a Manager's chat ends on while a turn runs, no row of the
- * Manager's: its face, standing where the messages' faces stand, working
+ * Manager's, standing in the messages' words column: its face, working
  * while it works and at rest while it waits on the reader; then what it is
  * doing in the muted ink, or the attention ink while it waits; and Show
  * work after it where the turn has done work, which opens that work above
@@ -1380,8 +1397,8 @@ function TranscriptRow({
       );
     case TRANSCRIPT_ITEM.WORDS:
       return (
-        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE.TIGHT + 2 }]}>
-          <CopyWordsMenu words={item.words} width={rowWidth(drawing.column, item.depth)}>
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
+          <CopyWordsMenu words={item.words} width={rowWidthOf(item, drawing)}>
             <View>
               <MessageWords>
                 <Markdown
@@ -1389,7 +1406,7 @@ function TranscriptRow({
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   suggestion={drawing.suggestion}
-                  width={rowWidth(drawing.column, item.depth)}
+                  width={rowWidthOf(item, drawing)}
                 />
               </MessageWords>
             </View>
@@ -1426,7 +1443,7 @@ function TranscriptRow({
           onToggle={drawing.onToggle}
           inset={
             drawing.channel === undefined || item.depth > 0
-              ? inset(item.depth)
+              ? rowInset(item, drawing)
               : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT }
           }
         />
@@ -1435,7 +1452,7 @@ function TranscriptRow({
       // Note that what a Manager shows in its chat stands past its face, in line with its bubbles.
       const mediaInset =
         drawing.channel === undefined || item.depth > 0
-          ? inset(item.depth)
+          ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT };
 
       // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
@@ -1480,7 +1497,7 @@ function TranscriptRow({
 
     case TRANSCRIPT_ITEM.PAGE:
       return (
-        <View style={[styles.row, inset(item.depth)]}>
+        <View style={[styles.row, rowInset(item, drawing)]}>
           <Press
             onPress={() => drawing.onOpenPage(item)}
             accessibilityRole="button"
@@ -1534,7 +1551,7 @@ function TranscriptRow({
       );
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return (
-        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE.TIGHT + 2 }]}>
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
           {/* Note that the card is SwiftUI's, hosted in the row at the height it draws. */}
           <InlineHost matchContents={{ vertical: true }}>
             <PullRequestCard
