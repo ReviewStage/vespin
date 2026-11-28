@@ -71,6 +71,7 @@ import {
   UnreadMark,
   useMenu,
 } from "@repo/ui";
+import { Conversation, ConversationContent, ConversationScrollButton } from "@repo/ui/conversation";
 import {
   AlarmClockIcon,
   CheckCheckIcon,
@@ -83,11 +84,6 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from "../ai-elements/conversation.js";
 import { MessageAction } from "../ai-elements/message.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -1326,7 +1322,10 @@ export function PrototypeInboxFeed({
   onOpenTask,
   readInboxImage,
   head,
+  compactHead,
 }: {
+  /** Whether the head is a phone's, whose corners fit glyphs alone: Unreads stands as its glyph, named with its count. */
+  compactHead?: boolean | undefined;
   /** Draws the head the feed's Unreads and Mark all as read stand in, top right: the Inbox's toolbar; none where the feed draws them in a row of its own, as the Manager's tab does. */
   head?: ((actions: React.ReactNode) => React.ReactNode) | undefined;
   only?: "manager" | undefined;
@@ -1433,20 +1432,31 @@ export function PrototypeInboxFeed({
   };
 
   // Unreads and Mark all as read, which stand in the head the feed is handed, top right.
+  const toggleUnreads = () => {
+    setUnreadsOnly((was) => !was);
+    setHeld(new Set());
+  };
   const headActions = (
     <>
-      <Button
-        variant={BUTTON_VARIANT.QUIET}
-        size={BUTTON_SIZE.COMPACT}
-        pressed={unreadsOnly}
-        trailing={unreadCount === 0 ? undefined : String(unreadCount)}
-        onClick={() => {
-          setUnreadsOnly((was) => !was);
-          setHeld(new Set());
-        }}
-      >
-        Unreads
-      </Button>
+      {compactHead === true ? (
+        <IconButton
+          icon={<MailIcon />}
+          label={unreadCount === 0 ? "Unreads" : `Unreads, ${unreadCount}`}
+          size={BUTTON_SIZE.COMPACT}
+          pressed={unreadsOnly}
+          onClick={toggleUnreads}
+        />
+      ) : (
+        <Button
+          variant={BUTTON_VARIANT.QUIET}
+          size={BUTTON_SIZE.COMPACT}
+          pressed={unreadsOnly}
+          trailing={unreadCount === 0 ? undefined : String(unreadCount)}
+          onClick={toggleUnreads}
+        >
+          Unreads
+        </Button>
+      )}
       <Tooltip label="Mark all as read">
         <IconButton
           icon={<CheckCheckIcon />}

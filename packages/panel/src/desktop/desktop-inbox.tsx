@@ -21,7 +21,14 @@ import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/
 import { backToWords, readFailedWords } from "@repo/features/words";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
-import { ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill, Toolbar } from "@repo/ui";
+import {
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  FILL_ELEMENT,
+  Fill,
+  TOOLBAR_CORNERS,
+  Toolbar,
+} from "@repo/ui";
 import {
   agentTab,
   changesTab,
@@ -255,10 +262,17 @@ export const DesktopInbox = memo(function DesktopInbox({
             }}
             onOpenTask={(taskId) => tasks.onShowTask(taskId)}
             readInboxImage={tasks.agents.readInboxImage}
+            compactHead={narrow}
             // The Inbox's own head holds Unreads and Mark all as read, at its top right.
             head={(actions) =>
               narrow ? (
-                <PhoneHead place="inbox" start={phoneStart} title="Inbox" end={actions} />
+                <PhoneHead
+                  place="inbox"
+                  start={phoneStart}
+                  title="Inbox"
+                  end={actions}
+                  corners={TOOLBAR_CORNERS.FIT}
+                />
               ) : (
                 <Toolbar title="Inbox" actions={actions} />
               )
