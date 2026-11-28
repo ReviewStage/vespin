@@ -1100,10 +1100,7 @@ it.effect(
       yield* (yield* signedInLocal(stateRoot, after)).quit;
       assert.deepEqual(refusedDrawn(after), [SENT_REFUSED]);
       assert.deepEqual(
-        after
-          .held()
-          .at(-1)
-          ?.sending.map((message) => message.comment),
+        (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
         [comment],
       );
     }).pipe(Effect.provide(localPlatform)),
