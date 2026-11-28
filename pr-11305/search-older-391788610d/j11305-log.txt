@@ -1,0 +1,18 @@
+pinned to 391788610d
+== bundle PJj11305 base 391788610d
+  built 391788610d base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after/search: fails 0 shots 9 
+  after/search shots: search-automations.png search-empty.png search-go-to.png search-no-results.png search-older-found.png search-opened.png search-people.png search-recent.png search-results.png 
+== bundle PJ11305b base 164facc056
+  built 164facc056 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== before bundle main 164facc056 over Vmain-current.app
+before/search: fails 0 shots 3 
+  before/search shots: search-empty.png search-older-before.png 
