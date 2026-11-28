@@ -1054,14 +1054,20 @@ function boundParts<Read extends AnyLiveRead>(
 
   const parts = liveQueryParts(read, bound, asked, read.look, held, older);
 
-  // Note that a read followed by sync id asked with none is read whole as a snapshot, as a host asks around a stalled sync id, so its span says so beside the delta path's whole answers.
-  return read.delta === undefined
-    ? parts
-    : Effect.annotateSpans(parts, {
-        [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
-        [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
-      });
+  if (read.delta === undefined) return parts;
+
+  // Note that a read followed by sync id asked with none is read whole as a snapshot, as a host asks around a stalled sync id, so its span says so beside the delta path's whole answers, and how far the settled id stood behind, which tells a stall a long transaction held from one nothing did.
+  return Effect.flatMap(Effect.option(syncStanding()), (standing) =>
+    Effect.annotateSpans(parts, {
+      [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
+      [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
+      [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
+      ...Option.match(standing, {
+        onNone: () => undefined,
+        onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
+      }),
+    }),
+  );
 }
 
 /**
