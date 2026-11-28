@@ -33,7 +33,7 @@ import {
 } from "react-native";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
-import type { ChipMarkOf } from "./chip-mark-model.js";
+import { type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
@@ -353,26 +353,29 @@ function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   }
 }
 
-/** A chip's name and what VoiceOver hears of it. */
-type ChipWords = Pick<MarkdownChip, "name" | "heard">;
+/** A chip's name and what VoiceOver hears of it, and the entity its mark is read by. */
+type NamedChip = Pick<MarkdownChip, "name" | "heard" | "of">;
 
 /**
  * A chip's name and what VoiceOver hears of it, by the name the app holds
  * now for what it names (`useChipNames`, `heldChipName`): a bare task
  * link's title, as the panel's chip says it, and its words or its kind
- * where the app holds none.
+ * where the app holds none; and the entity its mark is read by, a task its
+ * link names by its number by the id the app found for it (`entityFound`),
+ * so it wears its status ring as a link by its id does.
  */
-function useNamedChip(chip: MarkdownChip): ChipWords {
+function useNamedChip(chip: MarkdownChip): NamedChip {
   const workspace = chip.target.kind === LINK_TARGET.PLACE ? chip.target.workspace : undefined;
-  const known = useChipNames(chip.of, workspace);
+  const { names: known, foundTaskId } = useChipNames(chip.of, workspace);
+  const of = chip.of === undefined ? undefined : entityFound(chip.of, foundTaskId);
 
-  if (known === undefined || chip.of === undefined) return chip;
+  if (known === undefined || chip.of === undefined) return { ...chip, of };
   const name = heldChipName(chip.of, chip.name, chip.bare === true, known);
 
-  if (name === chip.name) return chip;
+  if (name === chip.name) return { ...chip, of };
   const word = entityWordHeard(chip.entity, name);
 
-  return { name, heard: word === undefined ? name : `${word} ${name}` };
+  return { name, heard: word === undefined ? name : `${word} ${name}`, of };
 }
 
 /** A mention as its chip, standing in the line of words: its kind's glyph and its name, pressed open where it goes anywhere, and held for Open link and Copy link (`useChipMenu`). */
@@ -400,7 +403,7 @@ function MentionChip({
 
   // Note that a GitHub page's standing wins over the entity's mark, since only the provider's answer says where it stands.
   const mark =
-    standing === undefined && chip.of !== undefined ? drawing.markOf(chip.of) : undefined;
+    standing === undefined && named.of !== undefined ? drawing.markOf(named.of) : undefined;
 
   const markSize = size * fontScale;
 
