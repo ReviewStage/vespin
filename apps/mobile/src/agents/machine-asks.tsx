@@ -23,10 +23,11 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { BUZZ, MachineAskSheet } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useMenuPictureFiles } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
 /** What the sheet says beyond the card's own words. */
@@ -37,6 +38,8 @@ const MACHINE_ASK_WORDS = {
 
 /** No asks, one list for every draw. */
 const NO_ASKS: readonly MachineAskLine[] = [];
+
+const NO_ADDRESSES: readonly string[] = [];
 
 /** The account's asks the host holds, as a `select`; none until read. */
 function heldAsks(accountId: string) {
@@ -79,6 +82,16 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
 
+  // Note that the app's icon, a PNG the machine drew, is written to a file of the app's caches, since SwiftUI draws a picture from a file alone.
+  const app = shown !== undefined && "app" in shown.subject ? shown.subject.app : undefined;
+
+  const iconAddress =
+    app?.iconPng === undefined ? undefined : `data:image/png;base64,${app.iconPng}`;
+
+  const iconFileOf = useMenuPictureFiles(
+    useMemo(() => (iconAddress === undefined ? NO_ADDRESSES : [iconAddress]), [iconAddress]),
+  );
+
   if (shown === undefined) return null;
 
   const settle = () => setSettled((was) => new Set(was).add(shown.id));
@@ -116,7 +129,17 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
       key={shown.id}
       presented
       machine={names.get(shown.deviceId) ?? MACHINE_ASK_WORDS.SOME_MACHINE}
-      subject={"command" in subject ? { command: subject.command } : { app: subject.app.name }}
+      subject={
+        "command" in subject
+          ? { command: subject.command }
+          : {
+              app: {
+                name: subject.app.name,
+                bundleId: subject.app.bundleId,
+                icon: iconAddress === undefined ? undefined : iconFileOf(iconAddress),
+              },
+            }
+      }
       expiresAt={shown.expiresAt}
       onAllow={(decision) => void answer(decision)}
       onDeny={(note) => void answer(MACHINE_ASK_DECISION.DENY, note)}
