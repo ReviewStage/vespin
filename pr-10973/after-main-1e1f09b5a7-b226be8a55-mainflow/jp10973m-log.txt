@@ -1,0 +1,19 @@
+pinned to 7404843eec
+== bundle PJjp10973m base 7404843eec
+  built 7404843eec base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 7404843eec changes native files since Vmain19.app (built from 11b558b398): apps/mobile/live-activity/AgentsLiveActivity.swift patches/@shopify__flash-list@2.3.2.patch ); built over kept base Vmain18.app (natsrc f495478520), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-pull-request-mainflow: fails 0 shots 35 
+iphone-dark-pull-request-mainflow: fails 0 shots 35 
+== bundle PJjp10973mB base e12d2fbc0a
+  built e12d2fbc0a base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head e12d2fbc0a changes native files since Vmain19.app (built from 11b558b398): apps/mobile/live-activity/AgentsLiveActivity.swift patches/@shopify__flash-list@2.3.2.patch ); built over kept base Vmain18.app (natsrc f495478520), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-pull-request-before-10965top-mainflow: fails 0 shots 35 
+iphone-dark-pull-request-before-10965top-mainflow: fails 0 shots 35 
