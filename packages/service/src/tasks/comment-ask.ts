@@ -10,7 +10,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -206,6 +206,33 @@ export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 export type CommentRecipient = NonNullable<Effect.Success<ReturnType<typeof askableAgent>>>;
 
 /**
+ * The line a member's comment reaches an agent as, which a window draws in
+ * place of the words the agent reads: the thread it stands for, the task,
+ * what the thread is on, the page where it is on one, and the member's own
+ * words. A message of notes on a page the member saw names its own send's
+ * key as its thread, since no thread holds it (`messages-procedures.ts`).
+ */
+export function commentLineMetadata(line: {
+  readonly threadId: string;
+  readonly taskId?: string | undefined;
+  readonly quote?: string | undefined;
+  readonly page?: { readonly id?: string; readonly title: string } | undefined;
+  readonly words: string;
+}): CommentLineMetadata {
+  const { threadId, taskId, quote, page, words } = line;
+
+  return {
+    channel: MESSAGE_CHANNEL.COMMENT,
+    thread_id: threadId,
+    ...(taskId === undefined ? undefined : { task_id: taskId }),
+    ...(quote === undefined ? undefined : { quote }),
+    words,
+    ...(page?.id === undefined ? undefined : { page_id: page.id }),
+    ...(page === undefined ? undefined : { page_title: page.title }),
+  };
+}
+
+/**
  * The thread handed to the agent asked, under the member's key, as a message
  * from the member. Fails with the refusal the route answers where it was not.
  */
@@ -233,15 +260,12 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     serverWords: words,
     clientKey,
     sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-    metadata: {
-      channel: MESSAGE_CHANNEL.COMMENT,
-      thread_id: threadId,
-      task_id: line.taskId,
-      ...(line.quote === undefined ? undefined : { quote: line.quote }),
+    metadata: commentLineMetadata({
+      threadId,
+      taskId: line.taskId,
+      quote: line.quote,
+      page: line.page,
       words,
-      ...(line.page === undefined
-        ? undefined
-        : { page_id: line.page.id, page_title: line.page.title }),
-    },
+    }),
   });
 });

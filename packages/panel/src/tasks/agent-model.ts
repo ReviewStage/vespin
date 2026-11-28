@@ -41,6 +41,7 @@ import {
   type AgentUsage,
   CONTEXT_WINDOW,
   LOCAL_AGENT_REFUSAL,
+  type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { BILLING_REFUSAL } from "@repo/features/billing-refusal-wire";
@@ -98,7 +99,7 @@ import {
   personActor,
   SOMEONE_REASON,
 } from "@repo/ui/actor-model";
-import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Predicate } from "effect";
 
 /**
@@ -1428,6 +1429,8 @@ export interface SentLine {
   readonly rewound?: boolean | undefined;
   /** Whether the agent's files go back too as it is taken back before that line, to the snapshot its runner took before the line's turn. */
   readonly restoresFiles?: boolean | undefined;
+  /** The comment line drawn in place of its words, where they are notes on a page, as the service's row will draw it; none for a typed line. */
+  readonly comment?: MessageComment | undefined;
 }
 
 /**
@@ -1453,6 +1456,16 @@ function sentLineMessage(line: SentLine): AgentTranscriptMessage {
     role: MESSAGE_ROLE.USER,
     parts: [{ type: AGENT_PART.TEXT, text: line.text }, ...files],
     sentAt: line.sentAt,
+    ...(line.comment === undefined
+      ? undefined
+      : {
+          metadata: {
+            channel: MESSAGE_CHANNEL.COMMENT,
+            thread_id: line.clientKey,
+            page_title: line.comment.title,
+            words: line.comment.words,
+          },
+        }),
   };
 }
 

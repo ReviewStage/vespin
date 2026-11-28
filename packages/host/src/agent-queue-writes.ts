@@ -338,6 +338,7 @@ function sendingOf({
   sentAt,
   taskId,
   sentBy,
+  comment,
 }: MessageWrite): SendingMessage {
   return {
     id: sentLineId(clientKey),
@@ -350,6 +351,7 @@ function sendingOf({
     ...(rewinds?.restoreFiles === true ? { restoresFiles: true } : undefined),
     ...(taskId === undefined ? undefined : { taskId }),
     ...(sentBy === undefined ? undefined : { sentBy }),
+    ...(comment === undefined ? undefined : { comment }),
   };
 }
 

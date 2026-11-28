@@ -6,7 +6,8 @@ import { browserNotesMessage, notesFit } from "./browser-notes.js";
 /**
  * browser-notes.test.ts -- notes picked in a Browser tab make one message
  * of each note's words, the page it was picked on, and how the agent finds
- * its element, with its crop attached by the name the words give it; and they
+ * its element, with its crop attached by the name the words give it, and
+ * the line the transcript draws of each element and its words; and they
  * fit a message only while its files, words, and bytes do.
  */
 
@@ -74,6 +75,19 @@ describe("browserNotesMessage", () => {
       { name: "note-1.jpg", mediaType: "image/jpeg", data: "QUJD" },
       { name: "note-2.jpg", mediaType: "image/jpeg", data: "REVG" },
     ]);
+    // The transcript draws the member's own words under each element, never the words above.
+    expect(message.comment).toEqual({
+      title: "Checkout · Acme",
+      words: [
+        '> button "Place order"',
+        "",
+        "Make this the primary action",
+        "",
+        "> p.summary",
+        "",
+        'Say "ships" once',
+      ].join("\n"),
+    });
   });
 });
 

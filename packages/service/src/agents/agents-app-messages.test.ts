@@ -92,6 +92,7 @@ import {
   TASK_STATUS,
   taskDeleteAnswerSchema,
 } from "@repo/features/task-wire";
+import { commentLineOf, commentLineWords } from "@repo/features/transcript-lines";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
@@ -214,6 +215,50 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         };
 
         assert.deepEqual(countedWith(owner, SERVER_EVENT.MESSAGE_SEND), [counted, counted]);
+      }),
+  );
+
+  it.effect(
+    "notes on a page reach the agent as the message's words and stand in its transcript as a comment line of the member's own words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+        const text = 'Notes on elements I picked in your browser:\n\n1. "Make this primary"';
+        const words = '> button "Place order"\n\nMake this primary';
+
+        const sent = yield* ask(
+          messageAs(owner, agent.id, {
+            text,
+            clientKey: randomUUID(),
+            comment: { title: "Checkout", words },
+          }),
+        );
+
+        assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
+        assert.deepEqual(
+          agentSessions.sent.map((each) => each.message.message),
+          [text],
+        );
+
+        const page = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        const line = page.messages
+          .filter((message) => message.role === MESSAGE_ROLE.USER)
+          .map(commentLineOf)
+          .at(-1);
+
+        assert.deepEqual(
+          {
+            title: line?.page_title,
+            words: line === undefined ? undefined : commentLineWords(line),
+          },
+          { title: "Checkout", words },
+        );
       }),
   );
 
