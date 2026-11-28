@@ -115,6 +115,13 @@ import { agentName } from "../tasks/agent-model.js";
 import { agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
+import {
+  onPrototypeThreadAsked,
+  prototypeThreadOfItem,
+  takePrototypeThread,
+  usePrototypeChat,
+} from "../tasks/prototype-chat-ask.js";
+import { PrototypeInboxFeed } from "../tasks/prototype-inbox-feed.js";
 import { ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
@@ -130,7 +137,6 @@ import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js"
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
-import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
@@ -266,7 +272,7 @@ function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
  * pane, its box, and its menu read and write it as its tab on a task does;
  * its skills and dictation words are its own place's (`own-agent-place.tsx`).
  */
-function useOwnAgents(
+export function useOwnAgents(
   tasks: TasksControl,
   agent: ListedAgent,
   place: OwnAgentPlace,
@@ -504,25 +510,6 @@ function OwnAgentHead({
   );
 }
 
-/** The agent as the holder of its threads, as the window's Inbox names an agent on no task (`use-taskless-inbox-groups.ts`). */
-function useOwnAgentHolder(agent: ListedAgent, agents: AgentsControl) {
-  const name = agentName(agent, agents.models);
-  const { id, model, workspaceId, repository, face } = agent;
-
-  return useMemo(() => {
-    const named: InboxHolderAgent = {
-      id,
-      name,
-      model,
-      workspaceId,
-      repository,
-      ...(face === undefined ? undefined : { face }),
-    };
-
-    return agentHolder(named);
-  }, [id, name, model, workspaceId, repository, face]);
-}
-
 /**
  * An agent on no task as its own page draws it: its head, and under it its
  * conversation and box, the pane its tab on a task draws, a row naming a
@@ -590,12 +577,11 @@ function OwnAgentPage({
   // A link to one of the Manager's messages goes back to its chat, where the message is landed on.
   const messageAsked = useMessageAsked(agent.id);
 
-  // The thread the Inbox tab shows beside its list; none while the list stands alone.
-  const [chosenThread, setChosenThread] = useState<string | undefined>(undefined);
+  // PROTOTYPE: an ask lives in the chat, so opening a thread from the Inbox tab or the dock lands in its chat thread.
+  const landInThread = useRef<(root: string) => void>(() => undefined);
 
   const openInInboxTab = (item: InboxItem) => {
-    setChosenThread(item.id);
-    setView(MANAGER_VIEW.INBOX);
+    landInThread.current(prototypeThreadOfItem(item.id) ?? item.id);
   };
 
   const { inbox, threads } = useOwnAgentThreads(
@@ -605,7 +591,6 @@ function OwnAgentPage({
     tabbed ? openInInboxTab : undefined,
   );
 
-  const holder = useOwnAgentHolder(agent, agents);
   const views = useTabViews();
   const label = agentName(agent, agents.models);
   const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: undefined });
@@ -645,7 +630,11 @@ function OwnAgentPage({
   );
 
   const ids = useId();
-  const openThreads = inbox.board.open.filter((item) => item.agentId === agent.id).length;
+  usePrototypeChat();
+  // PROTOTYPE: the tab counts the asks that wait on the reader.
+  const openThreads = inbox.board.open.filter(
+    (item) => item.agentId === agent.id && (item.waitsOn?.userId ?? tasks.me) === tasks.me,
+  ).length;
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
 
@@ -670,6 +659,25 @@ function OwnAgentPage({
   // The thread open beside a wider page's chat, by the message it stands on, and the width its pane was last dragged to.
   const [besideThread, setBesideThread] = useState<string | undefined>(undefined);
   const [threadWidth, setThreadWidth] = useState<number>(THREAD_PANE.DEFAULT);
+
+  landInThread.current = (root: string) => {
+    setView(MANAGER_VIEW.MESSAGES);
+
+    if (tabbed) setBesideThread(root);
+    else openThread(root);
+  };
+
+  // PROTOTYPE: a row of the window's Inbox asked this page to open its thread, as it opened or while it stands.
+  useEffect(() => {
+    const land = () => {
+      const root = takePrototypeThread();
+
+      if (root !== undefined) landInThread.current(root);
+    };
+    land();
+
+    return onPrototypeThreadAsked(land);
+  }, []);
 
   const threadDoors = useMemo(
     () =>
@@ -808,18 +816,14 @@ function OwnAgentPage({
               </Fill>
             ) : manager && view === MANAGER_VIEW.INBOX ? (
               <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                <AgentThreadsView
-                  agentId={agent.id}
-                  holder={holder}
-                  tasks={tasks}
-                  agentsOf={agents}
-                  inbox={inbox}
-                  chosen={chosenThread}
-                  shown={tasks.shown && !sidePanel.fullScreen}
-                  active={tasks.shown && !sideFocused}
-                  onChoose={setChosenThread}
-                  onBack={() => setView(MANAGER_VIEW.MESSAGES)}
-                  tabbed
+                {/* PROTOTYPE 2: the Inbox tab is the Inbox's feed, narrowed to the Manager's threads. */}
+                <PrototypeInboxFeed
+                  only="manager"
+                  agents={agents}
+                  onViewManagerThread={(root) => openThread(root)}
+                  onOpenManagerThread={(root) => landInThread.current(root)}
+                  onOpenTask={(taskId) => tasks.onShowTask(taskId)}
+                  readInboxImage={agents.readInboxImage}
                 />
               </Fill>
             ) : (
@@ -949,6 +953,52 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
         </Fill>
       </Fill>
     </>
+  );
+}
+
+/** PROTOTYPE 2: a Manager's chat thread as the window's side panel draws it beside the Inbox, read through the Manager's own place, as its page reads it. */
+export function PrototypeManagerThreadBeside({
+  tasks,
+  agentId,
+  root,
+}: {
+  tasks: TasksControl;
+  agentId: string;
+  root: string;
+}): React.JSX.Element | null {
+  const row = useTaskListRow(useTaskListCollections().agents, agentId);
+
+  return row === undefined ? null : <ManagerThreadOf tasks={tasks} agent={row} root={root} />;
+}
+
+function ManagerThreadOf({
+  tasks,
+  agent,
+  root,
+}: {
+  tasks: TasksControl;
+  agent: ListedAgent;
+  root: string;
+}): React.JSX.Element | null {
+  const place = useOwnAgentPlace(tasks, agent, tasks.agents.models, undefined);
+  const agents = useOwnAgents(tasks, agent, place);
+  const summary = agents.agents?.find((each) => each.id === agent.id);
+
+  if (summary === undefined) return null;
+
+  return (
+    <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
+      <ManagerThreadTab
+        key={root}
+        agent={summary}
+        control={agents}
+        shown={tasks.shown}
+        root={root}
+        onOpenTarget={(target) => {
+          if (target.kind === TOOL_TARGET.TASK) tasks.onShowTask(target.task);
+        }}
+      />
+    </OwnAgentPlaceProvider>
   );
 }
 

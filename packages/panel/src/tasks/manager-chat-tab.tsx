@@ -161,6 +161,7 @@ import {
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
+import { PrototypeAnsweredHead, PrototypeChatAsk } from "./prototype-chat-ask.js";
 import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -200,6 +201,8 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   /** Moves the reader's mark of the chat back to just before one of its messages, which its menu's Mark as unread presses; none in a thread's tab. */
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
+  /** PROTOTYPE: how an ask's option pictures are read. */
+  readonly readInboxImage?: ((input: { itemId: string; attachmentId: string }) => Promise<unknown>) | undefined;
 }
 
 /** The chat's threads as its rows read them: each root's replies by the root's id, the thread its page's side panel shows, and the press that opens one there. */
@@ -407,6 +410,11 @@ function ManagerMessage({
                 {files.length === 0 ? null : <KeptFileChips files={files} />}
               </div>
             )}
+            <PrototypeChatAsk
+              messageId={message.id}
+              readerId={doors.readerId}
+              readInboxImage={doors.readInboxImage ?? (() => Promise.reject(new Error("unread")))}
+            />
             <ChatReactions message={message} react={doors.react} />
             {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
             {workDrawn ? (
@@ -527,6 +535,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
               </>
             }
           >
+            <PrototypeAnsweredHead messageId={message.id} />
             {body.files}
             {body.words}
           </ChannelMessage>
@@ -981,8 +990,17 @@ function useManagerChatBox({
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, lines, react, edit }),
-    [agent.id, manager, control.me, delegation, lines, react, edit],
+    () => ({
+      agentId: agent.id,
+      manager,
+      readerId: control.me,
+      delegation,
+      lines,
+      react,
+      edit,
+      readInboxImage: control.readInboxImage,
+    }),
+    [agent.id, manager, control.me, delegation, lines, react, edit, control.readInboxImage],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */

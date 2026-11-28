@@ -21,18 +21,20 @@ import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/
 import { backToWords, readFailedWords } from "@repo/features/words";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
-import { ERROR_STATE_PLACEMENT, ErrorState, Toolbar } from "@repo/ui";
+import { ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill, Toolbar } from "@repo/ui";
 import {
   agentTab,
   changesTab,
+  inboxThreadTab,
   pageTab,
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
+  threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -58,6 +60,12 @@ import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
+import {
+  landInPrototypeThread,
+  PROTO_MANAGER,
+  prototypeThreadOfItem,
+} from "../tasks/prototype-chat-ask.js";
+import { PrototypeInboxFeed, PrototypeInboxThreadTab } from "../tasks/prototype-inbox-feed.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import {
@@ -68,7 +76,7 @@ import {
 } from "../tasks/task-mentions.js";
 import { PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { useAgentPullRequestAddress } from "../tasks/use-agent-pull-request.js";
-import type { AgentsControl } from "../tasks/use-agents.js";
+import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { useNodOnOpen, useReadOnOpen } from "../tasks/use-inbox-read-marks.js";
 import { useInboxItemOpenSpan, useInboxOpenSpan } from "../tasks/use-inbox-spans.js";
@@ -84,7 +92,9 @@ import { type HeldTaskInboxControl, useInboxCardDrafts } from "../tasks/use-task
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useCloudTerminalTab } from "../tasks/use-terminal-session.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { PrototypeManagerThreadBeside } from "./desktop-agent-page.js";
 import { AgentPane } from "./main-tabs.js";
+import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
   SidePanel,
@@ -188,8 +198,114 @@ function useHeldWhile<Drawn>(holding: boolean, drawn: Drawn): Drawn {
   return shown;
 }
 
-/** The window's Inbox, in the task's place: every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
+/**
+ * PROTOTYPE 2: the window's Inbox as one feed of threads
+ * (`prototype-inbox-feed.tsx`), headed as the Inbox's list is; the list it
+ * replaces stands below, unused, as `DesktopInboxList`.
+ */
 export const DesktopInbox = memo(function DesktopInbox({
+  tasks,
+  room = SHELL_ROOM.WIDE,
+  phoneStart = null,
+}: {
+  tasks: TasksControl;
+  room?: ShellRoom;
+  phoneStart?: React.ReactNode;
+}): React.JSX.Element {
+  const { sidePanel } = tasks;
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const drawing = useSidePanelDrawing(sidePanel);
+  const views = useTabViews();
+  // The panel holds the keys while the focus went into it last, or while it fills the window over the feed.
+  const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  const narrow = room === SHELL_ROOM.NARROW;
+  // The window's agents as a place lists them, none of its own, as an agent on no task's page reads them, which each card's box reads its agent through.
+  const feedAgents = useMemo(
+    () => placeAgents(tasks.agents, { agents: [], archived: [], pullRequests: new Map() }),
+    [tasks.agents],
+  );
+
+  // A Manager's thread opens in the window's side panel, as its chat opens one, through the window's one door for a press.
+  const viewThread = (root: string) =>
+    pressTab(
+      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
+      { kind: TAB_PRESS.PANEL, tab: threadTab(root, PROTO_MANAGER) },
+    );
+
+  return (
+    <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+      <div
+        ref={onArea}
+        className="desktop-task relative flex min-h-0 flex-1"
+        data-panel-open={String(sidePanel.open)}
+      >
+        <Fill as={FILL_ELEMENT.SECTION} aria-label="Inbox" hidden={sidePanel.fullScreen}>
+          <PrototypeInboxFeed
+            agents={feedAgents}
+            onViewManagerThread={viewThread}
+            onViewTaskThread={(threadId, agentId) =>
+              pressTab(
+                { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
+                { kind: TAB_PRESS.PANEL, tab: inboxThreadTab(threadId, agentId) },
+              )
+            }
+            onOpenManagerThread={(root) => {
+              landInPrototypeThread(root);
+              tasks.agentView.onOpen(PROTO_MANAGER);
+            }}
+            onOpenTask={(taskId) => tasks.onShowTask(taskId)}
+            readInboxImage={tasks.agents.readInboxImage}
+            // The Inbox's own head holds Unreads and Mark all as read, at its top right.
+            head={(actions) =>
+              narrow ? (
+                <PhoneHead place="inbox" start={phoneStart} title="Inbox" end={actions} />
+              ) : (
+                <Toolbar title="Inbox" actions={actions} />
+              )
+            }
+          />
+        </Fill>
+        {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+          <SidePanel
+            {...drawing}
+            panel={drawing.panel ?? sidePanel}
+            unread={NO_UNREAD}
+            holder={SIDE_PANEL_HOLDER.INBOX}
+            taskId=""
+            workspaceId={undefined}
+            repository={null}
+            pages={undefined}
+            agents={tasks.agents}
+            openAgents={NO_OPEN_AGENTS}
+            shownAgent={undefined}
+            views={views}
+            shown={tasks.shown}
+            focused={sideFocused}
+            onOpenTarget={(target) => {
+              if (target.kind === TOOL_TARGET.TASK) tasks.onShowTask(target.task);
+            }}
+            phone={narrow ? { back: "Inbox", onBack: sidePanel.onToggle } : undefined}
+            taskOfTab={tasks}
+            thread={(tab) => (
+              <PrototypeManagerThreadBeside tasks={tasks} agentId={tab.manager} root={tab.thread} />
+            )}
+            inboxThread={(tab) => (
+              <PrototypeInboxThreadTab
+                key={tab.inboxThread}
+                threadId={tab.inboxThread}
+                agents={feedAgents}
+                readInboxImage={tasks.agents.readInboxImage}
+              />
+            )}
+          />
+        ) : null}
+      </div>
+    </MemberDirectory>
+  );
+});
+
+/** The window's Inbox, in the task's place: every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
+export const DesktopInboxList = memo(function DesktopInboxList({
   tasks,
   room = SHELL_ROOM.WIDE,
   phoneStart = null,
@@ -275,6 +391,16 @@ export const DesktopInbox = memo(function DesktopInbox({
 
   // A row's press opens its item, the keyboard following it, one on no task as one on a task.
   const open = (listed: InboxListed<InboxAnyHolder>) => {
+    // PROTOTYPE: a Manager's ask lives in its chat, so its row lands in the chat's thread.
+    const root = prototypeThreadOfItem(listed.item.id);
+
+    if (root !== undefined) {
+      landInPrototypeThread(root);
+      tasks.agentView.onOpen(PROTO_MANAGER);
+
+      return;
+    }
+
     timeOpen(listed.item.id);
     choose(listed);
     columns.onOpen(listed.item.id);
