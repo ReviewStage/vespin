@@ -21,7 +21,6 @@ env:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-    timeout: 90000
 - extendedWaitUntil:
     visible: "Build teammate invitations"
     timeout: 30000
