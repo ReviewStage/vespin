@@ -536,6 +536,18 @@ env:
           duration: 600
 - waitForAnimationToEnd:
     timeout: 5000
+# Select text selects the reader's whole line in place at once, as Messages'
+# Select does: every word selected with the system's handles and its edit
+# menu standing over them, the line's own menu gone. Note that the menu is
+# found by its Look Up, since Copy is the turn row's glyph too. The tap on
+# More below, outside the words, lets the selection go as it presses.
+- longPressOn: "Keep the old link working until the new one is sent."
+- tapOn: "Select text"
+- extendedWaitUntil:
+    visible: "Look Up"
+    timeout: 5000
+- assertNotVisible: "Copy message"
+- takeScreenshot: agent-line-selected
 # The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
 # new agent and Rewind conversation to here, since the teammate's line
 # follows it. Note that its ⋯ is found as the "More" under the turn's last
