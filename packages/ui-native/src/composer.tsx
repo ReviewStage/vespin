@@ -44,8 +44,7 @@ import { useAccessibilitySize, useScaledSize, useTextScale } from "./accessibili
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
-import { DockChips } from "./dock-chips.js";
-import { useDockLatest } from "./dock-latest.js";
+import { useDockAbove } from "./dock-chips.js";
 import {
   BAR_EDGE,
   BAR_FOOT_GAP,
@@ -1052,8 +1051,7 @@ export function Composer(props: ComposerProps) {
   const parts = useComposerParts(props);
   const rowed = stacked(props);
   // Note that a composer with no row of capsules of its own, such as a Manager thread's, stands Jump to latest in a row of its own over it while the dock's content offers it, so it stands where an agent's page stands it.
-  const latest = useDockLatest();
-  const above = props.above ?? (latest === undefined ? undefined : <DockChips chips={[]} />);
+  const above = useDockAbove(props.above);
 
   return (
     <GlassBar

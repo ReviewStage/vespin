@@ -244,6 +244,19 @@ export function DockChips({
   );
 }
 
+/**
+ * What stands over a docked bar: what its holder gives, such as an agent's
+ * row of capsules, or, where it gives none, a row holding the dock's Jump to
+ * latest alone while the dock's content offers it, so every bar a transcript
+ * stands over, a Manager thread's composer and an archived agent's bar among
+ * them, stands it where an agent's page does.
+ */
+export function useDockAbove(above: ReactNode | undefined): ReactNode | undefined {
+  const latest = useDockLatest();
+
+  return above ?? (latest === undefined ? undefined : <DockChips chips={[]} />);
+}
+
 /** What a capsule opened in place stands in when it brings no glass of its own, such as a held call's banner: the bar's glass, its content inset from its edge. */
 export function DockPanel({ children }: { readonly children: ReactNode }) {
   return (
