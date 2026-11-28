@@ -29,6 +29,8 @@ export const CHIP_MARK = {
   PROVIDER: "provider",
   /** The mark of the well-known site a link's page is on, as the desktop draws it. */
   SITE: "site",
+  /** Our own Keel mark, which the app itself leads with. */
+  BRAND: "brand",
 } as const;
 
 /** What a chip leads with for the entity it names, where the app holds it. */
@@ -47,7 +49,8 @@ export type ChipMark =
     }
   | { readonly kind: typeof CHIP_MARK.TILE; readonly workspace: SwitcherWorkspace }
   | { readonly kind: typeof CHIP_MARK.PROVIDER; readonly provider: IntegrationProvider }
-  | { readonly kind: typeof CHIP_MARK.SITE; readonly site: LinkSite };
+  | { readonly kind: typeof CHIP_MARK.SITE; readonly site: LinkSite }
+  | { readonly kind: typeof CHIP_MARK.BRAND };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
 export type ChipMarkOf = (entity: Entity) => ChipMark | undefined;
@@ -83,10 +86,23 @@ function linkMark(link: Extract<Entity, { readonly kind: typeof ENTITY_KIND.LINK
 }
 
 /**
+ * `entity` with the task its link names by its number named by the id the
+ * app found for it (`ChipNamed`'s `foundTaskId`), so its mark is read as a
+ * link by the task's id reads it; as it stands where none was found or it
+ * names no task.
+ */
+export function entityFound(entity: Entity, foundTaskId: string | undefined): Entity {
+  return foundTaskId === undefined || !("taskId" in entity)
+    ? entity
+    : { ...entity, taskId: foundTaskId };
+}
+
+/**
  * The mark a chip leads with for `entity`, as the panel's chip does: a task
  * (or a version of its description) its status ring in its tone, a Manager
- * its face, any other agent its harness's mark, a person their face, a workspace its tile, and a
- * link its provider's mark (`linkMark`). Every other kind, and any the app holds
+ * its face, any other agent its harness's mark, a person their face, a workspace its tile, a
+ * link its provider's mark (`linkMark`), an MCP server or one of its tools its
+ * provider's mark, and the app our own Keel mark. Every other kind, and any the app holds
  * nothing of, keeps its kind's own glyph.
  */
 export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | undefined {
@@ -113,6 +129,11 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
 
     case ENTITY_KIND.LINK:
       return linkMark(entity);
+    case ENTITY_KIND.SERVER:
+    case ENTITY_KIND.TOOL:
+      return { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
+    case ENTITY_KIND.APP:
+      return { kind: CHIP_MARK.BRAND };
     case ENTITY_KIND.WORKSPACE: {
       const workspace = held.workspace(entity.workspace);
 
