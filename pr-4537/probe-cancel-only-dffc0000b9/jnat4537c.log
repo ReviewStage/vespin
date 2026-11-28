@@ -1,0 +1,124 @@
+4537c pinned to 767e72c2fa (wanted 767e72c2fa3d37d06bf5dff47e0fe578d2f3663c)
+built main 3821347537 + #4537c 767e72c2fa as 1e9f2ef9fa
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+fixture patch: True
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 09:19:13 26162 MB
+curve 09:19:43 26300 MB
+curve 09:20:13 25772 MB
+curve 09:20:43 24122 MB
+curve 09:21:13 23833 MB
+curve 09:21:44 23824 MB
+curve 09:22:14 23750 MB
+curve 09:22:44 23746 MB
+curve 09:23:14 23681 MB
+curve 09:23:44 23290 MB
+curve 09:24:15 23341 MB
+curve 09:24:45 23785 MB
+curve 09:25:15 23765 MB
+curve 09:25:45 23754 MB
+curve 09:26:15 23635 MB
+curve 09:26:45 23532 MB
+curve 09:27:16 23455 MB
+curve 09:27:46 23432 MB
+curve 09:28:16 23367 MB
+curve 09:28:46 23347 MB
+curve 09:29:16 23350 MB
+curve 09:29:47 23338 MB
+curve 09:30:17 23378 MB
+curve 09:30:47 23373 MB
+curve 09:31:17 23356 MB
+curve 09:31:47 23431 MB
+curve 09:32:18 23420 MB
+curve 09:32:48 23404 MB
+curve 09:33:18 23396 MB
+curve 09:33:48 23364 MB
+curve 09:34:18 23350 MB
+curve 09:34:48 23346 MB
+curve 09:35:18 23344 MB
+curve 09:35:49 23342 MB
+curve 09:36:19 23186 MB
+curve 09:36:49 23173 MB
+curve 09:37:19 23164 MB
+curve 09:37:49 23145 MB
+curve 09:38:19 23136 MB
+curve 09:38:49 23138 MB
+curve 09:39:20 23122 MB
+curve 09:39:50 23097 MB
+curve 09:40:20 23066 MB
+curve 09:40:50 23053 MB
+curve 09:41:20 23037 MB
+curve 09:41:51 22979 MB
+curve 09:42:21 22955 MB
+curve 09:42:51 22941 MB
+curve 09:43:21 22925 MB
+curve 09:43:51 22886 MB
+curve 09:44:22 22842 MB
+curve 09:44:52 22695 MB
+curve 09:45:22 22662 MB
+curve 09:45:52 22244 MB
+curve 09:46:22 22055 MB
+curve 09:46:52 21959 MB
+curve 09:47:23 21885 MB
+curve 09:47:53 21867 MB
+curve 09:48:23 21810 MB
+curve 09:48:53 21748 MB
+curve 09:49:23 21653 MB
+curve 09:49:54 21559 MB
+curve 09:50:24 21795 MB
+curve 09:50:54 21773 MB
+curve 09:51:24 21709 MB
+curve 09:51:55 21625 MB
+curve 09:52:25 21587 MB
+curve 09:52:55 21582 MB
+curve 09:53:25 21572 MB
+curve 09:53:55 21504 MB
+curve 09:54:25 21455 MB
+curve 09:54:55 21433 MB
+curve 09:55:26 21326 MB
+curve 09:55:56 21319 MB
+curve 09:56:26 21279 MB
+curve 09:56:56 21254 MB
+curve 09:57:26 21231 MB
+curve 09:57:56 21455 MB
+curve 09:58:27 21437 MB
+curve 09:58:57 21417 MB
+curve 09:59:27 21405 MB
+curve 09:59:57 21392 MB
+curve 10:00:27 21388 MB
+curve 10:00:57 21279 MB
+curve 10:01:28 21279 MB
+curve 10:01:58 21278 MB
+curve 10:02:28 21433 MB
+curve 10:02:58 21328 MB
+BUILD EXIT 0 10:03:28
+sizes: Assets.car 25457688 bytes (main Vmain19.app 25470376), .app 128084 KB (main 127892 KB), zipped .app 48627709 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat4537c.app: replacing existing signature
+p4537c-iphone-dark-description-scroll: fails 2 shots 3   Assert that "Links" is visible... FAILED
+p4537c-iphone-dark-picture-scroll: fails 1 shots 1 Assert that ".*walked the invite flow.*" is visible... FAILED
+p4537c-iphone-dark-description-edit: fails 0 shots 11 
+p4537c-iphone-dark-description-comment: fails 0 shots 9 
+p4537c-iphone-dark-markdown: fails 1 shots 1 Tap on "Teammate invitations"... FAILED
+p4537c-iphone-dark-keep: fails 1 shots 1 Long press on "The invite page"... FAILED
+p4537c-iphone-dark-agent: fails 0 shots 33 
+p4537c-iphone-dark-tasks: fails 0 shots 36 
+p4537c-iphone-light-description-scroll: fails 2 shots 3   Assert that "Links" is visible... FAILED
+p4537c-iphone-light-picture-scroll: fails 1 shots 1 Assert that ".*walked the invite flow.*" is visible... FAILED
+p4537c-iphone-light-description-edit: fails 0 shots 11 
+p4537c-iphone-light-description-comment: fails 0 shots 9 
+p4537c-iphone-light-markdown: fails 1 shots 1 Tap on "Teammate invitations"... FAILED
+p4537c-iphone-light-keep: fails 1 shots 1 Assert that ".*walked the invite flow.*" is visible... FAILED
+p4537c-iphone-light-agent: fails 1 shots 27 Assert that "Copy message" is visible... FAILED
+p4537c-iphone-light-tasks: fails 0 shots 36 
+p4537c-ipad27-light-description-scroll: fails 2 shots 3   Assert that "Links" is visible... FAILED
+p4537c-ipad27-light-picture-scroll: fails 0 shots 1 
+p4537c-ipad27-light-description-edit: fails 0 shots 11 
+p4537c-ipad27-light-description-comment: fails 0 shots 9 
+p4537c-ipad27-light-markdown: fails 0 shots 4 
+p4537c-ipad27-light-keep: fails 1 shots 1 Assert that "Save to Photos" is visible... FAILED
+p4537c-ipad27-light-agent: fails 0 shots 33 
+p4537c-ipad27-light-tasks: fails 3 shots 16     Assert that "${ELEMENT}" is visible... FAILED
