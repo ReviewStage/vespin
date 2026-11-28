@@ -69,7 +69,7 @@ function withRunning<Option extends PickOption>(
   return [...options, running];
 }
 
-/** The model the agent runs as the sheet lists it where the catalog no longer offers it for the agent's harness, under the harness its id names; none before the agent is read, or for an id that names no harness. */
+/** The model the agent runs as the sheet lists it where the catalog no longer offers it for the agent's harness, under the harness its id names and found as the others are, by its catalog name where the catalog still names it and its provider; none before the agent is read, or for an id that names no harness. */
 function runningOption(
   model: string | undefined,
   catalog: readonly CatalogModel[],
@@ -77,8 +77,14 @@ function runningOption(
   const provider = model === undefined ? undefined : providerOf(model);
 
   if (model === undefined || provider === undefined) return undefined;
+  const name = catalog.find((each) => each.id === model)?.name;
 
-  return { id: model, label: modelLabel(model, catalog), provider };
+  return {
+    id: model,
+    label: modelLabel(model, catalog),
+    provider,
+    terms: name === undefined ? [provider] : [name, provider],
+  };
 }
 
 /** The agent's model and effort, and the picks that change them from its next step. */
