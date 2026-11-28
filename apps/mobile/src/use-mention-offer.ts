@@ -67,6 +67,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   buzz,
@@ -85,17 +86,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "./automations/use-automations.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import {
-  useHostActs,
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRow,
-} from "./host/host-provider.js";
+import { useHostActs, useTaskListCollections, useTaskListRow } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
+import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
@@ -280,8 +276,20 @@ export function useMentionOffer(
   const members = useListedMembers(readWorkspace);
   const automations = useWorkspaceAutomations(readWorkspace).rows;
   const machines = useMemberMachines(readWorkspace);
-  const agents = useListedAgents(reading);
-  const tasks = useListedTasks(reading);
+
+  // Note that the workspace's agents not archived and its tasks are what it offers, each a window of the list read only while the field holds the keyboard.
+  const agents = useAgentWindow(
+    readWorkspace === undefined
+      ? undefined
+      : { kind: AGENT_WINDOW.WORKSPACE, workspaceId: readWorkspace, archived: false },
+  );
+
+  const tasks = useTaskWindow(
+    readWorkspace === undefined
+      ? undefined
+      : { kind: TASK_WINDOW.WORKSPACE, workspaceId: readWorkspace },
+  );
+
   useLiveFollow(reading ? taskId : undefined, (id) =>
     acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }),
   );

@@ -40,9 +40,9 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAgentPinned, selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { and, type Collection, eq, isUndefined } from "@tanstack/react-db";
+import type { Collection } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
 import {
@@ -56,7 +56,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { openInSafari } from "../open-link.js";
@@ -64,6 +63,7 @@ import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -301,17 +301,11 @@ function workingAgentsNow(agents: Collection<ListedAgent, string>, taskId: strin
 
 /** How many agents of the task are starting or running, followed while Mark Done's question stands, so its words count them as they stop. */
 function useWorkingAgents(taskId: string | undefined): number {
-  const { agents } = useTaskListCollections();
-
   // Note that the query's identity is the values it captures, as TanStack DB 1.0 derives it, so it is made again only for another task.
-  const onTask = windowRows(
-    useWindow((q) =>
-      taskId === undefined
-        ? undefined
-        : q
-            .from({ agent: agents })
-            .where(({ agent }) => and(eq(agent.taskId, taskId), isUndefined(agent.archivedAt))),
-    ),
+  const onTask = useAgentWindow(
+    taskId === undefined
+      ? undefined
+      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [taskId], archived: false },
   );
 
   // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.

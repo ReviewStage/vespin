@@ -35,17 +35,16 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
-import { and, eq, isNull, isUndefined } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
@@ -81,23 +80,9 @@ export function useManagersListed(workspaceId: string | undefined): boolean {
  */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
   const listed = useManagersListed(workspaceId);
-  const { agents } = useTaskListCollections();
 
-  const held = windowRows(
-    useWindow((q) =>
-      !listed || workspaceId === undefined
-        ? undefined
-        : q
-            .from({ agent: agents })
-            .where(({ agent }) =>
-              and(
-                eq(agent.kind, AGENT_KIND.MANAGER),
-                isNull(agent.taskId),
-                eq(agent.workspaceId, workspaceId),
-                isUndefined(agent.archivedAt),
-              ),
-            ),
-    ),
+  const held = useAgentWindow(
+    !listed || workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
   const { sort } = useManagerSort(listed ? workspaceId : undefined);

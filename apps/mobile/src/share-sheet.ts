@@ -24,7 +24,8 @@ import {
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
-import { WINDOW_READ } from "@repo/host/read-window";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -38,10 +39,10 @@ import {
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
-import { APP_VERSION, useListedAgents, useTaskListCollections } from "./host/host-provider.js";
-import { useWindow } from "./host/use-window.js";
+import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
 import { useSplashReleased } from "./splash.js";
+import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 /** Where the share sheet's Start goes, named as this build. */
 const SHARE_SERVICE = {
@@ -51,35 +52,50 @@ const SHARE_SERVICE = {
 
 /**
  * What the snapshot is read from, once `reading`: the workspace the phone
- * works in, the account's tasks, and where a share may go there. Note that
- * the tasks and agents are read in no order and as the fields the snapshot
- * names alone (`newestRepositories`, `shareDestinationsOf`), since a read of
- * every task sorted held the launch's first frame at an account's size.
- * Where a share may go is read from the lists the Tasks tab and the Inbox
- * read (`useListedAgents`, `useChosenInbox`).
+ * works in, the tasks it names, and where a share may go there. Note that
+ * each is a window of the list (`@repo/host/task-list-windows`) rather than
+ * the whole of it, since a read of every task held the launch's first frame
+ * at an account's size: the tasks a list newest started first leads with,
+ * which hold every open task and the newest repositories
+ * (`newestRepositories`), the workspace's agents not archived, which every
+ * agent and Manager a share may go to stands among, and the tasks those
+ * agents are on, which name their rows (`shareDestinationsOf`). Where a
+ * share may go is read from the lists the Inbox reads (`useChosenInbox`).
  */
 function useShareReads(reading: boolean) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosenId = useChosenWorkspace(workspaces).chosen?.id;
-  const collections = useTaskListCollections();
+  const recent = useRecentTasksRead(reading);
 
-  const read = useWindow((q) =>
-    reading
-      ? q.from({ task: collections.tasks }).select(({ task }) => ({
-          id: task.id,
-          workspaceId: task.workspaceId,
-          name: task.name,
-          status: task.status,
-          repository: task.repository,
-          createdAt: task.createdAt,
-          updatedAt: task.updatedAt,
-        }))
+  const agentsRead = useAgentWindowRead(
+    reading && chosenId !== undefined
+      ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: chosenId, archived: false }
       : undefined,
   );
 
-  // Note that nothing is read off the tasks until they have been read, so the share sheet never offers an empty list of repositories.
-  const tasks = read.status === WINDOW_READ.ROWS ? read.rows : undefined;
-  const agents = useListedAgents(reading);
+  const agents = windowRows(agentsRead);
+
+  const agentTaskIds = useMemo(
+    () => [...new Set(agents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [agents],
+  );
+
+  const onTasks = useTaskWindowRead(
+    agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
+  );
+
+  // Note that nothing is read off the tasks until their windows have been read, so the share sheet never offers an empty list of repositories.
+  const tasks = useMemo(() => {
+    if (recent.status !== WINDOW_READ.ROWS) return undefined;
+
+    if (chosenId !== undefined && agentsRead.status !== WINDOW_READ.ROWS) return undefined;
+
+    if (agentTaskIds.length > 0 && onTasks.status !== WINDOW_READ.ROWS) return undefined;
+    const ids = new Set(recent.rows.map(({ id }) => id));
+
+    return [...recent.rows, ...windowRows(onTasks).filter(({ id }) => !ids.has(id))];
+  }, [recent, chosenId, agentsRead.status, agentTaskIds.length, onTasks]);
+
   const { groups: inbox } = useChosenInbox();
 
   const destinations = useMemo(

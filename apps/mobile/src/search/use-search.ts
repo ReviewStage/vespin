@@ -22,6 +22,7 @@ import {
   inboxSearchSubject,
   memberSearchSubject,
   rankedBySearch,
+  SEARCH_FOUND_KIND,
   taskSearchSubject,
 } from "@repo/features/search-found-model";
 import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
@@ -31,21 +32,17 @@ import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useManagersListed } from "../agents/use-managers.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRows,
-  useWholeListRead,
-} from "../host/host-provider.js";
+import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
+import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
@@ -54,6 +51,9 @@ import {
   useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
+
+/** No id named, the same array every render. */
+const NO_IDS: readonly string[] = [];
 
 /** Where a read of the task list stands. */
 type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
@@ -83,7 +83,7 @@ export interface SearchFound {
   readonly inboxReading: boolean;
   /** Whether the task list, which holds the tasks and the agents on them, is not yet read, here or by the host, or the service is still searched for the tasks past it, so a task or an agent it would find may not be held yet. */
   readonly tasksReading: boolean;
-  /** Every task the list holds, by its id, which an agent found is named by. */
+  /** The tasks of the agents found, by their ids, which an agent found is named by. */
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
   /** Whether the workspace's members are not yet read, so a person it would find may not be held yet. */
   readonly peopleReading: boolean;
@@ -107,13 +107,31 @@ export function useSearchFound(typed: string): SearchFound {
   const listing = useTasksListing(query);
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: query });
   const inboxShown = useInboxShown();
-  const collections = useTaskListCollections();
   const reading = useWholeListRead();
-  const listedTasks = useListedTasks(reading);
-  const listedAgents = useListedAgents(reading);
-  const pullRequests = useTaskListRows(collections.agentPullRequests, reading);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const workspace = listing.workspace;
+  // Note that the agents a search finds among are the workspace's not archived alone, which is every agent it ranks, and their tasks are read by their ids for the names an agent's row says.
+  const searching = reading && query.trim() !== "";
+
+  const listedAgents = useAgentWindow(
+    searching
+      ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: workspace?.id, archived: false }
+      : undefined,
+  );
+
+  const agentTaskIds = useMemo(
+    () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [listedAgents],
+  );
+
+  const listedTasks = useTaskWindow(
+    agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
+  );
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
+  );
+
   const waiting = useWaiting(workspace?.id);
   const managersListed = useManagersListed(workspace?.id);
   const members = useHeldMembers(workspace?.id);
@@ -215,7 +233,7 @@ export interface SearchRecent {
   readonly rows: readonly SearchRecentRow[];
   readonly listing: ReadListing;
   readonly readerId: string | undefined;
-  /** Every task the list holds, by its id, which an agent's row is named by. */
+  /** The tasks opened and those of the agents opened, by their ids, which an agent's row is named by. */
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
 }
 
@@ -232,10 +250,38 @@ export function useSearchRecent(): SearchRecent {
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
   const inboxShown = useInboxShown();
   const reading = useWholeListRead();
-  const listedTasks = useListedTasks(reading);
-  const listedAgents = useListedAgents(reading);
-  const pullRequests = useTaskListRows(useTaskListCollections().agentPullRequests, reading);
   const workspace = listing.workspace;
+
+  // Note that only the tasks and agents last opened are read, by their ids.
+  const recentIds = useMemo(() => {
+    const ofKind = (kind: (typeof SEARCH_FOUND_KIND)[keyof typeof SEARCH_FOUND_KIND]) =>
+      kept.flatMap((opened) => (opened.kind === kind ? [opened.id] : []));
+
+    return { tasks: ofKind(SEARCH_FOUND_KIND.TASKS), agents: ofKind(SEARCH_FOUND_KIND.AGENTS) };
+  }, [kept]);
+
+  const listedAgents = useAgentWindow(
+    reading && recentIds.agents.length > 0
+      ? { kind: AGENT_WINDOW.IDS, ids: recentIds.agents }
+      : undefined,
+  );
+
+  // Note that an agent's row is named by its task, so the tasks of the agents opened are read beside those opened.
+  const taskIds = useMemo(
+    () => [
+      ...new Set([
+        ...recentIds.tasks,
+        ...listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])),
+      ]),
+    ],
+    [recentIds.tasks, listedAgents],
+  );
+
+  const listedTasks = useTaskWindow(
+    reading && taskIds.length > 0 ? { kind: TASK_WINDOW.IDS, ids: taskIds } : undefined,
+  );
+
+  const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
   const waiting = useWaiting(workspace?.id);
 
   const found = useMemo(() => {
