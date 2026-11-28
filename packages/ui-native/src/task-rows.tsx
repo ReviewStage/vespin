@@ -77,6 +77,7 @@ import {
   useNestColumn,
 } from "./list-row.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
+import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -966,6 +967,9 @@ type WordsRowProps = {
   readonly reactions?: readonly ReactionPill[] | undefined;
   /** Whether the words stand cut to their first dozen lines or so, fading into the ground at their foot, as a long pull request description stands until Show more. */
   readonly folded?: boolean | undefined;
+  /** The words comment threads stand on, by offsets into the words, each underlined and opening its thread on a press (`onOpenMarked`); none marks nothing. */
+  readonly marked?: readonly MarkedWords[] | undefined;
+  readonly onOpenMarked?: ((id: string) => void) | undefined;
 };
 
 /**
@@ -1152,6 +1156,8 @@ export function WordsRow({
   menuGroups = [],
   reactions,
   edge = WORDS_EDGE.PAGE,
+  marked,
+  onOpenMarked,
 }: WordsRowProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -1181,6 +1187,8 @@ export function WordsRow({
             fileAt={fileAt}
             linkStanding={linkStanding}
             githubWords={githubWords}
+            marked={marked}
+            onOpenMarked={onOpenMarked}
             headings
             diagrams
           />
