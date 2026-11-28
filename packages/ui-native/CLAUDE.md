@@ -47,7 +47,9 @@ builds a control of its own.
   the agent page's own `Composer`, docked on the keyboard, with the + and
   the `MenuChip` capsule menus in a row under its field inside the same
   glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph or a model's harness mark),
+  panel's glyph or a model's harness mark, and over the glass, on the
+  page, what the desktop stands over its box, such as New task's
+  repository capsule (`over`)),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -64,9 +66,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -84,7 +85,8 @@ builds a control of its own.
   holds the model, effort, Fast and the permission mode, each once, a
   popover from the chip in a regular window, `ModelChoicePopover`),
   Dictate, and Send, a dictation under way standing its strip in the row's
-  place (✕, how long it has run, ✓, then Transcribing), as the desktop's;
+  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
+  Transcribing), as the desktop's;
   and over it stands one row of capsules (`DockChips`, the
   developer's pick, Nov 21, 2026), each the system's glass button with a
   count and a noun, copper only on a count that waits on the reader: an
@@ -158,10 +160,14 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
-  Deny, Always allow and Allow; its rows
+  Deny, Always allow and Allow, Deny asking why first in the system's alert
+  with a field, which goes to the agent with the denial or is left empty, as
+  the panel's Deny opens its note; its rows
   are read by `transcript-model.ts` from the panel's own parts, folds, and
   call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
   the agent's thinking left out, and each call leads with the glyph for its
@@ -337,7 +343,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style, as the composer's `DockChips` stand, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button
@@ -373,12 +379,20 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   count in the title's place with Done, and stands the acts in the bar at the
   foot, a compact window's tab bar stepping aside for it.
 - **Group headers** (`ListSection`) are small and muted with a count, or
-  finished of all as `2/5` (`progress`), and in a plain list pin under the
+  finished of all as `2/5` (`progress`); over rows on a row's lead column,
+  as the Tasks list's groups and Managers (and an iPad's sidebar, which
+  draws them), a group's head instead (`SECTION_LOOK.GROUP`, round 4 of the
+  redesign, Nov 28, 2026): its glyph centered in the rows' lead column, its
+  title in the body style in bold where their titles start, its count muted
+  after it, as tall as a row; the list stands its groups in
+  `PartedSections`, which parts each from the one above by a full-width
+  hairline with `SPACE.SECTION` over it, so the first stands under the
+  title with no rule. In a plain list they pin under the
   bar as the system's do, standing in the list's automatic top scroll edge
   effect (the opaque edge iOS draws under a pinned header, attached to the
   bar) on no ground of ours; a `foldable` one folds in place on
   a press, its chevron at the header's trailing end (before its +) as Mail's mailboxes and
-  Reminders' groups fold, its rows easing away and back; one given a `glyph` leads its title
+  Reminders' groups fold, one glyph turned a quarter as it folds rather than two swapped, its rows easing away and back; one given a `glyph` leads its title
   with what the group is, as the panel's sidebar leads a section with its icon and a repository with its
   owner's picture (`RepositoryPicture`, its glyph standing in until it draws); and one given `add` ends in a muted +,
   one act or the system's menu of several, as Reminders' groups add, so an

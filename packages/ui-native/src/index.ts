@@ -49,6 +49,8 @@ export {
   LabelChip,
   type ListScopes,
   PriorityChip,
+  type ReactionPill,
+  ReactionPills,
   SCOPE_LOOK,
   type Scope,
   type ScopeLook,
@@ -74,6 +76,7 @@ export type { ChannelFaces } from "./channel-row.js";
 export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
 
 export {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   type ChipMarkOf,
@@ -81,7 +84,7 @@ export {
   chipMarkOf,
 } from "./chip-mark-model.js";
 
-export { ChipNamesProvider, type UseChipNames } from "./chip-names.js";
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
@@ -283,6 +286,8 @@ export {
   type ModelOption,
 } from "./model-choice-sheet.js";
 
+export { ServiceReached, useServiceReached } from "./offline-read-model.js";
+
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
 export { PermissionAsk, type PermissionAskProps } from "./permission-ask.js";
@@ -356,9 +361,12 @@ export {
   LIST_LOOK,
   type ListLook,
   ListSection,
+  PartedSections,
   type RowChoosing,
   RowForEach,
   RowList,
+  SECTION_LOOK,
+  type SectionLook,
 } from "./row-list.js";
 
 export {
@@ -432,6 +440,7 @@ export {
   PUSH_ROW_GOES,
   PushRow,
   type PushRowGoes,
+  ReadFailedSection,
   ScriptRow,
   SettingsForm,
   ToggleRow,
@@ -469,6 +478,7 @@ export {
   MENU_CHIP_LOOK,
   MenuChip,
   StartPage,
+  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -518,6 +528,7 @@ export {
 
 export {
   THREAD_MEDIA,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
   ThreadPage,
@@ -538,7 +549,7 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { MARK_SIZE, SPACE } from "./tokens/space.js";
+export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 

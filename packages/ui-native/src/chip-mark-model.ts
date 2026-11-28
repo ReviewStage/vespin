@@ -1,5 +1,11 @@
 // chip-mark-model.ts -- which mark a chip leads with for the entity it names, from what the app holds of it, as the panel's `entity-mark.tsx` reads it.
 
+import { type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
+import {
+  AUTOMATION_RUN_STANDING,
+  automationRunStanding,
+} from "@repo/features/automation-list-model";
+import type { AutomationSummary } from "@repo/features/automation-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkSite } from "@repo/features/link-site";
@@ -29,6 +35,10 @@ export const CHIP_MARK = {
   PROVIDER: "provider",
   /** The mark of the well-known site a link's page is on, as the desktop draws it. */
   SITE: "site",
+  /** Our own Keel mark, which the app itself leads with. */
+  BRAND: "brand",
+  /** What fires an automation, giving way to the working mark while its newest run works, as its row leads. */
+  AUTOMATION: "automation",
 } as const;
 
 /** What a chip leads with for the entity it names, where the app holds it. */
@@ -47,7 +57,13 @@ export type ChipMark =
     }
   | { readonly kind: typeof CHIP_MARK.TILE; readonly workspace: SwitcherWorkspace }
   | { readonly kind: typeof CHIP_MARK.PROVIDER; readonly provider: IntegrationProvider }
-  | { readonly kind: typeof CHIP_MARK.SITE; readonly site: LinkSite };
+  | { readonly kind: typeof CHIP_MARK.SITE; readonly site: LinkSite }
+  | { readonly kind: typeof CHIP_MARK.BRAND }
+  | {
+      readonly kind: typeof CHIP_MARK.AUTOMATION;
+      readonly firing: FiringMark;
+      readonly working: boolean;
+    };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
 export type ChipMarkOf = (entity: Entity) => ChipMark | undefined;
@@ -83,10 +99,38 @@ function linkMark(link: Extract<Entity, { readonly kind: typeof ENTITY_KIND.LINK
 }
 
 /**
+ * An automation's chip's mark, or one of its runs', as its row leads and the
+ * panel's chip draws it (`automationActor`): what fires it, a provider's own
+ * mark among them, giving way to the working mark while its newest run works.
+ */
+export function automationChipMark(
+  automation: Pick<AutomationSummary, "trigger" | "lastRun">,
+): ChipMark {
+  return {
+    kind: CHIP_MARK.AUTOMATION,
+    firing: firingMark(automation.trigger),
+    working: automationRunStanding(automation.lastRun) === AUTOMATION_RUN_STANDING.WORKING,
+  };
+}
+
+/**
+ * `entity` with the task its link names by its number named by the id the
+ * app found for it (`ChipNamed`'s `foundTaskId`), so its mark is read as a
+ * link by the task's id reads it; as it stands where none was found or it
+ * names no task.
+ */
+export function entityFound(entity: Entity, foundTaskId: string | undefined): Entity {
+  return foundTaskId === undefined || !("taskId" in entity)
+    ? entity
+    : { ...entity, taskId: foundTaskId };
+}
+
+/**
  * The mark a chip leads with for `entity`, as the panel's chip does: a task
  * (or a version of its description) its status ring in its tone, a Manager
- * its face, any other agent its harness's mark, a person their face, a workspace its tile, and a
- * link its provider's mark (`linkMark`). Every other kind, and any the app holds
+ * its face, any other agent its harness's mark, a person their face, a workspace its tile, a
+ * link its provider's mark (`linkMark`), an MCP server or one of its tools its
+ * provider's mark, and the app our own Keel mark. Every other kind, and any the app holds
  * nothing of, keeps its kind's own glyph.
  */
 export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | undefined {
@@ -113,6 +157,11 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
 
     case ENTITY_KIND.LINK:
       return linkMark(entity);
+    case ENTITY_KIND.SERVER:
+    case ENTITY_KIND.TOOL:
+      return { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
+    case ENTITY_KIND.APP:
+      return { kind: CHIP_MARK.BRAND };
     case ENTITY_KIND.WORKSPACE: {
       const workspace = held.workspace(entity.workspace);
 

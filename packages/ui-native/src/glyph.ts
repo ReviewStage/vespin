@@ -248,6 +248,8 @@ export const GLYPH = {
   ADD_SECTION: system("folder.badge.plus"),
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
   /** A section's Change icon and Add icon, the panel's Lucide SmilePlus, which the catalog's Lucide names FaceSlightlySmilingPlus, among every glyph it holds. */
+  /** A Manager, as the desktop's Managers head wears it (`GLYPH.MANAGER`). */
+  MANAGER: catalogLucide("BriefcaseBusiness"),
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
   /** A section's icon's Color, the colors its glyph may wear, Lucide's Palette, among every glyph the catalog holds. */
   ICON_COLOR: catalogLucide("Palette"),
@@ -305,6 +307,8 @@ export const GLYPH = {
   // Select text is the system's act on a held message, as Messages and ChatGPT draw it.
   SELECT_TEXT: system("selection.pin.in.out"),
   CLOSE: system("xmark"),
+  // The inspector's toggle, the system's own trailing sidebar, as iPadOS's apps stand it in the content's toolbar.
+  INSPECTOR: system("sidebar.trailing"),
   // A split view's expand, which stands the page alone across the window and back, is the system's own, as Mail draws it.
   EXPAND: system("arrow.up.left.and.arrow.down.right"),
   COLLAPSE: system("arrow.down.right.and.arrow.up.left"),

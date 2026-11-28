@@ -1,8 +1,5 @@
 // transcript.tsx -- an agent's transcript as the iPhone draws it: the app's one React Native list, lazy, anchored at its newest row, its rows the panel's anatomy in the brand's inks.
 
-import { Image, Button as SwiftUIButton } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
-import { accessibilityLabel, buttonStyle, frame, tint } from "@expo/ui/swift-ui/modifiers";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import {
   CHAT_EDIT_WORDS,
@@ -42,11 +39,12 @@ import {
   ThreadRule,
 } from "./channel-row.js";
 import { BUBBLE_PADDING, BUBBLE_SHARE, CHAT_SIDE, ChatBubble, chatRunOf } from "./chat-bubble.js";
+import { useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
-import { BAR_EDGE, BAR_MARGIN, useDockKeyboard, useDockRoom } from "./glass-bar.js";
-import { GLYPH, glyphImage, glyphSymbol } from "./glyph.js";
+import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
   CardMenu,
@@ -64,7 +62,7 @@ import {
 import { InlineHost } from "./inline-host.js";
 import { ROW_ACTION_TONE } from "./list-row.js";
 import { Markdown, type MarkdownWordPicture, Picture } from "./markdown.js";
-import { IntegrationMark, WorkingMark } from "./marks.js";
+import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
@@ -73,7 +71,7 @@ import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
   CALL_STANDING,
@@ -99,6 +97,9 @@ const SENT_BY_YOU = "You";
 /** How far a sent line stands from the line of its run beside it, so a run's bubbles stand 2 pt apart, as Messages draws a sender's run; runs stand `SPACE.ROW` twice apart. */
 const RUN_GAP = 1;
 
+/** How far a chat's message pads above, within its sender's run, and below, so a run's messages stand 8 pt apart, as the panel's channel spaces them; a run opens `SPACE.ROW` above its first. */
+const CHANNEL_RUN_GAP = SPACE.TIGHT;
+
 /** How far a row a fold or a group holds stands in, for each step it is held. */
 const DEPTH_INSET = 18;
 
@@ -113,15 +114,6 @@ const LATEST_REACH = 240;
 
 /** How near its newest row the list stands to keep it in view as rows land, in points. */
 const ANCHOR_REACH = 48;
-
-/** How wide the round control that brings the newest row into view stands, in points: the system's least target, as wide as Send's press frame, so it stands centered over Send. */
-const JUMP_SIZE = PRESS_SIZE;
-
-/** How far the round control's circle stands past the arrow inside it, on each axis, in points, as the composer's round button stands past its mark. */
-const JUMP_EDGE = 12;
-
-/** What the control that brings the newest row into view says. */
-const JUMP_TO_LATEST = "Jump to latest";
 
 /** Where a call stands, as VoiceOver hears it after the call's line, its mark saying it on screen. */
 const CALL_STANDING_HEARD = {
@@ -168,6 +160,15 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
+  // Note that the working line stands in the messages' words column, as the turn's work Show work opens above it does, and the faces' column is left to who sent each message.
+  chatWorking: {
+    paddingLeft: SPACE.EDGE + CHANNEL_SEAT,
+    paddingVertical: SPACE.ROW,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.TIGHT * 2,
+  },
+  chatWorkingLarge: { flexWrap: "wrap" },
   list: { flex: 1 },
   content: { paddingVertical: SPACE.ROW },
   // Note that while there are no rows the content fills the list, so the empty state has room to center in.
@@ -241,7 +242,6 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
-  jump: { position: "absolute" },
 });
 
 /** How far the list stands from its newest row's end, in points. */
@@ -305,6 +305,23 @@ function inset(depth: number): InsetResult {
 /** How wide a row's own content stands, inside its sides and the steps it is held in, in a column of `column` points. */
 function rowWidth(column: number, depth = 0): number {
   return column - SPACE.EDGE * 2 - depth * DEPTH_INSET;
+}
+
+/** How much further a Manager's chat's work stands in than a transcript's: its first step is the messages' words column, past their faces, as the panel's chat stands a turn's work; none for any other row. */
+function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
+  return item.place.work !== undefined && drawing.channel !== undefined
+    ? CHANNEL_SEAT - DEPTH_INSET
+    : 0;
+}
+
+/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column. */
+function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
+  return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
+}
+
+/** How wide a row's own content stands, inside its sides and wherever it stands in (`rowInset`). */
+function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
+  return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
 /** The widest a sent line's words stand inside its bubble, in a column of `column` points, past any room its sender's face takes (`room`). */
@@ -424,7 +441,10 @@ function ChannelSaid({
     <View
       style={[
         styles.row,
-        { paddingTop: item.joinsAbove ? RUN_GAP : SPACE.ROW, paddingBottom: RUN_GAP },
+        {
+          paddingTop: item.joinsAbove ? CHANNEL_RUN_GAP : SPACE.ROW,
+          paddingBottom: CHANNEL_RUN_GAP,
+        },
       ]}
     >
       {bare ? (
@@ -608,7 +628,7 @@ function CallRow({
   const standing = held?.waiting === true ? HELD_HEARD : CALL_STANDING_HEARD[item.standing];
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         ref={press}
         onPress={() => onToggle(item)}
@@ -1150,20 +1170,61 @@ function ShownMediaView({
   }
 }
 
-/** Show work, or Hide work while it stands open, where a Manager's working line's turn has done work (`workShown`); none where it has done none. A finished turn's work stands in its fold over its first message instead. */
-function workActs(
-  item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.WORKING }>,
-  drawing: RowDrawing,
-): readonly HeldAct[] {
-  if (item.workShown === undefined) return [];
+/**
+ * The line a Manager's chat ends on while a turn runs, no row of the
+ * Manager's, standing in the messages' words column: its face, working
+ * while it works and at rest while it waits on the reader; then what it is
+ * doing in the muted ink, or the attention ink while it waits; and Show
+ * work after it where the turn has done work, which opens that work above
+ * the line.
+ */
+function ChatWorkingRow({
+  item,
+  drawing,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.WORKING }>;
+  readonly drawing: RowDrawing;
+}) {
+  const colors = useColors();
+  const face = useScaledSize(MARK_SIZE.WRITER);
+  const large = useAccessibilitySize();
+  const manager = drawing.channel?.manager;
+  const waiting = item.waiting === true;
 
-  return [
-    {
-      label: chatWorkWords(item.workShown),
-      symbol: GLYPH.SHOW_WORK,
-      onPress: () => drawing.onToggle(item),
-    },
-  ];
+  // Note that at an accessibility size the words wrap rather than cut, and Show work steps under them where the line leaves it no room.
+  return (
+    <View style={[styles.row, styles.chatWorking, large ? styles.chatWorkingLarge : undefined]}>
+      {manager === undefined ? null : (
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <InlineHost style={{ width: face, height: face }}>
+            <ManagerFace face={manager} size={face} working={!waiting} />
+          </InlineHost>
+        </View>
+      )}
+      <Text
+        numberOfLines={large ? undefined : 1}
+        style={{
+          flexShrink: 1,
+          fontSize: ROLE_SIZE.ROW_LINE,
+          color: waiting ? colors.ATTENTION : colors.TEXT_MUTED,
+        }}
+      >
+        {item.words}
+      </Text>
+      {item.workShown === undefined ? null : (
+        <Press
+          onPress={() => drawing.onToggle(item)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: item.workShown }}
+          hitSlop={LINE_REACH}
+        >
+          <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500", color: colors.TEXT }}>
+            {chatWorkWords(item.workShown)}
+          </Text>
+        </Press>
+      )}
+    </View>
+  );
 }
 
 /** One of the transcript's rows, as its kind draws it. */
@@ -1305,28 +1366,8 @@ function TranscriptRow({
         </View>
       );
     case TRANSCRIPT_ITEM.WORKING:
-      // Note that a Manager's chat says it works in a bubble of the Manager's, as Messages shows the other side typing, and as the panel's chat draws its working line.
-      if (item.chat === true && item.sender !== undefined && drawing.channel !== undefined) {
-        return (
-          <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
-            <ChannelMessage sender={item.sender} faces={drawing.channel} opens working>
-              {/* Note that a long press offers the turn under way's work, as the press beside the panel's working line does. */}
-              <HeldMenu acts={workActs(item, drawing)}>
-                <View>
-                  <Text
-                    style={{
-                      fontSize: PROSE_SIZE,
-                      color: item.waiting === true ? colors.ATTENTION : colors.TEXT_MUTED,
-                    }}
-                  >
-                    {item.words}
-                  </Text>
-                </View>
-              </HeldMenu>
-            </ChannelMessage>
-          </View>
-        );
-      }
+      // Note that a Manager's chat ends on a quiet line in its messages' column, never a row of the Manager's, as the panel's chat ends on it.
+      if (item.chat === true) return <ChatWorkingRow item={item} drawing={drawing} />;
 
       // Note that the line is words alone, as the panel's Working line is, its mark left to the rows of what runs; and that an agent held for an answer says so in the attention ink, since it waits on the reader rather than working.
       return (
@@ -1353,8 +1394,8 @@ function TranscriptRow({
       );
     case TRANSCRIPT_ITEM.WORDS:
       return (
-        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE.TIGHT + 2 }]}>
-          <CopyWordsMenu words={item.words} width={rowWidth(drawing.column, item.depth)}>
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
+          <CopyWordsMenu words={item.words} width={rowWidthOf(item, drawing)}>
             <View>
               <MessageWords>
                 <Markdown
@@ -1362,7 +1403,7 @@ function TranscriptRow({
                   repository={drawing.repository}
                   onOpenLink={drawing.onOpenLink}
                   suggestion={drawing.suggestion}
-                  width={rowWidth(drawing.column, item.depth)}
+                  width={rowWidthOf(item, drawing)}
                 />
               </MessageWords>
             </View>
@@ -1399,7 +1440,7 @@ function TranscriptRow({
           onToggle={drawing.onToggle}
           inset={
             drawing.channel === undefined || item.depth > 0
-              ? inset(item.depth)
+              ? rowInset(item, drawing)
               : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT }
           }
         />
@@ -1408,7 +1449,7 @@ function TranscriptRow({
       // Note that what a Manager shows in its chat stands past its face, in line with its bubbles.
       const mediaInset =
         drawing.channel === undefined || item.depth > 0
-          ? inset(item.depth)
+          ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + CHANNEL_SEAT };
 
       // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
@@ -1453,7 +1494,7 @@ function TranscriptRow({
 
     case TRANSCRIPT_ITEM.PAGE:
       return (
-        <View style={[styles.row, inset(item.depth)]}>
+        <View style={[styles.row, rowInset(item, drawing)]}>
           <Press
             onPress={() => drawing.onOpenPage(item)}
             accessibilityRole="button"
@@ -1507,7 +1548,7 @@ function TranscriptRow({
       );
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return (
-        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE.TIGHT + 2 }]}>
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
           {/* Note that the card is SwiftUI's, hosted in the row at the height it draws. */}
           <InlineHost matchContents={{ vertical: true }}>
             <PullRequestCard
@@ -1557,48 +1598,6 @@ function TranscriptRow({
       throw new Error(`A transcript item of no kind the list draws: ${JSON.stringify(unknown)}`);
     }
   }
-}
-
-/**
- * The control that brings the newest row into view: the system's round glass
- * button holding a down arrow, standing only once the reader has scrolled
- * back, over the list's foot at the end of the rows' words, as the panel's
- * way back stands in its log's corner, so it covers at most a line's end
- * rather than the middle of the words, and centered over the composer's
- * Send, the bar's last press, at its size. iOS draws its glass solid where
- * the reader turned on Reduce Transparency.
- */
-function JumpToLatest({
-  bottom,
-  end,
-  onPress,
-}: {
-  readonly bottom: number;
-  /** How far in from the list's trailing edge it stands: where the composer's bar stands its last press. */
-  readonly end: number;
-  readonly onPress: () => void;
-}) {
-  const colors = useColors();
-
-  return (
-    <InlineHost matchContents style={[styles.jump, { bottom, right: end }]}>
-      <SwiftUIButton
-        onPress={onPress}
-        modifiers={[
-          buttonStyle("glass"),
-          SwiftModifiers.buttonBorderShape("circle"),
-          tint(colors.TEXT),
-          accessibilityLabel(JUMP_TO_LATEST),
-        ]}
-      >
-        <Image
-          {...glyphImage(GLYPH.JUMP_DOWN)}
-          size={MARK_SIZE.GLYPH + 2}
-          modifiers={[frame({ width: JUMP_SIZE - JUMP_EDGE, height: JUMP_SIZE - JUMP_EDGE })]}
-        />
-      </SwiftUIButton>
-    </InlineHost>
-  );
 }
 
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
@@ -1755,7 +1754,8 @@ const REVEAL_POSITION = 0.35;
  * resized) takes it back to its end, which FlashList's own autoscroll does
  * only as rows land; a line the reader sends brings it into view wherever
  * they stood, just over the composer's stack, as Messages' does; a reader
- * scrolled back is offered Jump to latest.
+ * scrolled back is offered Jump to latest, at the end of the row of capsules
+ * over the composer of the dock it stands in (`useOfferLatest`).
  * Only the rows near the screen are drawn, however long the transcript runs.
  */
 export function AgentTranscript({
@@ -1855,14 +1855,28 @@ export function AgentTranscript({
   // Note that the room under the newest row clears the bar docked over the list's foot as tall as it stands, so a composer grown by its head never covers the end of the transcript, and no more, since no tab bar stands under a conversation (`(tabs)/_layout.tsx`). While the keyboard stands, the list's own keyboard inset holds the room under the bar, since the keyboard covers the safe area and the bar stands right on it.
   // Note that a keyboard standing only partway over that room, as one an interactive drag is pulling down, takes only the part it covers, since the bar stands clear of the safe area until the keyboard rises past it.
   const foot = Math.max(0, bottom - keyboard) + dock;
-  // Note that Jump to latest stands just over the composer, on the keyboard while it stands past the safe area.
-  const jumpFoot = Math.max(bottom, keyboard) + dock + SPACE.ROW;
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
     anchored.current = true;
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
+
+  // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
+  const jumpToLatest = useCallback(() => {
+    anchored.current = true;
+    list.current?.scrollToEnd({ animated: !reduceMotion });
+  }, [reduceMotion]);
+
+  // Note that the list offers Jump to latest to the dock it stands in while the reader stands scrolled back, so it stands at the end of the row of capsules over the composer rather than floating over the rows, and takes it back at the newest row or as it goes.
+  const offerLatest = useOfferLatest();
+
+  useEffect(() => {
+    if (offerLatest === undefined || !away) return;
+    offerLatest(jumpToLatest);
+
+    return () => offerLatest(undefined);
+  }, [offerLatest, away, jumpToLatest]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
@@ -2034,17 +2048,6 @@ export function AgentTranscript({
           scrollEventThrottle={64}
           onViewableItemsChanged={onShown}
           accessibilityLabel="Transcript"
-        />
-      ) : null}
-      {away ? (
-        <JumpToLatest
-          bottom={jumpFoot}
-          end={right + sides + BAR_MARGIN + BAR_EDGE}
-          onPress={() => {
-            anchored.current = true;
-            // Note that the jump scrolls at once where the reader asked for less motion.
-            list.current?.scrollToEnd({ animated: !reduceMotion });
-          }}
         />
       ) : null}
     </View>
