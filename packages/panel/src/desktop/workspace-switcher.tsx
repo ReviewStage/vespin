@@ -2,12 +2,21 @@ import {
   WORKSPACE_SWITCHER_WORDS,
   waitingInOthers,
   workspaceSharedWords,
-  workspaceSwitcherLine,
 } from "@repo/features/workspace-tile";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
-import { ChevronDownIcon, dropBelowStart, GearIcon, NavItem, PlusIcon, useMenu } from "@repo/ui";
+import {
+  ChevronDownIcon,
+  CORNER_DOT_PLACE,
+  CORNER_DOT_TONE,
+  CornerDot,
+  dropBelowStart,
+  GearIcon,
+  NavItem,
+  PlusIcon,
+  useMenu,
+} from "@repo/ui";
 import { ShieldUserIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
@@ -36,9 +45,9 @@ import { WorkspaceTile } from "./workspace-tile.js";
  * it (`automations-page.tsx` reads the first listed as the account's own
  * too), is what a reader hears after its name and what its menu's row says,
  * since beside the name on one control's row it would be cut short. Each
- * other workspace's row also says how many threads wait on the reader there
- * ("5 members · 2 waiting"), and the head's tile wears the attention dot while
- * any does, heard as waiting in another workspace (`waitingInOthers`), since
+ * other workspace's row wears the attention dot on its tile while a thread
+ * waits on the reader there, saying no count, and the head's tile wears it
+ * while any does, heard as waiting in another workspace (`waitingInOthers`), since
  * the Dock counts every workspace's threads and the sidebar the listed
  * one's alone. A press
  * drops the menu of every workspace the account is a member of from its left
@@ -86,7 +95,7 @@ export function useWorkspaceMenuDoors(admin: AdminMenuDoor): WorkspaceMenuDoors 
   };
 }
 
-/** The menu's items: every workspace by its tile, with who shares it under its name and how many threads wait there by `waiting`, in the workspaces' order, the listed one checked, and the chord that switches to it at its end; then New workspace, Workspace settings, which opens Settings on the listed workspace's page, and Admin where its door is given. */
+/** The menu's items: every workspace by its tile, wearing the attention dot while `waiting` counts a thread there, with who shares it under its name, in the workspaces' order, the listed one checked, and the chord that switches to it at its end; then New workspace, Workspace settings, which opens Settings on the listed workspace's page, and Admin where its door is given. */
 export function workspaceMenuGroups(
   listed: Workspace,
   tasks: SidebarTasksControl,
@@ -102,13 +111,16 @@ export function workspaceMenuGroups(
       replayMasked: true,
       icon: (
         <ReplayMask>
-          <WorkspaceTile workspace={workspace} />
+          <CornerDot
+            shown={(waiting[index] ?? 0) > 0}
+            tone={CORNER_DOT_TONE.ATTENTION}
+            place={CORNER_DOT_PLACE.CUTOUT}
+          >
+            <WorkspaceTile workspace={workspace} />
+          </CornerDot>
         </ReplayMask>
       ),
-      detail: workspaceSwitcherLine(
-        workspaceSharedWords(workspace.memberCount, workspace.id === first),
-        waiting[index] ?? 0,
-      ),
+      detail: workspaceSharedWords(workspace.memberCount, workspace.id === first),
       card: <WorkspaceCard workspace={workspace} personal={workspace.id === first} />,
       checked: workspace.id === listed.id,
       chord: doors.chords[index],
