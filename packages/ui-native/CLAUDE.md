@@ -377,7 +377,15 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Mail's Select: a round check leads each row, a tap ticks it, two fingers
   dragged down tick a run, and the swipes step aside. Its screen names the
   count in the title's place with Done, and stands the acts in the bar at the
-  foot, a compact window's tab bar stepping aside for it.
+  foot, a compact window's tab bar stepping aside for it. A list a tap picks
+  places in, such as the share page's, is a pick list instead (`RowList`'s
+  `picking`, the developer's pick, Nov 28, 2026): a tap picks a row or takes
+  its pick back, and each picked row stands `PickedCheck`, the copper check
+  at its end, every other row keeping its room, so the rows keep their own
+  columns and their headers' `leadColumn` lines up with them, which edit
+  mode's indent would not. A thread among places of other kinds stands in
+  `ListRow`'s `THREAD_ROW_LOOK.PLACE`, its holder's mark leading its title
+  and the holder named under it on the title's edge.
 - **Group headers** (`ListSection`) are small and muted with a count, or
   finished of all as `2/5` (`progress`); over rows on a row's lead column,
   as the Tasks list's groups and Managers (and an iPad's sidebar, which

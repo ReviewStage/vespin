@@ -82,6 +82,7 @@ import {
   WorkingMark,
 } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { PickedCheck } from "./picked-check.js";
 import {
   choiceLook,
   filledGroups,
@@ -105,6 +106,7 @@ import {
 import {
   RowChoosingContext,
   RowOpenContext,
+  RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
   RowSystemLookContext,
@@ -665,6 +667,7 @@ export function RowFrame({
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
+  const pickedRows = useContext(RowPickedContext);
   const voiceOver = useVoiceOver();
   const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
@@ -728,7 +731,23 @@ export function RowFrame({
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
   // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
+  const pickedHere = pickedRows?.has(id) === true;
+
+  // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
+  const shown =
+    pickedRows === undefined ? (
+      row
+    ) : (
+      <HStack spacing={SPACE.ROW}>
+        {row}
+        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+          <PickedCheck />
+        </HStack>
+      </HStack>
+    );
+
   const frameModifiers = [
+    ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
     tag(id),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...rowPlacement(colors, inset, {
@@ -755,11 +774,11 @@ export function RowFrame({
   ];
 
   if (plain) {
-    return <HStack modifiers={frameModifiers}>{asking(row, question)}</HStack>;
+    return <HStack modifiers={frameModifiers}>{asking(shown, question)}</HStack>;
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{row}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
     question,
   );
 

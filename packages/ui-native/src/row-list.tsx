@@ -81,6 +81,7 @@ import {
   RowChoosingContext,
   RowOpenContext,
   RowPickContext,
+  RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
   RowSidebarPickedContext,
@@ -170,6 +171,19 @@ export type RowChoosing = {
   readonly onChoose: (ids: readonly string[]) => void;
 };
 
+/**
+ * A list a tap picks rows in rather than opening them, as iOS's own pick
+ * lists check choices: the rows picked, by their ids, and what a tap on a
+ * row calls with its id, which picks it or takes the pick back. Each picked
+ * row stands the copper check at its end (`PickedCheck`), every other row
+ * keeping its room, so the rows keep their own columns, unlike Select
+ * mode's edit mode, which sets every row in past a round check.
+ */
+export type RowPicking = {
+  readonly picked: readonly string[];
+  readonly onPick: (id: string) => void;
+};
+
 type RowListProps = {
   readonly look: ListLook;
   /** The id of the row drawn selected, in a sidebar. */
@@ -180,6 +194,8 @@ type RowListProps = {
   readonly onRefresh?: (() => Promise<void>) | undefined;
   /** Its Select mode, while it stands in one; none for a list a tap opens rows in. */
   readonly choosing?: RowChoosing | undefined;
+  /** What a tap picks, where a tap picks rows rather than opening them (`RowPicking`); none for a list a tap opens rows in. */
+  readonly picking?: RowPicking | undefined;
   /** What a search typed, whose words each row's title sets in bold; none for a list no search found. */
   readonly searched?: string | undefined;
   /** What stands above everything else in it, such as a `PermissionAsk`, scrolling away with the rows; none where nothing does. */
@@ -320,6 +336,7 @@ export function RowList({
   onSelect,
   onRefresh,
   choosing,
+  picking,
   searched,
   lead,
   scopes,
@@ -339,6 +356,11 @@ export function RowList({
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
   const picked = useContext(RowPickContext);
+
+  const pickedIds = useMemo(
+    () => (picking === undefined ? undefined : new Set(picking.picked)),
+    [picking],
+  );
 
   useEffect(() => {
     if (!chooses) dragged.current = false;
@@ -365,6 +387,15 @@ export function RowList({
       onSelectionChange={(selection, editing) => {
         if (choosing !== undefined) {
           choosing.onChoose(selection.filter(Predicate.isString));
+
+          return;
+        }
+
+        // Note that a pick list holds no selection of the system's, so each tap reports its one row, which the holder picks or lets go.
+        if (picking !== undefined) {
+          const id = selectedId(selection);
+
+          if (id !== undefined) picking.onPick(id);
 
           return;
         }
@@ -428,7 +459,9 @@ export function RowList({
                   <ScopeRow scopes={narrowing} />
                 )}
                 <RowSearchedContext value={searchedWords}>
-                  <RowChoosingContext value={choosing !== undefined}>{children}</RowChoosingContext>
+                  <RowChoosingContext value={choosing !== undefined}>
+                    <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
+                  </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
               </RowSidebarPickedContext>

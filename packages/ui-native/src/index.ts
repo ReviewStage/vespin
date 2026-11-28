@@ -377,6 +377,7 @@ export {
   RowList,
   SECTION_LOOK,
   type SectionLook,
+  type RowPicking,
 } from "./row-list.js";
 
 export {

@@ -2,9 +2,13 @@
  * share-page.tsx -- the share page: where a share goes, ticked in one list over the composer that holds what was shared, as Dean picked it (STAG-5328's C, Nov 27, 2026).
  *
  * One page, as a share to a few people goes in Messages: the list of where a
- * share may go stands over the docked composer, in `RowList`'s Select mode,
- * so a tap ticks a row and several may be ticked. New task stands first, then
- * Recent and each kind under its heading (`shareSections`), every row drawn
+ * share may go stands over the docked composer as a pick list (`RowList`'s
+ * `picking`), so a tap picks a row and several may be picked, each picked
+ * row standing the copper check at its end, as Dean picked it over Select
+ * mode's leading circles (Nov 28, 2026), since edit mode set the rows in past
+ * their headers. New task stands first, then Recent and each kind under its
+ * heading (`shareSections`), each header's glyph and title on its rows' lead
+ * column and title edge (`leadColumn`), every row drawn
  * by the app's own row for its kind and read from the snapshot the app left
  * (`ios-share-wire.ts`), so it says what names the place and never a live
  * state it cannot keep current. The system's search field narrows the list.
@@ -222,6 +226,11 @@ export function SharePage(props: SharePageProps) {
   const { destinations, words, onWords, pills, holdsPictures, onSend, onCancel } = props;
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>([]);
+
+  // Note that a tap on a row picks it, or takes its pick back, in the order places were picked, as a To line lists its names.
+  const togglePick = (id: string) =>
+    setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
+
   const rows = destinations?.rows ?? [];
   const sections = useMemo(() => shareSections(rows, search), [rows, search]);
   const searching = search.trim() !== "";
@@ -271,7 +280,7 @@ export function SharePage(props: SharePageProps) {
         <Screen>
           <RowList
             look={LIST_LOOK.PLAIN}
-            choosing={{ chosen, onChoose: setChosen }}
+            picking={{ picked: chosen, onPick: togglePick }}
             searched={search}
             empty={
               nothingFound ? (
@@ -289,7 +298,7 @@ export function SharePage(props: SharePageProps) {
               </ListSection>
             )}
             {sections.recent.length === 0 ? null : (
-              <ListSection title={SHARE_PAGE_WORDS.RECENT}>
+              <ListSection title={SHARE_PAGE_WORDS.RECENT} glyph={GLYPH.HISTORY} leadColumn>
                 {sections.recent.map((row) => (
                   <DestinationRow key={row.id} row={row} />
                 ))}
@@ -299,6 +308,8 @@ export function SharePage(props: SharePageProps) {
               <ListSection
                 key={section.kind}
                 title={SHARE_KIND_HEADING[section.kind]}
+                glyph={KIND_GLYPH[section.kind]}
+                leadColumn
                 count={section.rows.length}
               >
                 {section.rows.map((row) => (
