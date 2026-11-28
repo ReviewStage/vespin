@@ -606,8 +606,17 @@ function FeedLine({
   onView,
   under,
   clamp = false,
+  continues = false,
+  place,
+  extraActions,
 }: {
   message: FeedMessage;
+  /** Whether its sender, picture and time stand in the card's head instead, so its words alone stand here. */
+  continues?: boolean | undefined;
+  /** Where the thread stands, after its time, where no head names it. */
+  place?: React.ReactNode;
+  /** The card's own acts, among the message's where no head holds them. */
+  extraActions?: React.ReactNode;
   /** Whether its words stop at six lines with Show more, as a card in the feed draws them. */
   clamp?: boolean | undefined;
   onMarkUnread: () => void;
@@ -620,9 +629,16 @@ function FeedLine({
       messageId={message.id}
       avatar={<Avatar by={message.by} />}
       name={nameOf(message.by)}
-      at={<Time at={message.at} look={TIME_LOOK.DAY} />}
+      continues={continues}
+      at={
+        <>
+          <Time at={message.at} look={TIME_LOOK.DAY} />
+          {place}
+        </>
+      }
       actions={
         <>
+          {extraActions}
           {onView === undefined ? null : (
             <MessageAction label="View thread" tooltip onClick={onView}>
               <MessagesSquareIcon />
@@ -649,6 +665,31 @@ function ClampedWords({ text, clamp }: { text: string; clamp: boolean }): React.
       <TranscriptWords text={text} />
     </LineClamp>
   );
+}
+
+/**
+ * PROTOTYPE: how a card's head stands over its first message, chosen by
+ * `?cardHead=`, to compare them on the preview: the place alone, small,
+ * as Slack's Threads heads a thread with its channel (`a`); no head, the
+ * card's acts among its first message's (`b`); or the first message's own
+ * sender and time as the head, its acts beside them (`c`, the default).
+ */
+const CARD_HEAD = { CHANNEL: "a", NONE: "b", MERGED: "c" } as const;
+
+type CardHead = (typeof CARD_HEAD)[keyof typeof CARD_HEAD];
+
+const CARD_HEAD_LOOK: CardHead = (() => {
+  const asked =
+    typeof location === "undefined" ? null : new URLSearchParams(location.search).get("cardHead");
+
+  return asked === CARD_HEAD.CHANNEL || asked === CARD_HEAD.NONE ? asked : CARD_HEAD.MERGED;
+})();
+
+/** How a card's first message stands under its head. */
+interface RootLook {
+  readonly continues?: boolean | undefined;
+  readonly place?: React.ReactNode;
+  readonly actions?: React.ReactNode;
 }
 
 /** A thread's ask, as the box under it and the card over its message read it. */
@@ -947,7 +988,10 @@ function ThreadBody({
   onView,
   onMarkUnreadFrom,
   readInboxImage,
+  rootLook,
 }: {
+  /** How the first message stands under the card's head (`CARD_HEAD`); a whole message where none is named. */
+  rootLook?: RootLook | undefined;
   standing: ThreadStanding;
   /** Where the reader's marker stood as the thread opened, which New stands at. */
   shownFrom: number;
@@ -995,10 +1039,13 @@ function ThreadBody({
           onMarkUnread={() => onMarkUnreadFrom(0)}
           onView={onView}
           under={askCard}
+          continues={rootLook?.continues}
+          place={rootLook?.place}
+          extraActions={rootLook?.actions}
         />
       )}
       {earlier.length === 0 || whole ? null : (
-        <div className="ps-ui-8">
+        <div className="ps-channel-text">
           <ThreadReplies
             count={earlier.length}
             faces={[]}
@@ -1017,7 +1064,7 @@ function ThreadBody({
       {shownReplies.map((message, at) => (
         <div key={message.id} className="contents">
           {newAt === start + at ? (
-            <div data-prototype-feed-new="">
+            <div className="ps-channel-text" data-prototype-feed-new="">
               <ThreadRule count={1} label="New" />
             </div>
           ) : null}
@@ -1039,17 +1086,6 @@ const STRESS =
 
 /** How many of a thread's latest replies its card shows, the rest folded above them. */
 const LATEST_REPLIES = 3;
-
-/** Where a thread stands: the Manager's face, or the task's glyph. */
-function HolderGlyph({ place }: { place: FeedPlace }): React.JSX.Element {
-  return place.kind === "manager" ? (
-    <ManagerFace face={MANAGER_FACE} size={MANAGER_FACE_SIZE.ROW} />
-  ) : (
-    <GlyphSlot size={ICON_SIZE.SMALL}>
-      <EntityGlyph kind={ENTITY_KIND.PLAN} />
-    </GlyphSlot>
-  );
-}
 
 function holderName(place: FeedPlace): string {
   return place.kind === "manager" ? "Release manager" : place.taskName;
@@ -1165,40 +1201,105 @@ function EntryCard({
   /** When the reader's reminder on it comes due; none where they set none. */
   reminder: number | undefined;
   doors: EntryDoors;
-  children: React.ReactNode;
+  /** What the entry holds, its first message standing as the head leaves it. */
+  children: (rootLook: RootLook) => React.ReactNode;
   "data-prototype-feed-card"?: string;
   "data-prototype-feed-activity"?: string;
 }): React.JSX.Element {
   const { thread } = standing;
   const unread = isUnread(standing);
   const due = fired.has(thread.id);
+  const first = standing.messages[0];
+  // Note that the place is named apart from the sender only where they differ: a task's agent, never a Manager in its own thread.
+  const placeDiffers = first === undefined || first.by.kind !== "manager";
+  const reminderWords =
+    due || reminder !== undefined ? (
+      <span className="flex flex-none items-center gap-ui-4 text-caption text-muted-foreground">
+        <GlyphSlot size={ICON_SIZE.SMALL}>
+          <AlarmClockIcon aria-hidden="true" />
+        </GlyphSlot>
+        {due ? "Reminder" : remindWords(reminder ?? 0, Date.now())}
+      </span>
+    ) : null;
+  const acts = (
+    <>
+      <RemindButton onAt={doors.onRemind} />
+      {unread ? <MarkReadButton onPress={doors.onRead} /> : null}
+    </>
+  );
+  const placeLink = (
+    <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={doors.onOpenPlace}>
+      {holderName(thread.place)}
+    </TextButton>
+  );
+  const inPlace = placeDiffers ? (
+    <span className="flex min-w-0 items-baseline gap-ui-4 text-caption text-muted-foreground">
+      in {placeLink}
+    </span>
+  ) : null;
+
+  if (CARD_HEAD_LOOK === CARD_HEAD.NONE)
+    return (
+      <Card look={CARD_LOOK.SURFACE} padding={CARD_PADDING.FLUSH} {...data}>
+        <div className="relative isolate">
+          <span className="absolute start-0 top-card-head-block flex w-card-head-inline justify-center py-ui-4 text-body">
+            <UnreadMark unread={unread} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-card-head-block pb-card-head-block">
+            {children({
+              place: (
+                <>
+                  {inPlace}
+                  {reminderWords}
+                </>
+              ),
+              actions: acts,
+            })}
+          </div>
+        </div>
+      </Card>
+    );
 
   return (
     <Card look={CARD_LOOK.SURFACE} padding={CARD_PADDING.FLUSH} {...data}>
       <div className="isolate">
-        <div className="relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
-          <UnreadMark unread={unread} />
-          <HolderGlyph place={thread.place} />
-          <span className="flex min-w-0 flex-1 items-baseline">
-            <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={doors.onOpenPlace}>
-              <span className={unread ? "font-ui-semibold text-foreground" : undefined}>
-                {holderName(thread.place)}
-              </span>
-            </TextButton>
-          </span>
-          {due || reminder !== undefined ? (
-            <span className="flex flex-none items-center gap-ui-4 text-caption text-muted-foreground">
-              <GlyphSlot size={ICON_SIZE.SMALL}>
-                <AlarmClockIcon aria-hidden="true" />
-              </GlyphSlot>
-              {due ? "Reminder" : remindWords(reminder ?? 0, Date.now())}
+        {CARD_HEAD_LOOK === CARD_HEAD.CHANNEL ? (
+          <div className="relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
+            <span
+              className={`flex min-w-0 flex-1 items-baseline text-caption ${unread ? "font-ui-semibold text-foreground" : "text-muted-foreground"}`}
+            >
+              {placeLink}
             </span>
-          ) : null}
-          <RemindButton onAt={doors.onRemind} />
-          {unread ? <MarkReadButton onPress={doors.onRead} /> : null}
-        </div>
-        <div className="flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-8 pb-card-head-block">
-          {children}
+            {reminderWords}
+            {acts}
+          </div>
+        ) : (
+          <div className="relative z-2 flex min-w-0 items-center px-card-head-inline pt-card-head-block">
+            <span className="absolute start-0 flex w-card-head-inline justify-center">
+              <UnreadMark unread={unread} />
+            </span>
+            {first === undefined ? null : (
+              <>
+                <span className="flex w-channel-avatar flex-none justify-center">
+                  <Avatar by={first.by} />
+                </span>
+                <span className="ms-ui-8 flex min-w-0 flex-1 items-baseline gap-ui-6">
+                  <span className="flex-none font-ui-semibold text-body text-foreground">
+                    {nameOf(first.by)}
+                  </span>
+                  <span className="flex-none text-caption text-muted-foreground">
+                    <Time at={first.at} look={TIME_LOOK.DAY} />
+                  </span>
+                  {inPlace}
+                </span>
+              </>
+            )}
+            {reminderWords}
+            {acts}
+          </div>
+        )}
+        <div className="flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
+          {children(CARD_HEAD_LOOK === CARD_HEAD.MERGED ? { continues: true } : {})}
         </div>
       </div>
     </Card>
@@ -1231,22 +1332,27 @@ function ThreadCard({
       doors={doors}
       data-prototype-feed-card={thread.id}
     >
-      <ThreadBody
-        key={`${thread.id}-${shownFrom}`}
-        standing={standing}
-        shownFrom={shownFrom}
-        onView={doors.onView}
-        onMarkUnreadFrom={doors.onMarkUnreadFrom}
-        readInboxImage={doors.readInboxImage}
-      />
-      {agentId === undefined ? null : (
-        <FeedComposer
-          agentId={agentId}
-          agents={doors.agents}
-          ask={threadAskOf(standing)}
-          readInboxImage={doors.readInboxImage}
-          onSend={(text) => reply(standing, text)}
-        />
+      {(rootLook) => (
+        <>
+          <ThreadBody
+            rootLook={rootLook}
+            key={`${thread.id}-${shownFrom}`}
+            standing={standing}
+            shownFrom={shownFrom}
+            onView={doors.onView}
+            onMarkUnreadFrom={doors.onMarkUnreadFrom}
+            readInboxImage={doors.readInboxImage}
+          />
+          {agentId === undefined ? null : (
+            <FeedComposer
+              agentId={agentId}
+              agents={doors.agents}
+              ask={threadAskOf(standing)}
+              readInboxImage={doors.readInboxImage}
+              onSend={(text) => reply(standing, text)}
+            />
+          )}
+        </>
       )}
     </EntryCard>
   );
@@ -1275,24 +1381,20 @@ function ActivityCard({
       doors={doors}
       data-prototype-feed-activity={standing.thread.id}
     >
-      {message === undefined ? null : (
-        <ChannelMessage
-          messageId={message.id}
-          avatar={<Avatar by={message.by} />}
-          name={nameOf(message.by)}
-          at={<Time at={message.at} look={TIME_LOOK.DAY} />}
-          actions={
-            <MessageAction label="Mark unread" tooltip onClick={() => doors.onMarkUnreadFrom(0)}>
-              <MailIcon />
-            </MessageAction>
-          }
-          under={
-            <span className="text-caption text-muted-foreground">{standing.thread.activity}</span>
-          }
-        >
-          <TranscriptWords text={message.text} />
-        </ChannelMessage>
-      )}
+      {(rootLook) =>
+        message === undefined ? null : (
+          <FeedLine
+            message={message}
+            onMarkUnread={() => doors.onMarkUnreadFrom(0)}
+            continues={rootLook.continues}
+            place={rootLook.place}
+            extraActions={rootLook.actions}
+            under={
+              <span className="text-caption text-muted-foreground">{standing.thread.activity}</span>
+            }
+          />
+        )
+      }
     </EntryCard>
   );
 }
