@@ -1,0 +1,9 @@
+pinned to 78259055ef
+== bundle PJj11277r base 78259055ef
+  built 78259055ef base app Vmain18.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-tasks-view: fails 0 shots 7 
+  shots: tasks-view-default-backlog.png tasks-view-default.png tasks-view-folded.png tasks-view-menu.png tasks-view-priority.png tasks-view-relaunch.png tasks-view-reset.png 
