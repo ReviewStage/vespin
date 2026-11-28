@@ -116,7 +116,8 @@ env:
 # standing over the chip, which Usage alerts' page holds none of. Note that
 # the chip is found under the Links heading, since the page's Blocked by row
 # above the description names Usage alerts too, and a scroll to the name
-# alone stopped on that row and swiped it.
+# alone stopped on that row and swiped it; and that it is found by its line's
+# words, which VoiceOver reads with the chip's ("Task: task Usage alerts").
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -127,7 +128,7 @@ env:
     commands:
       - swipe:
           from:
-            text: "Usage alerts"
+            text: ".*Usage alerts"
             below: "Links"
           direction: UP
           duration: 600
@@ -141,7 +142,7 @@ env:
             DIRECTION: UP
             BESIDE: ${FLOATING_TABS}
       - assertVisible:
-          text: "Usage alerts"
+          text: ".*Usage alerts"
           below: "Links"
 # A tap on the words still opens them in the editor.
 - runFlow:
