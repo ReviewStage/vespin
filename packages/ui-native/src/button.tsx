@@ -5,6 +5,7 @@ import {
   Image,
   Menu,
   Picker,
+  ScrollView,
   Button as SwiftUIButton,
   Toggle,
   VStack,
@@ -683,14 +684,18 @@ function ReactionPillView({ pill }: { readonly pill: ReactionPill }) {
  * GitHub's order, the reader's own lit in the accent. Where it is pressed
  * here, a tap gives it or takes the reader's back, and a long press names
  * who gave it, as the panel's tooltip does, over the same act; VoiceOver
- * hears who gave each as the pill.
+ * hears who gave each as the pill. Note that the pills scroll sideways where
+ * they outrun the column, as all eight of GitHub's do on an iPhone, so no
+ * count is cut short to fit.
  */
 export function ReactionPills({ pills }: { readonly pills: readonly ReactionPill[] }) {
   return (
-    <HStack spacing={SPACE.TIGHT}>
-      {pills.map((pill) => (
-        <ReactionPillView key={pill.key} pill={pill} />
-      ))}
-    </HStack>
+    <ScrollView axes="horizontal" showsIndicators={false}>
+      <HStack spacing={SPACE.TIGHT}>
+        {pills.map((pill) => (
+          <ReactionPillView key={pill.key} pill={pill} />
+        ))}
+      </HStack>
+    </ScrollView>
   );
 }
