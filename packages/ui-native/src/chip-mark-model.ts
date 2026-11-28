@@ -1,5 +1,11 @@
 // chip-mark-model.ts -- which mark a chip leads with for the entity it names, from what the app holds of it, as the panel's `entity-mark.tsx` reads it.
 
+import { type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
+import {
+  AUTOMATION_RUN_STANDING,
+  automationRunStanding,
+} from "@repo/features/automation-list-model";
+import type { AutomationSummary } from "@repo/features/automation-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkSite } from "@repo/features/link-site";
@@ -31,6 +37,8 @@ export const CHIP_MARK = {
   SITE: "site",
   /** Our own Keel mark, which the app itself leads with. */
   BRAND: "brand",
+  /** What fires an automation, giving way to the working mark while its newest run works, as its row leads. */
+  AUTOMATION: "automation",
 } as const;
 
 /** What a chip leads with for the entity it names, where the app holds it. */
@@ -50,7 +58,12 @@ export type ChipMark =
   | { readonly kind: typeof CHIP_MARK.TILE; readonly workspace: SwitcherWorkspace }
   | { readonly kind: typeof CHIP_MARK.PROVIDER; readonly provider: IntegrationProvider }
   | { readonly kind: typeof CHIP_MARK.SITE; readonly site: LinkSite }
-  | { readonly kind: typeof CHIP_MARK.BRAND };
+  | { readonly kind: typeof CHIP_MARK.BRAND }
+  | {
+      readonly kind: typeof CHIP_MARK.AUTOMATION;
+      readonly firing: FiringMark;
+      readonly working: boolean;
+    };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
 export type ChipMarkOf = (entity: Entity) => ChipMark | undefined;
@@ -83,6 +96,21 @@ function linkMark(link: Extract<Entity, { readonly kind: typeof ENTITY_KIND.LINK
   return "site" in link
     ? { kind: CHIP_MARK.SITE, site: link.site }
     : { kind: CHIP_MARK.PROVIDER, provider: link.provider };
+}
+
+/**
+ * An automation's chip's mark, or one of its runs', as its row leads and the
+ * panel's chip draws it (`automationActor`): what fires it, a provider's own
+ * mark among them, giving way to the working mark while its newest run works.
+ */
+export function automationChipMark(
+  automation: Pick<AutomationSummary, "trigger" | "lastRun">,
+): ChipMark {
+  return {
+    kind: CHIP_MARK.AUTOMATION,
+    firing: firingMark(automation.trigger),
+    working: automationRunStanding(automation.lastRun) === AUTOMATION_RUN_STANDING.WORKING,
+  };
 }
 
 /**

@@ -1,5 +1,12 @@
 // chip-mark-model.test.ts -- a chip leads with its entity's own mark where the app holds it, as the panel's does, and with its kind's glyph where it does not.
 
+import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
+import {
+  AUTOMATION_RUN_STATUS,
+  AUTOMATION_TRIGGER,
+  type AutomationRunSummary,
+} from "@repo/features/automation-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_SITE } from "@repo/features/link-site";
@@ -7,7 +14,13 @@ import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manag
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
-import { CHIP_MARK, type ChipMarksHeld, chipMarkOf, entityFound } from "./chip-mark-model.js";
+import {
+  automationChipMark,
+  CHIP_MARK,
+  type ChipMarksHeld,
+  chipMarkOf,
+  entityFound,
+} from "./chip-mark-model.js";
 import { GLYPH } from "./glyph.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 
@@ -93,6 +106,32 @@ describe("a chip's mark", () => {
     ).toEqual({ kind: CHIP_MARK.PROVIDER, provider: INTEGRATION_PROVIDER.SENTRY });
     expect(chipMarkOf({ kind: ENTITY_KIND.APP, taskId: "t-alerts" }, HELD)).toEqual({
       kind: CHIP_MARK.BRAND,
+    });
+  });
+
+  // Note that the regression this catches is an automation's chip drawn with the automation glyph, rather than what fires it and the working mark while it runs, as its row and the panel's chip draw it.
+  it("is what fires an automation, giving way to the working mark while its newest run works", () => {
+    const webhook = { kind: AUTOMATION_TRIGGER.WEBHOOK } as const;
+
+    const working: AutomationRunSummary = {
+      id: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      firing: { kind: "manual" },
+      status: AUTOMATION_RUN_STATUS.STARTED,
+      reason: null,
+      agent: { id: "a-run", title: null, status: AGENT_STATUS.RUNNING },
+      firedAt: 2,
+      settledAt: null,
+    };
+
+    expect(automationChipMark({ trigger: webhook, lastRun: null })).toEqual({
+      kind: CHIP_MARK.AUTOMATION,
+      firing: { kind: FIRING_MARK.WEBHOOK },
+      working: false,
+    });
+    expect(automationChipMark({ trigger: webhook, lastRun: working })).toEqual({
+      kind: CHIP_MARK.AUTOMATION,
+      firing: { kind: FIRING_MARK.WEBHOOK },
+      working: true,
     });
   });
 
