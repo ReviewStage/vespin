@@ -5,19 +5,28 @@ Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
  > Flow zshm-photos
 Launch app "com.apple.mobileslideshow"... COMPLETED
 Assert that "Select" is visible... COMPLETED
+Run flow when "Continue" is visible...
+  Tap on "Continue"... COMPLETED
+  Wait for animation to end... COMPLETED
+Run flow when "Continue" is visible... COMPLETED
 Tap on "Select"... COMPLETED
 Tap on "Photo.*", Index: 0... COMPLETED
-Tap on "Photo.*", Index: 1... FAILED
-
-Element not found: Text matching regex: Photo.*, Index: 1
-
-Element with Text matching regex: Photo.*, Index: 1 not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
-
-Possible causes:
-- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
-- Element may be temporarily unavailable due to loading state.
-- This could be a real regression that needs to be addressed.
-
-==== Debug output (logs & screenshots) ====
-
-/Users/deanstratakos/vespin-ipad-agent/out/sjshm5860/photos/2026-11-28_071242
+Run flow when "Continue" is visible...
+Run flow when "Continue" is visible... SKIPPED
+Tap on "Photo.*", Index: 1... COMPLETED
+Run flow when "Continue" is visible...
+Run flow when "Continue" is visible... SKIPPED
+Tap on "Photo.*", Index: 2... COMPLETED
+Run flow when "Continue" is visible...
+Run flow when "Continue" is visible... SKIPPED
+Tap on "Photo.*", Index: 3... COMPLETED
+Take screenshot shm-photos-selected... COMPLETED
+Tap on "Share"... COMPLETED
+Assert that "Vespin" is visible... COMPLETED
+Take screenshot shm-photos-sheet... COMPLETED
+Tap on "Vespin"... COMPLETED
+Assert that "Cancel" is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Assert that (Optional) "zz-shm-never-drawn" is visible... WARNED
+Take screenshot shm-photos-extension... COMPLETED
+Tap on "Cancel"... COMPLETED

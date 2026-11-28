@@ -6,7 +6,7 @@ pinned to 6506bf3b9e
   export 0 (simulator-bundle.sh)
   signed 0
 runtime: iPhone 18 Pro (CE9E34B9-693F-475C-8AC7-308952029222) (Booted)  on iOS 27.2 (27.2 - 24B91016s) - com.apple.CoreSimulator.SimRun
-photos: fails 1 shots 1 Tap on "Photo.*", Index: 1... FAILED
-  photos peak phys_footprint: 
-safari: fails 1 shots 1 Tap on "Share"... FAILED
+photos: fails 0 shots 4 
+  photos peak phys_footprint: 41.0 MB over 40 samples
+safari: fails 1 shots 1 Assert that "Share" is visible... FAILED
   safari peak phys_footprint: 
