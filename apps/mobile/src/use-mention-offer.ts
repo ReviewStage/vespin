@@ -86,12 +86,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "./automations/use-automations.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "./host/host-provider.js";
+import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
+import { useAgentWindow, useTaskPullRequestsRow, useTaskWindow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
@@ -331,7 +331,7 @@ export function useMentionOffer(
       ),
   });
 
-  const taskPullRequests = useTaskListRow(useTaskListCollections().taskPullRequests, taskId);
+  const taskPullRequests = useTaskPullRequestsRow(taskId);
   const markOf = useChipMarkOf();
   // Note that an agent with no title is named by its model as the catalog calls it, as the panel's rows name it, so a pick writes the name the desktop's would.
   const catalog = useModelCatalog();

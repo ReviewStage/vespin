@@ -98,6 +98,7 @@ import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -130,6 +131,8 @@ export interface MobileHost {
   readonly acts: ActPortClient;
   /** The pool's Inbox kind, which the screens read through live queries where its items are kept on disk (`@repo/host/inbox-rows`). */
   readonly inboxRows: InboxRowsSource;
+  /** The task list's plans and agents, which the screens read through live queries where they are kept on disk (`@repo/host/task-list-kept-rows`). */
+  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -516,7 +519,14 @@ const composedMobile = (options: MobileHostOptions) =>
         yield* HttpClient.HttpClient,
       );
 
-      return { bridge: made.bridge, acts, operator, state, inboxRows: assembly.inboxRows };
+      return {
+        bridge: made.bridge,
+        acts,
+        operator,
+        state,
+        inboxRows: assembly.inboxRows,
+        taskListRows: assembly.taskListRows,
+      };
     }),
   );
 
@@ -567,6 +577,7 @@ export function composeMobile(
         Layer.succeed(MobileHostTag, {
           bridge: mobile.bridge,
           inboxRows: mobile.inboxRows,
+          taskListRows: mobile.taskListRows,
           acts:
             fixture === undefined || fixtureHost === undefined
               ? mobile.acts

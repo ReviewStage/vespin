@@ -61,7 +61,7 @@ import { type OpenedSuggestion, useSuggestionSender } from "../agents/use-sugges
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+
 import {
   forgetNewTaskDraft,
   holdNewTaskPictures,
@@ -70,7 +70,7 @@ import {
   saveNewTaskDraft,
 } from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
-import { useTaskWindow } from "../tasks/task-windows.js";
+import { useTaskRow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
   inTree,
@@ -757,7 +757,7 @@ export function NewAgentScreen({
   const suggestedTask = suggester?.taskId;
   const placed = opened === undefined || suggestedTask !== undefined;
   // Note that the task it starts on is read by its id alone, so the page isn't drawn again as any other of the account's tasks moves while words are typed.
-  const startsOn = useTaskListRow(useTaskListCollections().tasks, suggestedTask ?? taskId);
+  const startsOn = useTaskRow(suggestedTask ?? taskId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
@@ -1236,7 +1236,7 @@ export function NewTaskScreen({
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
   // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone.
-  const parentIn = useTaskListRow(useTaskListCollections().tasks, parent)?.workspaceId;
+  const parentIn = useTaskRow(parent)?.workspaceId;
   const workspaceId = parent === undefined ? own?.id : parentIn;
   const placed = workspaceId !== undefined || parent === undefined;
   // Note that a sub-task's repositories are its parent's workspace's alone, never the chosen one's, so none is offered until that workspace is read.

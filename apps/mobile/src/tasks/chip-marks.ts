@@ -3,19 +3,18 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { AgentStatus } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
-import type { ManagerFace } from "@repo/features/manager-face";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import { type ChipMarkOf, chipMarkOf } from "@repo/ui-native";
-import type { Collection } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
+import { useTaskListMarks } from "./task-windows.js";
 
 /** The query the icons the reader's machines posted are kept under, by the account. */
 const POSTED_ICONS_QUERY = "posted-app-icons";
@@ -105,54 +104,9 @@ export function useAskedAppIcon(app: string | undefined): string | undefined {
   return reads && icon !== undefined && icon !== null ? `data:image/png;base64,${icon}` : undefined;
 }
 
-/** Whether a Manager's face is the same, character and color, whatever object carries it. */
-function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined): boolean {
-  return one?.character === other?.character && one?.color === other?.color;
-}
-
-/** Whether an agent's status says the same of whether it works, all a Manager's face shows of it. */
-function sameWorking(one: AgentStatus, other: AgentStatus): boolean {
-  return isWorking(one) === isWorking(other);
-}
-
 /** Whether an agent at `status` is at work, which a Manager's face wears. */
 function isWorking(status: AgentStatus): boolean {
   return agentGlyphState(status) === GLYPH_STATE.WORKING;
-}
-
-/**
- * A count moved each time a row of `collection` comes, goes, or changes its
- * `field`, by `same` where given, so what reads that field of a few rows by
- * key is made again only then, with nothing built over the rows as it mounts.
- */
-function useFieldMoves<Row extends object, Field extends keyof Row>(
-  collection: Collection<Row, string>,
-  field: Field,
-  same: (one: Row[Field], other: Row[Field]) => boolean = Object.is,
-): number {
-  const moves = useRef(0);
-
-  const subscribe = useCallback(
-    (heard: () => void) => {
-      const subscription = collection.subscribeChanges((changes) => {
-        const moved = changes.some(
-          (change) =>
-            change.type !== "update" ||
-            change.previousValue === undefined ||
-            !same(change.previousValue[field], change.value[field]),
-        );
-
-        if (!moved) return;
-        moves.current += 1;
-        heard();
-      });
-
-      return () => subscription.unsubscribe();
-    },
-    [collection, field, same],
-  );
-
-  return useSyncExternalStore(subscribe, () => moves.current);
 }
 
 /**
@@ -164,13 +118,8 @@ function useFieldMoves<Row extends object, Field extends keyof Row>(
  * keeps its kind's glyph.
  */
 export function useChipMarks(): ChipMarkOf {
-  const collections = useTaskListCollections();
-
-  // Note that a chip's task and agent are read by key as it draws, and the marks, which every message's words read, are made again only as a task's status, an agent's model, or a Manager's face or whether it works moves, all a chip shows of each, so nothing is read over the account's thousands of rows as the root mounts, and a step of a working agent's turn makes none again.
-  const statusMoves = useFieldMoves(collections.tasks, "status");
-  const modelMoves = useFieldMoves(collections.agents, "model");
-  const faceMoves = useFieldMoves(collections.agents, "face", sameFace);
-  const workingMoves = useFieldMoves(collections.agents, "status", sameWorking);
+  // Note that a chip's task and agent are read by key as it draws, and the marks, which every message's words read, are made again only as a task's status, an agent's model, or a Manager's face or whether it works moves, all a chip shows of each (`useTaskListMarks`), so nothing is read over the account's thousands of rows as the root mounts, and a step of a working agent's turn makes none again.
+  const marks = useTaskListMarks();
 
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
@@ -178,14 +127,12 @@ export function useChipMarks(): ChipMarkOf {
   const appIcons = usePostedAppIcons();
 
   return useMemo(() => {
-    const { tasks, agents } = collections;
-
     return (entity) =>
       chipMarkOf(entity, {
-        taskStatus: (taskId) => tasks.get(taskId)?.status,
-        agentModel: (agentId) => agents.get(agentId)?.model,
+        taskStatus: marks.taskStatus,
+        agentModel: (agentId) => marks.agent(agentId)?.model,
         managerFace: (agentId) => {
-          const agent = agents.get(agentId);
+          const agent = marks.agent(agentId);
 
           return agent?.face === undefined
             ? undefined
@@ -200,15 +147,5 @@ export function useChipMarks(): ChipMarkOf {
         // Note that a machine posts an app's icon once whichever machine it is on, so the mention's machine picks none of them.
         macAppIcon: (app) => appIcons.get(app),
       });
-  }, [
-    collections,
-    statusMoves,
-    modelMoves,
-    faceMoves,
-    workingMoves,
-    workspaces,
-    photos,
-    member,
-    appIcons,
-  ]);
+  }, [marks, workspaces, photos, member, appIcons]);
 }

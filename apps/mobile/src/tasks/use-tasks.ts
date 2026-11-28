@@ -110,13 +110,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useHostActs,
-  useTaskListCollections,
-  useTaskListRow,
-  useTaskListRowsOf,
-  useWholeListRead,
-} from "../host/host-provider.js";
+import { useHostActs, useWholeListRead } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
@@ -127,6 +121,8 @@ import {
   useAgentPullRequestsOnTasks,
   useAgentWindow,
   useTaskPullRequestsOf,
+  useTaskRow,
+  useTaskRowsOf,
   useTaskWindow,
 } from "./task-windows.js";
 import { useTreeView } from "./tree-view.js";
@@ -207,7 +203,7 @@ function useStatusWrites(): UseStatusWritesResult {
   const write = useWrite();
   const held = useHeldValue(heldStatuses);
   const heldIds = useMemo(() => [...held.keys()], [held]);
-  const drawnRows = useTaskListRowsOf(useTaskListCollections().tasks, heldIds);
+  const drawnRows = useTaskRowsOf(heldIds);
   // A status the list now holds is its own, and stands without the press's.
   useEffect(() => {
     const drawn = [...held].filter(([id, status]) =>
@@ -1169,7 +1165,6 @@ export function useTaskOverview(
 ): TaskOverview | undefined {
   const acts = useHostActs();
   const workspace = useTasksWorkspace();
-  const collections = useTaskListCollections();
   const listedId = useHeldTasksNamed(named)[0]?.id;
 
   const { data: agentsListed = false } = useQuery({
@@ -1199,7 +1194,7 @@ export function useTaskOverview(
   });
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
-  const heldRow = useTaskListRow(collections.tasks, listedId);
+  const heldRow = useTaskRow(listedId);
   const parentId = heldRow?.parentTaskId;
   const read = held?.document;
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;

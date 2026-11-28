@@ -103,10 +103,11 @@ import {
 } from "../cached-media.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { usePictureShownCount } from "../picture-shown.js";
+import { useTaskRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useInboxGroupsRead, useInboxWaiting, useInboxWholeGroupsIn } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
@@ -708,7 +709,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
   );
 
   const { data: read } = useQuery({ ...appStateQuery, select: heldRead });
-  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
+  const task = useTaskRow(taskId);
   const rows = read?.rows;
 
   const groups = useMemo(

@@ -16,9 +16,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useMemberMachines } from "../member-machines.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useAgentRow, useTaskRow } from "./task-windows.js";
 import { useFoundTask } from "./use-found-task.js";
 
 /** No names of a kind. */
@@ -126,7 +127,6 @@ function oneName(id: string | undefined, name: string | undefined): ReadonlyMap<
  */
 export function useChipNames(entity: Entity | undefined, workspace: string | undefined): ChipNamed {
   const acts = useHostActs();
-  const { tasks, agents } = useTaskListCollections();
   const ids = namedIdsOf(entity);
 
   const numbered =
@@ -135,8 +135,8 @@ export function useChipNames(entity: Entity | undefined, workspace: string | und
 
   const found = useFoundTask(numbered ? ids.taskId : undefined, workspace);
   const foundTaskId = numbered ? found.taskId : undefined;
-  const task = useTaskListRow(tasks, numbered ? foundTaskId : ids.taskId);
-  const agent = useTaskListRow(agents, ids.agentId);
+  const task = useTaskRow(numbered ? foundTaskId : ids.taskId);
+  const agent = useAgentRow(ids.agentId);
   const member = useMemberFaces();
   const person = ids.userId === undefined ? undefined : member(ids.userId)?.name;
   const taskName = task?.name;
