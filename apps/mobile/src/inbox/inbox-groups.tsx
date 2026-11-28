@@ -403,7 +403,7 @@ export function useInboxWaiting(workspaceId: string | undefined): InboxWaiting {
 /**
  * The same holders (`useInboxGroupsIn`) with their whole items, threads
  * and all, where the document holds them, as a fixture run's does, with the
- * older items `reach` draws beside them, as the rows list them; none
+ * items past the feed `reach` draws beside them, as the rows list them; none
  * where the phone keeps them on disk, whose threads are read from their
  * messages as one opens (`useThreadMessages`).
  */
@@ -412,7 +412,14 @@ export function useInboxWholeGroupsIn(
   reach: InboxReach = INBOX_ATTENTION,
 ): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxOlder });
+
+  // Note that what lies past the feed is read as the rows read it (`beyondFeedAt`), so a thread a search found opens whole by its id, a Manager's on no task among them.
+  const beyond = useCallback(
+    (state: AppStateSnapshot) => beyondFeedAt(state, reach, undefined),
+    [reach],
+  );
+
+  const { data: older } = useQuery({ ...appStateQuery, select: beyond });
 
   const holdings = useMemo(
     () =>
