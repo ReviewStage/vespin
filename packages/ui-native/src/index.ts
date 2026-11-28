@@ -81,6 +81,7 @@ export {
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  withKeptAppIcons,
 } from "./chip-mark-model.js";
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
