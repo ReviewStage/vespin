@@ -99,4 +99,11 @@ describe("notesFit", () => {
     expect(notesFit(most)).toBe(true);
     expect(notesFit([...most, note])).toBe(false);
   });
+
+  it("holds no more words than the line the transcript draws them in", () => {
+    const note = { words: "x".repeat(1_000), element: SUMMARY, page: CHECKOUT };
+
+    expect(notesFit([note, note, note, note, note, note, note])).toBe(true);
+    expect(notesFit([note, note, note, note, note, note, note, note])).toBe(false);
+  });
 });

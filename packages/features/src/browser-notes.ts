@@ -83,18 +83,21 @@ function noteLines(note: BrowserNote, place: number): readonly string[] {
   ];
 }
 
-/** The notes as their line draws them: the first note's page by its title, and each note's element quoted over its words. */
-function notesComment(notes: readonly BrowserNote[]): MessageComment {
-  const words = messageText(
+/** The words the notes' line draws: each note's element quoted over its words. */
+function commentWords(notes: readonly BrowserNote[]): string {
+  return messageText(
     notes.flatMap((note) => [
       { kind: MESSAGE_BLOCK.QUOTE, words: browserNoteElement(note.element) },
       { kind: MESSAGE_BLOCK.WORDS, lines: note.words.trim().split("\n") },
     ]),
   );
+}
 
+/** The notes as their line draws them: the first note's page by its title, and their words, which `notesFit` holds within the line's bound. */
+function notesComment(notes: readonly BrowserNote[]): MessageComment {
   return {
     title: cutReply(notes[0]?.page.title ?? "", COMMENT_LINE_BOUNDS.TITLE_CHARS),
-    words: cutReply(words, COMMENT_LINE_BOUNDS.WORDS_CHARS),
+    words: commentWords(notes),
   };
 }
 
@@ -119,7 +122,7 @@ function bytesOf(base64: string): number {
   return Math.floor((base64.length * 3) / 4);
 }
 
-/** Whether the notes fit one message: as many as it has files, words within its bound, and pictures within its bytes. */
+/** Whether the notes fit one message: as many as it has files, words within its bound and within its line's, so the member's words are drawn whole, and pictures within its bytes. */
 export function notesFit(notes: readonly BrowserNote[]): boolean {
   const { text, attachments } = browserNotesMessage(notes);
   const bytes = attachments.reduce((sum, attachment) => sum + bytesOf(attachment.data), 0);
@@ -127,6 +130,7 @@ export function notesFit(notes: readonly BrowserNote[]): boolean {
   return (
     notes.length <= AGENT_BOUNDS.MAX_ATTACHMENTS &&
     text.length <= AGENT_BOUNDS.MAX_MESSAGE_CHARS &&
+    commentWords(notes).length <= COMMENT_LINE_BOUNDS.WORDS_CHARS &&
     bytes <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES
   );
 }
