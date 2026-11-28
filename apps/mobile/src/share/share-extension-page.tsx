@@ -119,8 +119,16 @@ export function ShareExtensionPage() {
   const [words, setWords] = useState("");
   const [phase, setPhase] = useState<PagePhase>(PAGE_PHASE.READING);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const keys = useRef(new Map<string, string>());
-  const [taskId] = useState(randomUUID);
+
+  // The words the sends go out with, the key each place went under with them, and New task's task id, the same while the words are, so a send again is the same write.
+  const [firstKeyed] = useState(() => ({
+    words: "",
+    keys: new Map<string, string>(),
+    taskId: randomUUID(),
+  }));
+
+  const keyed = useRef(firstKeyed);
+
   const pills = useSharedPills(shared.pictures);
 
   useEffect(() => {
@@ -157,8 +165,8 @@ export function ShareExtensionPage() {
   }, []);
 
   const keyOf = (to: string) => {
-    const kept = keys.current.get(to) ?? randomUUID();
-    keys.current.set(to, kept);
+    const kept = keyed.current.keys.get(to) ?? randomUUID();
+    keyed.current.keys.set(to, kept);
 
     return kept;
   };
@@ -166,6 +174,13 @@ export function ShareExtensionPage() {
   // Note that the field keeps its words while the writes are out, so a send that did not go leaves them as they were.
   const send = async (to: readonly string[], sent: string) => {
     if (snapshot === undefined) return;
+
+    // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
+    if (sent.trim() !== keyed.current.words.trim()) {
+      keyed.current = { words: sent, keys: new Map(), taskId: randomUUID() };
+    }
+
+    const { taskId } = keyed.current;
     const pictures = sharedPicturesIn(sent, shared.pictures);
     const attachments = await attachmentsOf(pictures);
 

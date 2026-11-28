@@ -21,6 +21,12 @@ export interface ShareDraftOpened {
   readonly taskId: string | undefined;
 }
 
+interface KeyedWords {
+  readonly words: string;
+  readonly keys: Map<string, string>;
+  readonly taskId: string;
+}
+
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -31,18 +37,29 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const [sending, setSending] = useState(false);
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
-  const keys = useRef(new Map(draft.keys));
-  const [taskId] = useState(() => draft.taskId ?? randomUUID());
+
+  const keyed = useRef<KeyedWords>({
+    words: draft.prompt,
+    keys: new Map(draft.keys),
+    taskId: draft.taskId ?? randomUUID(),
+  });
 
   const keyOf = (to: string) => {
-    const kept = keys.current.get(to) ?? randomUUID();
-    keys.current.set(to, kept);
+    const kept = keyed.current.keys.get(to) ?? randomUUID();
+    keyed.current.keys.set(to, kept);
 
     return kept;
   };
 
   const onSend = (to: readonly string[], sent: string) => {
     if (destinations === undefined || sending || pictures.opening) return false;
+
+    // Note that edited words are a new message, sent under keys of their own, since a key the service already took answers as that write again and drops the edit.
+    if (sent.trim() !== keyed.current.words.trim()) {
+      keyed.current = { words: sent, keys: new Map(), taskId: randomUUID() };
+    }
+
+    const { taskId } = keyed.current;
 
     const sends = shareSendsOf({
       to,
