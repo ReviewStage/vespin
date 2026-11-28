@@ -437,6 +437,11 @@ export const machineAllowedAppsAnswerViewSchema = answerView(hostsContract.allow
 
 export type MachineAllowedAppsAnswerView = typeof machineAllowedAppsAnswerViewSchema.Type;
 
+/** One app's icon as one of the account's own Macs drew it, as the window hears it: the icon, none, or why not. */
+export const macAppIconAnswerViewSchema = answerView(hostsContract.appIcon);
+
+export type MacAppIconAnswerView = typeof macAppIconAnswerViewSchema.Type;
+
 /** A host removed, as the window hears it: done, or why not. */
 export const hostDoneAnswerViewSchema = answerView(hostsContract.remove);
 

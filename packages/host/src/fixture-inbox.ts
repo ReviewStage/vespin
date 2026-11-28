@@ -4519,6 +4519,7 @@ const ANSWERS: StagedAnswers = {
   }),
   // Ada's machines always allow no app, so an `@` offers none of theirs.
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
+  [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 

@@ -151,6 +151,9 @@ const IOS = {
   MENTION_APPS: notYet(
     "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
   ),
+  APP_ICON_ON_DEMAND: notYet(
+    "iOS's chips draw an app's icon from the apps the reader's machines allow and the conversation's calls alone for now, its glyph otherwise",
+  ),
   BILLING: byDesign("iOS v1 leaves billing to the desktop and the web"),
   MENU_BAR: byDesign("iOS has no menu bar to dim"),
   NOTIFICATIONS: byDesign("iOS's Settings screen opens the system's settings itself"),
@@ -303,6 +306,7 @@ export const CLIENT_PARITY = {
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
   [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: panel(IOS.MENTION_APPS),
+  [PORT_ACT_KIND.HOSTS_APP_ICON]: panel(IOS.APP_ICON_ON_DEMAND),
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_DENY]: EVERYWHERE,

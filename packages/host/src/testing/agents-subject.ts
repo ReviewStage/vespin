@@ -581,6 +581,7 @@ function fakeService() {
     removeMachine: () => Effect.succeed({ failure: "unanswered" }),
     answerMachineAsk: () => Effect.succeed({ failure: "unanswered" }),
     machineAllowedApps: () => Effect.succeed({ machines: [] }),
+    macAppIcon: () => Effect.succeed({}),
     readHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     approveHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     denyHostPairing: () => Effect.succeed({ failure: "unanswered" }),

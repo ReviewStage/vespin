@@ -267,6 +267,8 @@ export const AGENT_ACT_KIND = {
   HOSTS_PAIRING_READ: "hosts.pairingRead",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, which an agent's `@` offers where it is typed off the agent's Mac; asked of the service on every host. */
   HOSTS_ALLOWED_APPS: "hosts.allowedApps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, which a chip naming the app draws where it is drawn off that Mac; asked of the service on every host. */
+  HOSTS_APP_ICON: "hosts.appIcon",
   HOSTS_PAIRING_APPROVE: "hosts.pairingApprove",
   HOSTS_PAIRING_DENY: "hosts.pairingDeny",
   AGENTS_LIST: "agents.list",
@@ -1190,6 +1192,7 @@ export const PORT_ACT_USE = {
   HOSTS_THIS_MAC_SET: ACT_USE.WRITE,
   HOSTS_PAIRING_READ: ACT_USE.FETCH,
   HOSTS_ALLOWED_APPS: ACT_USE.FETCH,
+  HOSTS_APP_ICON: ACT_USE.FETCH,
   HOSTS_PAIRING_APPROVE: ACT_USE.WRITE,
   HOSTS_PAIRING_DENY: ACT_USE.WRITE,
   AGENTS_LIST: ACT_USE.READ,
