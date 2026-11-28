@@ -4,11 +4,7 @@ import { Image, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import { accessibilityLabel, buttonStyle, frame, tint } from "@expo/ui/swift-ui/modifiers";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
-import {
-  CHAT_EDIT_WORDS,
-  CHAT_THREAD_WORDS,
-  chatWorkWords,
-} from "@repo/features/manager-chat-view";
+import { CHAT_EDIT_WORDS, CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import type { CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -168,15 +164,9 @@ const OLDER_WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
-  // Note that the working line stands in the messages' words column, as the turn's work Show work opens above it does, and the faces' column is left to who sent each message.
-  chatWorking: {
-    paddingLeft: SPACE.EDGE + CHANNEL_SEAT,
-    paddingVertical: SPACE.ROW,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.TIGHT * 2,
-  },
-  chatWorkingLarge: { flexWrap: "wrap" },
+  // Note that the working line stands in the messages' words column, as the turn's work it folds below it does, and the faces' column is left to who sent each message.
+  chatWorking: { paddingLeft: SPACE.EDGE + CHANNEL_SEAT, paddingVertical: SPACE.ROW },
+  chatWorkingHead: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
   list: { flex: 1 },
   content: { paddingVertical: SPACE.ROW },
   // Note that while there are no rows the content fills the list, so the empty state has room to center in.
@@ -971,6 +961,23 @@ function PromptCard({
   );
 }
 
+/** A fold's chevron, leading its line: down while it stands open, else toward its words; never heard, since its line says whether it is open. */
+function FoldChevron({ open }: { readonly open: boolean }) {
+  const colors = useColors();
+  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
+  const column = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <SymbolView
+      name={glyphSymbol(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+      size={chevron}
+      tintColor={colors.TEXT_MUTED}
+      style={{ width: column, height: column }}
+      accessibilityElementsHidden
+    />
+  );
+}
+
 /** A fold's or a group's line: what it holds, counted, with the disclosure chevron iOS opens a row by. */
 function FoldRow({
   item,
@@ -983,8 +990,6 @@ function FoldRow({
   readonly inset: InsetResult;
 }) {
   const colors = useColors();
-  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
-  const column = useScaledSize(MARK_SIZE.GLYPH);
   const large = useAccessibilitySize();
 
   const heard = [
@@ -1004,13 +1009,7 @@ function FoldRow({
         hitSlop={LINE_REACH}
         style={styles.callLine}
       >
-        <SymbolView
-          name={glyphSymbol(item.open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
-          size={chevron}
-          tintColor={colors.TEXT_MUTED}
-          style={{ width: column, height: column }}
-          accessibilityElementsHidden
-        />
+        <FoldChevron open={item.open} />
         <Text
           numberOfLines={large ? undefined : 1}
           style={{ flex: 1, fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}
@@ -1179,10 +1178,10 @@ function ShownMediaView({
 /**
  * The line a Manager's chat ends on while a turn runs, no row of the
  * Manager's, standing in the messages' words column: its face, working
- * while it works and at rest while it waits on the reader; then what it is
- * doing in the muted ink, or the attention ink while it waits; and Show
- * work after it where the turn has done work, which opens that work above
- * the line.
+ * while it works and at rest while it waits on the reader, then what it is
+ * doing in the muted ink, or the attention ink while it waits. Once the
+ * turn has done work, it is a fold as the transcript's are (`FoldRow`), its
+ * chevron leading, which opens that work below the line.
  */
 function ChatWorkingRow({
   item,
@@ -1196,10 +1195,11 @@ function ChatWorkingRow({
   const large = useAccessibilitySize();
   const manager = drawing.channel?.manager;
   const waiting = item.waiting === true;
+  const open = item.workShown;
 
-  // Note that at an accessibility size the words wrap rather than cut, and Show work steps under them where the line leaves it no room.
-  return (
-    <View style={[styles.row, styles.chatWorking, large ? styles.chatWorkingLarge : undefined]}>
+  const head = (
+    <>
+      {open === undefined ? null : <FoldChevron open={open} />}
       {manager === undefined ? null : (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <InlineHost style={{ width: face, height: face }}>
@@ -1217,16 +1217,26 @@ function ChatWorkingRow({
       >
         {item.words}
       </Text>
-      {item.workShown === undefined ? null : (
+    </>
+  );
+
+  // Note that at an accessibility size the words wrap rather than cut.
+  return (
+    <View style={[styles.row, styles.chatWorking]}>
+      {open === undefined ? (
+        <View style={[styles.chatWorkingHead, large ? styles.wrapped : undefined]}>{head}</View>
+      ) : (
         <Press
           onPress={() => drawing.onToggle(item)}
           accessibilityRole="button"
-          accessibilityState={{ expanded: item.workShown }}
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={item.words}
+          accessibilityValue={open ? undefined : { text: COLLAPSED_HEARD }}
+          accessibilityHint={FOLD_HINT}
           hitSlop={LINE_REACH}
+          style={[styles.chatWorkingHead, large ? styles.wrapped : undefined]}
         >
-          <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, fontWeight: "500", color: colors.TEXT }}>
-            {chatWorkWords(item.workShown)}
-          </Text>
+          {head}
         </Press>
       )}
     </View>

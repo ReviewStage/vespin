@@ -192,11 +192,11 @@ export interface TranscriptPlace {
   readonly row: string;
   readonly member: number | undefined;
   readonly piece: TranscriptPiece;
-  /** Which work of a Manager's chat it stands in, opened under a message or above the working line the chat ends on (`managerChatView`); none for a row of the transcript's own. */
+  /** Which work of a Manager's chat it stands in, opened under a message or below the working line the chat ends on (`managerChatView`); none for a row of the transcript's own. */
   readonly work?: ChatWorkPlace | undefined;
 }
 
-/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, above its working line. */
+/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, below its working line. */
 const CHAT_WORK_PLACE = {
   MESSAGE: "message",
   LIVE: "live",
@@ -389,7 +389,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly waiting?: boolean | undefined;
       /** Whether it is a Manager's chat's status line, which stands in its messages' column led by the Manager's face. */
       readonly chat?: boolean | undefined;
-      /** Whether the turn under way's work stands open above it (Show work); none while it has done none. */
+      /** Whether the turn under way's work stands open below it, the line a fold over it; none while it has done none, when the line folds nothing. */
       readonly workShown?: boolean | undefined;
     }
   | {
@@ -432,7 +432,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
 export interface TranscriptToggles {
   readonly folds: ReadonlyMap<string, ReadonlySet<string>>;
   readonly calls: ReadonlySet<string>;
-  /** Whether the reader opened the turn under way's work above a Manager's chat's working line (Show work). */
+  /** Whether the reader opened the turn under way's work below a Manager's chat's working line, its fold. */
   readonly liveWork: boolean;
 }
 
@@ -1739,7 +1739,7 @@ function newRuleItem(id: string): TranscriptItem {
  * foot; the reader's messages on their way to it after them; and while the
  * Manager may still write, the quiet working line the chat ends on, which
  * is no row of the Manager's (`managerWorkingLine`), and the turn under
- * way's work above it once the reader opens it; and New over the first message after the
+ * way's work below it once the reader opens it; and New over the first message after the
  * reader's mark where one is handed (`newAfter`). The transcript is read
  * only for the work its turns did. A thread's replies stand on its own page
  * (`managerThreadItems`).
@@ -1797,10 +1797,9 @@ export function managerChatItems(
     waiting: 0,
   });
 
-  // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), and its work, once Show work there opens it, stands above it still moving.
+  // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), a fold once the turn has done work, whose work stands below it, still moving, while it is open.
   return [
     ...drawn,
-    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
@@ -1809,6 +1808,7 @@ export function managerChatItems(
       chat: true,
       workShown: view.live.length === 0 ? undefined : liveShown,
     },
+    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
   ];
 }
 
@@ -1892,9 +1892,9 @@ export function drawnCallIds(items: readonly TranscriptItem[]): ReadonlySet<stri
   );
 }
 
-/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work above a Manager's chat's working line, turned the other way. */
+/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work below a Manager's chat's working line, turned the other way. */
 export function toggledAt(toggles: TranscriptToggles, item: TranscriptItem): TranscriptToggles {
-  // Note that a Manager's chat's working line turns the turn under way's work (Show work).
+  // Note that a Manager's chat's working line folds the turn under way's work.
   if (item.kind === TRANSCRIPT_ITEM.WORKING) return { ...toggles, liveWork: !toggles.liveWork };
 
   if (item.kind === TRANSCRIPT_ITEM.CALL) {
