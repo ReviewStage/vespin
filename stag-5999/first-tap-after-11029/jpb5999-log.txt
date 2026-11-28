@@ -1,0 +1,11 @@
+-- jpb5999: main pinned to 15ef22811e: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 1e9f2ef9fa
+== bundle PJjpb5999 base 1e9f2ef9fa
+  built 1e9f2ef9fa base app Vjnat4537c.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+ipad-run1: 13 ok 0 failed 
+ipad-run2: 13 ok 0 failed 
+ipad-run3: 13 ok 0 failed 
