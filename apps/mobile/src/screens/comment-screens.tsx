@@ -25,6 +25,7 @@ import {
   buzz,
   Composer,
   ConfirmAsk,
+  DICTATION_PHASE,
   EditingLine,
   EmptyState,
   GLYPH,
@@ -462,7 +463,14 @@ function CommentThread({
             label: COMMENT_ACT_WORDS[COMMENT_ACT.EDIT],
             symbol: GLYPH.EDIT,
             tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => commentActsOf.startEdit(entry),
+            onPress: () => {
+              // Note that a reply being dictated is sent to be heard first, as the strip's ✓ sends it, since the edit's field offers no strip to stop it and its words land in the reply that waits.
+              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+                replyDictated.dictation.onFinish();
+              }
+
+              commentActsOf.startEdit(entry);
+            },
           },
         ]
       : [];
