@@ -206,7 +206,7 @@ import {
   RUN_PROFILE,
   WORKSPACE_OWN_MEMORIES,
 } from "./app-state.js";
-import type { PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
+import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
@@ -218,6 +218,7 @@ import {
 import {
   FIXTURE_PICTURE_PNG,
   FIXTURE_PLAN_PDF,
+  FIXTURE_SCREENSHOT_PNG,
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
@@ -409,10 +410,11 @@ const OPEN = { status: INBOX_ASK_STATUS.OPEN } as const;
 /** The PDF the reference task's description keeps as it keeps a picture, by the id the service keeps it under, so a description's file chip has one to draw. */
 const DESCRIPTION_PDF = "e738b0a4-c3f5-4a1d-b8d5-6f7182930b45";
 
-/** The recorded thread's files: a still its words draw, the recording sent after them, and the test plan as a PDF, by the attachment each is read by. */
+/** The recorded thread's files: a still and a screenshot its words draw, the recording sent after them, and the test plan as a PDF, by the attachment each is read by. */
 const RECORDED = {
   ITEM: fixtureId(10),
   PICTURE: "92f3b536-7eaf-4bc8-a3e0-1a2b3c4d5e6f",
+  SCREENSHOT: "c5169e82-a1d3-4efb-96b3-4d5e6f708193",
   VIDEO: "a3f4c647-8fb0-4cd9-b4f1-2b3c4d5e6f70",
   PLAN: "b4058d71-90c2-4dea-85a2-3c4d5e6f7182",
 } as const;
@@ -496,6 +498,13 @@ const RECORDED_PICTURE_ADDRESS = inboxAttachmentAddress(
   FIXTURE_WORKSPACE_SLUG,
 );
 
+/** Where the recorded thread's words draw its screenshot from, as they draw its still. */
+const RECORDED_SCREENSHOT_ADDRESS = inboxAttachmentAddress(
+  { kind: LINK_DESTINATION.INBOX_ITEM, taskId: TASK.INVITES, itemId: RECORDED.ITEM },
+  RECORDED.SCREENSHOT,
+  FIXTURE_WORKSPACE_SLUG,
+);
+
 /** The reference journey's task's items: a decision, an approval, a form, a notice with code, a long thread, and a notice with a picture and a recording. */
 const INVITES_ITEMS: readonly InboxItem[] = [
   item(
@@ -515,7 +524,11 @@ const INVITES_ITEMS: readonly InboxItem[] = [
               label: "The member who sent it",
               detail: "Admins can't touch someone else's invite.",
             },
-            { label: "Any admin", detail: "Senders wait on an admin to take one back." },
+            // Note that a detail names a task by its bare address, as an agent writes one, so each client's option draws it as its chip.
+            {
+              label: "Any admin",
+              detail: `Senders wait on an admin to take one back, as ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} has it.`,
+            },
             { label: "Both", detail: "The sender, or any admin of the workspace." },
           ],
           recommended: "Both",
@@ -678,6 +691,9 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             "",
             `![The invite page](${RECORDED_PICTURE_ADDRESS})`,
             "",
+            // Note that a second picture, a screenshot with words, stands right under the first, so the viewer swipes between the two and Live Text has words to read, and nothing below it moves for the flows that tap the first.
+            `![The invite settings](${RECORDED_SCREENSHOT_ADDRESS})`,
+            "",
             "The recording is under this. The expired page is still the placeholder.",
             "",
             // Note that each person's chip leads its own line, so `person.yaml` taps it near the line's start, since a chip mid-line has no element of its own.
@@ -697,6 +713,11 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           {
             attachmentId: RECORDED.PICTURE,
             name: "invite-page.png",
+            mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          },
+          {
+            attachmentId: RECORDED.SCREENSHOT,
+            name: "invite-settings.png",
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
           },
         ],
@@ -778,7 +799,7 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
   ),
 ];
 
-/** The rounding task's items: one closed by its agent once the question no longer stood, and one whose ask the agent withdrew before posting on, so the line saying so stands between its messages. */
+/** The rounding task's items: one closed by its agent once the question no longer stood, one whose ask the agent withdrew before posting on, so the line saying so stands between its messages, and one whose ask a newer message replaced. */
 const ROUNDING_ITEMS: readonly InboxItem[] = [
   item(
     21,
@@ -823,6 +844,24 @@ const ROUNDING_ITEMS: readonly InboxItem[] = [
       322,
       3 * DAY - 3 * MINUTE,
       "Added a test with three lines whose per-line tax comes to a cent more than the total's.",
+    ),
+  ]),
+  // Note that the agent asked again before anyone answered, so its first ask stands replaced, its options stepped back, under the line saying a newer message took its place.
+  item(23, AGENT.ROUNDING, "refund-rounding", "How a refund's cents round", [
+    agentSaid(
+      330,
+      2 * DAY,
+      "Refunds round down to the cent today. Should they round as charges do?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Down" }, { label: "Nearest cent" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      },
+    ),
+    agentSaid(
+      331,
+      2 * DAY - 5 * MINUTE,
+      "Charges round to the nearest cent, so refunds do too now; a refund never comes to a cent more than its charge.",
     ),
   ]),
 ];
@@ -2606,12 +2645,10 @@ function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly 
  */
 export function queueAfter(
   queues: KeptQueues,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): { readonly agentId: string; readonly queue: AgentQueue } | undefined {
-  if (kind !== ACT_KIND.AGENTS_QUEUE && kind !== ACT_KIND.AGENTS_STOP) return undefined;
-  // SAFETY: both kinds' payloads name the agent.
-  const { agentId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_STOP>;
+  if (act.kind !== ACT_KIND.AGENTS_QUEUE && act.kind !== ACT_KIND.AGENTS_STOP) return undefined;
+  const { agentId } = act.payload;
 
   const held =
     queues.get(agentId) ?? (agentId === AGENT.INVITES ? INVITES_TRANSCRIPT.word?.queue : undefined);
@@ -2619,12 +2656,11 @@ export function queueAfter(
   if (held === undefined) return undefined;
   const revision = held.revision + 1;
 
-  if (kind === ACT_KIND.AGENTS_STOP) {
+  if (act.kind === ACT_KIND.AGENTS_STOP) {
     return { agentId, queue: { ...held, paused: { because: QUEUE_PAUSE.STOPPED }, revision } };
   }
 
-  // SAFETY: the payload is the one its kind declares.
-  const { change } = payload as PortActPayload<typeof ACT_KIND.AGENTS_QUEUE>;
+  const { change } = act.payload;
   const { paused: _paused, ...resumed } = held;
   const messages = changedMessages(held, change);
   const queue = change.change === QUEUE_CHANGE.RESUME ? resumed : held;
@@ -3015,6 +3051,36 @@ export function inboxAppState(
 /** The reminders a fixture run set, by item: an instant, or null where one was cleared. */
 export type InboxReminders = ReadonlyMap<string, number | null>;
 
+/**
+ * The document with every item of the staged feed passed through `change`,
+ * those on a task and those an agent on no task posted alike, so an overlay
+ * laid over the feed keeps a Manager's threads where it changes a task's.
+ * The very document where the feed holds no rows.
+ */
+function feedItemsChanged(
+  state: AppStateSnapshot,
+  change: (item: InboxItem) => InboxItem,
+): AppStateSnapshot {
+  const read = state[LIVE_READ.INBOX_ITEMS];
+  const { rows } = read;
+
+  if (rows === undefined) return state;
+
+  const changed = (held: Readonly<Record<string, readonly InboxItem[]>>) =>
+    Object.fromEntries(Object.entries(held).map(([id, items]) => [id, items.map(change)]));
+
+  return {
+    ...state,
+    [LIVE_READ.INBOX_ITEMS]: {
+      ...read,
+      rows: {
+        [INBOX_SCOPE_KIND.TASK]: changed(rows[INBOX_SCOPE_KIND.TASK]),
+        ...(rows.agents === undefined ? undefined : { agents: changed(rows.agents) }),
+      },
+    },
+  };
+}
+
 /** An item with the reminder set on it, or cleared, as `reminders` holds; the item handed in where they name it not. */
 function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
   const until = reminders.get(item.id);
@@ -3035,21 +3101,9 @@ export function inboxRemindersAppState(
   state: AppStateSnapshot,
   reminders: InboxReminders,
 ): AppStateSnapshot {
-  const fed = state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
+  if (reminders.size === 0) return state;
 
-  if (reminders.size === 0 || fed === undefined) return state;
-
-  const reminded = Object.fromEntries(
-    Object.entries(fed).map(([taskId, items]) => [
-      taskId,
-      items.map((item) => remindedItem(item, reminders)),
-    ]),
-  );
-
-  return {
-    ...state,
-    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: reminded } },
-  };
+  return feedItemsChanged(state, (item) => remindedItem(item, reminders));
 }
 
 /** A reply with pictures a fixture run sent, as a read carries it, and each picture's bytes by the attachment it is read by. */
@@ -3119,29 +3173,17 @@ export function inboxSentRepliesAppState(
   state: AppStateSnapshot,
   sent: InboxSentReplies,
 ): AppStateSnapshot {
-  const fed = state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
+  if (sent.size === 0) return state;
 
-  if (sent.size === 0 || fed === undefined) return state;
+  return feedItemsChanged(state, (item) => {
+    const replies = sent.get(item.id);
 
-  const replied = Object.fromEntries(
-    Object.entries(fed).map(([taskId, items]) => [
-      taskId,
-      items.map((item) => {
-        const replies = sent.get(item.id);
+    if (replies === undefined) return item;
 
-        if (replies === undefined) return item;
+    const thread = [...(item.thread ?? []), ...replies.map(({ message }) => message)];
 
-        const thread = [...(item.thread ?? []), ...replies.map(({ message }) => message)];
-
-        return { ...item, thread, updatedAt: replies.at(-1)?.message.createdAt ?? item.updatedAt };
-      }),
-    ]),
-  );
-
-  return {
-    ...state,
-    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: replied } },
-  };
+    return { ...item, thread, updatedAt: replies.at(-1)?.message.createdAt ?? item.updatedAt };
+  });
 }
 
 /** A picture a fixture run's reply carried, as the service answers its read; none for any other attachment. */
@@ -3173,27 +3215,13 @@ export function inboxReadMarksAppState(
   state: AppStateSnapshot,
   marks: InboxReadMarks,
 ): AppStateSnapshot {
-  const fed = state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
+  if (marks.size === 0) return state;
 
-  if (marks.size === 0 || fed === undefined) return state;
+  return feedItemsChanged(state, (item) => {
+    const unread = marks.get(item.id);
 
-  const marked = Object.fromEntries(
-    Object.entries(fed).map(([taskId, items]) => [
-      taskId,
-      items.map((item) => {
-        const unread = marks.get(item.id);
-
-        return unread === undefined || (item.unread === true) === unread
-          ? item
-          : { ...item, unread };
-      }),
-    ]),
-  );
-
-  return {
-    ...state,
-    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: marked } },
-  };
+    return unread === undefined || (item.unread === true) === unread ? item : { ...item, unread };
+  });
 }
 
 /** The words a fixture run saved, by the memory's id: one of its own corrected, or a new one under the id the save answered. */
@@ -3282,59 +3310,47 @@ export type AgentChoices = ReadonlyMap<string, AgentChange>;
 
 /** The change an act a fixture run takes makes to its agent, or none for an act that changes none. */
 export function agentChangeOf(
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): { readonly agentId: string; readonly change: AgentChange } | undefined {
-  switch (kind) {
+  switch (act.kind) {
     case ACT_KIND.AGENTS_CHOOSE: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, model, effort } = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHOOSE>;
+      const { agentId, model, effort } = act.payload;
 
       return { agentId, change: { model, effort } };
     }
 
     case ACT_KIND.AGENTS_PERMISSION_MODE: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, permissionMode } = payload as PortActPayload<
-        typeof ACT_KIND.AGENTS_PERMISSION_MODE
-      >;
+      const { agentId, permissionMode } = act.payload;
 
       return { agentId, change: { permissionMode } };
     }
 
     case ACT_KIND.AGENTS_FACE: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, face } = payload as PortActPayload<typeof ACT_KIND.AGENTS_FACE>;
+      const { agentId, face } = act.payload;
 
       return { agentId, change: { face } };
     }
 
     case ACT_KIND.AGENTS_SERVERS: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, disabledServers } = payload as PortActPayload<
-        typeof ACT_KIND.AGENTS_SERVERS
-      >;
+      const { agentId, disabledServers } = act.payload;
 
       return { agentId, change: { disabledServers } };
     }
 
     case ACT_KIND.AGENTS_RENAME: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, title } = payload as PortActPayload<typeof ACT_KIND.AGENTS_RENAME>;
+      const { agentId, title } = act.payload;
 
       return { agentId, change: { title } };
     }
 
     case ACT_KIND.AGENTS_PIN: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, pinned } = payload as PortActPayload<typeof ACT_KIND.AGENTS_PIN>;
+      const { agentId, pinned } = act.payload;
 
       return { agentId, change: { pinned } };
     }
 
     case ACT_KIND.AGENTS_ARCHIVE: {
-      // SAFETY: the payload is the one its case's kind declares.
-      const { agentId, archived } = payload as PortActPayload<typeof ACT_KIND.AGENTS_ARCHIVE>;
+      const { agentId, archived } = act.payload;
 
       return { agentId, change: { archived } };
     }
@@ -3726,12 +3742,10 @@ export function inboxAutomationsAppState(
 
 /** The switch an automation's change turns, by the automation, where the change turns one; none for any other act. */
 export function automationSwitchOf(
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): { readonly automationId: string; readonly enabled: boolean } | undefined {
-  if (kind !== ACT_KIND.AUTOMATIONS_CHANGE) return undefined;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { automationId, change } = payload as PortActPayload<typeof ACT_KIND.AUTOMATIONS_CHANGE>;
+  if (act.kind !== ACT_KIND.AUTOMATIONS_CHANGE) return undefined;
+  const { automationId, change } = act.payload;
 
   return change.enabled === undefined ? undefined : { automationId, enabled: change.enabled };
 }
@@ -3900,6 +3914,10 @@ const ANSWERS: StagedAnswers = {
 
     if (attachmentId === RECORDED.PICTURE) {
       return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG };
+    }
+
+    if (attachmentId === RECORDED.SCREENSHOT) {
+      return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_SCREENSHOT_PNG };
     }
 
     if (attachmentId === RECORDED.PLAN) {
