@@ -1200,13 +1200,6 @@ function ChatWorkingRow({
   const head = (
     <>
       {open === undefined ? null : <FoldChevron open={open} />}
-      {manager === undefined ? null : (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <InlineHost style={{ width: face, height: face }}>
-            <ManagerFace face={manager} size={face} working={!waiting} />
-          </InlineHost>
-        </View>
-      )}
       <Text
         numberOfLines={large ? undefined : 1}
         style={{
@@ -1222,7 +1215,21 @@ function ChatWorkingRow({
 
   // Note that at an accessibility size the words wrap rather than cut.
   return (
-    <View style={[styles.row, styles.chatWorking]}>
+    // MOCK option B (do not merge): the face in the avatar column, centered in the avatar's 28 pt, the chevron and words from the words column.
+    <View style={[styles.row, { paddingLeft: SPACE.EDGE, paddingVertical: SPACE.ROW, flexDirection: "row", alignItems: "center" }]}>
+      <View
+        style={{ width: CHANNEL_SEAT, alignItems: "flex-start" }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <View style={{ width: MARK_SIZE.AVATAR, alignItems: "center" }}>
+          {manager === undefined ? null : (
+            <InlineHost style={{ width: face, height: face }}>
+              <ManagerFace face={manager} size={face} working={!waiting} />
+            </InlineHost>
+          )}
+        </View>
+      </View>
       {open === undefined ? (
         <View style={[styles.chatWorkingHead, large ? styles.wrapped : undefined]}>{head}</View>
       ) : (
