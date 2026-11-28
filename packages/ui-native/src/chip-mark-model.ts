@@ -15,10 +15,11 @@ import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_TONE } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import type { Glyph } from "./glyph.js";
+import type { WorkspaceMachine } from "@repo/features/workspace-wire";
+import { type Glyph, runsOnGlyph } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
-import type { StatusTone } from "./tokens/status-tone.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import type { SwitcherWorkspace } from "./workspace-tile.js";
 
 /** The kinds of mark a chip may lead with beyond its kind's own glyph. */
@@ -43,6 +44,8 @@ export const CHIP_MARK = {
   AUTOMATION: "automation",
   /** An app on a Mac by its own icon, as the Dock draws it. */
   APP_ICON: "app-icon",
+  /** A machine's device glyph wearing the dot of whether it is online, as the panel's machine chip leads. */
+  MACHINE: "machine",
 } as const;
 
 /** What a chip leads with for the entity it names, where the app holds it. */
@@ -68,7 +71,8 @@ export type ChipMark =
       readonly firing: FiringMark;
       readonly working: boolean;
     }
-  | { readonly kind: typeof CHIP_MARK.APP_ICON; readonly icon: PictureRef };
+  | { readonly kind: typeof CHIP_MARK.APP_ICON; readonly icon: PictureRef }
+  | { readonly kind: typeof CHIP_MARK.MACHINE; readonly glyph: Glyph; readonly tone: StatusTone };
 
 /** An entity's mark by what the app holds of it; none where it holds nothing, which leaves the chip its kind's glyph. */
 export type ChipMarkOf = (entity: Entity) => ChipMark | undefined;
@@ -117,6 +121,19 @@ export function automationChipMark(
     kind: CHIP_MARK.AUTOMATION,
     firing: firingMark(automation.trigger),
     working: automationRunStanding(automation.lastRun) === AUTOMATION_RUN_STANDING.WORKING,
+  };
+}
+
+/**
+ * A machine's chip's mark, as the panel's draws it (`MachineMark`): its
+ * device's glyph, a Linux server's or a Mac's, wearing a dot in the finished
+ * tone while it is online and the neutral one while it is not.
+ */
+export function machineChipMark(machine: Pick<WorkspaceMachine, "platform" | "online">): ChipMark {
+  return {
+    kind: CHIP_MARK.MACHINE,
+    glyph: runsOnGlyph({ cloud: false, platform: machine.platform }),
+    tone: machine.online ? STATUS_TONE.COMPLETE : STATUS_TONE.NEUTRAL,
   };
 }
 
