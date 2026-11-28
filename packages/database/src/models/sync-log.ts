@@ -53,9 +53,10 @@ export interface SyncStanding {
   /** The settled id: every transaction below it has ended. */
   readonly settled: number;
   /**
-   * How many transaction ids the settled id stands behind the newest: none
-   * where no transaction is running, and as many as began since where one
-   * holds the settled id back, as a long write does.
+   * How many transaction ids the settled id stands behind one past the
+   * newest to end (the snapshot's `xmax`): none where no transaction is
+   * running, and as many as ended since where one holds the settled id
+   * back, as a long write does.
    */
   readonly behind: number;
   /** The oldest transaction id pruning left; undefined where nothing is logged. */

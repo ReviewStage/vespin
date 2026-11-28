@@ -24,7 +24,7 @@ export const LIVE_ANSWER_ATTRIBUTE = {
   /** Whether the read answered whole was a held poll (past a sync id or a digest), beside why it was answered whole. */
   HELD: "live.answer.held",
   /**
-   * How many transaction ids the settled id stood behind the newest as a
+   * How many transaction ids the settled id stood behind one past the newest to end as a
    * read asked with no sync id was answered (`SyncStanding.behind`): near
    * none where the host asked around a stall nothing held, and many where a
    * long transaction held the settled id back.
