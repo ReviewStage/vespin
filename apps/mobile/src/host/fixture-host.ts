@@ -51,6 +51,7 @@ import {
   automationSwitchOf,
   chosenTasksView,
   FIXTURE_RECORDING_ID,
+  fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -188,6 +189,9 @@ const SETUP_OWED = new WeakSet<object>();
 /** The runs whose account stands with its Inbox turned off, as `-inboxOff true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_OFF = new WeakSet<object>();
 
+/** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const RESET_CREDITS = new WeakSet<object>();
+
 /** Where an account owed setup stands until it moves: its first step, set up for itself. */
 const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
 
@@ -291,17 +295,23 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
 }
 
 /**
- * The account's saved keys as the fixture holds them: read, with none saved,
- * so Talk in a new agent's sheet answers a press as an account with no
- * OpenAI key does; the slice held where no account is signed in.
+ * The account's saved keys as the fixture holds them: read, with no key
+ * saved, so Talk in a new agent's sheet answers a press as an account with
+ * no OpenAI key does, and no plan but, where `resetCredits`, the ChatGPT
+ * plan the usage-limit agent runs on, so its pause offers Use reset; the
+ * slice held where no account is signed in.
  */
-function stagedKeys(held: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
+function stagedKeys(
+  held: AppStateSnapshot,
+  resetCredits: boolean,
+): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined || keys[accountId]?.rows !== undefined) return keys;
+  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
 
-  return { ...keys, [accountId]: { rows: { keys: [], subscriptions: [] } } };
+  return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
 }
 
 /** The messages to an agent the run sent, by the agent, in the order sent: on their way where the run took them, and left unanswered where `-refuseWrites` refused them, kept as the host keeps a refused line. */
@@ -452,7 +462,9 @@ function keepSend(
  * Where `machineAsk`, as `-machineAsk true` asks, the run holds an ask of
  * Ada's MacBook for an agent's command from then on (`maestro/machine-ask.yaml`).
  * Where `inboxOff`, as `-inboxOff true` asks, the account reads its Inbox
- * turned off until the run turns it on (`maestro/inbox-off.yaml`).
+ * turned off until the run turns it on (`maestro/inbox-off.yaml`). Where
+ * `resetCredits`, as `-resetCredits true` asks, the account holds the
+ * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -460,12 +472,15 @@ export function stageFixture(
   machineAsk = false,
   setupOwed = false,
   inboxOff = false,
+  resetCredits = false,
 ): void {
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
 
   if (inboxOff) INBOX_OFF.add(state);
+
+  if (resetCredits) RESET_CREDITS.add(state);
 
   const snapshot = state.snapshot();
 
@@ -522,7 +537,7 @@ export function stageFixture(
     ...withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
   state.update(stagedPatch(held, staged), listed.lists);
@@ -777,6 +792,14 @@ function olderRead(
   return answer;
 }
 
+/** Stages the document again once the run answered a page of the account's older Inbox items, which the staged Inbox then holds past its feed (`inboxAppState`), as the panel's run stages its own again (`tasks-fixture-loader.ts`); nothing for any other act. */
+function keepOlderInboxPage(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  kind: PortActKind,
+): void {
+  if (kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE) stageFixture(state);
+}
+
 /** What GitHub says of a pull request change the fixture refuses, as it words a merge it will not make. */
 const PULL_REQUEST_REFUSED_WORDS = "Pull Request is not mergeable";
 
@@ -883,7 +906,9 @@ function memberAt<Member>(
  * window's side, and every other act sent to the host. The invitations
  * agent's older page is read as the service would read it, though its first
  * read is not heard back, so a flow sees Try again, and the next lays the
- * page before the transcript's first message. Note that a thread's read
+ * page before the transcript's first message. A page of the account's
+ * older Inbox items stages the document again, so the Inbox's All lists it
+ * past the feed. Note that a thread's read
  * mark and a task's each move their row's dot (`keepInboxReadMark`,
  * `keepReadMark`), and a change to one of the
  * fixture's pull requests moves it on the document of `state`, as GitHub
@@ -963,6 +988,7 @@ export function fixtureActs(
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);
+        keepOlderInboxPage(state, act.kind);
         // Note that a message the run took stands in its agent's transcript on its way, as a sent line does until its row lands, since nothing the run stages moves.
         keepSend(state, act, false);
         // Note that a message the run took for a Manager's chat lands as its row at once, a reply in its thread's, as the chat's next read carries it.

@@ -1,4 +1,4 @@
-// row-open.ts -- what opens a row of the list it stands in, handed down from the list to each row's long press menu, and which of its rows stands selected.
+// row-open.ts -- what opens a row of the list it stands in, handed down from the list to each row's long press menu, which of its rows stands selected, and which stand picked.
 
 import { createContext } from "react";
 
@@ -24,6 +24,21 @@ export const RowPickContext = createContext<(() => void) | undefined>(undefined)
  * list keeps no selection.
  */
 export const RowSelectedContext = createContext<string | undefined>(undefined);
+
+/**
+ * The id of the row the system's sidebar list stands selected on its own
+ * fill, which a row reads only to ink its words for that fill, never to draw
+ * one. None outside a sidebar list.
+ */
+export const RowSidebarPickedContext = createContext<string | undefined>(undefined);
+
+/**
+ * The ids of the rows its list stands picked, where a tap picks a row rather
+ * than opening it (`RowList`'s `picking`), so each row stands the copper
+ * check at its end while picked and keeps the check's room while not, as
+ * iOS's own pick lists check a choice. None outside such a list.
+ */
+export const RowPickedContext = createContext<ReadonlySet<string> | undefined>(undefined);
 
 /**
  * Whether its list is the system's sidebar list, as an iPad's own sidebar

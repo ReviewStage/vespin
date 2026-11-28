@@ -849,6 +849,50 @@ test("a thread whose message is older than the pages read asks for the page it m
   assert.deepEqual(older, [7, 7]);
 });
 
+test("the turn under way's work folds under the working line the chat ends on, closed until its chevron opens it below the line", async () => {
+  const { container } = await drawChat([row("ask", 1, "What first?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.RUNNING, turnId: "turn-1" },
+    transcript: [
+      {
+        id: "turn-1",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-list_tasks",
+            toolCallId: "list-1",
+            state: "output-available",
+            input: {},
+            output: { tasks: [] },
+          },
+        ],
+        startedAt: 1_000,
+      },
+    ],
+  });
+
+  const line =
+    container.querySelector('[role="log"] [data-manager-working]') ??
+    assert.fail("the chat ends on the working line");
+
+  const summary = line.querySelector("summary") ?? assert.fail("the line is a fold");
+
+  assert.equal(summary.textContent, "Iris is working…");
+  assert.equal(summary.getAttribute("aria-expanded"), "false");
+  assert.equal(container.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
+
+  await act(async () => summary.click());
+  await settleQueries();
+
+  const call =
+    line.querySelector('[data-call-id="list-1"]') ?? assert.fail("the turn's call opens");
+
+  assert.ok(
+    summary.compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "below the line",
+  );
+});
+
 test("a call the Manager holds for an answer stands at the chat's foot, whose Allow sends the answer", async () => {
   const { container, answered } = await drawChat([row("told", 1, "Running the invite tests.")], {
     manager: {

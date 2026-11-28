@@ -223,6 +223,11 @@ import {
   fixtureManagerTranscript,
 } from "./fixture-agent-transcript.js";
 import {
+  FIXTURE_DESCRIPTION_AGENT_ID,
+  fixtureDescriptionAgent,
+  fixtureDescriptionTranscript,
+} from "./fixture-description-agent.js";
+import {
   FIXTURE_PICTURE_PNG,
   FIXTURE_PLAN_PDF,
   FIXTURE_SCREENSHOT_PNG,
@@ -230,11 +235,32 @@ import {
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
 import {
+  FIXTURE_NOTICES_AGENT_ID,
+  fixtureNoticesAgent,
+  fixtureNoticesTranscript,
+} from "./fixture-notices-agent.js";
+import {
   FIXTURE_PULL_REQUEST,
   fixtureChanges,
   fixtureGeneratedChapters,
 } from "./fixture-pull-requests.js";
 import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
+import {
+  FIXTURE_STEERED_AGENT_ID,
+  fixtureSteeredAgent,
+  fixtureSteeredTranscript,
+} from "./fixture-steered-agent.js";
+import {
+  FIXTURE_THINKING_AGENT_ID,
+  fixtureThinkingAgent,
+  fixtureThinkingPart,
+  fixtureThinkingTranscript,
+} from "./fixture-thinking-agent.js";
+import {
+  FIXTURE_USAGE_LIMIT_AGENT_ID,
+  fixtureUsageLimitAgent,
+  fixtureUsageLimitTranscript,
+} from "./fixture-usage-limit-agent.js";
 
 export { FIXTURE_RECORDING_ID } from "./fixture-agent-transcript.js";
 
@@ -249,6 +275,8 @@ export {
   type ThreadResolves,
   threadResolveOf,
 } from "./fixture-pull-requests.js";
+
+export { fixtureResetPlan } from "./fixture-usage-limit-agent.js";
 
 /**
  * When the fixture landed, from which every instant here is counted back.
@@ -295,11 +323,12 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, and Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
+/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}), and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.SKILLS]: true,
   [EXPERIMENT.MOVE_AGENTS]: true,
   [EXPERIMENT.MERGE_QUEUE]: true,
+  [EXPERIMENT.GOALS]: true,
 } as const;
 
 /** Main's settings with the staged experiments on, one object for each of main's, so a staging that moves nothing of them hands nothing new. */
@@ -337,6 +366,7 @@ const AGENT = {
   MANAGER: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
+  ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1172,6 +1202,43 @@ const AGENTS: ReadonlyMap<string, AgentSummary> = new Map([
   ],
 ]);
 
+/** The agent started on the rounding task's description, whose page opens on its Description card: staged for its page and its transcript alone, in no task's list (`fixture-description-agent.ts`). */
+const DESCRIPTION_AGENT_AGO = 6 * DAY;
+
+const DESCRIPTION_AGENT = fixtureDescriptionAgent(
+  agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, DESCRIPTION_AGENT_AGO),
+);
+
+/** The agent the lines steered in beside its turns reach, on the invitations task: staged for its page and its transcript alone, in no task's list (`fixture-steered-agent.ts`). */
+const STEERED_AGENT_AGO = 2 * DAY;
+
+const STEERED_AGENT = fixtureSteeredAgent(
+  agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, STEERED_AGENT_AGO),
+);
+
+/** The agent whose transcript holds one of each quiet notice, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-notices-agent.ts`). */
+const NOTICES_AGENT_AGO = 2 * DAY;
+
+const NOTICES_AGENT = fixtureNoticesAgent(
+  agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, NOTICES_AGENT_AGO),
+);
+
+/** The Codex agent whose transcript holds each way it met its usage limit, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-usage-limit-agent.ts`). */
+const USAGE_LIMIT_AGENT_AGO = 6 * HOUR;
+
+const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
+  ...agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, USAGE_LIMIT_AGENT_AGO),
+  model: CODEX_MODEL,
+  runtime: AGENT_RUNTIME.CODEX,
+});
+
+/** The agent that thinks, whose page draws its thoughts folded: staged for its page, its transcript, and its cut thought's read alone, in no task's list (`fixture-thinking-agent.ts`). */
+const THINKING_AGENT_AGO = 2 * DAY;
+
+const THINKING_AGENT = fixtureThinkingAgent(
+  agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, THINKING_AGENT_AGO),
+);
+
 /** When the release Manager was started, which its chat counts from. */
 const MANAGER_STARTED = LANDED - 2 * HOUR;
 
@@ -1195,11 +1262,12 @@ const MANAGER: AgentSummary = {
 };
 
 /**
- * Two more Managers of the workspace, at rest and read, placed where the
- * reader put them: the docs one pinned, so it stands under Pinned alone,
- * and the triage one kept in the Experiments section, so it stands there
- * alone, each out of the Managers group, as the panel's sidebar places a
- * Manager pinned or put in a section.
+ * Three more Managers of the workspace, at rest and read, placed where the
+ * reader put them: the docs and alerts ones pinned, so they stand under
+ * Pinned, among its pinned task by when each was pinned, the docs one above
+ * it and the alerts one below; and the triage one kept in the Experiments
+ * section, so it stands there alone, each out of the Managers group, as the
+ * panel's sidebar places a Manager pinned or put in a section.
  */
 const PLACED_MANAGERS: readonly AgentSummary[] = [
   {
@@ -1214,10 +1282,19 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     kind: AGENT_KIND.MANAGER,
     face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
   },
+  {
+    ...agentOn(AGENT.ALERTS_MANAGER, "", "Alerts manager", AGENT_STATUS.COMPLETED, 3 * DAY),
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.ORANGE },
+  },
 ];
 
-/** The reader's pin of the docs Manager, which stands on no task. */
-const DOCS_MANAGER_PIN = { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY };
+/** The reader's pins of the docs and alerts Managers, which stand on no task: the docs one pinned after the digest task, the alerts one before it. */
+const MANAGER_PINS = [
+  { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
+  { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
+];
 
 /** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
@@ -1989,8 +2066,10 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...placedManagers,
     ],
     taskAgentPins: [
-      ...(list.taskAgentPins ?? []).filter((pin) => pin.agentId !== DOCS_MANAGER_PIN.agentId),
-      DOCS_MANAGER_PIN,
+      ...(list.taskAgentPins ?? []).filter(
+        (pin) => !MANAGER_PINS.some(({ agentId }) => agentId === pin.agentId),
+      ),
+      ...MANAGER_PINS,
     ],
     taskSections: LISTED_SECTIONS,
     workspaces: list.workspaces.some((workspace) => workspace.id === FIXTURE_IDS.WORKSPACE)
@@ -2300,6 +2379,14 @@ let runThreadWrites = 0;
 /** The number the next entry the run writes is given its id by, a kept reply or a resolve's or reopen's line, past every id the fixture stages, so each is keyed apart. */
 let nextReplyId = 1000;
 
+/** The port each agent's sandbox shares by link in this run, as a share sets it. */
+const sharedPorts = new Map<string, { readonly port: number; readonly url: string }>();
+
+/** The synthetic public link a port shared in the fixture stands at. */
+function fixtureShareLink(port: number): string {
+  return `https://sb-fixture-${port}.vercel.run`;
+}
+
 /** Keeps a thread the run wrote as it now stands, and answers it. */
 function keepRunThread(thread: DescriptionCommentThread): DescriptionCommentThread {
   RUN_THREADS.set(thread.id, thread);
@@ -2396,6 +2483,23 @@ const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, ADA, "Fix le
 
 /** The digest agent's run, which the weekly digest automation's newest run opens. */
 const DIGEST_TRANSCRIPT = fixtureDigestTranscript(DIGEST_STARTED, ADA, "Send the weekly digest");
+const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION_AGENT_AGO, ADA);
+
+/** The steered agent's run, whose lines each stand under the head the panel draws. */
+const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, ADA);
+
+/** The notices agent's run, one of each quiet notice in it. */
+const NOTICES_TRANSCRIPT = fixtureNoticesTranscript(LANDED - NOTICES_AGENT_AGO, ADA);
+
+/** The usage-limit agent's run, its pause resuming two hours after the fixture landed. */
+const USAGE_LIMIT_TRANSCRIPT = fixtureUsageLimitTranscript(
+  LANDED - USAGE_LIMIT_AGENT_AGO,
+  LANDED,
+  ADA,
+);
+
+/** The thinking agent's run, its thoughts folded among its calls and its words. */
+const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, ADA);
 
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
@@ -2559,7 +2663,7 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
 }
 
-/** The transcripts main holds with the invitations, rounding, and digest agents' and the Manager's laid over them, one object for each of main's. */
+/** The transcripts main holds with the invitations, rounding, digest, and description agents' and the Manager's laid over them, one object for each of main's. */
 const STAGED_TRANSCRIPTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
@@ -2578,6 +2682,26 @@ function stagedTranscripts(
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
     [AGENT.MANAGER]: { ...held[AGENT.MANAGER], [OWN_TRANSCRIPT]: { rows: MANAGER_TRANSCRIPT } },
+    [FIXTURE_DESCRIPTION_AGENT_ID]: {
+      ...held[FIXTURE_DESCRIPTION_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: DESCRIPTION_TRANSCRIPT },
+    },
+    [FIXTURE_STEERED_AGENT_ID]: {
+      ...held[FIXTURE_STEERED_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: STEERED_TRANSCRIPT },
+    },
+    [FIXTURE_NOTICES_AGENT_ID]: {
+      ...held[FIXTURE_NOTICES_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: NOTICES_TRANSCRIPT },
+    },
+    [FIXTURE_USAGE_LIMIT_AGENT_ID]: {
+      ...held[FIXTURE_USAGE_LIMIT_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: USAGE_LIMIT_TRANSCRIPT },
+    },
+    [FIXTURE_THINKING_AGENT_ID]: {
+      ...held[FIXTURE_THINKING_AGENT_ID],
+      [OWN_TRANSCRIPT]: { rows: THINKING_TRANSCRIPT },
+    },
   };
 
   STAGED_TRANSCRIPTS.set(held, staged);
@@ -3491,7 +3615,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
   });
 }
 
-/** The reader's pins with each pin the run set or took off laid over, by the agent's task. */
+/** The reader's pins with each pin the run set or took off laid over, each on its agent's task, or on none for a Manager. */
 function pinnedAgents(
   pins: NonNullable<TasksView["taskAgentPins"]>,
   agents: NonNullable<TaskListParts["taskAgents"]>,
@@ -3501,9 +3625,7 @@ function pinnedAgents(
 
   const added = agents
     .filter(({ id }) => choices.get(id)?.pinned === true && !kept.some((pin) => pin.agentId === id))
-    .flatMap(({ id, taskId }) =>
-      taskId === null ? [] : [{ agentId: id, taskId, pinnedAt: LANDED }],
-    );
+    .map(({ id, taskId }) => ({ agentId: id, taskId, pinnedAt: LANDED }));
 
   return [...kept, ...added];
 }
@@ -3554,7 +3676,16 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
-  return [...AGENTS.values(), MANAGER, ...PLACED_MANAGERS].find((each) => each.id === agentId);
+  return [
+    ...AGENTS.values(),
+    MANAGER,
+    ...PLACED_MANAGERS,
+    DESCRIPTION_AGENT,
+    STEERED_AGENT,
+    NOTICES_AGENT,
+    USAGE_LIMIT_AGENT,
+    THINKING_AGENT,
+  ].find((each) => each.id === agentId);
 }
 
 /* ----- The automations ----- */
@@ -4057,6 +4188,9 @@ const ANSWERS: StagedAnswers = {
   },
   // The invitations agent's pictures and recording, by the ids its transcript names them by; an older page of it stands nowhere.
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
+  // The thinking agent's thought its page carried cut, read whole as the service reads it.
+  [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
+    fixtureThinkingPart(agentId, messageId, index),
   // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
@@ -4103,13 +4237,24 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
   // A Generate of a pull request's chapters is answered with them told, as the service answers once a model told them.
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
-  // An agent's sandbox listens on two ports, one served by Vite, and shares neither, so its Ports sheet lists them and offers Share.
+  // An agent's sandbox listens on two ports, one served by Vite, and shares neither until one is shared, so its Ports sheet lists them and offers Share, and a share lights its plug.
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],
     labels: [{ port: 5173, label: "vite" }],
   }),
-  [ACT_KIND.AGENTS_PORT_SHARED]: () => ({ shared: null }),
+  [ACT_KIND.AGENTS_PORT_SHARED]: ({ agentId }) => ({ shared: sharedPorts.get(agentId) ?? null }),
+  [ACT_KIND.AGENTS_PORT_SHARE]: ({ agentId, port }) => {
+    const url = fixtureShareLink(port);
+    sharedPorts.set(agentId, { port, url });
+
+    return { url };
+  },
+  [ACT_KIND.AGENTS_PORT_UNSHARE]: ({ agentId }) => {
+    sharedPorts.delete(agentId);
+
+    return { shared: null };
+  },
   [ACT_KIND.AGENTS_FOLLOWERS]: ({ agentId }) => followersMoved(agentId, (followers) => followers),
   [ACT_KIND.AGENTS_FOLLOW]: ({ agentId }) => followersMoved(agentId, followerAdded(ADA.userId)),
   [ACT_KIND.AGENTS_UNFOLLOW]: ({ agentId }) => followersMoved(agentId, followerRemoved(ADA.userId)),

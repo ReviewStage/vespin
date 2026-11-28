@@ -1,5 +1,5 @@
 /**
- * composer-drafts.ts -- the words typed in an agent's composer and not yet sent, by the agent and by the Manager chat's thread they were typed in, held in memory beside the screens and forgotten on sign-out.
+ * composer-drafts.ts -- the words typed in an agent's composer and not yet sent, by the agent and by the Manager chat's thread they were typed in, and the pictures held in a thread's box, held in memory beside the screens and forgotten on sign-out.
  *
  * They outlive the page that drew them, as a widening window hands a page
  * from its tab's stack to a split view's detail, each drawing its own, and
@@ -10,6 +10,7 @@
  */
 
 import { useEffect } from "react";
+import type { HeldPicture } from "../use-attached-pictures.js";
 
 /** Words typed and not yet sent, with the suggestion last laid into them. */
 export interface UnsentDraft {
@@ -22,6 +23,9 @@ const unsentWords = new Map<string, UnsentDraft>();
 
 /** Each reply typed in a Manager chat's thread and not yet sent, by the Manager and then the message the thread hangs on, so each thread keeps a draft of its own, as the panel's thread box does. */
 const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
+
+/** The pictures and pasted files held in a Manager chat thread's box and not yet sent, by the Manager and then the thread's root, so a thread handed between an iPad's inspector and a pushed page keeps them, as it keeps its words. */
+const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
 
 /** Whether an account stood signed in when the root last looked, so a sign-out is seen as it happens. */
 let wasSignedIn = false;
@@ -53,11 +57,32 @@ export function keepDraft(
   else unsentReplies.set(agentId, replies);
 }
 
+/** The pictures held in one of the agent's chat's threads (`thread`, by its root); none where it holds none. */
+export function keptThreadPictures(agentId: string, thread: string): readonly HeldPicture[] {
+  return unsentReplyPictures.get(agentId)?.get(thread) ?? [];
+}
+
+/** Keeps the pictures held in one of the agent's chat's threads, or lets them go where none are held. */
+export function keepThreadPictures(
+  agentId: string,
+  thread: string,
+  pictures: readonly HeldPicture[],
+): void {
+  const held = unsentReplyPictures.get(agentId) ?? new Map<string, readonly HeldPicture[]>();
+
+  if (pictures.length === 0) held.delete(thread);
+  else held.set(thread, pictures);
+
+  if (held.size === 0) unsentReplyPictures.delete(agentId);
+  else unsentReplyPictures.set(agentId, held);
+}
+
 /** Follows whether an account is signed in, letting every draft go as one signs out. */
 export function followDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
     unsentWords.clear();
     unsentReplies.clear();
+    unsentReplyPictures.clear();
   }
 
   wasSignedIn = signedIn;

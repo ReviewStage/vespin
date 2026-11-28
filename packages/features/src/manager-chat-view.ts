@@ -23,7 +23,7 @@
  * lines that reached it, and the messages and sets it sent. A turn that
  * has ended keeps its work folded over the Manager's first message of the
  * turn, words or a set, in the order it was done, as a chat app stands what
- * it thought over its answer; the turn under way's work opens above the
+ * it thought over its answer; the turn under way's work opens below the
  * working line the chat ends on instead (`managerWorkingLine`), so a
  * finished chat draws no more than its messages and its folds.
  */
@@ -301,7 +301,7 @@ export interface ManagerWorkingLine {
   readonly words: string;
   /** Whether the Manager waits on the reader's answer to a call it holds, rather than working. */
   readonly waiting: boolean;
-  /** Whether the turn has done work its chat leaves out, which Show work beside the line opens. */
+  /** Whether the turn has done work its chat leaves out, which the line folds below it. */
   readonly work: boolean;
 }
 
@@ -341,7 +341,7 @@ export function managerWorkingLine(
  * oldest first, each placed in its sender's run; each ended turn's work,
  * from the transcript held, folded over the Manager's first message of the
  * turn; and the work of the turn under way (`running`, its id), which the
- * working line the chat ends on opens above it. A turn whose journal
+ * working line the chat ends on folds below it. A turn whose journal
  * is not held keeps its work nowhere, so its messages offer none.
  */
 export function managerChatView(
