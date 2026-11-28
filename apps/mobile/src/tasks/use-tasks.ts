@@ -105,7 +105,7 @@ import {
   useFailureNotices,
   useHeldValue,
 } from "@repo/ui-native";
-import { caseWhen, coalesce, eq, gt, inArray, isUndefined, or } from "@tanstack/react-db";
+import { and, caseWhen, coalesce, eq, gt, inArray, isUndefined, or } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -681,6 +681,12 @@ function selectListingParts(state: AppStateSnapshot) {
 /** No repository kept at top, the same array every render. */
 const NO_REPOSITORY_PINS: readonly string[] = [];
 
+/** What a listing reads and builds beyond the whole list's rows: whether it groups them into a tree, and, where it draws only some tasks, which. */
+export interface TasksListingScope {
+  readonly drawsTree?: boolean | undefined;
+  readonly taskIds?: readonly string[] | undefined;
+}
+
 /** No tree: what a listing that draws none holds in the tree's place, such as Search's, which draws the rows it finds and those last opened alone. */
 const NO_TREE: TaskTree = {
   pinned: undefined,
@@ -707,27 +713,43 @@ interface ListedRows {
  * the panel's sidebar orders its tasks (`taskTime` under Updated: the later
  * of a task's own update and its agents' last settled activity), so a
  * delivery that moves neither is not read again; none while `reading` is
- * false (`useWholeListRead`).
+ * false (`useWholeListRead`). Where `taskIds` names the tasks a caller
+ * draws, only they, their sub-tasks (which their rows count), and their
+ * agents are read, so a list of a few rows never reads the whole list.
  */
-function useListedRows(reading: boolean): ListedRows {
+function useListedRows(reading: boolean, taskIds: readonly string[] | undefined): ListedRows {
   const collections = useTaskListCollections();
 
   const tasks = windowRows(
-    useWindow((q) =>
-      reading
-        ? q.from({ task: collections.tasks }).orderBy(({ task }) => {
-            const agentsAt = coalesce(task.agents?.activityAt, 0);
+    useWindow((q) => {
+      if (!reading) return undefined;
+      const from = q.from({ task: collections.tasks });
 
-            return caseWhen(gt(agentsAt, task.updatedAt), agentsAt, task.updatedAt);
-          }, "desc")
-        : undefined,
-    ),
+      const named =
+        taskIds === undefined
+          ? from
+          : from.where(({ task }) =>
+              or(inArray(task.id, [...taskIds]), inArray(task.parentTaskId, [...taskIds])),
+            );
+
+      return named.orderBy(({ task }) => {
+        const agentsAt = coalesce(task.agents?.activityAt, 0);
+
+        return caseWhen(gt(agentsAt, task.updatedAt), agentsAt, task.updatedAt);
+      }, "desc");
+    }),
   );
 
   const agents = windowRows(
     useWindow((q) =>
       reading
-        ? q.from({ agent: collections.agents }).where(({ agent }) => isUndefined(agent.archivedAt))
+        ? q
+            .from({ agent: collections.agents })
+            .where(({ agent }) =>
+              taskIds === undefined
+                ? isUndefined(agent.archivedAt)
+                : and(isUndefined(agent.archivedAt), inArray(agent.taskId, [...taskIds])),
+            )
         : undefined,
     ),
   );
@@ -778,9 +800,14 @@ export function useTaskRowWrites(): TaskRowWrites {
  * agents are read through live queries (`useListedRows`), so a delivery to
  * another part of the document draws nothing again. A caller that draws no
  * tree, such as Search, passes `drawsTree` false, so the whole list is never
- * grouped and ordered for rows nobody draws (`NO_TREE` in its place).
+ * grouped and ordered for rows nobody draws (`NO_TREE` in its place), and
+ * one that draws a few rows by id, such as Search's Recent, names them
+ * (`taskIds`), so it reads those alone (`useListedRows`).
  */
-export function useTasksListing(search: string, drawsTree = true): ReadListing {
+export function useTasksListing(
+  search: string,
+  { drawsTree = true, taskIds }: TasksListingScope = {},
+): ReadListing {
   const acts = useHostActs();
   const write = useWrite();
   const workspace = useTasksWorkspace();
@@ -788,7 +815,7 @@ export function useTasksListing(search: string, drawsTree = true): ReadListing {
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const waiting = useWaiting(workspace?.id);
   const reading = useWholeListRead();
-  const { tasks: listed, agents: listedAgents } = useListedRows(reading);
+  const { tasks: listed, agents: listedAgents } = useListedRows(reading, taskIds);
   const taskPullRequests = useTaskListRows(useTaskListCollections().taskPullRequests, reading);
   const { held, setStatus } = useStatusWrites(listed);
   const { rename, setPriority, setAssignee } = useTaskWrites();

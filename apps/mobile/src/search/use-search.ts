@@ -22,6 +22,7 @@ import {
   inboxSearchSubject,
   memberSearchSubject,
   rankedBySearch,
+  SEARCH_FOUND_KIND,
   taskSearchSubject,
 } from "@repo/features/search-found-model";
 import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
@@ -31,6 +32,8 @@ import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED } from "@repo/host/app-state-reads";
+import { windowRows } from "@repo/host/read-window";
+import { inArray } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useManagersListed } from "../agents/use-managers.js";
@@ -43,6 +46,7 @@ import {
   useTaskListRows,
   useWholeListRead,
 } from "../host/host-provider.js";
+import { useWindow } from "../host/use-window.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
@@ -105,7 +109,7 @@ export interface SearchFound {
 export function useSearchFound(typed: string): SearchFound {
   const query = useDeferredValue(typed);
   // Note that Search draws no tree, so the listing never groups the whole list for one.
-  const listing = useTasksListing(query, false);
+  const listing = useTasksListing(query, { drawsTree: false });
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: query });
   const inboxShown = useInboxShown();
   const collections = useTaskListCollections();
@@ -229,21 +233,55 @@ export interface SearchRecent {
  */
 export function useSearchRecent(): SearchRecent {
   const kept = useRecentOpened();
-  // Note that Recent draws no tree, so the listing never groups the whole list for one.
-  const listing = useTasksListing("", false);
+  const reading = useWholeListRead();
+  const collections = useTaskListCollections();
+
+  const keptAgents = useMemo(
+    () => kept.filter((each) => each.kind === SEARCH_FOUND_KIND.AGENTS).map((each) => each.id),
+    [kept],
+  );
+
+  // Note that the agents opened are read by id, and then the tasks they and the tasks opened stand on, so Recent's ten rows never read the whole list, which on a busy account cost its first visit most of a second.
+  const agentsOpened = windowRows(
+    useWindow((q) =>
+      reading && keptAgents.length > 0
+        ? q
+            .from({ agent: collections.agents })
+            .where(({ agent }) => inArray(agent.id, [...keptAgents]))
+        : undefined,
+    ),
+  );
+
+  const taskIds = useMemo(
+    () => [
+      ...new Set([
+        ...kept.filter((each) => each.kind === SEARCH_FOUND_KIND.TASKS).map((each) => each.id),
+        ...agentsOpened.flatMap((agent) => (agent.taskId === null ? [] : [agent.taskId])),
+      ]),
+    ],
+    [kept, agentsOpened],
+  );
+
+  const tasksNamed = windowRows(
+    useWindow((q) =>
+      reading && taskIds.length > 0
+        ? q.from({ task: collections.tasks }).where(({ task }) => inArray(task.id, [...taskIds]))
+        : undefined,
+    ),
+  );
+
+  // Note that Recent draws no tree, and its listing reads only the tasks it names.
+  const listing = useTasksListing("", { drawsTree: false, taskIds });
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
   const inboxShown = useInboxShown();
-  const reading = useWholeListRead();
-  const listedTasks = useListedTasks(reading);
-  const listedAgents = useListedAgents(reading);
-  const pullRequests = useTaskListRows(useTaskListCollections().agentPullRequests, reading);
+  const pullRequests = useTaskListRows(collections.agentPullRequests, reading);
   const workspace = listing.workspace;
   const waiting = useWaiting(workspace?.id);
 
   const found = useMemo(() => {
-    const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
+    const tasksById = new Map(tasksNamed.map((task) => [task.id, task]));
     const threadsById = new Map(inbox.listed.map((listed) => [listed.item.id, listed]));
-    const agentsById = new Map(listedAgents.map((agent) => [agent.id, agent]));
+    const agentsById = new Map(agentsOpened.map((agent) => [agent.id, agent]));
 
     const rows = recentRows(kept, workspace?.id, {
       task: (id) => tasksById.get(id),
@@ -258,7 +296,7 @@ export function useSearchRecent(): SearchRecent {
     });
 
     return { rows, tasksById };
-  }, [kept, workspace, listedTasks, inbox.listed, inboxShown, listedAgents, waiting, pullRequests]);
+  }, [kept, workspace, tasksNamed, inbox.listed, inboxShown, agentsOpened, waiting, pullRequests]);
 
   return useMemo(
     () => ({ ...found, listing, readerId: inbox.readerId }),
