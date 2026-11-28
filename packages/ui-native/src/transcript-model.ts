@@ -19,9 +19,27 @@
  * holds it. A call whose answer its page carried cut is read whole as it
  * opens, as the panel's is (`AGENTS_PART`): its body says so while the read
  * is under way, draws the call read whole once it lands, and its two ends
- * where it could not be read.
+ * where it could not be read. The quiet notices a harness keeps between
+ * stretches of work stand in place in the panel's words
+ * (`@repo/features/agent-notice-words`): a compaction, a new session, a
+ * move, a lost connection, and, while the Goals experiment is on, each move
+ * of the goal as the panel draws it (`goalNoticeShown`).
  */
 
+import {
+  GOAL_NOTICE_LOOK,
+  type GoalNoticeShown,
+  goalConditions,
+  goalNoticeShown,
+} from "@repo/features/agent-goal-model";
+import {
+  compactedWords,
+  connectionLostCaption,
+  connectionLostWords,
+  movedTo,
+  movedWords,
+  NEW_SESSION_WORDS,
+} from "@repo/features/agent-notice-words";
 import {
   AGENT_PART,
   type AgentPart,
@@ -29,6 +47,7 @@ import {
   agentRows,
   type ComputerApps,
   CUT_PART_WORDS,
+  callUsageLimit,
   computerAppsOf,
   cutPartText,
   messageWords,
@@ -47,8 +66,10 @@ import {
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-view";
 import {
+  AGENT_BRIEF,
   AGENT_SENDER,
   type AgentAttachment,
+  type AgentBrief,
   type AgentOrigin,
   type AgentPullRequest,
   type AgentSender,
@@ -65,10 +86,12 @@ import {
   linesLabel,
   sizeLabel,
 } from "@repo/features/attachment-model";
+import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { fileMarkers } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
+import { threadLineTitle, threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -79,6 +102,7 @@ import {
   chatWorkWords,
   type ManagerChatLine,
   type ManagerChatView,
+  managerWorkingLine,
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
@@ -113,12 +137,27 @@ import {
 } from "@repo/features/tool-call-model";
 import {
   agentMessageOf,
+  COMMENT_LINE_LEAD,
+  carryOnLineOf,
+  commentLineOf,
+  commentLineSubject,
+  commentLineWords,
   type GitHubLineFold,
   githubLineFold,
   githubLineOf,
   githubLineWords,
+  isWakeupLine,
+  type LineLead,
+  SLACK_LINE_LEAD,
+  SLACK_LINE_SUBJECT,
+  slackLineOf,
   suggestedByOf,
   suggestionStartOf,
+  THREAD_LINE_DID,
+  threadLineOf,
+  WAKEUP_LINE_LEAD,
+  wakeupDelayOf,
+  wakeupLineSubject,
 } from "@repo/features/transcript-lines";
 import {
   CALL_KIND,
@@ -135,8 +174,14 @@ import {
   TURN_ROW,
   type TurnRow,
 } from "@repo/features/turn-rows";
+import {
+  usageLimitNext,
+  usageLimitPauseStanding,
+  usageLimitTitle,
+} from "@repo/features/usage-limit-words";
 import { delegatedTurnsOf, isAgentTurn } from "@repo/features/voice-call-lines";
 import { isRecord, isWireNumber, isWireString, MESSAGE_ROLE } from "@repo/wire";
+import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
 
 /** The kinds of item the transcript's list draws. */
 export const TRANSCRIPT_ITEM = {
@@ -156,13 +201,74 @@ export const TRANSCRIPT_ITEM = {
   PULL_REQUEST: "pull-request",
   /** What GitHub said on the agent's pull request, as the panel's folding card: its head, opening on what it holds. */
   GITHUB: "github",
+  /** Where a turn was cut off and carried on by itself, as the panel's step: why, opening on what the agent was sent. */
+  CARRY_ON: "carry-on",
   /** The quiet line a finished turn ends on: how long it worked and when it ended. */
   FOOT: "foot",
   /** The line the transcript ends on while its agent works. */
   WORKING: "working",
   /** The rule under a Manager chat thread's message that counts the replies after it. */
   RULE: "rule",
+  /** A quiet notice kept between stretches of work: the conversation compacted, a new session, a move, a lost connection, or a move of the goal. */
+  NOTICE: "notice",
 } as const;
+
+/** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, or the card a goal's verdict folds its reason in. */
+export const TRANSCRIPT_NOTICE = {
+  LINE: "line",
+  CONNECTION_LOST: "connection-lost",
+  GOAL_CARD: "goal-card",
+  USAGE_LIMIT: "usage-limit",
+} as const;
+
+/** What leads a notice's quiet line, as the panel's glyph for it does. */
+export const NOTICE_MARK = {
+  COMPACTED: "compacted",
+  NEW_SESSION: "new-session",
+  MOVED: "moved",
+  GOAL: "goal",
+  GOAL_MET: "goal-met",
+  GOAL_PAUSED: "goal-paused",
+  GOAL_RESUMED: "goal-resumed",
+} as const;
+
+export type NoticeMark = (typeof NOTICE_MARK)[keyof typeof NOTICE_MARK];
+
+/** A notice as its item draws it. */
+export type TranscriptNotice =
+  | {
+      readonly kind: typeof TRANSCRIPT_NOTICE.LINE;
+      readonly mark: NoticeMark;
+      readonly words: string;
+    }
+  | {
+      readonly kind: typeof TRANSCRIPT_NOTICE.CONNECTION_LOST;
+      readonly words: string;
+      /** That the agent waits, or when it came back. */
+      readonly caption: string;
+      /** Whether the agent still waits for the connection, which the card says in the working tone. */
+      readonly waiting: boolean;
+    }
+  | {
+      readonly kind: typeof TRANSCRIPT_NOTICE.GOAL_CARD;
+      readonly words: string;
+      /** Why, as the checker or the harness said it, which folds under the head; none where it said nothing. */
+      readonly reason: string | undefined;
+      /** The turn it came on ("Turn 3"); none where the harness did not count it. */
+      readonly turn: string | undefined;
+      /** Whether the checker judged the goal can never hold, which leads it with the blocked glyph rather than the goal's. */
+      readonly blocked: boolean;
+      /** Whether its reason stands open under its head. */
+      readonly open: boolean;
+    }
+  | {
+      readonly kind: typeof TRANSCRIPT_NOTICE.USAGE_LIMIT;
+      readonly title: string;
+      /** What comes next: the payer the turn went on with, when it resumes, or that it waits on the reader; none on a worker's call, which goes on with no one, as the panel's title look says it. */
+      readonly next: string | undefined;
+      /** Whether it is a Codex pause still standing, which a reset credit on the agent's plan is offered on. */
+      readonly pause: boolean;
+    };
 
 /** Which piece of a row an item draws: its line, the page it showed, or what it showed. */
 export const TRANSCRIPT_PIECE = {
@@ -173,6 +279,7 @@ export const TRANSCRIPT_PIECE = {
   FOOT: "foot",
   WORKING: "working",
   RULE: "rule",
+  NOTICE: "notice",
 } as const;
 
 type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
@@ -191,11 +298,11 @@ export interface TranscriptPlace {
   readonly row: string;
   readonly member: number | undefined;
   readonly piece: TranscriptPiece;
-  /** Which work of a Manager's chat it stands in, opened under a message or the working line (`managerChatView`); none for a row of the transcript's own. */
+  /** Which work of a Manager's chat it stands in, opened under a message or above the working line the chat ends on (`managerChatView`); none for a row of the transcript's own. */
   readonly work?: ChatWorkPlace | undefined;
 }
 
-/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, under its working line. */
+/** Which work of a Manager's chat a row stands in: a message's, under its bubble, or the turn under way's, above its working line. */
 const CHAT_WORK_PLACE = {
   MESSAGE: "message",
   LIVE: "live",
@@ -289,8 +396,37 @@ export interface ChatThreadMark {
   readonly words: string;
 }
 
-/** The card a line stands folded in: its title, and whether the reader opened it. */
+/**
+ * The head a line steered into the agent stands under, in place of the
+ * words the agent was handed, as the panel heads it: who sent it, where
+ * anyone but the reader did, what they did (`lead`, worded to follow their
+ * name or to open the line), and the chip of what they did it on, which
+ * opens a page (`address`) or an Inbox thread (`thread`), or says alone.
+ */
+export interface SaidHead {
+  readonly lead: string;
+  /** The chip's words; none where the head ends on its lead, as a wakeup whose wait was not kept. */
+  readonly subject: string | undefined;
+  /** Whether the chip is a wakeup's, which wears the alarm's glyph, as the panel's wakeup pill does. */
+  readonly wakeup?: boolean | undefined;
+  /** Where a press on the chip opens; none where it opens no page. */
+  readonly address?: string | undefined;
+  /** The Inbox thread a press on the chip opens, by its id. */
+  readonly thread?: string | undefined;
+}
+
+/** What a transcript's opening card holds, as the panel's leads name it: an automation's prompt, the task's description the agent was handed, or the task a worker was. */
+export const CARD_LEAD = {
+  PROMPT: "prompt",
+  DESCRIPTION: "description",
+  WORKER: "worker",
+} as const;
+
+export type CardLead = (typeof CARD_LEAD)[keyof typeof CARD_LEAD];
+
+/** The card a line stands folded in: what it holds, its title, and whether the reader opened it. */
 export interface SaidCard {
+  readonly lead: CardLead;
   readonly title: string;
   readonly open: boolean;
 }
@@ -325,8 +461,10 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly from?: readonly OriginPart[] | undefined;
       /** A webhook call's body, which rode in with an automation's prompt. */
       readonly body?: string | undefined;
-      /** The card an automation's prompt stands folded in, as the panel's Prompt card stands: titled by its first line, its words drawn only while open; none for every other line. */
+      /** The card an automation's prompt or the description an agent was handed stands folded in, as the panel's Prompt and Description cards stand: titled by its first line, its words drawn only while open; none for every other line. */
       readonly card?: SaidCard | undefined;
+      /** What a thread's, a comment's, a Slack message's, or a wakeup's line is headed by, its sender's name inside it; none for every other line. */
+      readonly head?: SaidHead | undefined;
       /** The account that sent it, where the reader did not, which a run of lines is told apart by. */
       readonly by: string | undefined;
       /** When it was sent; none where the row kept no time. */
@@ -386,11 +524,9 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** Whether the agent waits on the reader's answer rather than working, which the line says in the attention ink with no spinner. */
       readonly waiting?: boolean | undefined;
-      /** Whether it is a Manager's chat's, which says it in a row of the Manager's, as a channel shows who is typing. */
+      /** Whether it is a Manager's chat's status line, which stands in its messages' column led by the Manager's face. */
       readonly chat?: boolean | undefined;
-      /** In a Manager's chat, the Manager, whose face and name head the line. */
-      readonly sender?: ChatSender | undefined;
-      /** Whether the turn under way's work stands open under it (Show work); none while it has done none since its last message. */
+      /** Whether the turn under way's work stands open above it (Show work); none while it has done none. */
       readonly workShown?: boolean | undefined;
     }
   | {
@@ -416,6 +552,14 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly copy: string;
     }
   | {
+      readonly kind: typeof TRANSCRIPT_ITEM.CARRY_ON;
+      /** What cut the turn off and that it went on (`carryOnLineWords`). */
+      readonly line: string;
+      /** The words the agent was sent to carry on, drawn only while open. */
+      readonly sent: string;
+      readonly open: boolean;
+    }
+  | {
       readonly kind: typeof TRANSCRIPT_ITEM.PULL_REQUEST;
       readonly number: number;
       readonly title: string;
@@ -427,13 +571,14 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly additions: number | undefined;
       readonly deletions: number | undefined;
     }
+  | { readonly kind: typeof TRANSCRIPT_ITEM.NOTICE; readonly notice: TranscriptNotice }
 );
 
 /** Which folds the reader turned from how they stand on their own, by their turn and then their row, and which calls they opened, by the call. */
 export interface TranscriptToggles {
   readonly folds: ReadonlyMap<string, ReadonlySet<string>>;
   readonly calls: ReadonlySet<string>;
-  /** Whether the reader opened the turn under way's work under its working line. */
+  /** Whether the reader opened the turn under way's work above a Manager's chat's working line (Show work). */
   readonly liveWork: boolean;
 }
 
@@ -459,14 +604,20 @@ interface TranscriptReading {
   readonly wholePart?: ((cut: AgentPartCut) => WholePartRead | undefined) | undefined;
   /** What the transcript opens on where an automation's run started the agent, drawn on its first line; none for any other agent, or while older pages are still unread. */
   readonly origin?: TranscriptOrigin | undefined;
+  /** What the agent was handed as its first line, which stands in its Description card where it is the task's description; none for an agent no list holds, or while older pages are still unread. */
+  readonly brief?: AgentBrief | undefined;
+  /** Whether the transcript is a worker's (`workerLines`), whose first line is the task it was handed, which stands as the panel's Subagent task card; none for an agent's own. */
+  readonly worker?: boolean | undefined;
   /** The address of a place of the agent's workspace, such as the agent a line was suggested by or a line's sender, which the line's head opens; none where the workspace can't be named, when the head names them alone. */
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
   /** The calls the agent holds for the reader's answer, by id, whose fold stands open until the reader folds it, so their rows and their answers stay drawn rather than standing in a banner over the composer. */
   readonly waitingCalls?: ReadonlySet<string> | undefined;
+  /** Whether the Goals experiment is on, which a goal's notices stand behind, as the panel's do; off where not said. */
+  readonly goalsOn?: boolean | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
-interface ChatReading extends Omit<TranscriptReading, "origin"> {
+interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker"> {
   /** The greeting a Manager's chat opens on, drawn as its first bubble (`managerGreeting`); none while older pages are still unread. */
   readonly greeting?: string | undefined;
   /** The reader's messages on their way to the chat, oldest sent first, as the host draws them until their rows land (`AppManagerChat.sending`). */
@@ -481,8 +632,23 @@ interface ChatReading extends Omit<TranscriptReading, "origin"> {
   readonly newOverOwn?: boolean | undefined;
 }
 
-/** What the items are read with: the page's reading, and the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`). */
-type ItemsReading = TranscriptReading & { readonly computerApps: ComputerApps };
+/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), and the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), none while goals are off. */
+type ItemsReading = TranscriptReading & {
+  readonly computerApps: ComputerApps;
+  readonly goals: ReadonlySet<string> | undefined;
+};
+
+/** The page's reading with what the transcript's items are read with besides. */
+function itemsReading(
+  reading: Omit<TranscriptReading, "origin">,
+  messages: readonly AgentTranscriptMessage[],
+): ItemsReading {
+  return {
+    ...reading,
+    computerApps: computerAppsOf(messages),
+    goals: reading.goalsOn === true ? goalConditions(messages) : undefined,
+  };
+}
 
 /** What an automation is called where it can't be named: by the panel's words (`namedAutomationActor`). */
 const ORIGIN_WORDS = {
@@ -760,12 +926,129 @@ function saidFiles(chips: readonly MessageFileChip[]): readonly SaidFile[] {
   });
 }
 
-/** A line someone sent, as its item: one sent from a suggestion headed by who suggested it, its words without the lead that names that agent to the agent reading them; one GitHub sent as the panel's folding card. */
+/** What a thread line's chip names where its words name no item, as a line kept in an older shape. */
+const THREAD_CHIP_WORDS = "thread";
+
+/** A head's lead for a line another sent, after their name, or for the reader's own, opening it. */
+function leadOf(lead: LineLead, sender: string | undefined): string {
+  return sender === undefined ? lead.OWN : lead.AFTER_NAME;
+}
+
+/** What a sent line is drawn as, as the panel draws it (`MessageRow`): the member's own words alone, and the head they stand under, never the instructions the agent was handed. */
+interface SaidReading {
+  readonly words: string;
+  readonly head: SaidHead | undefined;
+}
+
+/**
+ * A line's words and head as the panel reads them: a comment's quote over
+ * its member's words, under the description or page it is on; a Slack
+ * message's member's words, under Slack's chip; a thread's words without
+ * the header that names the item to the agent, under what the member did
+ * and the thread's chip; a wakeup's prompt under the wakeup it set, by how
+ * long it waited (`before`, the turn that set it); and any other line's
+ * words as they are.
+ */
+function saidReadingOf(
+  line: AgentTranscriptMessage,
+  words: string,
+  sender: string | undefined,
+  reading: TranscriptReading,
+  before: AgentTranscriptMessage | undefined,
+): SaidReading {
+  const comment = commentLineOf(line);
+
+  if (comment !== undefined) {
+    const taskId = comment.task_id;
+    const pageId = comment.page_id;
+
+    const address =
+      taskId === undefined
+        ? undefined
+        : reading.placeAddress?.(
+            pageId === undefined
+              ? { kind: LINK_DESTINATION.TASK, taskId }
+              : { kind: LINK_DESTINATION.PAGE, taskId, pageId },
+          );
+
+    return {
+      words: commentLineWords(comment),
+      head: {
+        lead: leadOf(COMMENT_LINE_LEAD, sender),
+        subject: commentLineSubject(comment),
+        address,
+      },
+    };
+  }
+
+  const slack = slackLineOf(line);
+
+  if (slack !== undefined) {
+    return {
+      words: slack.words,
+      head: {
+        lead: leadOf(SLACK_LINE_LEAD, sender),
+        subject: SLACK_LINE_SUBJECT,
+        address: slack.url,
+      },
+    };
+  }
+
+  const thread = threadLineOf(line);
+
+  if (thread !== undefined) {
+    return {
+      words: threadLineWords(words, thread.event),
+      head: {
+        lead: leadOf(THREAD_LINE_DID[thread.event], sender),
+        subject: threadLineTitle(words, thread.event) ?? THREAD_CHIP_WORDS,
+        thread: thread.item_id,
+      },
+    };
+  }
+
+  if (!isWakeupLine(line)) return { words, head: undefined };
+  const delay = wakeupDelayOf(before);
+
+  return {
+    words,
+    head: {
+      lead: WAKEUP_LINE_LEAD,
+      subject: delay === undefined ? undefined : wakeupLineSubject(delay),
+      wakeup: true,
+    },
+  };
+}
+
+/** Where a turn was cut off and carried on by itself, as the panel's step: why, opening on the words the agent was sent, closed as it lands. */
+function carryOnItem(
+  line: AgentTranscriptMessage,
+  base: ItemBase,
+  reading: TranscriptReading,
+): TranscriptItem | undefined {
+  const carryOn = carryOnLineOf(line);
+
+  if (carryOn === undefined) return undefined;
+
+  return {
+    ...base,
+    kind: TRANSCRIPT_ITEM.CARRY_ON,
+    line: carryOnLineWords(carryOn.reason),
+    sent: messageWords(line),
+    open: foldTurned(reading.toggles, base.place),
+  };
+}
+
+/** A line someone sent, as its item: one sent from a suggestion headed by who suggested it, its words without the lead that names that agent to the agent reading them; a thread's, a comment's, a Slack message's, or a wakeup's under its head, as the panel heads it; one GitHub sent as the panel's folding card; a carry-on as the panel's step. */
 function saidItem(
   line: AgentTranscriptMessage,
   base: ItemBase,
   reading: TranscriptReading,
+  before?: AgentTranscriptMessage,
 ): TranscriptItem {
+  const carryOn = carryOnItem(line, base, reading);
+
+  if (carryOn !== undefined) return carryOn;
   const github = githubLineOf(line);
 
   // Note that what GitHub said is drawn as the panel's card, closed as it lands since its head says what happened, never as the prompt the agent read.
@@ -794,8 +1077,9 @@ function saidItem(
   const words = agentMessageOf(line) === undefined ? said : (agentMessageWords(said) ?? said);
   // Note that a started agent's first line names who started it in its head, so its sender stands nowhere else.
   const started = from !== undefined && suggestionStartOf(line) !== undefined;
+  const steered = saidReadingOf(line, words, sender, reading, before);
 
-  const shown = from === undefined ? words : suggestionWords(words);
+  const shown = from === undefined ? steered.words : suggestionWords(words);
 
   return {
     ...base,
@@ -810,6 +1094,7 @@ function saidItem(
         : senderAddressOf(line.sentBy, reading),
     received: !own,
     from,
+    head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
     at: line.sentAt,
     stamp: undefined,
@@ -844,7 +1129,38 @@ function originItem(
     from: origin.from,
     body: origin.body,
     // Note that the prompt stands closed under its first line, as the panel's Prompt card does, since it is there to be read rather than in the way of the agent's own words, and a prompt runs long.
-    card: { title: cardTitle(words), open: foldTurned(toggles, base.place) },
+    card: {
+      lead: CARD_LEAD.PROMPT,
+      title: cardTitle(words),
+      open: foldTurned(toggles, base.place),
+    },
+  };
+}
+
+/**
+ * The description an agent was handed, or the task a worker was, as its
+ * first line, as the panel's Description and Subagent task cards stand it:
+ * the line as sent, under whoever sent it, folded in its card under its
+ * first line until the reader opens it. A line GitHub sent keeps its own
+ * card.
+ */
+function briefItem(
+  line: AgentTranscriptMessage,
+  base: ItemBase,
+  reading: TranscriptReading,
+  lead: CardLead,
+): TranscriptItem {
+  const item = saidItem(line, base, reading);
+
+  if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
+
+  return {
+    ...item,
+    card: {
+      lead,
+      title: cardTitle(item.words),
+      open: foldTurned(reading.toggles, base.place),
+    },
   };
 }
 
@@ -1099,6 +1415,21 @@ function callItems(
     output: part.output,
   });
 
+  // A worker the plan's limit ended draws the limit's notice in its answer's place, as the panel's row does.
+  const limit = callUsageLimit(part);
+
+  const limited: readonly TranscriptItem[] =
+    limit === undefined
+      ? []
+      : [
+          {
+            ...base,
+            place: pieceOf(base.place, TRANSCRIPT_PIECE.NOTICE),
+            kind: TRANSCRIPT_ITEM.NOTICE,
+            notice: usageLimitNotice(limit, reading.now, false),
+          },
+        ];
+
   const call: TranscriptItem = {
     ...base,
     kind: TRANSCRIPT_ITEM.CALL,
@@ -1114,7 +1445,12 @@ function callItems(
     standing: standingOf(part.state, view.refused === true),
     open,
     body: open
-      ? callBody(view.input, read?.output ?? view.output, drawn.errorText, read !== undefined)
+      ? callBody(
+          view.input,
+          limit === undefined ? (read?.output ?? view.output) : undefined,
+          drawn.errorText,
+          read !== undefined,
+        )
       : [],
     cut: read?.reading === true ? part.cut : undefined,
     answered: open && inBody ? called : [],
@@ -1148,7 +1484,121 @@ function callItems(
   )
     return [...page, ...mediaItem];
 
-  return [call, ...page, ...mediaItem];
+  return [call, ...limited, ...page, ...mediaItem];
+}
+
+/** What leads a goal's trail, as the panel's glyph for each move of its standing. */
+function goalMark(event: GoalNoticeShown["event"]): NoticeMark {
+  switch (event) {
+    case GOAL_EVENT.MET:
+      return NOTICE_MARK.GOAL_MET;
+    case GOAL_EVENT.PAUSED:
+      return NOTICE_MARK.GOAL_PAUSED;
+    case GOAL_EVENT.RESUMED:
+      return NOTICE_MARK.GOAL_RESUMED;
+    default:
+      return NOTICE_MARK.GOAL;
+  }
+}
+
+/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting, a project's own Stop hook, or while goals are off. */
+function goalNotice(
+  shown: GoalNoticeShown | undefined,
+  place: TranscriptPlace,
+  toggles: TranscriptToggles,
+): TranscriptNotice | undefined {
+  if (shown === undefined) return undefined;
+
+  if (shown.look === GOAL_NOTICE_LOOK.TRAIL) {
+    return { kind: TRANSCRIPT_NOTICE.LINE, mark: goalMark(shown.event), words: shown.words };
+  }
+
+  const reason = shown.reason === null || shown.reason === "" ? undefined : shown.reason;
+
+  return {
+    kind: TRANSCRIPT_NOTICE.GOAL_CARD,
+    words: shown.words,
+    reason,
+    turn: shown.turn,
+    blocked: shown.event === GOAL_EVENT.IMPOSSIBLE,
+    // Note that a card stands closed as it lands, as the panel's does, its head already saying what happened; a notice is always a row of its own (`turnRows`), so its place folds it alone.
+    open: reason !== undefined && foldTurned(toggles, place),
+  };
+}
+
+/** A quiet notice kept between stretches of work, as its item, in the panel's words (`@repo/features/agent-notice-words`). */
+function noticeItems(
+  part: AgentPart,
+  base: ItemBase,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
+  const notice = noticeOf(part, base.place, reading);
+
+  return notice === undefined ? [] : [{ ...base, kind: TRANSCRIPT_ITEM.NOTICE, notice }];
+}
+
+/** The notice a part draws as; none for a part that is no notice, or one that draws nothing. */
+function noticeOf(
+  part: AgentPart,
+  place: TranscriptPlace,
+  reading: ItemsReading,
+): TranscriptNotice | undefined {
+  switch (part.kind) {
+    case AGENT_PART.COMPACTED:
+      return {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.COMPACTED,
+        words: compactedWords(part.notice),
+      };
+    case AGENT_PART.SESSION_CLEARED:
+      return {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.NEW_SESSION,
+        words: NEW_SESSION_WORDS,
+      };
+    case AGENT_PART.AGENT_MOVED:
+      // Note that a phone is never the Mac an agent moved to, so a Mac is named as it was as the agent moved.
+      return {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.MOVED,
+        words: movedWords(movedTo(part.mark, undefined)),
+      };
+    case AGENT_PART.CONNECTION_LOST:
+      return {
+        kind: TRANSCRIPT_NOTICE.CONNECTION_LOST,
+        words: connectionLostWords(part.notice),
+        caption: connectionLostCaption(part.notice, reading.now),
+        waiting: part.notice.restoredAt === null,
+      };
+    case AGENT_PART.USAGE_LIMIT:
+      return usageLimitNotice(part.notice, reading.now, true);
+    case AGENT_PART.GOAL:
+      return reading.goals === undefined
+        ? undefined
+        : goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
+    default:
+      return undefined;
+  }
+}
+
+/** The usage limit's notice as its item draws it: its title, and what comes next where `next` is said. */
+function usageLimitNotice(notice: UsageLimitNotice, now: number, next: boolean): TranscriptNotice {
+  return {
+    kind: TRANSCRIPT_NOTICE.USAGE_LIMIT,
+    title: usageLimitTitle(notice),
+    next: next ? usageLimitNext(notice, now) : undefined,
+    pause: next && usageLimitPauseStanding(notice, now),
+  };
+}
+
+/** Whether any item is a usage limit's pause still standing, which a reset credit on the agent's plan is offered on, so the page reads the reader's plans only while one stands. */
+export function standsUsagePause(items: readonly TranscriptItem[]): boolean {
+  return items.some(
+    (item) =>
+      item.kind === TRANSCRIPT_ITEM.NOTICE &&
+      item.notice.kind === TRANSCRIPT_NOTICE.USAGE_LIMIT &&
+      item.notice.pause,
+  );
 }
 
 /** One part as its items; none for what the agent thought, or a part with nothing to draw. */
@@ -1166,6 +1616,13 @@ function partItems(
       return callItems(part, base, reading);
     case AGENT_PART.ARRIVED:
       return [saidItem(part.line, base, reading)];
+    case AGENT_PART.COMPACTED:
+    case AGENT_PART.SESSION_CLEARED:
+    case AGENT_PART.AGENT_MOVED:
+    case AGENT_PART.CONNECTION_LOST:
+    case AGENT_PART.GOAL:
+    case AGENT_PART.USAGE_LIMIT:
+      return noticeItems(part, base, reading);
     default:
       return [];
   }
@@ -1377,11 +1834,18 @@ export function transcriptItems(
   // A turn a call's delegation opened folds its written words with its work, as the panel's does.
   const delegated = delegatedTurnsOf(placed);
   const { origin } = reading;
-  const read: ItemsReading = { ...reading, computerApps: computerAppsOf(messages) };
+  const read = itemsReading(reading, messages);
 
-  // Note that an automation's prompt is the first line anyone sent, which the run's card stands in place of.
+  // Note that an automation's prompt, the description an agent was handed, and the task a worker was are each the first line anyone sent, which its card stands in place of.
+  const briefLead =
+    reading.worker === true
+      ? CARD_LEAD.WORKER
+      : reading.brief === AGENT_BRIEF.DESCRIPTION
+        ? CARD_LEAD.DESCRIPTION
+        : undefined;
+
   const head =
-    origin === undefined
+    origin === undefined && briefLead === undefined
       ? undefined
       : placed.find(({ message }) => message.role === MESSAGE_ROLE.USER)?.message.id;
 
@@ -1392,14 +1856,20 @@ export function transcriptItems(
 
   const writing = newest?.finishedAt === undefined ? newest?.id : undefined;
 
-  const items = placed.flatMap(({ message, arrived }): readonly TranscriptItem[] => {
+  const items = placed.flatMap(({ message, arrived }, index): readonly TranscriptItem[] => {
     if (message.role === MESSAGE_ROLE.USER) {
       const base = { place: linePlace(message.id, message.id), depth: 0 };
 
+      // Note that a wakeup's head says how long it waited, which the turn before it that set it says, as the panel reads it.
+      if (message.id !== head)
+        return [saidItem(message, base, reading, placed[index - 1]?.message)];
+
       return [
-        origin !== undefined && message.id === head
+        origin !== undefined
           ? originItem(message, base, origin, reading.toggles)
-          : saidItem(message, base, reading),
+          : briefLead === undefined
+            ? saidItem(message, base, reading)
+            : briefItem(message, base, reading, briefLead),
       ];
     }
 
@@ -1738,8 +2208,9 @@ function newRuleItem(id: string): TranscriptItem {
  * it where it opens their run, in the runs the panel groups them in, each
  * offering its thread with its replies summed under it, with no turn's
  * foot; the reader's messages on their way to it after them; and while the
- * Manager may still write, its working line, the turn under way's work under
- * it once the reader opens it; and New over the first message after the
+ * Manager may still write, the quiet working line the chat ends on, which
+ * is no row of the Manager's (`managerWorkingLine`), and the turn under
+ * way's work above it once the reader opens it; and New over the first message after the
  * reader's mark where one is handed (`newAfter`). The transcript is read
  * only for the work its turns did. A thread's replies stand on its own page
  * (`managerThreadItems`).
@@ -1749,7 +2220,7 @@ export function managerChatItems(
   transcript: readonly AgentTranscriptMessage[],
   reading: ChatReading,
 ): readonly TranscriptItem[] {
-  const read: ItemsReading = { ...reading, computerApps: computerAppsOf(transcript) };
+  const read = itemsReading(reading, transcript);
   // Note that a turn's journal message stands under the turn's id, which a message's work names.
   const turns = new Map(transcript.map((message) => [message.id, message]));
 
@@ -1791,19 +2262,24 @@ export function managerChatItems(
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
+  const line = managerWorkingLine(view, {
+    working: true,
+    name: reading.managerName ?? "",
+    waiting: 0,
+  });
+
+  // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), and its work, once Show work there opens it, stands above it still moving.
   return [
     ...drawn,
+    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
       depth: 0,
       kind: TRANSCRIPT_ITEM.WORKING,
-      words: WORKING_LINE,
+      words: line?.words ?? WORKING_LINE,
       chat: true,
-      sender: { name: reading.managerName ?? "", manager: true, userId: undefined },
       workShown: view.live.length === 0 ? undefined : liveShown,
     },
-    // Note that the turn under way's work stands under its working line, still moving, as the panel opens it there.
-    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
   ];
 }
 
@@ -1827,7 +2303,7 @@ export function managerThreadItems(
   );
 
   if (rootLine === undefined) return undefined;
-  const read: ItemsReading = { ...reading, computerApps: computerAppsOf(transcript) };
+  const read = itemsReading(reading, transcript);
   const turns = new Map(transcript.map((message) => [message.id, message]));
   const replies = view.threads.get(root) ?? [];
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
@@ -1887,9 +2363,9 @@ export function drawnCallIds(items: readonly TranscriptItem[]): ReadonlySet<stri
   );
 }
 
-/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work under a Manager's working line, turned the other way. */
+/** The toggles with a fold's, by its place, a call's, by its id, or the turn under way's work above a Manager's chat's working line, turned the other way. */
 export function toggledAt(toggles: TranscriptToggles, item: TranscriptItem): TranscriptToggles {
-  // Note that a Manager's working line turns the turn under way's work (Show work).
+  // Note that a Manager's chat's working line turns the turn under way's work (Show work).
   if (item.kind === TRANSCRIPT_ITEM.WORKING) return { ...toggles, liveWork: !toggles.liveWork };
 
   if (item.kind === TRANSCRIPT_ITEM.CALL) {

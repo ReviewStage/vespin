@@ -22,7 +22,7 @@ import { automationTriggerText } from "@repo/features/automation-list-model";
 import { readerZone } from "@repo/features/date-mention";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import {
   LINK_DESTINATION,
@@ -48,6 +48,7 @@ import {
   type MentionSources,
   machineCandidates,
   mentionOffer,
+  mentionPaths,
   type PickedMention,
   pageCandidate,
   pathCandidates,
@@ -111,6 +112,11 @@ const KIND_GLYPH = {
   [MENTION_OFFER_KIND.PULL_REQUEST]: GLYPH.PULL_REQUEST,
   [MENTION_OFFER_KIND.DATE]: GLYPH.DATE,
   [MENTION_OFFER_KIND.MACHINE]: GLYPH.MAC,
+  [MENTION_OFFER_KIND.SKILL]: GLYPH.SKILL,
+  [MENTION_OFFER_KIND.APP]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.SERVER]: GLYPH.PLUG,
+  [MENTION_OFFER_KIND.TOOL]: GLYPH.PLUG,
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 /** The glyph each kind's row under Browse, and its crumb, lead with, as the panel's kind rows lead with theirs. */
@@ -126,6 +132,9 @@ const FROM_GLYPH = {
   [MENTION_FROM.PULL_REQUESTS]: GLYPH.PULL_REQUEST,
   [MENTION_FROM.DATES]: GLYPH.DATE,
   [MENTION_FROM.MACHINES]: GLYPH.MAC,
+  [MENTION_FROM.SKILLS]: GLYPH.SKILL,
+  [MENTION_FROM.APPS]: GLYPH.COMPUTER_USE,
+  [MENTION_FROM.SERVERS]: GLYPH.PLUG,
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 /** The repository's paths a task's `@` offers, read once per task and repository, as the panel holds them for the window's life. */
@@ -134,9 +143,11 @@ const PATHS_QUERY_ROOT = "mention-repository-paths";
 /** The paths of the repository the task names, the whole tree at its default branch; a refusal fails the read, never an empty repository. */
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
-  taskId: string,
+  place:
+    | { readonly taskId: string }
+    | { readonly workspaceId: string; readonly repository: string },
 ): Promise<readonly RepositoryPath[]> {
-  const answer = await acts[ACT_KIND.TASKS_TREE]({ taskId, path: "", recursive: true });
+  const answer = await acts[ACT_KIND.TASKS_TREE]({ ...place, path: "", recursive: true });
 
   if (!("folder" in answer)) throw new Error("The repository's paths were not read.");
 
@@ -249,6 +260,8 @@ export function useMentionOffer(
     readonly taskId: string | undefined;
     /** The agent whose composer it is, which its own `@` never offers, as the panel's leaves it out. */
     readonly agentId?: string | undefined;
+    /** The repository the place works on where no task names one, as a Manager's or New task's picked one, whose files and folders its `@` offers, as the panel's place of no task offers them. */
+    readonly repository?: string | null | undefined;
     /** The words of the task's description being edited, whose sections its `@` offers, the task itself standing among them rather than among the tasks, as the panel's description offers them. */
     readonly description?: string | undefined;
   },
@@ -277,25 +290,37 @@ export function useMentionOffer(
   // Note that where the account's database keeps the Inbox, its threads are read from there, every one, only while an `@` is typed.
   const keptRows = useInboxRows(reading && told?.stored === true ? INBOX_WHOLE : undefined);
 
+  // Note that each thread is read as its row, the digest its Inbox row draws its mark from: as kept where the account's database keeps the Inbox, and taken from its whole item otherwise.
   const heldThreads = useMemo(
-    () =>
+    (): Readonly<Record<string, readonly InboxRow[]>> | undefined =>
       told?.stored === true
         ? Object.fromEntries(inboxHoldingsOfRows(keptRows ?? [], told).read)
-        : held?.threads,
+        : held?.threads === undefined
+          ? undefined
+          : Object.fromEntries(
+              Object.entries(held.threads).map(([holder, items]) => [holder, inboxRowsOf(items)]),
+            ),
     [told, keptRows, held],
   );
   // Note that the task's repository's paths are read once and held while the app runs, as the panel holds them, since a repository's files rarely move while a word is typed.
 
   const current = tasks.find((task) => task.id === taskId);
-  const repository = current?.repository ?? null;
-  const readsPaths = reading && taskId !== undefined && repository !== null;
+  // Note that a place no task holds reads its repository's tree through its workspace, as the panel's does.
+  const repository = current?.repository ?? place.repository ?? null;
+  const readsPaths = reading && workspaceId !== undefined && repository !== null;
 
   const { data: paths, isPending: pathsPending } = useQuery({
-    queryKey: [PATHS_QUERY_ROOT, taskId, repository],
+    queryKey: [PATHS_QUERY_ROOT, workspaceId, taskId, repository],
     enabled: readsPaths,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
-    queryFn: () => repositoryPaths(acts, taskId ?? ""),
+    queryFn: () =>
+      repositoryPaths(
+        acts,
+        taskId === undefined
+          ? { workspaceId: workspaceId ?? "", repository: repository ?? "" }
+          : { taskId },
+      ),
   });
 
   const taskPullRequests = useTaskListRow(useTaskListCollections().taskPullRequests, taskId);
@@ -362,7 +387,7 @@ export function useMentionOffer(
       .map(({ item, holder, own }): ThreadCandidate => {
         const row = threadCandidate(item, holder, step);
         // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
-        const look = INBOX_LINE_LOOK[inboxLineKind(inboxRowOf(item))];
+        const look = INBOX_LINE_LOOK[inboxLineKind(item)];
 
         if (look !== undefined) {
           marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
@@ -401,7 +426,7 @@ export function useMentionOffer(
       tasks: taskRows,
       people: members.map((member) => personCandidate(member, member.you, step)),
       pages,
-      files: pathCandidates(paths ?? [], { workspace: step, repository }),
+      files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       threads,
       automations: (automations ?? []).map((automation) =>
         automationCandidate(

@@ -1,18 +1,32 @@
 // comment-screens.tsx -- one thread of a task's description comments, in the comment sheet over the task: its comments as a thread's messages, the words it stands on as its heading, Resolve or Reopen in its bar, and the reply field docked at its foot; and a new thread on one block of the description, its words as the heading and the comment field docked under them.
 
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type DescriptionBlock, descriptionBlocks } from "@repo/features/description-blocks";
+import {
+  COMMENT_ACT,
+  COMMENT_ACT_WORDS,
+  COMMENT_DELETE_QUESTION,
+  commentActs,
+} from "@repo/features/description-comment-model";
 import { COMMENT_NOTE } from "@repo/features/description-comment-notes";
-import { agentName, providerOf } from "@repo/features/model-label";
+import type { DescriptionCommentEntry } from "@repo/features/description-comment-wire";
+import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { selectAccount } from "@repo/host/app-state-reads";
 import {
   AskNote,
   AttachedPictures,
   BAR_TITLE,
   BUTTON_LOOK,
+  BUZZ,
+  buzz,
   Composer,
+  ConfirmAsk,
+  DICTATION_PHASE,
+  EditingLine,
   EmptyState,
   GLYPH,
   GlassDock,
@@ -20,20 +34,28 @@ import {
   NO_GROUND,
   NOTICE_KIND,
   PATH_PART,
+  type PillFieldHandle,
+  ROW_ACTION_TONE,
   Screen,
   ThreadPage,
   useColors,
   useFailureNotices,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
+import { setStringAsync } from "expo-clipboard";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
+import { useNewestNote } from "../newest-note.js";
 import { LINK_OPENS, useOpenLink } from "../open-link.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import {
   type CommentReply,
+  commentAgents,
   threadMessages,
   threadOpen,
+  useCommentActs,
   useCommentMedia,
   useCommentReply,
   useCommentSettle,
@@ -43,6 +65,7 @@ import {
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
+import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { TaskMissing } from "./task-missing.js";
 
@@ -56,6 +79,7 @@ const WORDS = {
   RESOLVE: "Resolve",
   REOPEN: "Reopen",
   CLOSE: "Close",
+  COPY_LINK: "Copy link",
 } as const;
 
 /** The comment sheet's routes: a thread, by its id and its task, and a new thread on words of the task's description. */
@@ -125,6 +149,19 @@ function CommentSheetBar({
       </Stack.Toolbar>
     </>
   );
+}
+
+/** What an edit's field does with an `@` word: nothing, since an edit offers no mention list, as the thread's reply offers none. */
+function noAtWord(): void {}
+
+/** Copies a thread's link, which names the thread whichever of its comments it was copied from, as the panel's comment copies its thread's (`LINK_DESTINATION.COMMENT`), with the system's tap as it lands. */
+function copyThreadLink(link: string): void {
+  setStringAsync(link)
+    .then(() => buzz(BUZZ.SUCCESS))
+    .catch((cause: unknown) => {
+      console.error("The comment's link could not be copied.", cause);
+      buzz(BUZZ.ERROR);
+    });
 }
 
 /** A comment field's head: the pictures it carries, each taken off on a press, and what its last send or a picture's bound said; none while it holds neither. */
@@ -214,6 +251,7 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
     <EmptyState
       title={DESCRIPTION_UNREAD}
       symbol={GLYPH.COMMENT}
+      readFailed
       action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
     />
   );
@@ -243,6 +281,7 @@ function ThreadMissing({
       <EmptyState
         title={COMMENTS_UNREAD}
         symbol={GLYPH.COMMENT}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -265,18 +304,28 @@ function commentPath(overview: TaskOverview | undefined): readonly string[] {
   return [task?.name, key].filter((step): step is string => step !== undefined);
 }
 
-/** The words a thread stands on, as its heading quotes them, or that they are gone where every one was deleted. */
-function quoteOf(quote: string, anchored: boolean): string {
-  return anchored && quote.trim() !== "" ? `“${quote.trim()}”` : WORDS.GONE;
+/** The words a thread stands on, as its heading quotes them, or that they are gone where it kept none of them. */
+function quoteOf(quote: string): string {
+  return quote.trim() === "" ? WORDS.GONE : `“${quote.trim()}”`;
+}
+
+/** That the words a thread stands on were deleted since, said over the quote it keeps of them, as the panel's thread says it; none while they stand, or where it kept no quote, which its heading says alone. */
+function goneOf(quote: string, anchored: boolean): string | undefined {
+  return anchored || quote.trim() === "" ? undefined : WORDS.GONE;
 }
 
 /**
  * One thread of a task's description, named by the route's `id` on the
  * task its `task` names: the words it stands on as its heading, Resolved
- * under them once it is, its comments, each by its writer, and the reply
- * field docked over its foot, which answers it whether it stands open or
- * resolved, as the panel's thread does, what a reply that did not land
- * said standing in the field's head. The task's path stands small in
+ * under them once it is, its comments, each by its writer, and, while it
+ * stands open, the reply field docked over its foot, what a reply that did
+ * not land said standing in the field's head. A resolved thread offers no
+ * reply, as the panel's resolved thread offers none, until Reopen stands it
+ * open again. A long press on a comment offers what the panel's comment
+ * menu does: Copy link, which names the thread, and on the reader's own
+ * comment Edit, which lays its words in the field to save in their place,
+ * resolved or not, then Delete, or Delete thread on its first, which ask
+ * first. The task's path stands small in
  * the bar, as a page of the task's does, and the bar's trailing button
  * resolves the thread, or reopens it once resolved, as the panel's check
  * on its first comment does. Opened from a split view's detail, it is
@@ -307,8 +356,18 @@ function CommentThread({
   const media = useCommentMedia(overview?.task.id, thread);
   const settle = useCommentSettle(taskId);
   const pictureOf = useMemberPictures();
-
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const readerId = account === undefined ? undefined : signedInAccountId(account);
   const router = useRouter();
+
+  // Note that a deleted thread's sheet goes as the delete does, rather than standing Comment not found.
+  const leave = useCallback(() => {
+    if (router.canGoBack()) router.back();
+  }, [router]);
+
+  const commentActsOf = useCommentActs(taskId, id, leave);
+  const editField = useRef<PillFieldHandle | null>(null);
+  const { editing } = commentActsOf;
   // Note that a thread stands only while it is in front, since a page opened over the sheet keeps it mounted.
   const standing = useIsFocused();
 
@@ -334,30 +393,115 @@ function CommentThread({
     };
   }, [standing, id, router]);
 
-  const agents = new Map(
-    (overview?.agents ?? []).map(
-      ({ agent }) =>
-        [agent.id, { name: agentName(agent), harness: providerOf(agent.model) }] as const,
-    ),
-  );
+  const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 
   const task = overview?.task;
   const path = commentPath(overview);
 
-  const composer = {
-    placeholder: WORDS.REPLY,
-    words: reply.words,
-    onWords: reply.onWords,
-    sendable: reply.sendable,
-    onSend: reply.send,
-    head: fieldHead(reply.pictures, reply.note),
-    onAdd: reply.pictures.attach,
-    onDropPictures: reply.pictures.drop,
+  const replyDictated = useDictation(reply.words, reply.onWords);
+  // Note that one pick holds the newest refusal, a send's or a dictation's, so an older one never hides why the last act did not go.
+  const replyNote = useNewestNote([reply.note, replyDictated.note]);
+
+  // Note that while one of the reader's comments is edited the field holds its words, Send standing as Save, its files kept as they are, so it offers no +; Cancel gives the field back to the reply, whose words wait meanwhile.
+  const composer =
+    editing === undefined
+      ? {
+          placeholder: WORDS.REPLY,
+          words: reply.words,
+          onWords: reply.onWords,
+          sendable: reply.sendable,
+          onSend: reply.send,
+          head: fieldHead(reply.pictures, replyNote),
+          dictation: replyDictated.dictation,
+          onAdd: reply.pictures.attach,
+          onDropPictures: reply.pictures.drop,
+        }
+      : {
+          placeholder: WORDS.REPLY,
+          words: editing.words,
+          onWords: commentActsOf.onEditWords,
+          sendable: editing.words.trim() !== "",
+          saving: { onSave: commentActsOf.saveEdit },
+          focusAsk: commentActsOf.editAsk,
+          // Note that the comment's own files are named to the field, so each marker that names one stands as its pill and is saved as written rather than escaped as words.
+          pills: { field: editField, onAtWord: noAtWord, files: editing.files },
+          head: (
+            <>
+              <EditingLine onCancel={commentActsOf.cancelEdit} />
+              {editing.note === undefined ? null : <AskNote words={editing.note} />}
+            </>
+          ),
+        };
+
+  const link =
+    task === undefined || overview?.workspace === undefined
+      ? undefined
+      : linkOf(
+          { kind: LINK_DESTINATION.COMMENT, taskId: taskLinkStep(task), threadId: id },
+          overview.workspace.slug ?? overview.workspace.id,
+        );
+
+  // A comment's long press after Copy message, in the panel's order: Copy link, then Edit, then a delete, red, each group set apart.
+  const menuOf = (entry: DescriptionCommentEntry) => {
+    const acts = thread === undefined ? [] : commentActs(thread, entry, readerId);
+
+    const copies =
+      link === undefined
+        ? []
+        : [
+            {
+              label: WORDS.COPY_LINK,
+              symbol: GLYPH.LINK,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: () => copyThreadLink(link),
+            },
+          ];
+
+    const edits = acts.includes(COMMENT_ACT.EDIT)
+      ? [
+          {
+            label: COMMENT_ACT_WORDS[COMMENT_ACT.EDIT],
+            symbol: GLYPH.EDIT,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: () => {
+              // Note that a reply being dictated is sent to be heard first, as the strip's ✓ sends it, since the edit's field offers no strip to stop it and its words land in the reply that waits.
+              if (replyDictated.dictation.phase === DICTATION_PHASE.RECORDING) {
+                replyDictated.dictation.onFinish();
+              }
+
+              commentActsOf.startEdit(entry);
+            },
+          },
+        ]
+      : [];
+
+    const deletes = acts.flatMap((act) =>
+      act === COMMENT_ACT.EDIT
+        ? []
+        : [
+            {
+              label: COMMENT_ACT_WORDS[act],
+              symbol: GLYPH.DELETE,
+              tone: ROW_ACTION_TONE.DESTRUCTIVE,
+              onPress: () => commentActsOf.askDelete({ act, entryId: entry.id }),
+            },
+          ],
+    );
+
+    return [copies, edits, deletes].filter((group) => group.length > 0);
   };
+
+  const drawn =
+    thread === undefined ? undefined : threadMessages(thread, agents, pictureOf, media, menuOf);
+
+  const question =
+    commentActsOf.deleting === undefined
+      ? undefined
+      : COMMENT_DELETE_QUESTION[commentActsOf.deleting.act];
 
   // Note that each picture of the thread reads its own source where it is drawn, under the task it belongs to, so one landing draws that picture alone.
   const page =
-    thread === undefined || task === undefined ? undefined : (
+    thread === undefined || task === undefined || drawn === undefined ? undefined : (
       <PicturesProvider
         owner={PICTURE_OWNER.TASK}
         ownerId={task.id}
@@ -367,8 +511,10 @@ function CommentThread({
           quoted
           path={path}
           status={task.status}
-          title={quoteOf(thread.quote, thread.anchor !== undefined)}
-          messages={threadMessages(thread, agents, pictureOf, media)}
+          title={quoteOf(thread.quote)}
+          gone={goneOf(thread.quote, thread.anchor !== undefined)}
+          opening={drawn.opening}
+          messages={drawn.messages}
           repository={task.repository}
           onOpenLink={openLink}
           standing={threadOpen(thread) ? undefined : WORDS.RESOLVED}
@@ -394,11 +540,22 @@ function CommentThread({
         <Screen clear={half}>
           <ThreadMissing taskId={taskId} overview={overview} />
         </Screen>
-      ) : (
+      ) : threadOpen(thread) || editing !== undefined ? (
         <GlassDock bar={<Composer {...composer} />}>
           <Screen clear={half}>{page}</Screen>
         </GlassDock>
+      ) : (
+        <Screen>{page}</Screen>
       )}
+      <ConfirmAsk
+        title={question?.title}
+        message={question?.message}
+        act={question?.act ?? ""}
+        destructive
+        presented={question !== undefined}
+        onAct={commentActsOf.confirmDelete}
+        onDismiss={commentActsOf.dismissDelete}
+      />
     </>
   );
 }
@@ -516,6 +673,9 @@ function NewComment({
     return true;
   };
 
+  const startDictated = useDictation(start.words, start.onWords);
+  const startNote = useNewestNote([start.note, startDictated.note]);
+
   const composer = {
     placeholder: WORDS.ADD_COMMENT,
     autoFocus: true,
@@ -523,7 +683,8 @@ function NewComment({
     onWords: start.onWords,
     sendable: start.sendable,
     onSend: send,
-    head: fieldHead(start.pictures, start.note),
+    head: fieldHead(start.pictures, startNote),
+    dictation: startDictated.dictation,
     onAdd: start.pictures.attach,
     onDropPictures: start.pictures.drop,
   };
@@ -536,7 +697,7 @@ function NewComment({
         quoted
         path={path}
         status={overview?.task.status}
-        title={quoteOf(block.quote ?? "", true)}
+        title={quoteOf(block.quote ?? "")}
         messages={[]}
         repository={overview?.task.repository}
         onOpenLink={openLink}
