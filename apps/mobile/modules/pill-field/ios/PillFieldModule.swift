@@ -156,7 +156,7 @@ private let defaultMaxLines = 6
 private let space: unichar = 0x20
 private let lineBreak: unichar = 0x0A
 
-/// The least change in the field's height, in points, that is told to JavaScript.
+/// The least change in the field's height, in points, that the field sizes itself to and tells JavaScript of.
 private let heightStep: CGFloat = 0.5
 
 /// The pill's room around its glyph and words, and its corner, as the panel's chip stands (`markdown.tsx`'s `chip`).
@@ -1065,7 +1065,18 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     placeholderLabel.textColor = look.placeholder
   }
 
-  /// Stands the text view over the whole field, grown to its words up to its most lines and scrolling past them, and tells JavaScript the height it asks for.
+  /**
+   * Stands the text view over the whole field, grown to its words up to its
+   * most lines and scrolling past them, and sizes the field to that height
+   * itself. Note that the height is committed as the view's own size in
+   * React Native's tree (`setViewSize`), which Expo commits at once on the
+   * main thread, so Fabric lays the field out and mounts its new frame in
+   * this same turn, and a SwiftUI host matching its contents grows with it,
+   * however long JavaScript is busy; a height JavaScript set as a style
+   * would wait on its render, and a late one would set the field back. The
+   * width stays Yoga's. JavaScript is still told the height, which it reads
+   * only to take the keyboard once the field first stands.
+   */
   override func layoutSubviews() {
     super.layoutSubviews()
     let width = bounds.width
@@ -1099,6 +1110,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     if let toldHeight, abs(toldHeight - height) < heightStep { return }
     toldHeight = height
+    setViewSize(CGSize(width: CGFloat.nan, height: height))
     onHeight(["height": height])
   }
 }

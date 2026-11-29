@@ -83,6 +83,7 @@ interface NativePillFieldProps {
   readonly editable?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;
+  /** The height the view sized itself to, told after it has; read only to know the view first stands in a window. */
   readonly onHeight: (event: NativeSyntheticEvent<{ readonly height: number }>) => void;
   readonly onFocusChange: (event: NativeSyntheticEvent<{ readonly focused: boolean }>) => void;
   /** A press on a pill that wears a thumbnail, by the pill's Markdown. */
