@@ -569,6 +569,8 @@ export function ThreadComposer({
   const { draft, onDraft, note: sendNote, answerReady, sendTyped, asNew, setAsNew } = answer;
   const { nods } = answer;
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
+  // How many picks and drops are still being read, while a send would go without their pictures.
+  const [reads, setReads] = useState(0);
   // What the composer reads off the thread's agent, read as the agent's page reads it, so the two stand alike.
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
 
@@ -585,8 +587,15 @@ export function ThreadComposer({
     setPictureNote(note);
   };
 
+  // Note that the pictures being read hold Send until they land on the draft, as a comment's box holds it, so a send never goes without them and leaves them on the next draft.
+  const reading = <T,>(read: Promise<T>): Promise<T> => {
+    setReads((count) => count + 1);
+
+    return read.finally(() => setReads((count) => count - 1));
+  };
+
   const attach = () => {
-    pickPictures(draft.attachments.length)
+    reading(pickPictures(draft.attachments.length))
       .then(take)
       // Note that a picker that did not open says so in the box's head, as a refusal does, rather than leaving the press unanswered.
       .catch((cause: unknown) => {
@@ -597,7 +606,7 @@ export function ThreadComposer({
 
   // Note that pictures dropped on the box, on an iPad, are taken as the picker's are, as an agent's composer takes them.
   const drop = (uris: readonly string[], unreadable: number) => {
-    dropPictures(uris, unreadable)
+    reading(dropPictures(uris, unreadable))
       .then(take)
       .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
   };
@@ -681,8 +690,8 @@ export function ThreadComposer({
     onWords: onNote,
     pills: pillField.pills,
     // Note that a new thread starts from words alone, so no picked answer lights Send for one.
-    sendable: !asNew && (answerReady || nods),
-    onSend: sendTyped,
+    sendable: !asNew && (answerReady || nods) && reads === 0,
+    onSend: (typed: string) => reads === 0 && sendTyped(typed),
     sendAs: nods ? GOT_IT_SEND : undefined,
     // Note that what a send that did not go said stands in the box's head with the pictures, beside the words it put back, as a comment's reply says it.
     head,
