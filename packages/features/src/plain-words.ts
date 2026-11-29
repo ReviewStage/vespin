@@ -39,26 +39,52 @@ export function cardTitle(text: string, links?: PlainLinkNames): string {
   return links === undefined ? said : namedPlainLinks(said, links);
 }
 
+/** Where a forward read of a line stands: outside any link, in a link's label, or in its address after `](`. */
+const LINK_READ = {
+  OUTSIDE: "outside",
+  LABEL: "label",
+  ADDRESS: "address",
+} as const;
+
+type LinkRead = (typeof LINK_READ)[keyof typeof LINK_READ];
+
 /**
  * The link left open at the end of `words`, as a cut leaves one: where it
  * starts, its picture's `!` or its `[`, and its label so far without a
- * mention's `@`; none where the words end on no open link. Note that it is
- * read from the last `[` alone, once, so a run of brackets costs one pass.
+ * mention's `@`; none where the words end on no open link. Note that the
+ * words are read once, front to back, so a run of brackets costs one pass,
+ * and that a bracket inside a link's address, as a route's `[slug]`, leaves
+ * the link it stands in as the one read; a `[` inside a label starts the
+ * link again, as markdown reads nested brackets.
  */
 function openLink(words: string): { readonly at: number; readonly label: string } | undefined {
-  const open = words.lastIndexOf("[");
+  let read: LinkRead = LINK_READ.OUTSIDE;
+  let open = 0;
+  let close = 0;
 
-  if (open < 0) return undefined;
-  const tail = words.slice(open + 1);
-  const close = tail.indexOf("]");
+  for (let at = 0; at < words.length; at += 1) {
+    const character = words[at];
 
-  // An open link's label runs to the end, or closes on `](` with no `)` after it; a line break ends any link.
-  if (tail.includes("\n")) return undefined;
+    if (character === "\n") read = LINK_READ.OUTSIDE;
+    else if (read === LINK_READ.ADDRESS) {
+      if (character === ")") read = LINK_READ.OUTSIDE;
+    } else if (character === "[") {
+      read = LINK_READ.LABEL;
+      open = at;
+    } else if (read === LINK_READ.LABEL && character === "]") {
+      read = words[at + 1] === "(" ? LINK_READ.ADDRESS : LINK_READ.OUTSIDE;
+      close = at;
+      at += read === LINK_READ.ADDRESS ? 1 : 0;
+    }
+  }
 
-  if (close >= 0 && (tail[close + 1] !== "(" || tail.includes(")", close))) return undefined;
-  const label = (close < 0 ? tail : tail.slice(0, close)).replace(/^@/u, "");
+  if (read === LINK_READ.OUTSIDE) return undefined;
+  const label = words.slice(open + 1, read === LINK_READ.LABEL ? words.length : close);
 
-  return { at: open > 0 && words[open - 1] === "!" ? open - 1 : open, label };
+  return {
+    at: open > 0 && words[open - 1] === "!" ? open - 1 : open,
+    label: label.replace(/^@/u, ""),
+  };
 }
 
 /** A line whose cut left a link open, as a thread's title cut before cuts fell on a link's edge (`cutLine`), with that link said by its label so far; any other line as it is. */
