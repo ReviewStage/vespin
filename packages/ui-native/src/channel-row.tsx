@@ -113,7 +113,6 @@ export function SenderPress({
 
   const open = () => onOpenLink(address);
 
-  // Note that a face stands beside the name that says it, so only the name is heard.
   return heard ? (
     <Press
       accessibilityRole="header"

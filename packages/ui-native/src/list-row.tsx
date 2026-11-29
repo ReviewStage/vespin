@@ -208,7 +208,6 @@ const SWIPE_FILL = {
   [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
 } as const satisfies Record<RowActionTone, SystemColor>;
 
-/** Whether a group holds anything to draw. */
 function menuGroupFilled(group: RowMenuGroup): boolean {
   return (group.submenus?.length ?? 0) + (group.actions?.length ?? 0) > 0;
 }
@@ -289,7 +288,7 @@ type ThreadRowLook = (typeof THREAD_ROW_LOOK)[keyof typeof THREAD_ROW_LOOK];
 type ListRowProps = RowActs & {
   /** The row's id, which its list's `onSelect` is called with. */
   readonly id: string;
-  /** The thread's title, the row's first line. */
+  /** The thread's title: the row's first line, but under its task's line where one leads it. */
   readonly title: string;
   /** How it stands: the Inbox's three lines, or one place among others' (`THREAD_ROW_LOOK`); the Inbox's where none is given. */
   readonly look?: ThreadRowLook | undefined;
@@ -730,7 +729,6 @@ export function RowFrame({
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
-  // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
   const pickedHere = pickedRows?.has(id) === true;
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
@@ -761,6 +759,7 @@ export function RowFrame({
     ...(heard === undefined
       ? []
       : [
+          // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
           accessibilityElement("ignore"),
           accessibilityLabel(heard.label),
           accessibilityValue(heardValue(heard.value)),
@@ -864,9 +863,9 @@ export function RowHead({
   readonly dot?: boolean | undefined;
   readonly unread: boolean;
   readonly faded: boolean;
-  /** A parent's fold chevron, standing before its lead mark; none for a row that folds nothing, or a task's, whose chevron stands in its lead's place. */
+  /** A parent's fold chevron, standing before its lead mark; none for a row that folds nothing, or a task's, whose chevron is its `RowDisclosure`'s at the line's end. */
   readonly fold?: ReactNode;
-  /** A mark before the lead, in a column of the lead's width, as a task row's priority stands before its status. */
+  /** A mark before the lead, in a column of the lead's width. */
   readonly mark?: ReactNode;
   readonly lead: ReactNode;
   /** What stands between the lead and the title, such as the avatar of the App that runs a check; nothing where none is given. */
@@ -997,15 +996,6 @@ function WriterFace({
   return <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />;
 }
 
-/**
- * An Inbox row's first line, over the title, as the panel's lead line: the
- * copper dot in the margin while the thread is unread, the task's status
- * ring in the lead column, the task's name, the row's largest words, in
- * semibold, and the time at the line's end. Its name takes the title's ink,
- * the full ink while unread, the body's at rest, and the muted one once
- * done. At an accessibility size the time stands under the name, as a
- * title's does.
- */
 /** What leads a thread's holder: a Manager's face, livelier while it works, a writer's face, or its task's status ring; none where it names none of them. */
 function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]> }) {
   const leadWidth = useScaledSize(MARK_SIZE.LEAD);
@@ -1019,6 +1009,15 @@ function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]>
   return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
 }
 
+/**
+ * An Inbox row's first line, over the title, as the panel's lead line: the
+ * copper dot in the margin while the thread is unread, the task's status
+ * ring in the lead column, the task's name, the row's largest words, in
+ * semibold, and the time at the line's end. Its name takes the title's ink,
+ * the full ink while unread, the body's at rest, and the muted one once
+ * done. At an accessibility size the time stands under the name, as a
+ * title's does.
+ */
 function TaskLine({
   task,
   unread,
@@ -1086,8 +1085,8 @@ function FlushLine({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * An Inbox row's last line, the glyph and words of what it asks, in the 13
- * pt line, as the panel's row reads and as Mail's preview stands under its
+ * An Inbox row's last line, the glyph and words of what it asks, in the
+ * row line's style, as the panel's row reads and as Mail's preview stands under its
  * subject: the muted ink at rest or once done and the full ink while unread, only the
  * ask's glyph in the attention ink. Under a task's line it stands flush with
  * the ring, the glyph leading its words; on an agent's own thread, whose
@@ -1255,7 +1254,7 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
   };
 }
 
-/** What VoiceOver hears of a task row's end: a thread that needs the reader, then its agents. */
+/** What VoiceOver hears of a task row's agents: failed, at work, or its pull request's state. */
 function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   switch (agents?.kind) {
     case TASK_AGENTS_STATUS.FAILED:
@@ -1276,7 +1275,7 @@ function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   }
 }
 
-/** What a task row is heard as: its name, then unread, its status, a thread that needs you, its sub-tasks' count, its agents, who is on it, when it last moved, its key, and whether its sub-tasks are open. */
+/** What a task row is heard as: its name, then unread, its status or its Manager at work, Blocked, a thread that needs you, its sub-tasks' count, its agents, who is on it or No assignee, when it last moved, its key, and whether its sub-tasks are open. */
 function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   const {
     name,

@@ -407,7 +407,6 @@ function useSearchWords(search: BarSearch | undefined) {
   return text;
 }
 
-/** Whether a bar holds anything for the toolbar to draw. */
 function barHolds(bar: ColumnBar): boolean {
   return (
     bar.leading !== undefined ||

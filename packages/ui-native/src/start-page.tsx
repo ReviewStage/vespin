@@ -192,7 +192,7 @@ export function MenuChip(props: MenuChipProps) {
     );
   }
 
-  // Note that a capsule that can't be changed here stands as the same glass button held still, so the row's capsules keep one height and one look, and is heard as words rather than a button, as the field it reads is.
+  // Note that a capsule that can't be changed here stands as the same capsule held still, so the row's capsules keep one height and one look, and is heard as words rather than a button, as the field it reads is.
   if (menu === undefined) {
     return (
       <SwiftUIButton

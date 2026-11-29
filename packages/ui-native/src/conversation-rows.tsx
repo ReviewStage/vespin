@@ -158,8 +158,8 @@ type ConversationEntryRowProps = {
  * requested"), as the panel's entry says it. The reactions it wears stand
  * under its words as pills, and its long press menu offers what is handed
  * it, such as Add reaction, which gives or takes one, since the row is its
- * own press. Heard as one element: who, where a review left them, when, who
- * reacted, and the preview.
+ * own press. Heard as one element: who, where a review left them, when, and
+ * who reacted.
  */
 export function ConversationEntryRow({
   id,

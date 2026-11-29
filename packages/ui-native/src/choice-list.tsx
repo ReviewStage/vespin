@@ -234,7 +234,6 @@ export function ChoiceList(props: ChoiceListProps) {
           {title}
         </Text>
       )}
-      {/* Note that an answered ask's options stand in a thread's card, and an open ask's on the composer's glass with none (`AskRows`). */}
       <AskRows marked={false} carded={onChange === undefined}>
         {[
           ...choices.map((choice) => (

@@ -107,7 +107,7 @@ export type AnswerFieldKind = (typeof ANSWER_FIELD)[keyof typeof ANSWER_FIELD];
 export type AnswerField = {
   readonly kind: AnswerFieldKind;
   readonly label: string;
-  /** Whether it must be filled; one that need not be says "Optional" after its label. */
+  /** Whether it must be filled; one that need not be says "Optional" after its label, or as a text or number field's prompt. */
   readonly required: boolean;
   /** A text or number field's words, a select's option, or a boolean's state. */
   readonly value: string | boolean;
