@@ -60,9 +60,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -80,7 +79,8 @@ builds a control of its own.
   holds the model, effort, Fast and the permission mode, each once, a
   popover from the chip in a regular window, `ModelChoicePopover`),
   Dictate, and Send, a dictation under way standing its strip in the row's
-  place (✕, how long it has run, ✓, then Transcribing), as the desktop's;
+  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
+  Transcribing), as the desktop's;
   and its head, inside the same glass, holds an agent's
   `DeniesWaiting` (that a message sent now denies the call waiting, a press
   scrolling to the call's row, whose Deny and Allow alone answer it), a
@@ -131,13 +131,19 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
-  Deny and Allow; its rows
+  Deny and Allow; once its turn was stopped or failed it ends on `TurnEndLine`, the
+  panel's end line (`@repo/features/agent-end-line`): Stopped, or the failure
+  led by the failed mark, and the one press that goes on from it, Continue in
+  new agent, the API keys, or Try again; its rows
   are read by `transcript-model.ts` from the panel's own parts, folds, and
   call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
-  the agent's thinking left out, and each call leads with the glyph for its
+  the agent's thinking folded under one line previewing it, as the panel's
+  thought stands, a cut one read whole as it opens, and each call leads with the glyph for its
   kind, as the rows' glyphs are chosen (`transcript-look.ts`). A pull
   request an agent opened stands in its call's place as `PullRequestCard`, as the
   task list holds it now. A page an agent showed is `SealedPage`, the app's
@@ -269,13 +275,17 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   stack's title holds no menu, they lead its ⋯ menu, headed by the path. A
   compact window's thread names itself in the stack's bar in the ink, as
   Messages names a conversation, since it opens at its newest message with
-  its heading out of sight; a split view's detail keeps the path and title
-  heading the page, as Mail's message stands. An
+  its heading out of sight, its task (or, on no task, its agent) muted under
+  it as UIKit's own subtitle, and no face, being no one's conversation; a
+  split view's detail keeps the path and title heading the page, as Mail's
+  message stands. An
   agent's page names the agent in the bar in the ink instead, as Messages
-  names a conversation, since its transcript opens at its newest row, with
-  where it stands and its model muted under the name ("Working · Opus 5.5"):
-  the stack's own title over UIKit's own subtitle (`StackSubtitle`), a
-  press on it opening the model sheet. A page opened from a split view's detail, such as a
+  names a conversation, since its transcript opens at its newest row, led by
+  who it is (a Manager's face, or an agent's harness mark, as `AgentTile`
+  wears them) and with no line under it (Dean, Nov 28, 2026): the stack's own
+  title (`StackSubtitle`), standing at the bar's leading edge in a regular
+  window, where it stands told by its working line and its model by the
+  composer's model chip. A page opened from a split view's detail, such as a
   task's agent, its pull request, or a thread's task, is pushed on the
   tab's own stack over the whole window, as a compact window pushes it,
   never inside the detail's column.
@@ -302,7 +312,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style in a `DockRow`, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button

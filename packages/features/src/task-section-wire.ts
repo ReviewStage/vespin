@@ -1,5 +1,6 @@
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
 import { emojiSchema } from "./emoji-wire.js";
+import { glyphSchema } from "./glyph-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -33,8 +34,6 @@ export const TASK_SECTION_BOUNDS = {
   MAX_TITLE_CHARS: 60,
   /** The most sections one account may keep across its workspaces; a section past it is refused, and nothing is written. */
   MAX_SECTIONS: 100,
-  /** The most characters a glyph's name may spell; Lucide's longest is about half of it. */
-  MAX_GLYPH_CHARS: 64,
 } as const;
 
 /** What a section's icon is: one emoji, or one Lucide glyph. */
@@ -90,12 +89,6 @@ export const TASK_SECTION_WRITE = {
   PLACE: "place",
   PLACE_AGENT: "place-agent",
 } as const;
-
-/** A glyph's name, as Lucide spells it: lower-case words and numbers joined by hyphens, bounded. */
-const glyphSchema = EffectSchema.String.check(
-  EffectSchema.isMaxLength(TASK_SECTION_BOUNDS.MAX_GLYPH_CHARS),
-  EffectSchema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
-);
 
 /** A glyph's color, one of `TASK_SECTION_ICON_COLOR`. */
 const iconColorSchema = EffectSchema.Literals(Object.values(TASK_SECTION_ICON_COLOR));

@@ -45,11 +45,13 @@ import {
   agentRewindRequestSchema,
   agentServersRequestSchema,
   agentStartRequestSchema,
+  agentThreadRemindAnswerSchema,
   agentTurnChangesAnswerSchema,
   agentWarmAnswerSchema,
   agentWorkspaceListAnswerSchema,
   MAXIMUM_START_BODY_BYTES,
 } from "../agent-wire.js";
+import { inboxRemindRequestSchema } from "../inbox-wire.js";
 import { MANAGER_CREATE_BODY_BYTES, managerCreateRequestSchema } from "../manager-wire.js";
 import { modelChoiceSchema } from "../models-wire.js";
 import { replyButtonSentSchema, replyButtonViewSchema } from "../reply-button-wire.js";
@@ -71,6 +73,9 @@ import { MESSAGE_REFUSALS } from "./messages.js";
 
 /** A change names a model, an effort, and a window, a title, an archive, or a pin, at most, so a body past this is no change. */
 const CHOICE_BODY_BYTES = 4_096;
+
+/** A reminder is one instant or none, and room for the keys around it, so a body past this sets none. */
+const REMIND_BODY_BYTES = 1_024;
 
 /** A shell's name and a few keys at JSON's widest escape, so a body past this names no shell. */
 const TERMINAL_BODY_BYTES = 1_024;
@@ -203,6 +208,12 @@ const PRESS_REFUSALS = [...new Set([...START_REFUSALS, ...MESSAGE_REFUSALS])];
 
 /** The task or the agent a path names, read as an id by the handler. */
 const idParams = EffectSchema.Struct({ id: EffectSchema.String });
+
+/** One thread of a Manager's chat a path names, by its root message's id. */
+const threadParams = EffectSchema.Struct({
+  id: EffectSchema.String,
+  thread: EffectSchema.String,
+});
 
 /** One ask of an agent a path names, read as ids by the handler. */
 const approvalParams = EffectSchema.Struct({
@@ -356,6 +367,25 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.PATCH, path: AGENT_PATH, inputStructure: "detailed" }))
     .input(exactBodyInput(idParams, agentChangeRequestSchema))
     .output(EffectSchema.flip(agentAnswerSchema)),
+  /**
+   * The asking member's own reminder on one thread of a Manager's chat set
+   * for an instant, or cleared where none is named, as an Inbox item's is
+   * (`inbox.remindItem`): whether the thread is read is left alone, and a
+   * change to the thread after it was set ends it. Refused as not found
+   * where the member reaches no such thread.
+   */
+  remindThread: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ALREADY_WRITTEN))
+    .meta(bodyCap(REMIND_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.PUT,
+        path: `${AGENT_PATH}/chat-threads/{thread}/remind`,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(threadParams, inboxRemindRequestSchema))
+    .output(EffectSchema.flip(agentThreadRemindAnswerSchema)),
   /** One ask of an agent answered, and the answer written to its runner. */
   answerApproval: declaredProcedure
     .errors(refuses(...APPROVAL_ANSWER_REFUSALS))

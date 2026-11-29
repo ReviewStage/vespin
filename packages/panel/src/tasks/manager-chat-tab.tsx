@@ -14,11 +14,12 @@
  * end and keeps to it as messages land, and which ⌘F reads by its words.
  *
  * The transcript is the work under the chat, read beside it only for what
- * a chat shows of it: whether a turn is under way, which the working line
- * just over the box says, never a row of the chat (`manager-working-dock.tsx`),
- * and each turn's work, which Show work opens under the Manager's first
- * message of the turn, among its actions and in its menu, and which the
- * working line's Show work opens at the chat's end for the turn under way.
+ * a chat shows of it: whether a turn is under way, which the quiet working
+ * line the chat ends on says, never a row of the Manager's
+ * (`chat-working-line.tsx`), and each turn's work, which Show work opens
+ * under the Manager's first message of the turn, among its actions and in
+ * its menu, and which the working line opens below it, as a fold, for the
+ * turn under way.
  * A call the Manager holds for the reader's answer stands at the chat's
  * foot, its answers under it, since the work it stands in is a press away. A
  * message the reader sends goes to the chat (`agents.chat.send`) and stands
@@ -38,6 +39,7 @@
  */
 
 import { endLineReason } from "@repo/features/agent-continue-model";
+import { endLineParts } from "@repo/features/agent-end-line";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import type {
@@ -101,6 +103,7 @@ import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery, managerChatRetryMutation } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
@@ -116,7 +119,6 @@ import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
   agentName,
-  endLineParts,
   providerOf,
   SENT_LINE_STATE,
   type SentLine,
@@ -137,7 +139,9 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatMessageMenu } from "./chat-message-menu.js";
 import { type ChatWorkToggle, WorkMessageAction } from "./chat-work.js";
+import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { CopyMessageAction } from "./copy-message.js";
+import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
 import {
   type ChatEdit,
   ChatEditField,
@@ -157,8 +161,7 @@ import {
   ThreadSummary,
   useThreadDoors,
 } from "./manager-chat-threads.js";
-import { ManagerWorkingDock, useLiveWorkToggle } from "./manager-working-dock.js";
-import { CHAT_MESSAGE_GONE, useMessageReveal } from "./message-links.js";
+import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
 import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -406,6 +409,7 @@ function ManagerMessage({
                 {files.length === 0 ? null : <KeptFileChips files={files} />}
               </div>
             )}
+            <ChatMessageAsk messageId={message.id} />
             <ChatReactions message={message} react={doors.react} />
             {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
             {workDrawn ? (
@@ -1142,6 +1146,20 @@ export function ManagerChatTab({
   const rowClassOf = useChatRowClass(rows, newKey);
   const asks = approvals.asks;
 
+  // Note that a row of a Manager's ask asks for the thread its message stands in, root or reply, which opens beside the chat once the message is read.
+  const asked = useMessageAsked(agent.id);
+
+  const askedLine =
+    asked?.thread === true
+      ? view.messages.find((line) => line.message.id === asked.messageId)?.message
+      : undefined;
+
+  const askedRoot = askedLine === undefined ? undefined : (askedLine.threadRoot ?? askedLine.id);
+  const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
+  useEffect(() => {
+    if (askedRoot !== undefined) openAsked(askedRoot);
+  }, [asked?.ask, askedRoot, openAsked]);
+
   // A link to a message of the chat lands on it once read, older pages read for it: on its row in the chat,
   // or, for a reply that stands in its thread alone, in the thread's tab, which the chat opens beside it to land there.
   const toast = useToast();
@@ -1191,7 +1209,7 @@ export function ManagerChatTab({
       }),
   });
 
-  // Note that the line over the box says a phase in its own words only where the turn is neither starting nor working, so a send reads as the Manager at work at once.
+  // Note that the working line says a phase in its own words only where the turn is neither starting nor working, so a send reads as the Manager at work at once.
   const phase =
     standing.phase === WORKING_PHASE.STARTING || standing.phase === WORKING_PHASE.WORKING
       ? undefined
@@ -1204,11 +1222,12 @@ export function ManagerChatTab({
     phase,
   });
 
-  const liveShown = workingLine?.work === true && liveWork.shown;
-
   // What stands after the messages is drawn inside the last of them, as an agent's log draws it, so the run measures it with the row and keeps to it.
   const trailing =
-    !liveShown && asks.length === 0 && ended === undefined && endTrail === undefined ? null : (
+    workingLine === undefined &&
+    asks.length === 0 &&
+    ended === undefined &&
+    endTrail === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           // Note that only the foot's calls offer the answers, since the same call drawn in the turn's work Show work opens would offer them twice.
@@ -1220,11 +1239,14 @@ export function ManagerChatTab({
             </div>
           </ApprovalsProvider>
         )}
-        {liveShown ? (
-          <div className="manager-live-work">
-            <TurnWorkRows parts={view.live} moving delegation={delegation} />
-          </div>
-        ) : null}
+        {workingLine === undefined ? null : (
+          <ChatWorkingLine
+            line={workingLine}
+            face={agent.face}
+            toggle={liveWork}
+            work={() => <TurnWorkRows parts={view.live} moving delegation={delegation} />}
+          />
+        )}
         {ended === undefined && endTrail === undefined ? null : (
           <div className="agent-end flex flex-col items-start gap-control-gap">
             {ended === undefined ? null : (
@@ -1320,7 +1342,6 @@ export function ManagerChatTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            <ManagerWorkingDock line={workingLine} face={agent.face} toggle={liveWork} />
             <ThreadsDock threads={threads} />
             {chatBox.dock({
               box,
@@ -1439,6 +1460,14 @@ export function ManagerThreadTab({
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  // The thread's messages by id, its root first, any of which may carry the ask its box holds.
+  const replies = view.threads.get(root);
+
+  const threadIds = useMemo(
+    () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],
+    [root, replies],
+  );
+
   const ownLast = ownLastOf(rows, control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
@@ -1527,14 +1556,21 @@ export function ManagerThreadTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            {chatBox.dock({
-              box: threadBoxOf(box),
-              approvalsWaiting: chatBox.approvals.waiting,
-              transcript: THREAD_USAGE,
-              queue: undefined,
-              wording: THREAD_BOX_WORDS,
-              talks: false,
-            })}
+            {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
+            <ChatThreadBox
+              messages={threadIds}
+              shown={shown}
+              agent={agent}
+              replyScope={list}
+              chatBox={chatBox.dock({
+                box: threadBoxOf(box),
+                approvalsWaiting: chatBox.approvals.waiting,
+                transcript: THREAD_USAGE,
+                queue: undefined,
+                wording: THREAD_BOX_WORDS,
+                talks: false,
+              })}
+            />
           </AgentTabFoot>
         </UndeliveredLines>
       </AgentPicturesProvider>

@@ -1,14 +1,6 @@
 // marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you, working, and failed marks and a glyph in its tone.
 
-import {
-  Circle,
-  Gauge,
-  HStack,
-  Image,
-  RNHostView,
-  RoundedRectangle,
-  ZStack,
-} from "@expo/ui/swift-ui";
+import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityLabel,
@@ -24,7 +16,6 @@ import {
   resizable,
   scaleEffect,
   strokeBorder,
-  symbolEffect,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
@@ -41,10 +32,11 @@ import {
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { identityLetter } from "@repo/features/workspace-tile";
-import { memo, useState, useSyncExternalStore } from "react";
+import { memo, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
-import { useReduceMotion, useScaledSize } from "./accessibility.js";
+import { useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
+import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
@@ -79,7 +71,6 @@ import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-import { readWorkingBeat, subscribeWorkingBeat } from "./working-beat.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 /** How faint a done row's dot stands, as the panel fades a done row's unread column. */
@@ -319,7 +310,7 @@ export function AvatarPhoto({
   const round = { width: size, height: size, borderRadius: corner, overflow: "hidden" } as const;
 
   return (
-    <RNHostView>
+    <HostedViews>
       <View
         style={round}
         accessibilityElementsHidden
@@ -327,7 +318,7 @@ export function AvatarPhoto({
       >
         <Photo source={{ uri: address }} onError={onFail} style={round} />
       </View>
-    </RNHostView>
+    </HostedViews>
   );
 }
 
@@ -451,7 +442,7 @@ export function AgentTile({
   );
 }
 
-/** Where a Manager's face stands: as a mark of its own, such as a row's lead or a writer's, which wears the typing bubble while it works, or among words, such as a suggestion's, too small to hold it, where its mood alone says it works, as the panel's face among words does. */
+/** Where a Manager's face stands: as a mark of its own, such as a row's lead or a writer's, which wears the working disc, or among words, such as a suggestion's, too small to hold it, where its mood says it works alone, as the panel's face among words does. */
 export const MANAGER_FACE_SEAT = {
   MARK: "mark",
   WORDS: "words",
@@ -459,28 +450,30 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-/** The least side a working Manager's typing bubble stands at, in points, and how much of the face's side it takes past that, as the panel's seats size its bubble. */
-const FACE_BUBBLE_LEAST = 12;
-const FACE_BUBBLE_SCALE = 0.5;
+/** The least side a working Manager's disc stands at, in points: the panel's at a row's 20 px face. */
+const FACE_DISC_LEAST = 12;
 
-/** How far past the face's top end corner its bubble stands, in points, as the panel's stands 2 px out. */
-const FACE_BUBBLE_OUT = 3;
+/** How much of a face's side its working disc stands at past the least, and how much of the disc the working mark inside it fills, as the panel's seats size them. */
+const FACE_DISC_SCALE = 0.5;
+const FACE_DISC_MARK_SCALE = 2 / 3;
+
+/** How far past the face's end corner its disc stands, in points, as the panel's stands 2 px out. */
+const FACE_DISC_OUT = 2;
 
 /**
  * A Manager's face, as the panel's `ManagerFace` draws it
  * (`@repo/features/manager-face`'s character, emoji, and color). A
- * character is one vector picture of the asset catalog
- * (`managerFaceAsset`), drawn and cached by the system, so a long list of
- * them costs no more than its glyphs; an emoji is SwiftUI's own text,
- * centered on a disc of the face's fill in the theme's shade
- * (`managerFaceFill`), inside a hairline in the light (`managerFaceEdge`). At rest a character smiles and turns excited while
- * the Manager works; as a mark of its own, a working face also wears the
- * system's typing bubble (`ellipsis.bubble.fill`) at its top end corner,
- * its dots lit in turn by the symbol's own variable color effect, held
- * still where the reader reduces motion (`MANAGER_FACE_SEAT`). The face
- * itself never moves, so working changes how it looks and never which
- * face it is. It is never heard, since it always stands beside the name it
- * leads, as `AgentTile` is.
+ * character is one vector picture of the asset catalog (`managerFaceAsset`),
+ * drawn and cached by the system, so a long list of them costs no more than
+ * its glyphs; an emoji is SwiftUI's own text, centered on a disc of the
+ * face's fill in the theme's shade (`managerFaceFill`), inside a hairline in
+ * the light (`managerFaceEdge`). At rest a character smiles;
+ * while the Manager works the same character turns excited and, as a mark
+ * of its own, wears the working mark on a disc of the ground at its end
+ * corner (`MANAGER_FACE_SEAT`), so working changes how the face looks and
+ * never which face it is. Note that it stands still, as the working mark
+ * does: it once bobbed on the mark's 200 ms beat, which kept a timer and a
+ * redraw running for as long as a Manager worked. It is never heard, since it always stands beside the name it leads, as `AgentTile` is.
  */
 export const ManagerFace = memo(function ManagerFace({
   face,
@@ -492,18 +485,17 @@ export const ManagerFace = memo(function ManagerFace({
   /** Its side, in points. */
   readonly size: number;
   readonly working?: boolean | undefined;
-  /** Where it stands, which says whether it wears the typing bubble; a mark of its own where none is given. */
+  /** Where it stands, which says whether it wears the working disc; a mark of its own where none is given. */
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
-  const reduceMotion = useReduceMotion();
-  const bubble = Math.max(FACE_BUBBLE_LEAST, size * FACE_BUBBLE_SCALE);
+  const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
   const edge = managerFaceEdge(dark);
 
   return (
     <ZStack
-      alignment="topTrailing"
+      alignment="bottomTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
       {face.emoji === undefined ? (
@@ -536,17 +528,15 @@ export const ManagerFace = memo(function ManagerFace({
         </ZStack>
       )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
-        <Image
-          {...glyphImage(GLYPH.MANAGER_TYPING)}
-          size={bubble}
-          color={colors.TEXT_MUTED}
+        <ZStack
           modifiers={[
-            offset({ x: FACE_BUBBLE_OUT, y: -FACE_BUBBLE_OUT }),
-            ...(reduceMotion
-              ? []
-              : [symbolEffect({ effect: "variableColor", fillStyle: "iterative" })]),
+            frame({ width: disc, height: disc }),
+            offset({ x: FACE_DISC_OUT, y: FACE_DISC_OUT }),
           ]}
-        />
+        >
+          <Circle modifiers={[foregroundStyle(colors.GROUND)]} />
+          <WorkingMark side={disc * FACE_DISC_MARK_SCALE} />
+        </ZStack>
       ) : null}
     </ZStack>
   );
@@ -631,29 +621,15 @@ export function FailedMark() {
   );
 }
 
-/** A beat that never moves, for a mark held still. */
-function holdBeat(): () => void {
-  return () => undefined;
-}
-
-/** The beat a mark steps on: the one shared beat, or its resting frame where the reader reduces motion. */
-function useBeat(still: boolean): number {
-  return useSyncExternalStore(still ? holdBeat : subscribeWorkingBeat, () =>
-    still ? 0 : readWorkingBeat(),
-  );
-}
-
 /**
  * The one mark an agent at work wears, the panel's own (`@repo/ui`'s
- * `WorkingMark`): two pixels chasing each other round the edge of a 3×3 grid
+ * `WorkingMark`): two pixels standing mid-chase round the edge of a 3×3 grid
  * of 3 pt cells 2 pt apart, in the muted ink, each tailed by a fainter one,
- * stepping a cell on the one 200 ms beat every mark on screen shares
- * (`working-beat.ts`), so the eight cells lap in 1.6 s and every mark steps
- * together. Its 16 pt side grows with the reader's text size. Where the
- * reader reduces motion it holds its resting frame, chosen mid-lap so a
- * still mark lights four cells and reads as working. Note that only the
- * mark itself draws again on a step, never the row it stands in, since it
- * reads the beat alone. It is heard as Working.
+ * on the panel's one frame, so the mark always lights four cells and reads
+ * as working. Its 16 pt side grows with the reader's text size. Note that it
+ * stands still, as the panel's does: it once stepped round the lap five
+ * times a second, which ran a timer and drew every mark on screen again for
+ * as long as any agent worked. It is heard as Working.
  */
 export function WorkingMark({
   side: given,
@@ -665,11 +641,10 @@ export function WorkingMark({
   const scaled = useScaledSize(WORKING_SIDE);
   const side = given ?? scaled;
   const scale = side / WORKING_SIDE;
-  const beat = useBeat(useReduceMotion());
   const cell = WORKING_CELL * scale;
 
   const square = (index: number, shade: number, key: string) => {
-    const [column, row] = WORKING_TRACK[index % WORKING_TRACK.length] ?? WORKING_TRACK[0];
+    const [column, row] = WORKING_TRACK[index] ?? WORKING_TRACK[0];
 
     return (
       <RoundedRectangle
@@ -698,11 +673,7 @@ export function WorkingMark({
     >
       {WORKING_TRACK.map((_, index) => square(index, WORKING_OPACITY.TRACK, `track-${index}`))}
       {WORKING_DOTS.map(({ restsOn, tail }) =>
-        square(
-          restsOn + beat,
-          tail ? WORKING_OPACITY.TAIL : WORKING_OPACITY.LEAD,
-          `dot-${restsOn}`,
-        ),
+        square(restsOn, tail ? WORKING_OPACITY.TAIL : WORKING_OPACITY.LEAD, `dot-${restsOn}`),
       )}
     </ZStack>
   );

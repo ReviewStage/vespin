@@ -92,6 +92,7 @@ import {
   selectIntegrations,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
@@ -145,9 +146,10 @@ import {
 } from "../automations/use-automations.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedAgents } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   atSpeed,
   effortOptions,
@@ -662,11 +664,9 @@ function SentrySections({
 
 /** The agents of the workspace the app lists, by name, as the `@` offer lists them, which a same-agent automation's runs may go to. */
 function useWorkspaceAgents(workspaceId: string): readonly { id: string; label: string }[] {
-  const agents = useListedAgents();
+  const agents = useAgentWindow({ kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: true });
 
-  return agents
-    .filter((agent) => agent.workspaceId === workspaceId)
-    .map((agent) => ({ id: agent.id, label: agentName(agent) }));
+  return agents.map((agent) => ({ id: agent.id, label: agentName(agent) }));
 }
 
 /** What the agent row says it holds: the one its first run starts, an agent the app lists by name, or one it no longer lists. */
@@ -1340,6 +1340,7 @@ export function AutomationEditorScreen() {
             <EmptyState
               title={AUTOMATION_PHONE_WORDS.FAILED}
               symbol={GLYPH.FAILED}
+              readFailed
               retry={read.retry}
             />
           ) : (

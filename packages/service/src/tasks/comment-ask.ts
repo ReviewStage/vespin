@@ -2,6 +2,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import type { AgentAttachment } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -10,7 +11,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_CHANNEL } from "@repo/wire";
+import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -46,6 +47,9 @@ import { hostedStoreOrUnavailable } from "../http/http-effect.js";
  * A member's review of a page, the threads they gathered on it and sent
  * together, is handed to each agent in any of them as one message naming
  * every thread (`reviewAskMessage`), so the agent revises the page once.
+ * The files the member's comments carry go with the words, as a message's
+ * own do (`comment-files.ts`), a picture of the element a page comment is
+ * on among them.
  */
 
 /** How long a comment of the thread may run in the words it is handed over in, so a long thread stays a message. */
@@ -206,6 +210,33 @@ export const askableAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 export type CommentRecipient = NonNullable<Effect.Success<ReturnType<typeof askableAgent>>>;
 
 /**
+ * The line a member's comment reaches an agent as, which a window draws in
+ * place of the words the agent reads: the thread it stands for, the task,
+ * what the thread is on, the page where it is on one, and the member's own
+ * words. A message of notes on a page the member saw names its own send's
+ * key as its thread, since no thread holds it (`messages-procedures.ts`).
+ */
+export function commentLineMetadata(line: {
+  readonly threadId: string;
+  readonly taskId?: string | undefined;
+  readonly quote?: string | undefined;
+  readonly page?: { readonly id?: string; readonly title: string } | undefined;
+  readonly words: string;
+}): CommentLineMetadata {
+  const { threadId, taskId, quote, page, words } = line;
+
+  return {
+    channel: MESSAGE_CHANNEL.COMMENT,
+    thread_id: threadId,
+    ...(taskId === undefined ? undefined : { task_id: taskId }),
+    ...(quote === undefined ? undefined : { quote }),
+    words,
+    ...(page?.id === undefined ? undefined : { page_id: page.id }),
+    ...(page === undefined ? undefined : { page_title: page.title }),
+  };
+}
+
+/**
  * The thread handed to the agent asked, under the member's key, as a message
  * from the member. Fails with the refusal the route answers where it was not.
  */
@@ -218,6 +249,8 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
   readonly threadId: string;
   /** The asking member's own words, whose servers and links alone the agent's next turn takes up, never another writer's in the thread. */
   readonly words: string;
+  /** The files the member's comments it hands over carry (`comment-files.ts`), handed to the agent as a message's are. */
+  readonly attachments: readonly AgentAttachment[];
   /** What a window draws the line by in place of the text: the task, what the thread is on, and the page where it is on one. */
   readonly line: {
     readonly taskId: string;
@@ -225,23 +258,21 @@ export const handCommentAskOver = /* @__PURE__ */ Effect.fnUntraced(function* (i
     readonly page: { readonly id: string; readonly title: string } | undefined;
   };
 }) {
-  const { userId, to, clientKey, text, threadId, words, line } = input;
+  const { userId, to, clientKey, text, threadId, words, line, attachments } = input;
   const agentSessions = yield* routedSessions<TypedTurn>(userId);
   const writer = storeWriter({ tools: CODER_TOOL_SET });
   yield* steerAgent(agentSessions, writer, userId, to, {
     text,
+    ...(attachments.length === 0 ? undefined : { attachments }),
     serverWords: words,
     clientKey,
     sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-    metadata: {
-      channel: MESSAGE_CHANNEL.COMMENT,
-      thread_id: threadId,
-      task_id: line.taskId,
-      ...(line.quote === undefined ? undefined : { quote: line.quote }),
+    metadata: commentLineMetadata({
+      threadId,
+      taskId: line.taskId,
+      quote: line.quote,
+      page: line.page,
       words,
-      ...(line.page === undefined
-        ? undefined
-        : { page_id: line.page.id, page_title: line.page.title }),
-    },
+    }),
   });
 });
