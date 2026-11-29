@@ -23,7 +23,6 @@ import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
-import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "@repo/features/terminal-entry";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
   agentTranscript,
@@ -182,6 +181,7 @@ import {
   SIDE_PANEL_WIDTH,
 } from "../tasks/task-tab-model.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
 import {

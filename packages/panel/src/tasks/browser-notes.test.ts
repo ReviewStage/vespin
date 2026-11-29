@@ -1,6 +1,6 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire";
 import { describe, expect, it } from "vitest";
-import { AGENT_BOUNDS } from "./agent-wire.js";
-import type { BrowserLivePickedElement } from "./browser-live-wire.js";
 import { browserNoteCrop, browserNotesMessage, notesFit } from "./browser-notes.js";
 
 /**

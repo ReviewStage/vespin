@@ -11,7 +11,6 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import type { ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion } from "@repo/features/suggestion-model";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -41,6 +40,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import type { SuggestDoor } from "../tasks/fork-action.js";
 import { useMoveToEntry } from "../tasks/move-agent.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";

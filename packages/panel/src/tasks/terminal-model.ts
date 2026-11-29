@@ -20,8 +20,8 @@ import {
   MIRROR_STANDING,
   type MirrorFailure,
   type MirrorStanding,
-} from "./mirror-steps.js";
-import { SHELL_EXITED_WORDS } from "./words.js";
+} from "@repo/features/mirror-steps";
+import { SHELL_EXITED_WORDS } from "@repo/features/words";
 
 /** Where a Terminal tab's connection stands. */
 export const TERMINAL_STATE = {

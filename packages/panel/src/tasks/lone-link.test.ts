@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { test } from "vitest";
-import { LINK_DESTINATION, linkOf } from "./link-grammar.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 
 /**

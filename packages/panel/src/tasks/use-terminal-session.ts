@@ -5,11 +5,6 @@ import {
   type TerminalConnection,
   type TerminalRefusal,
 } from "@repo/features/terminal-acts";
-import {
-  TERMINAL_STATE,
-  TERMINAL_UNREACHED,
-  type TerminalState,
-} from "@repo/features/terminal-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { useWait } from "@repo/ui";
 import {
@@ -33,6 +28,7 @@ import {
 import { askAct, tellAct } from "../act.js";
 import { tracedSend } from "../send-traces.js";
 import { type HeldAction, type HeldShell, nextShellTitle, TerminalsHeld } from "./terminal-held.js";
+import { TERMINAL_STATE, TERMINAL_UNREACHED, type TerminalState } from "./terminal-model.js";
 import {
   SERVICE_UNREACHED,
   type ShellLink,
