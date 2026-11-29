@@ -147,7 +147,9 @@ if ((trace)); then
         --time-limit "${seconds}s" --output "$output/launch.trace" >"$output/xctrace.log" 2>&1 &
     recorder=$!
 fi
-sleep "$seconds"
+# Note that the window is waited out in the background, since bash runs a trapped signal only once its foreground command returns, so a kill mid-window stops the answering process at once rather than after the window.
+sleep "$seconds" &
+wait $!
 traced=0
 if [[ -n "$recorder" ]] && ! wait "$recorder"; then
     echo "error: the Time Profiler recording failed; see $output/xctrace.log" >&2
