@@ -23,7 +23,6 @@ import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, onTestFinished, test, vi } from "vitest";
 import { appCommandOffered, runAppCommand } from "../app-commands.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState, writeListedTasks } from "../testing/app-state.js";
@@ -197,7 +196,7 @@ async function settleLoaded(): Promise<void> {
   });
   // The picker reads them through the test's Query client, which hands each answer on a tick of its own.
   await vi.waitFor(() =>
-    assert.equal(testQueryClientNow().isFetching({ queryKey: [QUERY_ROOT.SECTION_ICONS] }), 0),
+    assert.equal(testQueryClientNow().isFetching({ queryKey: ["icon-picker-glyphs"] }), 0),
   );
   await settleQueries(settle);
 }

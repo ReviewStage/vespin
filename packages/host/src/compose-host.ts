@@ -46,7 +46,7 @@ import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
-import { composeAgents } from "./compose-agents.js";
+import { composeAgents, type KeptModels } from "./compose-agents.js";
 import { composeAutomations } from "./compose-automations.js";
 import { composeInstalledSkills } from "./compose-installed-skills.js";
 import { composeIntegrations } from "./compose-integrations.js";
@@ -74,7 +74,6 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
-  PlatformFileDownload,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -91,8 +90,10 @@ import {
   NOT_ON_THIS_PLATFORM,
   unavailableConcern,
 } from "./host-concerns.js";
+import { INBOX_KEEPING } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
+import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
 import { LocalStoreBackend, localCopy } from "./local-copy.js";
@@ -101,6 +102,9 @@ import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
+import { ServiceCallWatch } from "./service-call-watch.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
+import { taskListRowsSource } from "./task-list-kept-rows.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -140,6 +144,23 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+/**
+ * The models the settings store keeps for the account signed in, as the
+ * agents' composer reads and keeps them. Note that a store that cannot be
+ * read or written keeps nothing, since the service's answer is drawn either
+ * way and only a launch's first frame goes without it.
+ */
+function keptModelsOf(settings: SettingsComposer): KeptModels {
+  return {
+    read: (userId) =>
+      settings.store.keptModels(userId).pipe(
+        Effect.map(Option.fromUndefinedOr),
+        Effect.orElseSucceed(() => Option.none()),
+      ),
+    keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+  };
+}
 
 /**
  * Actions on apps as the Mac's commands take them: through the helper, under
@@ -320,7 +341,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.hostedServiceBaseUrl,
     );
 
-    const http =
+    const socketAware =
       openSocket === undefined
         ? named
         : yield* liveSocketClient({
@@ -330,6 +351,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
           });
+
+    // Note that the device's watch wraps the socket's client rather than the HTTP beneath it, since a live read the socket answers never reaches that.
+    const http = (yield* ServiceCallWatch)(socketAware);
 
     /** A composer built over the client with each live read on one socket (`live-socket.ts`), which it captures for every call it makes. */
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
@@ -404,6 +428,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         ? yield* localCopy(backend)
         : undefined;
 
+    /** The words the kept Inbox messages say, as the follow writes them and a search reads them: the local copy's, or one held in memory where none stands, the same store for both. */
+    const memoryWords = keptWordsInMemory();
+    const keptWords = local?.words ?? heardWords(() => memoryWords);
+    // Note that the task list's plans and agents stand in memory on every platform until the iPhone's screens read them where they are kept on disk.
+    const listKinds = taskListKinds(TASK_LIST_KEEPING.WHOLE);
+
     /**
      * Every row the composers' reads hold, once, and the writes drawn over
      * them (`@repo/sync`). Where the run needs an account, a row write
@@ -463,6 +493,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
+        taskListKinds: listKinds,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -545,19 +576,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
-    // Note that a download straight into a file is the phone's alone, so a picture is read as bytes where this process offers none.
-    const fileDownload = yield* Effect.serviceOption(PlatformFileDownload);
-
     const agents = yield* served(
       composeAgents({
         kernel,
-        keepsInbox: local?.keepsCollections === true,
-        fileDownload: Option.getOrUndefined(fileDownload),
+        // Note that a platform keeping collections on disk keeps the Inbox lean beside its messages, whether or not the account's database opened, so its screens read one path.
+        inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
+        taskListKinds: listKinds,
+        keptWords,
         account,
         accountId,
         recordProductEvent: settings.recordProductEvent,
         kept,
         focus,
+        keptModels: keptModelsOf(settings),
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -954,7 +985,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       nodes: kernel.nodes,
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
-      inboxRows: inboxRowsSource(pool),
+      inboxRows: inboxRowsSource(pool, keptWords),
+      taskListRows: taskListRowsSource(pool, listKinds),
       /**
        * The launch's own arming: where the account's capabilities already
        * stand open, the launch opens the gate exactly as a sign-in does; and

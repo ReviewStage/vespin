@@ -5,7 +5,12 @@
  */
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentInboxMessagedView,
+  type AgentInboxMessageParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -758,4 +763,100 @@ test("a Manager's Inbox tab lists its threads as the window's Inbox's view choos
     /Rename the branch\?/u,
     "the answered thread is left out under the window's Inbox's Open",
   );
+});
+
+/** The item a Manager's reply in its chat asks in, keyed by the reply's id. */
+const CHAT_ASKING = {
+  ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d04", "Cut the release?", 10),
+  key: "b2c3d4e5",
+};
+
+/**
+ * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
+ * the reader having picked Yes and pressed Send in the thread's box, each
+ * message to the Inbox answered by `messageInbox`: the thread and what was
+ * sent.
+ */
+async function answerChatAsk(
+  messageInbox: () => Promise<AgentInboxMessagedView>,
+): Promise<{ thread: Element; messaged: readonly AgentInboxMessageParams[] }> {
+  const root = "a1b2c3d4";
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said(CHAT_ASKING.key, 2, "Tagging now?", root),
+              said(root, 1, "Cut it?", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+  handInboxItems({
+    rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [CHAT_ASKING] } },
+  });
+
+  const messaged: AgentInboxMessageParams[] = [];
+
+  const agents = taskAgentsOf(
+    agentsControl({
+      messageInbox: (params) => {
+        messaged.push(params);
+
+        return messageInbox();
+      },
+    }),
+  );
+
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager], agents });
+  const container = await mountAgentPage(history, tasks);
+  await openThread(container);
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the Inbox's box stands");
+
+  const yes =
+    [...box.querySelectorAll<HTMLElement>("button")].find(
+      (button) => button.textContent === "Yes",
+    ) ?? assert.fail("the box holds the ask's options");
+
+  act(() => yes.click());
+  await settleQueries();
+
+  const send =
+    box.querySelector<HTMLButtonElement>('button[type="submit"]') ??
+    assert.fail("the box has its Send");
+
+  act(() => send.click());
+  await settleQueries();
+
+  return { thread, messaged };
+}
+
+test("a Manager's open ask keyed by the id of a reply in its chat stands in that reply's thread's box, whose Send answers it through the Inbox with the option picked", async () => {
+  const { messaged } = await answerChatAsk(() => new Promise(() => undefined));
+
+  assert.deepEqual(
+    messaged.map(({ itemId, answers }) => ({ itemId, choices: answers?.choices })),
+    [{ itemId: CHAT_ASKING.id, choices: ["Yes"] }],
+  );
+});
+
+test("an answer to a Manager's ask in its chat's thread that did not go stands over the box, Not delivered", async () => {
+  const { thread } = await answerChatAsk(() =>
+    Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+  );
+
+  assert.match(thread.querySelector("[data-chat-ask-sends]")?.textContent ?? "", /Not delivered/u);
 });

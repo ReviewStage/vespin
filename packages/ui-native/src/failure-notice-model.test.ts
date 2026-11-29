@@ -1,4 +1,4 @@
-// failure-notice-model.test.ts -- the offline notice said once a stretch however many writes fail under it, a refusal always said anew, its Try again said once, and nothing left standing for an account that is gone.
+// failure-notice-model.test.ts -- the offline notice said once a stretch however many writes fail under it, a refusal always said anew, its Try again said once, a settle said as pressed withdrawn by its own write alone, and nothing left standing for an account that is gone.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +8,7 @@ import {
   noticeCleared,
   noticeGone,
   noticeOnline,
+  noticeWithdrawn,
 } from "./failure-notice-model.js";
 
 const OFFLINE = { kind: NOTICE_KIND.OFFLINE, words: "You're offline." } as const;
@@ -18,6 +19,14 @@ const REFUSED = {
 } as const;
 
 describe("the failure notice", () => {
+  it("lets a settle said as it was pressed go once its write withdraws it, but never a notice said since in its place", () => {
+    const resolved = { kind: NOTICE_KIND.DONE, words: "Resolved", undo: () => undefined } as const;
+    const said = noticeAsked(NO_NOTICE, resolved);
+    expect(noticeWithdrawn(said, resolved).shown).toBeUndefined();
+    const replaced = noticeAsked(said, REFUSED);
+    expect(noticeWithdrawn(replaced, resolved).shown?.words).toBe(REFUSED.words);
+  });
+
   it("says the phone is offline once a stretch, even after that notice went, and again once it was back online", () => {
     const said = noticeAsked(NO_NOTICE, OFFLINE);
     const gone = noticeGone(said, said.serial);

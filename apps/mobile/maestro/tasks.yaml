@@ -36,15 +36,33 @@ env:
 # opens again. Note that the header's title is pressed, as a child of the
 # header, because the iPad's floating sidebar stands over the header's
 # leading half, where a press at the whole header's middle folded nothing,
-# and the sidebar's own Launch row has no such parent.
+# and the sidebar's own Launch row has no such parent. The group's row is
+# scrolled clear of the tab bar first, and its header with it, since My
+# tasks' own header stands above them and carries the header down to the
+# bar's top edge, where a press opened Inbox. Note that the row is the one
+# looked for rather than the header, because the header's middle stands a
+# hair above the tabs' and so passes for clear of them while the bar covers
+# it.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Launch checklist"
 - tapOn:
     text: "Launch"
     childOf: "Launch, [0-9]+"
 - assertNotVisible: "Launch checklist"
+# Each fold is shot once it has settled, its fold chevron turned a quarter
+# to point at the title, and again once the rows stand back under it.
+- waitForAnimationToEnd
+- takeScreenshot: tasks-list-folded
 - tapOn:
     text: "Launch"
     childOf: "Launch, [0-9]+"
-- assertVisible: "Launch checklist"
+- extendedWaitUntil:
+    visible: "Launch checklist"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: tasks-list-unfolded
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
@@ -96,16 +114,36 @@ env:
 # Assignee; Unpin on a pinned task and More, which holds the rarer acts;
 # and Permanently delete, the whole menu standing beside the preview on an
 # iPad (STAG-3801).
-- scrollUntilVisible:
-    element: "Weekly digest email"
-    direction: UP
-- waitForAnimationToEnd
+# Note that on an iPhone the digest's row is scrolled to the middle of the
+# window and let settle by the subflow that centers it, because a scroll up
+# stops once the row peeks in under the bar and Pinned's header pinned
+# beneath it, where the swipe below opened nothing and the tap meant to
+# close it fell on the header and folded Pinned, so the row menu below found
+# no row. An iPad, whose swipe is left out, reaches the row through
+# `row-menu.yaml`, which draws its list column itself.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Weekly digest email"
+            DIRECTION: UP
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Weekly digest email"
+          direction: UP
+      - waitForAnimationToEnd
 # A swipe from the leading edge reveals Unpin, which a full swipe would
-# press at once, so the flow swipes partway across Pinned's row, under the
-# Managers group and Pinned's header, and a tap on the row's own words
-# closes it unpressed. Note that the swipe's height is the row's on the
-# iPhone 18 Pro since the Managers group stood above Pinned; at the old
-# height it ran over Release manager and opened its page (j10404).
+# press at once, so the flow swipes partway across the digest's row, and a
+# tap on the row's own words closes it unpressed. Note that the swipe starts
+# on the row itself rather than at a point of the window, because Pinned
+# stands Managers among its tasks by their pins, Docs manager above the
+# digest, and a point that once fell on the digest's row now falls on his.
 # Note that the row is closed before anything else is pressed, because a row
 # left open takes the next press on the list, the long press below among
 # them, only to close itself; and that a regular window, whose swipes read
@@ -115,9 +153,9 @@ env:
       notVisible: "No task selected"
     commands:
       - swipe:
-          start: "8%, 33%"
-          end: "38%, 33%"
-          duration: 900
+          from:
+            text: "Weekly digest email"
+          direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
@@ -351,29 +389,17 @@ env:
 # Its status chip opens the menu of statuses, the one it stands at checked,
 # and a pick says at once on the chip. Its priority and assignee chips open
 # theirs the same way; a tap off a menu closes it.
-# Note that the page is scrolled up to the status chip itself, and on an
-# iPad a step further, because a scroll up stops once its element peeks in,
-# and there "Created by" peeked in under the floating bar with the chips
-# above it, out of sight.
+# Note that the page is scrolled up to the status chip itself by the
+# subflow that centers and settles it, on every device, because a scroll up
+# stops once its element peeks in, where on an iPad "Created by" peeked in
+# under the floating bar with the chips above it, out of sight, and a tap
+# on a list still gliding only stops it and opens no menu.
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Status, .*"
-            DIRECTION: UP
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: "Status, .*"
-            DIRECTION: UP
-            BESIDE: "true"
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Status, .*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
 - tapOn: "Todo"

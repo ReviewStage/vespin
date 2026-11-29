@@ -11,6 +11,7 @@ import {
 import {
   allowedAppLookSchema,
   appName,
+  COMPUTER_BOUNDS,
   machineCommandModeSchema,
   machineDeviceSettingsSchema,
 } from "./machine-command-wire.js";
@@ -389,6 +390,22 @@ export const machineAllowedAppsAnswerSchema = EffectSchema.Struct({
 });
 
 export type MachineAllowedAppsAnswer = typeof machineAllowedAppsAnswerSchema.Type;
+
+/** One app whose icon a reader off the Mac asks for (POST): by its bundle id, or its name where it has none, as a chip names it. */
+export const macAppIconRequestSchema = EffectSchema.Struct({ app: appName });
+
+/**
+ * The app's icon as one of the reader's own Macs drew it, a 64px PNG in
+ * base64; none where none of them holds the app, none answered in time, or
+ * the reader has Computer use off, which a chip draws as an app's glyph.
+ */
+export const macAppIconAnswerSchema = EffectSchema.Struct({
+  iconPng: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(COMPUTER_BOUNDS.MAX_ICON_CHARS)),
+  ),
+});
+
+export type MacAppIconAnswer = typeof macAppIconAnswerSchema.Type;
 
 /** A host removed, by its id. */
 export const hostIdRequestSchema = EffectSchema.Struct({ id: wireUuidSchema });

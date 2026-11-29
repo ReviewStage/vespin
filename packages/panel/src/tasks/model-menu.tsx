@@ -12,6 +12,12 @@ import {
   windowOf,
 } from "@repo/features/model-effort";
 import {
+  MODELS_NO_MATCH,
+  MODELS_SEARCH_PROMPT,
+  modelSearchRows,
+  offeredModels,
+} from "@repo/features/model-search";
+import {
   type CatalogModel,
   MODEL_SPEED,
   type ModelChoice,
@@ -53,12 +59,9 @@ import {
   type ModelChoiceRead,
   modelConnectFailure,
   modelConnectWords,
-  modelLabel,
-  offeredModels,
   readModelChoice,
   speedsOf,
   unrunnableChoice,
-  unsearchedModels,
   windowLabel,
 } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -111,7 +114,6 @@ import { useRepositoryRemedy } from "./repository-remedy.js";
 /** What the menu says in the list's place. */
 const MENU_NOTE = {
   NONE: "No models are offered right now.",
-  NO_MATCH: "No models match",
 } as const;
 
 /** The rows pinned under the list. */
@@ -126,27 +128,24 @@ const FOOT_ROW = {
 
 /**
  * The menu's rows: each base model under the mark of the harness that runs
- * it, found by its name, its catalog name, or its provider, so "claude"
- * still finds the names that no longer say it; the chosen one says its
- * effort, and its window where standard, after its name. A model whose
- * provider no credential of the account's pays for says what connects it at
- * its end, so a Start never fails late on it. Before a search only the newest of each family
- * and the chosen one are listed (`unsearchedModels`).
+ * it, found as every model picker finds it (`modelSearchRows`); the chosen
+ * one says its effort, and its window where standard, after its name. A
+ * model whose provider no credential of the account's pays for says what
+ * connects it at its end, so a Start never fails late on it.
  */
 function modelRows(models: readonly CatalogModel[], chosen: ModelChoice | undefined): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
-  const unsearched = unsearchedModels(models, read?.base);
 
-  return offeredModels(models).map(({ model }) => ({
+  return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
-    label: modelLabel(model.id, models),
+    label,
     icon: <HarnessMark provider={model.provider} />,
-    terms: [model.name, model.provider],
+    terms,
     detail:
       chosen !== undefined && model.id === read?.base
         ? choiceWords(chosen, models).detail || undefined
         : undefined,
-    searchOnly: !unsearched.has(model.id),
+    searchOnly,
     end: modelConnectWords(model),
   }));
 }
@@ -422,7 +421,7 @@ export function ModelMenu(props: {
       replayUnmasked
       id={props.id}
       label="Model"
-      placeholder="Search models"
+      placeholder={MODELS_SEARCH_PROMPT}
       align={props.align}
       bounds={props.bounds}
       width={props.width}
@@ -441,7 +440,7 @@ export function ModelMenu(props: {
           MENU_NOTE.NONE
         ) : undefined
       }
-      noMatch={MENU_NOTE.NO_MATCH}
+      noMatch={MODELS_NO_MATCH}
       onPick={(base) => {
         // The pick keeps the speed chosen where the model has a version at it, and drops to standard where it has none.
         const picked = offeredModels(models ?? []).find((each) => each.model.id === base);

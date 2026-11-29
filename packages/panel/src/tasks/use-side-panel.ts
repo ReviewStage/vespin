@@ -8,6 +8,7 @@ import {
   cloudBrowserTab,
   type FileStripTab,
   fileTab,
+  type InboxThreadStripTab,
   inTaskOrder,
   type LocalStripTab,
   movedOrder,
@@ -180,7 +181,8 @@ export type SidePanelTab =
   | LocalStripTab
   | PageStripTab
   | CloudBrowserStripTab
-  | ThreadStripTab;
+  | ThreadStripTab
+  | InboxThreadStripTab;
 
 /** A tab of the kinds a task keeps open as its own Changes: a pull request's, and an agent turn's changes. */
 export type ChangesKindTab = ChangesStripTab | TurnChangesStripTab;
@@ -549,6 +551,8 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
   readonly transcripts: readonly TranscriptStripTab[];
   /** The open threads of a Manager's chat, which the panel beside its page draws, in the order opened. */
   readonly threads: readonly ThreadStripTab[];
+  /** The open Inbox threads of task agents, which the panel beside the window's Inbox feed draws, in the order opened. */
+  readonly inboxThreads: readonly InboxThreadStripTab[];
   readonly files: readonly OpenFile[];
   /** The open page tabs, by page, in the order opened. */
   readonly pages: readonly OpenPage[];
@@ -587,6 +591,8 @@ export interface SidePanelControl {
   open: boolean;
   /** The stop the panel belongs to: a task or an Inbox item, two items of one task being two stops; none while no task stands. */
   stop: string | undefined;
+  /** Whether the panel stands beside the window's Inbox feed, drawing the threads its cards open (`OpenTask.threads`), so the Inbox's step holds it as an Inbox item's does (`places/window-history.ts`). */
+  besideFeed: boolean;
   /** Whether the toggle or ⌘T asked, with nothing to show, for the "+" menu, which hangs from the toggle rather than an empty panel. */
   toggleAsked: boolean;
   /** Whether the open panel fills the work column in the document's place: asked for, or the only way a narrow room holds it. */
@@ -752,6 +758,8 @@ export interface OpenTask {
   stop?: string | undefined;
   /** The agent the task's column shows, whose tabs alone the strip draws (`ownerOf`); none while it shows none, as its Overview or a draft does, where every tab stands. */
   agent?: string | undefined;
+  /** Whether the panel stands beside the window's Inbox feed (`EXPERIMENT.INBOX_FEED`), which draws the Inbox's threads and Manager threads its cards open, whatever stop it stands at. */
+  threads?: true | undefined;
 }
 
 /** What the task holds for the tabs: its id and its kinds, its agents whose tabs are open, or nothing while unread, the brain's workers its work holds, by the call that started each, and the files opened on it. */
@@ -804,6 +812,9 @@ const NO_CHANGES: readonly ChangesKindTab[] = [];
 
 /** A place with no file opened on it, the same array every render. */
 const NO_FILES: readonly string[] = [];
+
+/** No Inbox thread, where the panel stands beside no Inbox feed. */
+const NO_INBOX_THREADS: readonly InboxThreadStripTab[] = [];
 
 /** The bare panel's fixed tabs: none, the same array every render. */
 const NO_FIXED: readonly FixedSidePanelTab[] = [];
@@ -1113,6 +1124,10 @@ function withTabHeld(
       return held.threads.some((each) => sameTab(each, tab))
         ? held
         : { ...held, threads: [...held.threads, tab] };
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return held.inboxThreads.some((each) => sameTab(each, tab))
+        ? held
+        : { ...held, inboxThreads: [...held.inboxThreads, tab] };
     case STRIP_TAB_KIND.TERMINAL: {
       const terminals = held.terminals.some((each) => sameTab(each, tab))
         ? held.terminals
@@ -1202,6 +1217,7 @@ function withShownPlaced(
 
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -1239,6 +1255,7 @@ function withShownCarried(held: HeldState, on: string): HeldState {
 
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -1465,11 +1482,20 @@ function drawsTranscript(
 
 /**
  * Whether the panel draws a thread of a Manager's chat: beside that
- * Manager's own page alone, which holds the panel at a stop of its own, the
- * Manager's id, standing for no task.
+ * Manager's own page, which holds the panel at a stop of its own, the
+ * Manager's id, standing for no task; and beside the window's Inbox feed,
+ * which opens any Manager's thread (`OpenTask.threads`).
  */
 function drawsThread(tab: ThreadStripTab, drawn: Pick<DrawnTabs, "task">): boolean {
-  return drawn.task.bare === true && drawn.task.id === undefined && drawn.task.stop === tab.manager;
+  return (
+    drawsInboxThread(drawn) ||
+    (drawn.task.bare === true && drawn.task.id === undefined && drawn.task.stop === tab.manager)
+  );
+}
+
+/** Whether the panel draws a task agent's Inbox thread: beside the window's Inbox feed alone, whose cards open them (`OpenTask.threads`). */
+function drawsInboxThread(drawn: Pick<DrawnTabs, "task">): boolean {
+  return drawn.task.bare === true && drawn.task.threads === true;
 }
 
 /** Whether a Terminal tab is drawn: its agent the task's, and its terminal held for the account signed in where the caller reads the lists. */
@@ -1563,6 +1589,7 @@ function agentOwnerOf(tab: SidePanelTab, drawn: DrawnTabs): string | undefined {
     case STRIP_TAB_KIND.FILE:
     case STRIP_TAB_KIND.PAGE:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
       return undefined;
     default:
       return absurd(tab);
@@ -1661,6 +1688,8 @@ const DRAWN_OF_KIND: Readonly<
   [STRIP_TAB_KIND.TRANSCRIPT]: (held, drawn) =>
     held.transcripts.filter((each) => drawsTranscript(each, drawn)),
   [STRIP_TAB_KIND.THREAD]: (held, drawn) => held.threads.filter((each) => drawsThread(each, drawn)),
+  [STRIP_TAB_KIND.INBOX_THREAD]: (held, drawn) =>
+    drawsInboxThread(drawn) ? held.inboxThreads : NO_INBOX_THREADS,
   [STRIP_TAB_KIND.SUBAGENT]: drawnSubagents,
   [STRIP_TAB_KIND.FILE]: (held, drawn) => drawnFiles(held, drawn).map((file) => fileTab(file)),
   [STRIP_TAB_KIND.CHANGES]: (held, drawn) =>
@@ -1745,6 +1774,8 @@ function withTabLetGo(held: HeldState, tab: SidePanelTab, drawn: DrawnTabs): Hel
       return { ...held, transcripts: held.transcripts.filter((each) => !sameTab(each, tab)) };
     case STRIP_TAB_KIND.THREAD:
       return { ...held, threads: held.threads.filter((each) => !sameTab(each, tab)) };
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return { ...held, inboxThreads: held.inboxThreads.filter((each) => !sameTab(each, tab)) };
     case STRIP_TAB_KIND.SUBAGENT:
       return held.subagents.some((each) => sameTab(each, tab))
         ? { ...held, subagents: held.subagents.filter((each) => !sameTab(each, tab)) }
@@ -1871,6 +1902,7 @@ function absentOn(held: HeldState, choices: TaskTabs, tab: SidePanelTab): boolea
       return !held.files.some((each) => each.path === tab.file);
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.PAGE:
     case STRIP_TAB_KIND.TERMINAL:
@@ -1986,6 +2018,7 @@ function settled(state: SidePanelState): HeldState {
     subagents: [],
     transcripts: [],
     threads: [],
+    inboxThreads: [],
     files: [],
     pages: [],
     terminals: [],
@@ -2137,6 +2170,8 @@ function keptDrawn(
       return drawsTranscript(kept, drawn);
     case STRIP_TAB_KIND.THREAD:
       return drawsThread(kept, drawn);
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return drawsInboxThread(drawn);
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
       return changes.some((each) => sameTab(each, kept));
@@ -2286,6 +2321,7 @@ export function useSidePanel(
     seen.id !== taskId ||
     placeOf(seen) !== place ||
     seen.bare !== task.bare ||
+    seen.threads !== task.threads ||
     !sameHolds(seen.holds, task.holds)
   ) {
     setSeen(task);
@@ -2764,6 +2800,7 @@ export function useSidePanel(
   return {
     open: shown,
     stop,
+    besideFeed: task.threads === true,
     tabs,
     strip,
     order: orderOn(state, place),

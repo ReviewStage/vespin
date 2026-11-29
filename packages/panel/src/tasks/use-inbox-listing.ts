@@ -667,6 +667,9 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
     liveScope,
     named,
     marks,
+    // Note that the Inbox feed weighs each reminder itself (`@repo/features/inbox-feed-model`), so it reads the groups before `inboxAtNow`, and each item whole.
+    groups: everyItem,
+    whole,
     standing,
     listedStanding,
     markable,

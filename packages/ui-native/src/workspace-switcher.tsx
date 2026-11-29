@@ -40,7 +40,7 @@ import { useRowInset } from "./layout-margin.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -70,6 +70,9 @@ const WAITING_OUT = 3;
 
 /** What a flow finds the switcher by. */
 const SWITCHER_ID = "workspace-switcher";
+
+/** What a flow finds the account's Settings row by, since Manage wears the same glyph and "Settings" matches both by words. */
+const SETTINGS_ID = "switcher-settings";
 
 /** The signed-in account as the list's row that opens Settings. */
 export type SwitcherAccount = {
@@ -212,7 +215,7 @@ function SwitcherFace({
   // Note that the named face heads the sidebar's list rather than a bar, so it grows with Dynamic Type as the rows under it do.
   return (
     <HStack
-      spacing={SPACE.TIGHT + 2}
+      spacing={GLYPH_GAP.REGULAR}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       <MarkedTile workspace={chosen} size={tile} marked={marked} />
@@ -311,6 +314,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
           <SwiftUIButton
             {...menuActContent(SETTINGS, GLYPH.SETTINGS, undefined, undefined, account.menuPhoto)}
             onPress={account.onPress}
+            modifiers={[accessibilityIdentifier(SETTINGS_ID)]}
           />
         </Section>
       )}

@@ -39,6 +39,11 @@
         "emoji": {
           "type": "string",
           "maxLength": 32
+        },
+        "glyph": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
         }
       },
       "required": [
@@ -46,7 +51,7 @@
         "color"
       ],
       "additionalProperties": false,
-      "description": "The face it wears: a character and a color, and one emoji in the character's place if you like; left out, one is picked."
+      "description": "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked."
     },
     "repositories": {
       "type": "array",

@@ -34,6 +34,7 @@ import { oneMessageBoxRule } from "./rules/one-message-box.ts";
 import { retiredRule } from "./rules/retired.ts";
 import { rowBehaviorInRowRule } from "./rules/row-behavior-in-row.ts";
 import { sandboxDeleteInOnePlaceRule } from "./rules/sandbox-delete-in-one-place.ts";
+import { scrollNamesBarRule } from "./rules/scroll-names-bar.ts";
 import { settingsRowEndRule } from "./rules/settings-row-end.ts";
 import { settingsSectionDeclaredRule } from "./rules/settings-section-declared.ts";
 import { skeletonThroughComponentsRule } from "./rules/skeleton-through-components.ts";
@@ -85,6 +86,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     retired: retiredRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
     "sandbox-delete-in-one-place": sandboxDeleteInOnePlaceRule,
+    "scroll-names-bar": scrollNamesBarRule,
     "settings-row-end": settingsRowEndRule,
     "settings-section-declared": settingsSectionDeclaredRule,
     "skeleton-through-components": skeletonThroughComponentsRule,

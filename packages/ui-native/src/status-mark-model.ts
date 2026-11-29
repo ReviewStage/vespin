@@ -36,7 +36,7 @@ export const PRIORITY_MARK_SYMBOL = {
   [TASK_PRIORITY.LOW]: GLYPH.PRIORITY_LOW,
 } as const satisfies Record<TaskPriority, Glyph>;
 
-/** The priorities drawn as bars, whose bars the priority doesn't reach stand faint beneath its lit ones, as `task-marks.css` draws them. */
+/** The priorities drawn as bars, rather than urgent's square or no priority's dashes. */
 const PRIORITY_MARK_BARRED: ReadonlySet<TaskPriority> = new Set([
   TASK_PRIORITY.HIGH,
   TASK_PRIORITY.MEDIUM,

@@ -31,6 +31,7 @@ import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
+import { SCROLL_BAR_GUARD_RULE } from "./shared/scroll-bar-guard.ts";
 import { SETTINGS_ROW_END_GUARD_RULE } from "./shared/settings-row-end-guard.ts";
 import { isSettingsPage, SETTINGS_SECTION_GUARD_RULE } from "./shared/settings-section-guard.ts";
 import { SHADCN_FOCUS_GUARD_RULE, SHADCN_SOURCE } from "./shared/shadcn-focus-guard.ts";
@@ -53,6 +54,8 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * `no-raw-press-outside-ui-native`, on any of the iOS app's TypeScript files
  * holding one that would silence `entity-choice-through-helper` or, where it
  * draws JSX, `bar-item-titled`, neither of which has a way past it, on any
+ * JSX-capable file holding one that would silence `scroll-names-bar`, which
+ * has no way past it, on any
  * of the iOS app's or its design system's TypeScript files naming
  * `useLiveQuery` and holding one that would silence
  * `live-query-through-window`, which has no way past it, on any JSX-capable
@@ -148,6 +151,13 @@ const GUARDS = [
     watches: (absolute: string) => isMobileSource(absolute),
     remedy:
       "Build the choice with @repo/ui-native's statusChoice, priorityChoice, personChoice, unassignedChoice, taskChoice, or repositoryChoice, or add a helper there for a new kind",
+  },
+  {
+    rule: SCROLL_BAR_GUARD_RULE,
+    sources: JSX_SOURCE,
+    watches: () => true,
+    remedy:
+      "Draw the scroll with @repo/ui-native's Scroll, naming whether the stack's bar follows it, or hand a List stackScrollEdge()",
   },
   {
     rule: SETTINGS_ROW_END_GUARD_RULE,

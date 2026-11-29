@@ -71,6 +71,12 @@
  * `GET /api/live/manager-chat?id=` answers one page of a Manager's chat,
  * its newest messages or with `&before=` those older than a `seq`, as one
  * statement, woken by a write that names the agent (`managerChatRead`).
+ * `GET /api/live/manager-threads` answers one page of the Manager chat
+ * threads the account is in across every Manager it reaches, the latest
+ * active first or with `?before=` those last active before a `seq`, as two
+ * statements, its threads and their roots' and latest replies' messages,
+ * woken by its own marks and by a write that names any of those Managers
+ * (`managerThreadsRead`).
  * `GET /api/live/agent-followers?id=` answers a Manager's followers, its
  * owner and the rest with their machines switch, as two statements, woken
  * by a write that names the agent (`agentFollowersRead`).
@@ -237,6 +243,7 @@ import {
   type LiveReadParams,
 } from "@repo/features/live-read";
 import {
+  LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_USER_QUERY,
   liveDigestOf,
@@ -258,7 +265,7 @@ import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
-import { mayHoldFirstPage, pageParents, pageTokenOf, readsPages } from "./live-pages.js";
+import { mayHoldFirstPage, pageParents, pageTokenOf } from "./live-pages.js";
 import { type BoundLiveRead, type PartOf, WATCHED_LOOK } from "./live-read-binding.js";
 import { type LiveSealer, NO_ROWS_DIGEST, pollSealer } from "./poll-sealer.js";
 import { accountInboxRead } from "./reads/account-inbox.js";
@@ -282,6 +289,7 @@ import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
 import { managerChatRead } from "./reads/manager-chat.js";
+import { managerThreadsRead } from "./reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
   pullRequestChaptersRead,
@@ -971,20 +979,23 @@ const pagedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 /**
  * A bound live read's parts in delta mode, under the read's span as
  * `liveQueryParts` runs one: the page a reader names (`page`), or past its
- * sync id, a whole answer in pages to a build that reads them (`paged`).
+ * sync id, a whole answer in pages where it named the first
+ * (`LIVE_FIRST_PAGE`), and in one answer where it named none.
  */
 const liveDeltaParts = /* @__PURE__ */ Effect.fnUntraced(
   function* <Read extends AnyLiveRead>(
     query: BoundLiveRead<Read>,
     params: LiveReadParams<Read>,
     asked: { readonly sync: string | undefined; readonly page: string | undefined },
-    paged: boolean,
     firstPage: (past: number) => boolean,
     client: string,
   ) {
     const page = query.delta?.page;
 
-    if (asked.page === undefined) {
+    // Note that only a reader that named a page is answered one, so a build that never follows them, whatever version it sends, is answered whole in one answer.
+    if (asked.page === undefined || asked.page === LIVE_FIRST_PAGE) {
+      const paged = asked.page === LIVE_FIRST_PAGE;
+
       return yield* deltaParts(query, params, asked.sync ?? "", paged, firstPage, client);
     }
 
@@ -1015,8 +1026,8 @@ const UNNAMED_CLIENT = "unnamed";
  * read's past the reader's cursor where it names one (`liveCursorParts`);
  * and a delta read's past the reader's sync id where it names one, or the
  * page it names (`liveDeltaParts`), each answered as a snapshot's
- * otherwise; a whole answer in pages to a build that reads them
- * (`readsPages`, from the request's headers).
+ * otherwise; a whole answer in pages to a reader that names the first
+ * (`LIVE_FIRST_PAGE`).
  */
 function boundParts<Read extends AnyLiveRead>(
   read: BoundLiveRead<Read>,
@@ -1039,7 +1050,6 @@ function boundParts<Read extends AnyLiveRead>(
       read,
       bound,
       { sync, page },
-      readsPages(request),
       (past) => mayHoldFirstPage(request, past),
       client,
     );
@@ -1051,14 +1061,20 @@ function boundParts<Read extends AnyLiveRead>(
 
   const parts = liveQueryParts(read, bound, asked, read.look, held, older);
 
-  // Note that a read followed by sync id asked with none is read whole as a snapshot, as a host asks around a stalled sync id, so its span says so beside the delta path's whole answers.
-  return read.delta === undefined
-    ? parts
-    : Effect.annotateSpans(parts, {
-        [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
-        [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
-      });
+  if (read.delta === undefined) return parts;
+
+  // Note that a read followed by sync id asked with none is read whole as a snapshot, as a host asks around a stalled sync id, so its span says so beside the delta path's whole answers, and how far the settled id stood behind, which tells a stall a long transaction held from one nothing did.
+  return Effect.flatMap(Effect.option(syncStanding()), (standing) =>
+    Effect.annotateSpans(parts, {
+      [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
+      [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
+      [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
+      ...Option.match(standing, {
+        onNone: () => undefined,
+        onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
+      }),
+    }),
+  );
 }
 
 /**
@@ -1158,6 +1174,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
+    managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),

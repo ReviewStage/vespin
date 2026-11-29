@@ -16,7 +16,10 @@
  * height.
  *
  * A message whose words were edited since it was sent says so right after
- * its last word (`edited`), in the muted ink, as a channel's do.
+ * its last word (`edited`), in the muted ink, as a channel's do. One that
+ * did not go wears its words and files faded (`faded`), while what stands
+ * under them, the line saying it was not sent (`MessageNotSent`), keeps
+ * its full ink.
  *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
@@ -25,6 +28,12 @@
  * under a rule that counts them (`ThreadRule`). The first message after
  * the reader's mark of the channel stands under a rule in the accent's ink
  * that says New (`NewMessagesRule`), as a channel's New line does.
+ *
+ * The summary and the rule may say words of their own in the count's place
+ * (`label`), as a feed's card folds its earlier replies ("12 earlier
+ * replies", "Show fewer replies") or marks where its new ones start
+ * ("New"). Set at a message's text column (`ps-channel-text`), a summary
+ * with no faces starts its words exactly where the message's do.
  *
  * It is drawn in the Tailwind theme's utilities.
  */
@@ -57,6 +66,7 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  faded = false,
   children,
 }: {
   avatar: ReactNode;
@@ -75,6 +85,8 @@ export function ChannelMessage({
   messageId?: string | undefined;
   /** Whether its words were edited since it was sent, which a mark after them says. */
   edited?: boolean | undefined;
+  /** Whether it did not go, which fades its words and files but not what stands under them. */
+  faded?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -102,7 +114,8 @@ export function ChannelMessage({
         )}
         {/* Note that an edited message's mark runs on after its last paragraph, as Slack's does: the words' own block and that paragraph stand inline, so the mark follows the last word. */}
         <div
-          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          data-faded={faded ? "" : undefined}
         >
           {children}
           {edited ? (
@@ -126,14 +139,17 @@ export function ChannelMessage({
   );
 }
 
-/** A thread's summary under the message it answers: up to three of its repliers' faces (`faces`) and how many replies it holds, which opens the thread (`onOpen`). */
+/** A thread's summary under the message it answers: up to three of its repliers' faces (`faces`) and how many replies it holds, or its own words (`label`), which opens the thread (`onOpen`). */
 export function ThreadReplies({
   count,
   faces,
   open = false,
+  label,
   onOpen,
 }: {
   count: number;
+  /** Words of its own in the count's place, such as "12 earlier replies"; the count's where none is given. */
+  label?: string | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
   /** Whether the thread stands open in its pane. */
@@ -148,25 +164,35 @@ export function ThreadReplies({
       aria-expanded={open}
       onClick={onOpen}
     >
-      <span className="flex items-center gap-ui-2" aria-hidden>
-        {faces.slice(0, REPLIER_FACES).map((face, index) => (
-          <span key={index} className="inline-flex">
-            {face}
-          </span>
-        ))}
-      </span>
-      {repliesWords(count)}
+      {/* Note that no faces draw no span, because an empty one and the gap after it would set the words off the text column. */}
+      {faces.length === 0 ? null : (
+        <span className="flex items-center gap-ui-2" aria-hidden>
+          {faces.slice(0, REPLIER_FACES).map((face, index) => (
+            <span key={index} className="inline-flex">
+              {face}
+            </span>
+          ))}
+        </span>
+      )}
+      {label ?? repliesWords(count)}
     </ButtonPrimitive>
   );
 }
 
-/** The rule under a thread's message, in its tab, that counts the replies after it; none before anyone answered. */
-export function ThreadRule({ count }: { count: number }): React.JSX.Element | null {
+/** The rule under a thread's message, in its tab, that counts the replies after it, or says its own words (`label`); none before anyone answered. */
+export function ThreadRule({
+  count,
+  label,
+}: {
+  count: number;
+  /** Words of its own in the count's place, such as "New" over a card's first new reply; the count's where none is given. */
+  label?: string | undefined;
+}): React.JSX.Element | null {
   if (count === 0) return null;
 
   return (
     <div className="ui-thread-rule flex items-center gap-ui-8 py-ui-6 text-caption text-muted-foreground">
-      <span className="flex-none">{repliesWords(count)}</span>
+      <span className="flex-none">{label ?? repliesWords(count)}</span>
       <span className="h-px flex-1 bg-border" />
     </div>
   );

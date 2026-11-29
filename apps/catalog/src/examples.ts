@@ -63,6 +63,7 @@ import { ERROR_STATES_EXAMPLE } from "./examples/error-states";
 import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
 import { FAILURE_NOTES_EXAMPLE } from "./examples/failure-notes";
+import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
 import { FOLD_MOTION_EXAMPLE } from "./examples/fold-motion";
@@ -73,6 +74,7 @@ import { GLYPH_SLOTS_EXAMPLE } from "./examples/glyph-slots";
 import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
+import { ICON_PICKER_GLYPHS_EXAMPLE } from "./examples/icon-picker-glyphs";
 import { ICONS_EXAMPLE } from "./examples/icons";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
@@ -82,6 +84,7 @@ import { LANDING_EXAMPLE } from "./examples/landing";
 import { LAYOUT_EXAMPLE } from "./examples/layout";
 import { LENGTH_COUNTERS_EXAMPLE } from "./examples/length-counters";
 import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
+import { LINE_CLAMP_EXAMPLE } from "./examples/line-clamp";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
@@ -106,7 +109,7 @@ import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
 import { PANE_PINS_EXAMPLE } from "./examples/pane-pins";
-import { PICK_NOTES_EXAMPLE } from "./examples/pick-notes";
+import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
 import { PICTURE_TILES_EXAMPLE } from "./examples/picture-tiles";
 import { POPOVER_PANELS_EXAMPLE } from "./examples/popover-panels";
@@ -285,6 +288,7 @@ export const EXAMPLES: readonly Example[] = [
   ROW_MARKS_EXAMPLE,
   MANAGER_FACES_EXAMPLE,
   ICON_PICKER_EXAMPLE,
+  ICON_PICKER_GLYPHS_EXAMPLE,
   MANAGER_FACE_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
@@ -353,12 +357,14 @@ export const EXAMPLES: readonly Example[] = [
   NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
+  FEED_CARDS_EXAMPLE,
+  LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   PANE_PINS_EXAMPLE,
   KEEP_FOCUS_EXAMPLE,
   PORTAL_FENCE_EXAMPLE,
   REMOTE_SURFACE_EXAMPLE,
-  PICK_NOTES_EXAMPLE,
+  PICK_OUTLINE_EXAMPLE,
   MARKDOWN_EXAMPLE,
   EDITABLE_DOCUMENT_EXAMPLE,
 ];

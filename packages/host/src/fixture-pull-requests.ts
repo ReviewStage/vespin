@@ -1,5 +1,5 @@
 /**
- * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, and one second in its merge queue; and how a change made to one moves it.
+ * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, the two standing in one stack, and one second in its merge queue, each with the repository's reviewers and labels to pick from; and how a change made to one moves it.
  *
  * The Inbox fixture lays them on the document where the host holds a pull
  * request's parts by its repository (`LIVE_READ.REPOSITORY_PULL_REQUEST`,
@@ -32,6 +32,7 @@ import {
   type PullRequestCheck,
   REVIEW_DECISION,
   REVIEW_STATE,
+  type ReviewState,
 } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -53,6 +54,7 @@ import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
   MERGE_METHOD,
@@ -184,7 +186,7 @@ function pullRequestOf(
   title: string,
   head: string,
   standing: Pick<AgentOverviewPullRequest, "merge" | "merging" | "requested"> &
-    Partial<Pick<AgentOverviewPullRequest, "labels">>,
+    Partial<Pick<AgentOverviewPullRequest, "labels" | "stack">>,
   description: Pick<AgentOverviewPullRequest, "body" | "html"> = NO_DESCRIPTION,
 ): AgentOverviewPullRequest {
   return {
@@ -247,6 +249,22 @@ const QUEUED_DESCRIPTION = {
   html: "<p>Sends the invitation from the workspace's own address rather than the app's, so a teammate sees who invited them before they open it.</p><h2>Why</h2><p>Invitations from a no-reply address were landing in spam for two of the three pilot workspaces, and nobody could tell whose invite it was.</p><h2>What changes</h2><ul><li>The sender is the workspace's verified domain, falling back to the app's address</li><li>The subject names the workspace and the member who invited</li><li>A reply goes to the inviting member</li><li>The plain-text part matches the HTML one</li></ul><h2>How it was checked</h2><ul><li>Sent to Gmail, Outlook and Fastmail inboxes from a verified and an unverified domain</li><li>Ran the invite flow end to end on staging</li><li>Checked the fallback when the domain's verification lapses</li></ul><h2>Follow-ups</h2><ul><li>Let an owner choose the sender name</li><li>Show the sender in Settings › Members before it sends</li></ul>",
 } as const;
 
+/** The stack the ready and the failing ones stand in, base first as the service lists it, so the failing one's heading says Stack 2/2 and the ready one's Stack 1/2. */
+const INVITE_STACK = [
+  {
+    number: FIXTURE_PULL_REQUEST.READY,
+    title: "Invite a teammate by email",
+    url: `${REPOSITORY_URL}/pull/${FIXTURE_PULL_REQUEST.READY}`,
+    draft: false,
+  },
+  {
+    number: FIXTURE_PULL_REQUEST.FAILING,
+    title: "Expire an invite after seven days",
+    url: `${REPOSITORY_URL}/pull/${FIXTURE_PULL_REQUEST.FAILING}`,
+    draft: false,
+  },
+];
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -254,6 +272,7 @@ const READY = pullRequestOf(
   {
     merge: MERGE_STATE.CLEAN,
     requested: [],
+    stack: INVITE_STACK,
     // Note that its labels run from a light fill to a dark one, so a shot shows each kind of words, dark and white.
     labels: [
       { name: "enhancement", color: "a2eeef" },
@@ -281,6 +300,7 @@ const FAILING = pullRequestOf(
   {
     merge: MERGE_STATE.BLOCKED,
     requested: [LINUS],
+    stack: INVITE_STACK,
     merging: {
       methods: [MERGE_METHOD.SQUASH, MERGE_METHOD.MERGE],
       autoMergeAllowed: true,
@@ -314,6 +334,18 @@ const QUEUED = pullRequestOf(
   },
   QUEUED_DESCRIPTION,
 );
+
+/** What the repository offers each pull request's reviewer and label pickers: its labels, the people it may assign, the author among them, and a team. */
+const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
+  labels: [
+    { name: "bug", color: "d73a4a" },
+    { name: "enhancement", color: "a2eeef" },
+    { name: "invites", color: "1d76db" },
+    { name: "needs design", color: "1d1d1f" },
+  ],
+  users: [ADA, GRACE, LINUS],
+  teams: [{ slug: "web", name: "web-team" }],
+};
 
 /** The checks each ran, failed first and then running, as the service lists them. */
 const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
@@ -349,13 +381,7 @@ const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
 ]);
 
 /** A comment or a review on one of them, `ago` before the fixture landed. */
-function entry(
-  number: number,
-  by: GitHubPerson,
-  body: string,
-  ago: number,
-  state?: (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE],
-) {
+function entry(number: number, by: GitHubPerson, body: string, ago: number, state?: ReviewState) {
   const url = `${REPOSITORY_URL}/pull/${number}#${state === undefined ? "issuecomment" : "pullrequestreview"}-${ago}`;
   const at = LANDED - ago;
 
@@ -573,6 +599,7 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
 /** Every part held of one read, its staged pull requests laid over the repository's in the fixture's workspace. */
@@ -661,6 +688,13 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       () => CHAPTERS,
+    ),
+    [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: laid(
+      LAID[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      moves,
+      resolves,
+      () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
   };
 }

@@ -118,9 +118,8 @@ type VideoProps = {
 
 /**
  * A video in the system's own player, standing paused on its first frame
- * with the system's own controls over it from the start, its play button,
- * scrubber, full screen, and Picture in Picture, as a message's video stands
- * in Messages and Photos; no mark or control of ours stands over it. Note
+ * under the system's play mark, a tap opening it full screen with the
+ * system's own controls, as a message's video opens in Messages. Note
  * that one the player cannot read, such as the WebM an agent's browser
  * records, says so in its place and offers where it plays, rather than
  * standing as a player that never starts; and one whose bytes are not yet

@@ -118,7 +118,9 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * with Retry, because a start sent before the list is read names no device, and
  * the service starts such an agent in the cloud for good: Cloud is only ever
  * where an agent runs because the chip said Cloud. The repository chip starts on the one the press chose
- * (a repository group's +), else the newest the workspace's tasks were about
+ * (a repository group's +), else the one its draft kept beside its words, as
+ * iOS's does, which the card writes there as the words or the pick change,
+ * else the newest the workspace's tasks were about
  * that its GitHub reaches, else the first its read lists, and stands on none
  * only where it reaches none or No repository was picked. A repository a read
  * does not list is dropped, so a later read listing it does not bring it back.
@@ -326,6 +328,13 @@ function newTaskPlace(workspaceId: string | undefined, purpose: NewTaskPurpose):
   return { kind, workspaceId: workspaceId ?? null };
 }
 
+/** `draft` set to keep `repository` beside its words, or none; the very draft where it keeps that already. */
+function withRepository(draft: Draft, repository: string | null | undefined): Draft {
+  const next = repository ?? undefined;
+
+  return draft.repository === next ? draft : { ...draft, repository: next };
+}
+
 /** The section a card files its task in, its icon and name, whose × files it in none. */
 function SectionChip({
   section,
@@ -428,6 +437,8 @@ export function NewTaskComposer({
       : presetRelation !== undefined && treeKind(presetRelation.kind)
         ? presetRelation.task.repository
         : preset?.repository,
+    // Note that the draft's repository is its workspace's, so a chooser over another's stands on none of it.
+    repositories.scope === workspaceId ? draft.draft.repository : undefined,
   );
 
   const { chosen, choose: setChosen } = repositoryDefault;
@@ -760,9 +771,19 @@ export function NewTaskComposer({
       align={POPOVER_ALIGN.START}
       value={repository}
       chooser={repositories}
-      onChoose={setChosen}
+      onChoose={(next) => {
+        setChosen(next);
+        draft.update((was) => withRepository(was, tree ? undefined : next));
+      }}
       onUnreached={judged && repository !== null ? () => drop(repository) : undefined}
-      onClear={tree ? undefined : () => setChosen(null)}
+      onClear={
+        tree
+          ? undefined
+          : () => {
+              setChosen(null);
+              draft.update((was) => withRepository(was, null));
+            }
+      }
       onListed={repositoryDefault.onListed}
       pending={!tree && chosen !== null && repository === null}
       held={tree ? REPOSITORY_HELD : undefined}
@@ -777,7 +798,12 @@ export function NewTaskComposer({
       // words it holds, as the field's of a refused card's, is no edit.
       heldUpdateOver<Draft>((move) =>
         draft.update((was) => {
-          const moved = move(was);
+          // Note that the words carry the card's pick into the draft, a pick made before them included, and leave the draft's own where none is made, because the chip stands on none until a read lists it.
+          const moved = withRepository(
+            move(was),
+            tree ? undefined : chosen === undefined ? was.repository : chosen,
+          );
+
           edited = moved.text !== was.text;
 
           return moved;

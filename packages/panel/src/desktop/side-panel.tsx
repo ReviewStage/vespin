@@ -80,6 +80,7 @@ import {
   changesTab,
   cloudBrowserTab,
   fileTab,
+  type InboxThreadStripTab,
   inTaskOrder,
   type LocalStripTab,
   type PageStripTab,
@@ -238,13 +239,12 @@ import {
   type TabLook,
   type TabPin,
   type TabViews,
-  type TranscriptCopier,
-  useTranscriptCopier,
   type WorkerStandings,
 } from "./strip-tabs.js";
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 /** A phone's Activity, as the panel's strip is handed it: where it lists the tabs, how a row's press leaves the list, none where the panel lists none (a task's), and where the tab shown is handed on. */
 interface StripActivity {
@@ -406,6 +406,7 @@ function tabTaskOf(
 
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -1069,7 +1070,13 @@ export function panelOffers(input: {
   const ownerOf = (agentId: string): CloudBrowserOwner => {
     const subject = agentSubject(agents, agentId, cards.held, false);
 
-    return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+    return {
+      name: subject.name,
+      icon: <AgentGlyph agent={subject.agent} />,
+      subject,
+      models: agents.models,
+      onOpen: () => cards.onOpenAgent(agentId),
+    };
   };
 
   // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
@@ -1435,11 +1442,12 @@ function stripTabs(input: {
       ];
     });
 
-  // A thread of a Manager's chat beside its page wears the thread's glyph and its word, as the window's Inbox names a thread.
+  // A thread of a Manager's chat beside its page, or of a task agent's Inbox beside the Inbox's feed, wears the thread's glyph and its word, as the window's Inbox names a thread.
   const threadTabs = panel.strip
     .filter(
-      (tab): tab is ThreadStripTab =>
-        !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.THREAD,
+      (tab): tab is ThreadStripTab | InboxThreadStripTab =>
+        !Predicate.isString(tab) &&
+        (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD),
     )
     .map((tab) => ({
       tab,
@@ -2356,6 +2364,7 @@ function TabContent({
   cloudDrafts,
   transcript,
   thread,
+  inboxThread,
   onTabActions,
 }: {
   tab: SidePanelTab;
@@ -2411,6 +2420,8 @@ function TabContent({
   transcript: ((agentId: string) => React.ReactNode) | undefined;
   /** A thread of a Manager's chat and its box, drawn by the panel's holder: the Manager's page. */
   thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, drawn by the panel's holder: the window's Inbox feed. */
+  inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /** Hears what a tab's body offers its toolbar's ⋯, under the tab it is drawn for (`useHandedTabActions`). */
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
@@ -2424,6 +2435,8 @@ function TabContent({
       return <>{transcript?.(tab.transcript)}</>;
     case STRIP_TAB_KIND.THREAD:
       return <>{thread?.(tab)}</>;
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return <>{inboxThread?.(tab)}</>;
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
@@ -2745,6 +2758,7 @@ export function SidePanel({
   transcript,
   transcriptDoors,
   thread,
+  inboxThread,
   activity: taskActivity,
   phone,
   taskOfTab,
@@ -2782,6 +2796,8 @@ export function SidePanel({
   transcriptDoors?: TranscriptDoors | undefined;
   /** A thread of a Manager's chat and its box, which its thread tab shows beside the Manager's page; none elsewhere. */
   thread?: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, which its tab shows beside the window's Inbox feed; none elsewhere. */
+  inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /**
    * A phone's page header standing for the panel's bar: where it is handed
    * and the panel stands only full screen, the panel's bar is not drawn, and
@@ -2944,7 +2960,13 @@ export function SidePanel({
     const ownerOf = (agentId: string): CloudBrowserOwner => {
       const subject = agentSubject(agents, agentId, drawnTranscripts, false);
 
-      return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+      return {
+        name: subject.name,
+        icon: <AgentGlyph agent={subject.agent} />,
+        subject,
+        models: agents.models,
+        onOpen: () => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agentId }),
+      };
     };
 
     const drawn: DrawnCloudBrowser[] = [
@@ -2953,7 +2975,7 @@ export function SidePanel({
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts]);
+  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   // The "+" offers each tab the agents' browsers hold, which stands in the strip only once opened from there.
   // Note that a task's strip under one agent offers that agent's browser tabs alone.
@@ -3291,6 +3313,7 @@ export function SidePanel({
               cloudDrafts={cloudDrafts}
               transcript={transcript}
               thread={thread}
+              inboxThread={inboxThread}
               onTabActions={handTabActions}
             />
           </HandTabActionsContext>

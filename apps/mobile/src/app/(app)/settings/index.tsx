@@ -1,4 +1,4 @@
-// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment, its Memory, and its Automations; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills; and the build, What's new, Help, Send feedback, and Email us.
+// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment, and its Memory while the workspace has it on; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills while the account has it on; Experimental; and the build, What's new, Help, Send feedback, and Email us.
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -11,9 +11,20 @@ import {
 } from "@repo/features/push-device-model";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import {
+  selectAccount,
+  selectStoredExperimentChoices,
+  selectWorkspaces,
+  workspaceExperimentChoices,
+} from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { experimentsIn } from "@repo/settings";
+import {
+  SETTINGS_PAGE_TITLE,
+  SETTINGS_VIEW,
+  settingsPageExperimentStands,
+} from "@repo/settings/settings-views";
 import {
   AccountRow,
   GLYPH,
@@ -31,6 +42,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
+import { useMemo } from "react";
 import { buildWords } from "../../../build-words.js";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
@@ -61,6 +73,27 @@ function openInSheet(address: string, tint: string): void {
   );
 }
 
+/** The pages an experiment holds, whether each stands for the experiments on in the workspace the app works in: hidden while it is off, as the panel's sidebar hides them. */
+interface ExperimentPages {
+  readonly memory: boolean;
+  readonly skills: boolean;
+}
+
+/** Which of the pages an experiment holds stand in `workspaceId`, for the account's choices and that workspace's. */
+function experimentPagesIn(workspaceId: string | undefined) {
+  return (state: AppStateSnapshot): ExperimentPages => {
+    const on = experimentsIn(
+      selectStoredExperimentChoices(state),
+      workspaceExperimentChoices(state.tasks.workspaces, workspaceId),
+    );
+
+    return {
+      memory: settingsPageExperimentStands(SETTINGS_VIEW.MEMORY, on),
+      skills: settingsPageExperimentStands(SETTINGS_VIEW.SKILLS, on),
+    };
+  };
+}
+
 export default function SettingsScreen() {
   const colors = useColors();
   const router = useRouter();
@@ -68,6 +101,13 @@ export default function SettingsScreen() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
+  const chosenId = chosen?.id;
+
+  const { data: pages } = useQuery({
+    ...appStateQuery,
+    select: useMemo(() => experimentPagesIn(chosenId), [chosenId]),
+  });
+
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const notifications = useNotificationPermission();
   const device = usePushDeviceKey();
@@ -127,12 +167,14 @@ export default function SettingsScreen() {
                 onPress={() => router.push(SETTINGS_ROUTE.CLOUD_ENVIRONMENT)}
                 testId="settings-cloud-environment"
               />
-              <PushRow
-                symbol={GLYPH.MEMORY}
-                label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY]}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.MEMORY)}
-              />
+              {pages?.memory === true ? (
+                <PushRow
+                  symbol={GLYPH.MEMORY}
+                  label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY]}
+                  goes={PUSH_ROW_GOES.PAGE}
+                  onPress={() => router.push(SETTINGS_ROUTE.MEMORY)}
+                />
+              ) : null}
             </ListSection>
           )}
           {/* Note that the account's pages stand in the panel's order, Notifications in the place of its Preferences page, which holds the desktop's notifications. */}
@@ -171,7 +213,7 @@ export default function SettingsScreen() {
               goes={PUSH_ROW_GOES.PAGE}
               onPress={() => router.push(SETTINGS_ROUTE.MCP)}
             />
-            {chosen === undefined ? null : (
+            {chosen === undefined || pages?.skills !== true ? null : (
               <PushRow
                 symbol={GLYPH.SKILL}
                 label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.SKILLS]}
@@ -179,6 +221,16 @@ export default function SettingsScreen() {
                 onPress={() => router.push(SETTINGS_ROUTE.SKILLS)}
               />
             )}
+          </ListSection>
+          {/* Note that Experimental stands alone, as it does at the foot of the panel's sidebar, since it holds both the workspace's experiments and the account's own. */}
+          <ListSection>
+            <PushRow
+              symbol={GLYPH.EXPERIMENTAL}
+              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.EXPERIMENTAL]}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.push(SETTINGS_ROUTE.EXPERIMENTAL)}
+              testId="settings-experimental"
+            />
           </ListSection>
           <ListSection>
             <ValueRow label="Version" value={buildWords()} />

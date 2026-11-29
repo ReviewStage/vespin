@@ -1,26 +1,26 @@
 /**
- * inbox-view-choices.ts -- what the Inbox lists and how, the account's own choices, so the phone's Inbox lists what the Mac's does and every choice outlives a relaunch.
+ * inbox-view-choices.ts -- what the Inbox lists and how, the account's own choices, so the phone's Inbox lists what the Mac's does and every choice outlives a relaunch, and which of its runs stand folded, this phone's own.
  *
- * The scope the Inbox shows, whom the items it lists are addressed to,
- * whether its pinned tasks' items stand first, and which of those runs are
- * folded are the account's view choices the panel's Inbox keeps
- * (`@repo/panel`'s `folded-groups.ts`), read here through
- * `../view-choices.ts`. A scope or a fold an earlier build kept in this
- * device's `NSUserDefaults` moves up to the account once
- * (`useDeviceKeptMovedUp`, `../fold-list.ts`), and is drawn meanwhile; a
- * fold made before the account's runs are read waits for them. Until a choice is made,
+ * The scope the Inbox shows, whom the items it lists are addressed to, and
+ * whether its pinned tasks' items stand first are the account's view
+ * choices the panel's Inbox keeps (`@repo/panel`'s `folded-groups.ts`),
+ * read here through `../view-choices.ts`. A scope an earlier build kept in
+ * this device's `NSUserDefaults` moves up to the account once
+ * (`useDeviceKeptMovedUp`), and is drawn meanwhile. Which of those runs are
+ * folded is kept on this phone (`../device-folds.ts`), starting once from
+ * the account's where it kept them. Until a choice is made,
  * the Inbox shows Open, the reader's own items, the pinned tasks' first,
  * no run folded, as the panel's opens.
  */
 
 import {
-  INBOX_RUNS,
   INBOX_SHOW,
   type InboxRun,
   type InboxShow,
   type InboxWhose,
   MINE,
 } from "@repo/features/inbox-list-model";
+import { foldsPressed } from "@repo/features/view-choice-folds";
 import {
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
@@ -29,7 +29,7 @@ import {
 import { useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
 import { useMemo } from "react";
-import { useFoldList } from "../fold-list.js";
+import { deviceFold, useDeviceFold } from "../device-folds.js";
 import {
   type DeviceKept,
   deviceKept,
@@ -40,10 +40,9 @@ import {
 /** What a choice that did not keep says in the failure notice. */
 const CHOICE_REFUSED = "Couldn't change what the Inbox shows.";
 
-/** Where an earlier build kept the scope, and the runs folded, in this device's defaults. */
+/** Where an earlier build kept the scope in this device's defaults. */
 const DEVICE_KEPT = {
   SCOPE: deviceKept("inboxScope", Schema.Literals(Object.values(INBOX_SHOW))),
-  FOLDED_RUNS: deviceKept("inboxFoldedRuns", Schema.Array(Schema.Literals(INBOX_RUNS))),
 } as const;
 
 /** One of the Inbox's choices as a screen draws it, and the press that keeps another. */
@@ -125,14 +124,19 @@ export interface InboxRunFolds {
   readonly onFold: (run: InboxRun, shut: boolean) => void;
 }
 
-/** The Inbox's folded runs, the account's, and the door that folds one or opens it. Note that a fold made before the account's runs are read waits for them (`../fold-list.ts`), so it never writes over a run folded on another device. */
-export function useInboxRunFolds(): InboxRunFolds {
-  const [runs, onFold] = useFoldList(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, {
-    refused: CHOICE_REFUSED,
-    kept: DEVICE_KEPT.FOLDED_RUNS,
-  });
+/** Where this phone keeps the runs folded, the name an earlier build kept them under before the account kept them, so a phone that never moved them up keeps them. */
+const FOLDED_RUNS = deviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, "inboxFoldedRuns");
 
+/** No run folded. */
+const NO_RUNS: readonly InboxRun[] = [];
+
+/** The Inbox's folded runs, this phone's, and the door that folds one or opens it. */
+export function useInboxRunFolds(): InboxRunFolds {
+  const [runs, change] = useDeviceFold(FOLDED_RUNS, NO_RUNS);
   const folded = useMemo(() => new Set(runs), [runs]);
+
+  const onFold = (run: InboxRun, shut: boolean) =>
+    change((was) => foldsPressed(was, [{ id: run, on: shut }]));
 
   return { folded, onFold };
 }

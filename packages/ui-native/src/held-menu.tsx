@@ -1,25 +1,24 @@
 // held-menu.tsx -- the menu a long press opens on a picture, a recording, a file, or a message, as iOS's own apps open one: its acts in the system's menu over the thing lifted.
 
-import { Button, HStack, Image, Menu, RNHostView } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Menu } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import { accessibilityLabel, buttonStyle, frame } from "@expo/ui/swift-ui/modifiers";
 import type { DraftCopy } from "@repo/features/draft-text";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { dayAndTimeText } from "@repo/features/time-format";
 import {
-  type ComponentRef,
   createContext,
   type ReactElement,
   type ReactNode,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { HostedViews } from "./hosted-views.js";
 import { InlineHost } from "./inline-host.js";
 import {
   KEEP_ACT,
@@ -31,6 +30,7 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
 import { PROSE_SIZE } from "./tokens/type.js";
@@ -41,8 +41,8 @@ const COPY_MESSAGE = "Copy message";
 const styles = StyleSheet.create({
   // Note that the menu and its host span the width they stand in, since a host sized by its SwiftUI alone would stand no wider than nothing.
   host: { alignSelf: "stretch" },
-  // Note that the words being selected stand as the words drawn do, with no inset of the text view's own, so they don't move as the selection starts.
-  selecting: { padding: 0, paddingTop: 0, paddingBottom: 0, fontSize: PROSE_SIZE },
+  // Note that the words that size the selected ones stand unseen under them.
+  unseen: { opacity: 0 },
 });
 
 /** One act of a held thing's menu: its words, its glyph, and what a press does. */
@@ -595,9 +595,9 @@ export function HeldMenu({
     <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
         <HeldSwiftMenu acts={acts} title={title}>
-          <RNHostView matchContents={{ vertical: true }}>
+          <HostedViews matchContents={{ vertical: true }}>
             <View style={width === undefined ? undefined : { width }}>{children}</View>
-          </RNHostView>
+          </HostedViews>
         </HeldSwiftMenu>
       </InlineHost>
     </View>
@@ -693,56 +693,65 @@ function Selecting({
 /**
  * A message's words, drawn by `children`, as Messages selects a bubble's:
  * once its menu's Select text is pressed, the words stand in the system's
- * own text view in their place, read-only, all of them selected, with the
- * selection's handles and iOS's edit menu (Copy, Look Up, Share), a drag of
- * either handle picking any span; the selection let go, by a tap elsewhere
- * or a tap in the words, the words stand drawn again and the menu returns.
- * Note that the words are said plainly while selected (`markdownPlainText`),
- * since the system's text view draws no Markdown. Outside a message's menu,
- * or while nothing is selected, the words as drawn.
+ * own text view in their place (`NativeSelectableWords`), read-only, every
+ * one of them selected at once with the selection's handles and iOS's edit
+ * menu over them (Copy, Look Up, Share), a drag of either handle narrowing
+ * it; the selection let go, by a tap outside it, the words stand drawn again
+ * and the menu returns. With `inset`, the selected words stand that far in
+ * from the edge, as the words drawn stood inside a card's padding. Note that
+ * the words are said plainly while selected (`markdownPlainText`), since the
+ * system's text view draws no Markdown. Outside a message's menu, or while
+ * nothing is selected, the words as drawn.
  */
-export function MessageWords({ children }: { readonly children: ReactElement }) {
+export function MessageWords({
+  inset,
+  children,
+}: {
+  readonly inset?: number | undefined;
+  readonly children: ReactElement;
+}) {
   const selecting = useContext(SelectingDoor);
 
   if (selecting === undefined) return children;
 
-  return <SelectedWords words={selecting.words} onDone={selecting.done} />;
+  return (
+    <View style={inset === undefined ? undefined : { padding: inset }}>
+      <SelectedWords words={selecting.words} onDone={selecting.done} />
+    </View>
+  );
 }
 
-/** A message's words in the system's text view, read-only, all selected as it stands, ending as the selection is let go. */
+/**
+ * A message's words in the system's text view, all selected as it stands,
+ * ending as the selection is let go. Note that the same words stand under it
+ * unseen, in React Native's own face at the same size, so the text view takes
+ * the height they wrap to without telling it back.
+ */
 function SelectedWords({ words, onDone }: { readonly words: string; readonly onDone: () => void }) {
   const colors = useColors();
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
-  // Whether the words have stood selected, so the caret the view opens with never ends the selection before it is drawn.
-  const spanned = useRef(false);
+  const { fontScale } = useWindowDimensions();
   const plain = markdownPlainText(words);
-
-  // Note that the view takes the focus as it stands, so its selection shows its handles and the edit menu at once, as Messages' Select does.
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
+  // Note that the size is scaled here, once, and handed to both, so the words the view draws wrap where the unseen ones do.
+  const size = PROSE_SIZE * fontScale;
 
   return (
-    <TextInput
-      ref={field}
-      value={plain}
-      editable={false}
-      multiline
-      scrollEnabled={false}
-      // Note that it opens with every word selected, and ends once the selection is let go to a caret or the view loses the focus.
-      // Note that the selection set on focus says nothing back on iOS, so it is counted here, and a tap that collapses it ends the selecting.
-      onFocus={() => {
-        field.current?.setSelection(0, plain.length);
-        spanned.current = plain.length > 0;
-      }}
-      onSelectionChange={(event) => {
-        const { start, end } = event.nativeEvent.selection;
-
-        if (start !== end) spanned.current = true;
-        else if (spanned.current) onDone();
-      }}
-      onBlur={onDone}
-      style={[styles.selecting, { color: colors.TEXT_BODY }]}
-    />
+    <View>
+      <Text
+        allowFontScaling={false}
+        // Note that the unseen words are no element of their own, so VoiceOver reads the selected words once, from the text view.
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.unseen, { fontSize: size }]}
+      >
+        {plain}
+      </Text>
+      <NativeSelectableWords
+        words={plain}
+        fontSize={size}
+        color={colors.TEXT_BODY}
+        onEnd={onDone}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }

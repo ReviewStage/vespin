@@ -17,13 +17,15 @@ import { CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { shareDestinationsOf } from "@repo/features/ios-share-destinations";
 import {
   SHARE_DRAFT_PICTURE_FILES,
+  type ShareDestinations,
   type ShareDraftPictureFile,
   shareDraftOf,
   shareSnapshotOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
-import { WINDOW_READ } from "@repo/host/read-window";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -37,10 +39,10 @@ import {
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
-import { APP_VERSION, useListedAgents, useTaskListCollections } from "./host/host-provider.js";
-import { useWindow } from "./host/use-window.js";
+import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
 import { useSplashReleased } from "./splash.js";
+import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 /** Where the share sheet's Start goes, named as this build. */
 const SHARE_SERVICE = {
@@ -49,38 +51,51 @@ const SHARE_SERVICE = {
 };
 
 /**
- * The snapshot's JSON for the account signed in, read off the document as it
- * changes; none while none is. Note that its tasks and agents are read only
- * once the launch's first screen stands, in no order and as the fields the
- * snapshot names alone (`newestRepositories`, `shareDestinationsOf`), since
- * a read of every task sorted held the launch's first frame at an account's
- * size, and the snapshot written at the last launch stands until then. Where
- * a share may go is read for the workspace the phone works in, from the
- * lists the Tasks tab and the Inbox read (`useListedAgents`, `useChosenInbox`).
+ * What the snapshot is read from, once `reading`: the workspace the phone
+ * works in, the tasks it names, and where a share may go there. Note that
+ * each is a window of the list (`@repo/host/task-list-windows`) rather than
+ * the whole of it, since a read of every task held the launch's first frame
+ * at an account's size: the tasks a list newest started first leads with,
+ * which hold every open task and the newest repositories
+ * (`newestRepositories`), the workspace's agents not archived, which every
+ * agent and Manager a share may go to stands among, and the tasks those
+ * agents are on, which name their rows (`shareDestinationsOf`). Where a
+ * share may go is read from the lists the Inbox reads (`useChosenInbox`).
  */
-function useSnapshotJson(accountId: string | undefined): string | undefined {
+function useShareReads(reading: boolean) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosenId = useChosenWorkspace(workspaces).chosen?.id;
-  const collections = useTaskListCollections();
-  const drawn = useSplashReleased();
+  const recent = useRecentTasksRead(reading);
 
-  const read = useWindow((q) =>
-    drawn
-      ? q.from({ task: collections.tasks }).select(({ task }) => ({
-          id: task.id,
-          workspaceId: task.workspaceId,
-          name: task.name,
-          status: task.status,
-          repository: task.repository,
-          createdAt: task.createdAt,
-          updatedAt: task.updatedAt,
-        }))
+  const agentsRead = useAgentWindowRead(
+    reading && chosenId !== undefined
+      ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: chosenId, archived: false }
       : undefined,
   );
 
-  // Note that no snapshot is written until the tasks have been read, so the share sheet never offers an empty list of repositories.
-  const tasks = read.status === WINDOW_READ.ROWS ? read.rows : undefined;
-  const agents = useListedAgents(drawn);
+  const agents = windowRows(agentsRead);
+
+  const agentTaskIds = useMemo(
+    () => [...new Set(agents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [agents],
+  );
+
+  const onTasks = useTaskWindowRead(
+    agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
+  );
+
+  // Note that nothing is read off the tasks until their windows have been read, so the share sheet never offers an empty list of repositories.
+  const tasks = useMemo(() => {
+    if (recent.status !== WINDOW_READ.ROWS) return undefined;
+
+    if (chosenId !== undefined && agentsRead.status !== WINDOW_READ.ROWS) return undefined;
+
+    if (agentTaskIds.length > 0 && onTasks.status !== WINDOW_READ.ROWS) return undefined;
+    const ids = new Set(recent.rows.map(({ id }) => id));
+
+    return [...recent.rows, ...windowRows(onTasks).filter(({ id }) => !ids.has(id))];
+  }, [recent, chosenId, agentsRead.status, agentTaskIds.length, onTasks]);
+
   const { groups: inbox } = useChosenInbox();
 
   const destinations = useMemo(
@@ -90,6 +105,23 @@ function useSnapshotJson(accountId: string | undefined): string | undefined {
         : shareDestinationsOf({ workspaceId: chosenId, agents, tasks, inbox }),
     [chosenId, agents, tasks, inbox],
   );
+
+  return { chosenId, tasks, destinations };
+}
+
+/** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
+export function useShareDestinations(): ShareDestinations | undefined {
+  return useShareReads(true).destinations;
+}
+
+/**
+ * The snapshot's JSON for the account signed in, read off the document as it
+ * changes; none while none is. Note that it is read only once the launch's
+ * first screen stands (`useShareReads`), and the snapshot written at the
+ * last launch stands until then.
+ */
+function useSnapshotJson(accountId: string | undefined): string | undefined {
+  const { chosenId, tasks, destinations } = useShareReads(useSplashReleased());
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
@@ -121,10 +153,11 @@ function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void 
 }
 
 /**
- * Opens New task on the draft the share sheet kept for `accountId`, where one
- * stands, and removes it. Its pictures go to New task by their files' names,
- * which New task reads from the group and deletes; a picture file no draft
- * for this account names is removed here.
+ * Opens the draft the share sheet kept for `accountId`, where one stands, and
+ * removes it: on the share page again where it names the places ticked
+ * (`/share`), else on New task. Its pictures go by their files' names, which
+ * the page reads from the group and deletes; a picture file no draft for this
+ * account names is removed here.
  */
 function useOpenDraft(accountId: string | undefined): void {
   const router = useRouter();
@@ -140,13 +173,32 @@ function useOpenDraft(accountId: string | undefined): void {
       removeDraftPictures(draft?.pictures);
 
       if (draft === undefined) return;
+
+      const pictures =
+        draft.pictures === undefined || draft.pictures.length === 0
+          ? undefined
+          : { pictures: JSON.stringify(draft.pictures) };
+
+      // Note that a draft the share page kept opens the page again on the places it ticked, and one the Swift sheet kept opens New task.
+      if (draft.destinations !== undefined && draft.destinations.length > 0) {
+        router.push({
+          pathname: "/share",
+          params: {
+            prompt: draft.prompt,
+            destinations: JSON.stringify(draft.destinations),
+            ...pictures,
+            ...(draft.repository === undefined ? undefined : { repository: draft.repository }),
+          },
+        });
+
+        return;
+      }
+
       router.push({
         pathname: "/start-task",
         params: {
           prompt: draft.prompt,
-          ...(draft.pictures === undefined || draft.pictures.length === 0
-            ? undefined
-            : { pictures: JSON.stringify(draft.pictures) }),
+          ...pictures,
           ...(draft.workspaceId === undefined ? undefined : { workspace: draft.workspaceId }),
           ...(draft.repository === undefined ? undefined : { repository: draft.repository }),
         },

@@ -30,7 +30,7 @@ import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { effortFor, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { modelLabel } from "@repo/features/model-label";
+import { modelSearchRows } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type MacOffer,
@@ -61,14 +61,15 @@ import {
   selectRepositoryList,
   selectRunsOnPick,
 } from "@repo/host/app-state-reads";
-import { CHOICE_MARK, type PickOption } from "@repo/ui-native";
+import { CHOICE_MARK, type ModelOption, type PickOption, useServiceReached } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedTasks } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
+import { useRecentTasks } from "./task-windows.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -103,7 +104,7 @@ export function startRefusalWords(refused: RefusedCall): string {
 /** The model and effort a sheet starts on, and the pickers that change them. */
 export interface ModelPick {
   /** The models offered, each once, its fast versions folded under it as the panel's menu folds them. */
-  readonly models: readonly PickOption[];
+  readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   /** What the pickers show: the pick, or the account's default where none was made. */
   readonly shown: ModelChoice | undefined;
@@ -131,19 +132,24 @@ function retryRefused(what: string): (cause: unknown) => void {
   return (cause) => console.error(`Reading ${what} again did not land.`, cause);
 }
 
-/** The models a picker offers, each once at standard speed, its fast versions folded under it as the panel's menu folds them, named as the panel names them (`modelLabel`). */
-export function modelOptions(catalog: readonly CatalogModel[]): readonly PickOption[] {
-  return catalog.flatMap((model) =>
-    modelSpeedOf(model.id) === MODEL_SPEED.STANDARD
-      ? [
-          {
-            id: model.id,
-            label: modelLabel(model.id, catalog),
-            lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
-          },
-        ]
-      : [],
-  );
+/**
+ * The models a picker offers, each once, its fast versions folded under it,
+ * in the order the panel's menu lists them and found as its search finds
+ * them (`modelSearchRows`), named as the panel names them; `chosen`, by its
+ * standard version's id, stays listed before a search however old.
+ */
+export function modelOptions(
+  catalog: readonly CatalogModel[],
+  chosen?: string,
+): readonly ModelOption[] {
+  return modelSearchRows(catalog, chosen).map(({ model, label, terms, searchOnly }) => ({
+    id: model.id,
+    label,
+    provider: model.provider,
+    terms,
+    searchOnly,
+    lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
+  }));
 }
 
 /** The catalog id a pick of a model names: its version at the speed `running` is, where the catalog offers one, else the model's own. */
@@ -212,13 +218,14 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
 export function useModelPick(seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
+  const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
   const catalog = read?.models ?? NO_MODELS;
   const shown = picked ?? fallback;
-  const models = useMemo(() => modelOptions(catalog), [catalog]);
   const model = shown === undefined ? undefined : standardModelIdOf(shown.model);
+  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
 
   const fastId =
     model === undefined ? undefined : `${model}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`;
@@ -253,7 +260,8 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
           },
     // Note that a device still setting itself up takes no agent, so it is not offered.
     devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
-    failed: held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing, since the app's one offline notice said why.
+    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
     },
@@ -301,6 +309,8 @@ export function runsOnOf(place: string) {
 export interface RepositoryPick {
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
+  /** The repository chosen for this task, picked or the draft's, as a draft keeps it; none where `picked` is the starting default. */
+  readonly chosen: string | undefined;
   readonly pick: (repository: string) => void;
   /** Whether the repositories were read, so none listed means the workspace reaches none. */
   readonly read: boolean;
@@ -367,17 +377,20 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
  * The repositories the workspace's GitHub reaches, followed while the sheet
  * stands, and the one a task starts in: the pick, else the newest the
  * account's tasks were about that the workspace reaches, else the first it
- * lists, as Home's chip starts. A draft's repository (`drafted`) stands as
- * the first pick while the workspace reaches it, and gives way otherwise.
+ * lists, as Home's chip starts. A draft's repository (`drafted`) stands
+ * until another is picked while the workspace reaches it, and gives way
+ * otherwise; it may be named after the sheet opens, as a saved draft is
+ * once its workspace is known.
  */
 export function useRepositoryPick(
   workspace: Workspace | undefined,
   drafted?: string | undefined,
 ): RepositoryPick {
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
-  const tasks = useListedTasks();
-  const [picked, setPicked] = useState<string | undefined>(drafted);
+  const tasks = useRecentTasks();
+  const [picked, setPicked] = useState<string | undefined>(undefined);
   const recent = useMemo(() => recentRepositories(tasks), [tasks]);
 
   const reached = (repository: string) =>
@@ -387,7 +400,7 @@ export function useRepositoryPick(
 
   const starting = recent.find(reached) ?? listed[0];
   // Note that a draft's repository may be one the workspace it opens in no longer reaches, so it stands only while it does.
-  const kept = picked !== undefined && picked === drafted && !reached(picked) ? undefined : picked;
+  const chosen = picked ?? (drafted !== undefined && reached(drafted) ? drafted : undefined);
 
   return {
     options: listed.map((repository) => ({
@@ -395,10 +408,13 @@ export function useRepositoryPick(
       label: repository,
       lead: { kind: CHOICE_MARK.REPOSITORY, repository, picture: pictureOf(repository) },
     })),
-    picked: kept ?? starting,
+    picked: chosen ?? starting,
+    chosen,
     pick: setPicked,
     read,
-    failed: failed ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
+    failed:
+      failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
     retry,
   };
 }

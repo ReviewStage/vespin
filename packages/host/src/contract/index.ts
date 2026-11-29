@@ -74,6 +74,8 @@ export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
 
 export { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "./cli.js";
 
+export { CLIENT_GAP, type ClientGap, iosExperimentGap } from "./client-parity.js";
+
 export {
   type ActInput,
   type ActOutput,
@@ -281,6 +283,11 @@ export type ActPortClient = ContractRouterClient<typeof actPortContract, ActPort
 export type PortActPayload<Kind extends PortActKind> = InferContractRouterInputs<
   typeof actContract
 >[Kind];
+
+/** One act as the port takes it: its kind beside that kind's payload, so a check of the kind narrows the payload. */
+export type PortActCall = {
+  readonly [Kind in PortActKind]: { readonly kind: Kind; readonly payload: PortActPayload<Kind> };
+}[PortActKind];
 
 /** What one port kind answers, as it crosses the port. */
 export type PortActResult<Kind extends PortActKind> = InferContractRouterOutputs<

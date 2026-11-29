@@ -13,6 +13,12 @@ import {
   windowOf,
 } from "@repo/features/model-effort";
 import {
+  MODELS_NO_MATCH,
+  MODELS_SEARCH_PROMPT,
+  modelSearchRows,
+  offeredModels,
+} from "@repo/features/model-search";
+import {
   type CatalogModel,
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -67,11 +73,9 @@ import {
   modelConnectFailure,
   modelConnectWords,
   modelLabel,
-  offeredModels,
   readModelChoice,
   speedsOf,
   unrunnableChoice,
-  unsearchedModels,
   windowLabel,
 } from "../tasks/agent-model.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
@@ -144,7 +148,6 @@ import { VoiceSection } from "./voice-section.js";
 /** What the page says while it cannot read or write, and with no account. */
 const PAGE_LINE = {
   FAILED: "The default could not be read.",
-  MODELS_NONE_MATCH: "No models match",
   SIGNED_OUT: SIGNED_OUT_WORDS,
   WRITE_FAILED: DEFAULT_SAVE_FAILED_NOTE,
 } as const;
@@ -237,7 +240,6 @@ function DefaultRows({
   // Only the account's own organization can ask for fast mode, so the link stands on its own key alone.
   const fastAskable = base?.model.fastNotEnabled === true && ownKeys.has(MODEL_PROVIDER.ANTHROPIC);
   const openLink = useOpenLink();
-  const unsearched = unsearchedModels(models ?? [], read.base);
   const windows = contextWindowsOf(models ?? [], choice.model);
   const window = windowOf(models ?? [], choice);
 
@@ -277,17 +279,17 @@ function DefaultRows({
         rows={
           models === undefined
             ? []
-            : offeredModels(models).map(({ model }) => ({
+            : modelSearchRows(models, read.base).map(({ model, label, terms, searchOnly }) => ({
                 id: model.id,
-                label: modelLabel(model.id, models),
+                label,
                 icon: <HarnessMark provider={model.provider} />,
-                terms: [model.name, model.provider],
-                searchOnly: !unsearched.has(model.id),
+                terms,
+                searchOnly,
                 end: modelConnectWords(model),
               }))
         }
-        placeholder="Search models"
-        noMatch={PAGE_LINE.MODELS_NONE_MATCH}
+        placeholder={MODELS_SEARCH_PROMPT}
+        noMatch={MODELS_NO_MATCH}
         note={
           models === undefined ? (
             modelsRetrying ? (

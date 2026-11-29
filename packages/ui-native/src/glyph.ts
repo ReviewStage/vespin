@@ -5,6 +5,7 @@ import {
   type AgentPermissionMode,
 } from "@repo/features/agent-approval-wire";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
+import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
 import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_KIND,
@@ -105,6 +106,8 @@ const system = (name: SfSymbol): Glyph => name as Glyph;
  */
 export const GLYPH = {
   // Places.
+  /** The Activity tab and place, which the Inbox's threads stand in, under a bell as Slack's Activity stands. */
+  ACTIVITY: lucide(LUCIDE_SYMBOL.BELL),
   INBOX: lucide(LUCIDE_SYMBOL.INBOX),
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
@@ -154,6 +157,7 @@ export const GLYPH = {
   // Settings' pages, each the glyph the panel's Settings sidebar leads it with, and About's rows.
   NOTIFICATIONS: system("bell"),
   ENVIRONMENT: lucide(LUCIDE_SYMBOL.CLOUD_COG),
+  EXPERIMENTAL: lucide(LUCIDE_SYMBOL.FLASK_CONICAL),
   WHATS_NEW: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   HELP: system("questionmark.circle"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
@@ -176,6 +180,8 @@ export const GLYPH = {
   PULL_REQUEST_CLOSED: lucide(LUCIDE_SYMBOL.GIT_PULL_REQUEST_CLOSED),
   MERGED: lucide(LUCIDE_SYMBOL.GIT_MERGE),
   BRANCH: lucide(LUCIDE_SYMBOL.GIT_BRANCH),
+  /** A pull request's stack, as the panel's Stack chip leads with Lucide's Layers. */
+  STACK: lucide(LUCIDE_SYMBOL.LAYERS),
   // An ask and where it stands.
   DECIDE: lucide(LUCIDE_SYMBOL.SPLIT),
   DO: lucide(LUCIDE_SYMBOL.SQUARE_CHECK),
@@ -236,10 +242,22 @@ export const GLYPH = {
   /** A Slack draft's header, where the panel draws Slack's own mark, which no glyph set holds: a message's bubble, the nearest. */
   DRAFT_SLACK: system("bubble.left"),
   MARK_ALL_READ: system("envelope.open"),
+  /** Reply, as Mail's and Messages' reply stands: a feed card's press into its thread's box. */
+  REPLY: system("arrowshape.turn.up.left"),
   SELECT: system("checkmark.circle"),
   ARCHIVE: system("archivebox"),
   UNARCHIVE: system("tray.and.arrow.up"),
   MOVE: system("folder"),
+  // A transcript's quiet notices, as the panel leads each, among every glyph the catalog holds: the conversation compacted, a new session, the agent moved to another machine, a lost connection, and the goal, its end once met, its verdict that it can never hold, and its pause and resume; the record of an agent's work is ours, so these stay Lucide where a menu's act is the system's.
+  COMPACTED: catalogLucide("FoldVertical"),
+  NEW_SESSION: catalogLucide("Eraser"),
+  MOVED: lucide(LUCIDE_SYMBOL.FOLDER_INPUT),
+  CONNECTION_LOST: catalogLucide("Unplug"),
+  GOAL: catalogLucide("Target"),
+  GOAL_MET: lucide(LUCIDE_SYMBOL.CIRCLE_CHECK),
+  GOAL_BLOCKED: lucide(LUCIDE_SYMBOL.CIRCLE_SLASH),
+  GOAL_PAUSED: lucide(LUCIDE_SYMBOL.PAUSE),
+  GOAL_RESUMED: lucide(LUCIDE_SYMBOL.PLAY),
   SUGGEST: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   // A queued message's acts, as the panel's queue dock draws Steer; Move Up and Move Down are its drag's reorder as a long press offers it.
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
@@ -247,6 +265,8 @@ export const GLYPH = {
   MOVE_DOWN: system("arrow.down"),
   ADD_SECTION: system("folder.badge.plus"),
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
+  /** A Manager, as the desktop's Managers head wears it (`GLYPH.MANAGER`). */
+  MANAGER: catalogLucide("BriefcaseBusiness"),
   /** A section's Change icon and Add icon, the panel's Lucide SmilePlus, which the catalog's Lucide names FaceSlightlySmilingPlus, among every glyph it holds. */
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
   /** A section's icon's Color, the colors its glyph may wear, Lucide's Palette, among every glyph the catalog holds. */
@@ -279,12 +299,20 @@ export const GLYPH = {
   SLEEP: lucide(LUCIDE_SYMBOL.TIMER),
   WAKE: lucide(LUCIDE_SYMBOL.ALARM_CLOCK_CHECK),
   WAKE_OFF: lucide(LUCIDE_SYMBOL.ALARM_CLOCK_OFF),
+  // Where a turn was cut off and carried on by itself, as the panel's carry-on line wears it.
+  CARRY_ON: catalogLucide("StepForward"),
   MESSAGE: lucide(LUCIDE_SYMBOL.SEND),
   TODOS: lucide(LUCIDE_SYMBOL.LIST_CHECKS),
+  /** A to-do not yet taken up, in progress, and done, as the panel's checklist marks each (`TODO_LOOK`). */
+  TODO_PENDING: lucide(LUCIDE_SYMBOL.CIRCLE),
+  TODO_IN_PROGRESS: catalogLucide("CircleDotDashed"),
+  TODO_DONE: lucide(LUCIDE_SYMBOL.CIRCLE_CHECK),
   LIST: lucide(LUCIDE_SYMBOL.LAYOUT_LIST),
   READ: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   MODELS: lucide(LUCIDE_SYMBOL.CPU),
   TOOL: lucide(LUCIDE_SYMBOL.WRENCH),
+  // What the agent thought, as the panel's thought leads its line with the brain.
+  THOUGHT: catalogLucide("Brain"),
   SIGN_OUT: system("rectangle.portrait.and.arrow.right"),
   SIDEBAR: lucide(LUCIDE_SYMBOL.PANEL_LEFT),
   SCHEDULES: lucide(LUCIDE_SYMBOL.CALENDAR_CLOCK),
@@ -305,6 +333,8 @@ export const GLYPH = {
   // Select text is the system's act on a held message, as Messages and ChatGPT draw it.
   SELECT_TEXT: system("selection.pin.in.out"),
   CLOSE: system("xmark"),
+  // The inspector's toggle, the system's own trailing sidebar, as iPadOS's apps stand it in the content's toolbar.
+  INSPECTOR: system("sidebar.trailing"),
   // A split view's expand, which stands the page alone across the window and back, is the system's own, as Mail draws it.
   EXPAND: system("arrow.up.left.and.arrow.down.right"),
   COLLAPSE: system("arrow.down.right.and.arrow.up.left"),
@@ -411,6 +441,15 @@ export const PERMISSION_MODE_GLYPH = {
   [AGENT_PERMISSION_MODE.AUTO]: GLYPH.AUTO_APPROVE,
   [AGENT_PERMISSION_MODE.FULL_ACCESS]: GLYPH.FULL_ACCESS,
 } as const satisfies Record<AgentPermissionMode, Glyph>;
+
+/** The glyph each of GitHub's alerts is headed by, the panel's own (`markdown-alerts.tsx`'s `ALERT_FACE`). */
+export const ALERT_GLYPH = {
+  [ALERT_KIND.NOTE]: lucide(LUCIDE_SYMBOL.INFO),
+  [ALERT_KIND.TIP]: lucide(LUCIDE_SYMBOL.LIGHTBULB),
+  [ALERT_KIND.IMPORTANT]: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE_WARNING),
+  [ALERT_KIND.WARNING]: lucide(LUCIDE_SYMBOL.TRIANGLE_ALERT),
+  [ALERT_KIND.CAUTION]: lucide(LUCIDE_SYMBOL.CIRCLE_ALERT),
+} as const satisfies Record<AlertKind, Glyph>;
 
 /** Whether a glyph's name is one the section icon picker suggests. */
 function isSectionGlyph(name: string): name is TaskSectionGlyph {

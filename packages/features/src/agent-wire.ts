@@ -1,4 +1,5 @@
 import {
+  COMMENT_LINE_BOUNDS,
   keepIdentity,
   LEGACY_APP_WORD,
   literalsReadingLegacy,
@@ -997,6 +998,20 @@ export const agentVoiceLineAnswerSchema = EffectSchema.Struct({
 });
 
 /**
+ * What a message's line draws in place of its words where the words are the
+ * agent's: notes the member wrote on a page, as a page comment's line draws
+ * them (`@repo/wire`'s comment line), by the page's title and the member's
+ * own words, each note opening with what it is on. The agent reads the
+ * message's words; the transcript draws these.
+ */
+export const messageCommentSchema = EffectSchema.Struct({
+  title: EffectSchema.String.check(EffectSchema.isMaxLength(COMMENT_LINE_BOUNDS.TITLE_CHARS)),
+  words: trimmedText(COMMENT_LINE_BOUNDS.WORDS_CHARS),
+});
+
+export type MessageComment = typeof messageCommentSchema.Type;
+
+/**
  * Messaging an agent (POST): the developer's words, trimmed and bounded,
  * the files they attached, words or files or both but never neither, and
  * the client's own key for
@@ -1015,6 +1030,8 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /** The line the transcript draws in place of the words, where they are notes on a page (`messageCommentSchema`); absent for a typed or spoken message. */
+  comment: EffectSchema.optionalKey(messageCommentSchema),
   ...spokenFields,
 }).check(
   EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)),
@@ -1187,12 +1204,16 @@ export type AgentPinRequest = typeof agentPinRequestSchema.Type;
  * look reads it through the service's now, never back. A mark by hand
  * naming a message of the chat (`unreadFrom`, its id) moves the mark back
  * to just before it, as Mark unread does, and one naming none changes
- * nothing. A coder's mark moves too, though nothing reads it. The answer is
- * the agent as it then stands.
+ * nothing. A coder's mark moves too, though nothing reads it. Naming a
+ * thread of the chat (`thread`, its root message's id) moves the member's
+ * mark of that thread alone and leaves the chat's and its other threads'
+ * as they stand; its `unreadFrom` must then be a message of that thread.
+ * The answer is the agent as it then stands.
  */
 export const agentReadRequestSchema = EffectSchema.Struct({
   readMark: readMarkSchema,
   unreadFrom: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  thread: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentReadRequest = typeof agentReadRequestSchema.Type;
@@ -1345,9 +1366,9 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: EffectSchema.optionalKey(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   /** A Manager's face (`@repo/features/manager-face`), which the service picked as it was made; absent for a coder, and from a service older than it. */
   face: EffectSchema.optionalKey(managerFaceSchema),
-  /** How far the reader read a Manager's chat (`read-mark.ts`), the service's instant; absent for a coder, and from a service older than it. */
+  /** How far the reader read the agent (`read-mark.ts`), the service's instant: a Manager's chat, else its start; for a coder, carried by the task list's row alone (`listedAgentOf`), which the Inbox feed reads an agent that failed by; absent from a service older than it. */
   readThrough: EffectSchema.optionalKey(countedNumber),
-  /** That the reader marked a Manager's chat unread (Mark as unread) and has not opened it since, which reads it unread whoever wrote after `readThrough`; absent otherwise, and from a service older than it. */
+  /** That the reader marked the agent unread (Mark as unread) and has not read it since, which reads it unread whoever wrote after `readThrough`; for a coder, carried by the task list's row alone; absent otherwise, and from a service older than it. */
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /** When a Manager last sent its chat a message (`send_to_user`), which reads unread past `readThrough`; absent before its first, for a coder, and from a service older than it. */
   saidAt: EffectSchema.optionalKey(countedNumber),
@@ -1521,6 +1542,21 @@ export type AgentSummary = typeof agentSummarySchema.Type;
  * the write, as Neon's mutations guide says.
  */
 const agentTxidSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[0-9]+$/u));
+
+/**
+ * What setting or clearing the asking member's reminder on a thread of a
+ * Manager's chat answers (PUT, `inboxRemindRequestSchema`'s body): the
+ * thread's root message's id, when the reminder comes due, in epoch
+ * milliseconds, or null where it was cleared, and the transaction that
+ * wrote it, none where nothing changed.
+ */
+export const agentThreadRemindAnswerSchema = EffectSchema.Struct({
+  thread: EffectSchema.NonEmptyString,
+  remindAt: EffectSchema.NullOr(countedNumber),
+  txid: EffectSchema.optionalKey(agentTxidSchema),
+});
+
+export type AgentThreadRemindAnswer = typeof agentThreadRemindAnswerSchema.Type;
 
 export const agentAnswerSchema = EffectSchema.Struct({
   agent: agentSummarySchema,

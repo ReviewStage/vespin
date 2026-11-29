@@ -27,6 +27,7 @@ import { machineAsksRead } from "../live/reads/machine-asks.js";
 import { machineCommandsRead } from "../live/reads/machine-commands.js";
 import { machinesRead } from "../live/reads/machines.js";
 import { managerChatRead } from "../live/reads/manager-chat.js";
+import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "../live/reads/pages.js";
 import {
   pullRequestChaptersRead,
@@ -81,6 +82,7 @@ export const BOUND_READS: readonly AnyBoundRead[] = [
   taskRecordRead,
   taskCommentsRead,
   managerChatRead,
+  managerThreadsRead,
   agentFollowersRead,
   taskBrowserTabsRead,
   agentBrowserTabsRead,

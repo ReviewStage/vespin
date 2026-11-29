@@ -4,23 +4,30 @@
  * The account's choices are followed while a screen reads one
  * (`VIEW_CHOICES_FOLLOW`), each declared once with the Schema its value
  * reads through (`@repo/features/view-choice-wire`'s `VIEW_CHOICE`). A
- * choice made is drawn at once over the host's read (`VIEW_CHOICE_WRITE`),
- * under the id of the row standing in its place or one minted here, and a
- * write that did not go says so in the failure notice in the screen's own
- * words.
+ * choice made is drawn in the press's own frame, held here for every screen
+ * reading it until the service answers (`PENDING`), and the host draws it
+ * over its read as well (`VIEW_CHOICE_WRITE`), under the id of the row
+ * standing in its place or one minted here; a write that did not go says so
+ * in the failure notice in the screen's own words.
  *
  * A choice an earlier build kept in this device's `NSUserDefaults` moves up
  * once (`useDeviceKeptMovedUp`), as the panel's `useKeptMovedUp` moves a
  * window's: where the account keeps none in its place, the device's is kept
- * on the account, and the device's own is let go either way.
+ * on the account and let go once the account kept it; where the account
+ * keeps one, the device's is let go at once.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
+  NO_PENDING_VIEW_CHOICES,
+  type PendingViewChoices,
+  pendingViewChoice,
   type ViewChoiceLiveRow,
+  viewChoiceDrawn,
   viewChoiceOf,
-  viewChoiceWrite,
+  viewChoiceSent,
+  viewChoiceSettled,
 } from "@repo/features/view-choice-live";
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -40,16 +47,41 @@ import { useWrite } from "./use-write.js";
 /** No choices, one list for every draw. */
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 
+/** The choices made on this phone and not yet answered, under the account that made them. */
+interface PendingBook {
+  readonly accountId: string | undefined;
+  readonly pending: PendingViewChoices;
+}
+
+/**
+ * The choices made on this phone the service has not answered, one book for
+ * every screen, so a choice pressed on one is drawn on all. Note that a
+ * choice is drawn from here rather than from the host's read, because the
+ * read reaches a screen only on the host's next delivery, which waits behind
+ * whatever else the host is drawing on the one JavaScript thread; and that
+ * the book is the account's that made them, so the next account signed in
+ * while one is still out never reads it, as the host's pool never lets the
+ * next account adopt it.
+ */
+const PENDING = heldValue<PendingBook>({ accountId: undefined, pending: NO_PENDING_VIEW_CHOICES });
+
+/** The choices `accountId` made and the service has not answered; none for any other account. */
+function pendingOf(book: PendingBook, accountId: string | undefined): PendingViewChoices {
+  return accountId !== undefined && book.accountId === accountId
+    ? book.pending
+    : NO_PENDING_VIEW_CHOICES;
+}
+
 /** The account's view choices the host holds, as a `select`; none until read. */
 function heldChoices(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId]?.rows;
 }
 
-/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; and the press that keeps another, or forgets it with null. */
+/** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; and the press that keeps another, or forgets it with null, answering whether the account kept it. */
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
-  readonly choose: (value: ViewChoiceValue<Key> | null) => void;
+  readonly choose: (value: ViewChoiceValue<Key> | null) => Promise<boolean>;
 }
 
 /** A choice an earlier build kept in this device's `NSUserDefaults`: the name it is kept under, and its value as read at launch, none where none reads. */
@@ -86,22 +118,45 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   }).data;
 
   const rows = heldRows ?? NO_CHOICES;
+  const pending = pendingOf(useHeldValue(PENDING), accountId);
+  const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
-  const choose = (value: ViewChoiceValue<Key> | null) => {
-    if (workspaceId === undefined) return;
+  // Note that the choice is drawn at once and let go once the service answers, kept or refused: the host drew it over its read before sending it, so the read carries it, or has taken it back, by then.
+  const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
+    if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
-    const chosen = viewChoiceWrite(rows, key, workspaceId, value, randomUUID());
+    const { pending: made, sent } = viewChoiceSent(
+      pendingOf(PENDING.read(), accountId),
+      rows,
+      key,
+      workspaceId,
+      value,
+      randomUUID(),
+    );
 
-    void write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](chosen), {
+    PENDING.set({ accountId, pending: made });
+
+    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](sent.write), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
+    }).then((went) => {
+      const book = PENDING.read();
+
+      // Note that a choice answered once another account is signed in leaves that account's book as it stands.
+      if (book.accountId === accountId) {
+        PENDING.set({ accountId, pending: viewChoiceSettled(book.pending, sent) });
+      }
+
+      return went;
     });
   };
 
-  // Note that the value is decoded once for the rows read, so a record or a list stands as one object across draws until the rows move, and an effect over it runs only then.
-  const value = useMemo(
+  // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
+  const stored = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
     [rows, key, workspaceId],
   );
+
+  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
 
   return {
     value,
@@ -120,12 +175,24 @@ export function deviceKept<Value>(
   return { name, left: heldValue(Option.getOrUndefined(Schema.decodeUnknownOption(schema)(kept))) };
 }
 
+/** The device copies this launch already tried to move up, by the name each is kept under, so a write that did not go is tried again only next launch. */
+const triedMoving = new Set<string>();
+
+/** Lets go of the choice an earlier build kept on this device, in its `NSUserDefaults` and in memory. */
+function forgetDeviceKept<Value>(kept: DeviceKept<Value>): void {
+  Settings.set({ [kept.name]: null });
+  kept.left.set(undefined);
+}
+
 /**
  * Moves the choice an earlier build kept on this device up to the account,
- * once the host has read the account's choices: kept there where the account
- * keeps none in its place, and let go here either way. Note that a choice
+ * once the host has read the account's choices. Where the account keeps
+ * none in its place, the device's is kept there, and let go here only once
+ * the account kept it, so a write that did not go is tried again next
+ * launch rather than lost; it is tried once a launch, so a write refused
+ * again and again never asks again while the app runs. Note that a choice
  * the account already keeps stands over the device's, since another device
- * made it since.
+ * made it since, and the device's is let go at once.
  */
 export function useDeviceKeptMovedUp<Key extends ViewChoiceKey>(
   choice: ViewChoiceControl<Key>,
@@ -136,10 +203,17 @@ export function useDeviceKeptMovedUp<Key extends ViewChoiceKey>(
   const unkept = Option.isNone(value);
 
   useEffect(() => {
-    if (!answered || left === undefined) return;
+    if (!answered || left === undefined || triedMoving.has(kept.name)) return;
 
-    if (unkept) choose(left);
-    Settings.set({ [kept.name]: null });
-    kept.left.set(undefined);
+    if (!unkept) {
+      forgetDeviceKept(kept);
+
+      return;
+    }
+
+    triedMoving.add(kept.name);
+    void choose(left).then((keptThere) => {
+      if (keptThere) forgetDeviceKept(kept);
+    });
   }, [answered, left, unkept, choose, kept]);
 }

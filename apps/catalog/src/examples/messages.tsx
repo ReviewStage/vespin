@@ -25,6 +25,7 @@ import {
   MessageFrame,
   MessageHead,
   MessageLine,
+  MessageNotSent,
   NewMessagesRule,
   RetryIcon,
   SUBJECT_FIT,
@@ -267,6 +268,32 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="channel-message-not-sent"
+        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            faded
+            under={
+              <MessageNotSent
+                label="Not sent"
+                reason="No answer came back."
+                acts={[
+                  { label: "Retry", onPress: () => {} },
+                  { label: "Delete", onPress: () => {} },
+                ]}
+                failure={CATALOG_FAILURE}
+              />
+            }
+          >
+            <Text>Let's put the Inbox feed on a card like the rest of our pages.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="message-thread"
         title="A thread, as its side panel tab draws it: the message it answers, then its replies under a rule that counts them"
       >
@@ -286,6 +313,35 @@ function Messages(): React.JSX.Element {
           >
             <Text>Give me five minutes.</Text>
           </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-thread-labels"
+        title="A thread's summary and rule in words of their own, at the message's words: a fold of earlier replies, its Show fewer, and New"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Wanna do standup now?</Text>
+          </ChannelMessage>
+          <div className="ps-channel-text">
+            <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+          </div>
+          <div className="ps-channel-text">
+            <ThreadReplies
+              count={12}
+              faces={[]}
+              label="Show fewer replies"
+              open
+              onOpen={() => {}}
+            />
+          </div>
+          <div className="ps-channel-text">
+            <ThreadRule count={1} label="New" />
+          </div>
         </div>
       </CatalogSection>
     </>

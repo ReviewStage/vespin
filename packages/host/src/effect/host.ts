@@ -26,6 +26,7 @@ import type { Composer } from "../composer.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
+import type { TaskListRowsSource } from "../task-list-kept-rows.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import { layersInOrder } from "./composer.js";
 
@@ -115,6 +116,8 @@ export interface HostAssembly {
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   /** The pool's Inbox kind as the iPhone's screens read it where its items are kept on disk (`inbox-rows.ts`). */
   readonly inboxRows: InboxRowsSource;
+  /** The task list's plans and agents as the iPhone's screens read them where they are kept on disk (`task-list-kept-rows.ts`). */
+  readonly taskListRows: TaskListRowsSource;
 }
 
 export class HostAssemblyTag extends Context.Service<HostAssemblyTag, HostAssembly>()(

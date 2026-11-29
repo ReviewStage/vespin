@@ -61,7 +61,7 @@ import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { ShellRoomContext } from "../stage-room.js";
-import { fileLook } from "../tasks/file-ref.js";
+import { fileLook } from "../tasks/file-look.js";
 import { SIDE_PANEL_TAB } from "../tasks/task-tab-model.js";
 import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { NO_LOOKS, useTaskLooks } from "../tasks/use-task-looks.js";
@@ -230,7 +230,7 @@ function Looker({ looked }: { looked: typeof DOCUMENT_TASK | undefined }): null 
   return null;
 }
 
-/** The palette over `DOCUMENT_PLAN` drawn, looked at or covered as `looked` says, redrawn by the answer, over `tasks` where it is given. */
+/** The palette over `DOCUMENT_TASK` drawn, looked at or covered as `looked` says, redrawn by the answer, over `tasks` where it is given. */
 function paletteOverTask(): (
   looked: typeof DOCUMENT_TASK | undefined,
   over?: TasksControl,
@@ -593,7 +593,7 @@ test("with the field empty, ← and → step through the filters, wrapping at th
   assert.equal(key(RIGHT), false, "the step is the palette's, not the caret's");
   assert.equal(chosenFilter(), "Tasks");
   key(RIGHT);
-  assert.equal(chosenFilter(), "Inbox", "with no task open, This task is stepped past");
+  assert.equal(chosenFilter(), "Agents", "with no task open, This task is stepped past");
   key(LEFT);
   key(LEFT);
   assert.equal(chosenFilter(), "All");
@@ -637,7 +637,7 @@ test("⌘[ and ⌘] step through the filters, wrapping at the ends, whether or n
   assert.equal(chosenFilter(), "Tasks");
   type("invite");
   key(FORWARD);
-  assert.equal(chosenFilter(), "Inbox");
+  assert.equal(chosenFilter(), "Agents");
   assert.equal(key(BACK), false, "the window's Back is held off");
   key(BACK);
   key(BACK);
@@ -711,13 +711,13 @@ test("in a row too narrow for every filter, the filter a key chooses is scrolled
   key(FORWARD);
   assert.equal(bar.scrollLeft, 0, "Tasks already stands in view");
   key(FORWARD);
-  assert.equal(chosenFilter(), "Inbox");
+  assert.equal(chosenFilter(), "Agents");
   assert.equal(bar.scrollLeft, 50);
   key(BACK);
   key(BACK);
   key(BACK);
   assert.equal(chosenFilter(), "Settings");
-  assert.equal(bar.scrollLeft, 300);
+  assert.equal(bar.scrollLeft, 350);
   key(FORWARD);
   assert.equal(chosenFilter(), "All");
   assert.equal(bar.scrollLeft, 0);
@@ -922,6 +922,52 @@ test("a phone's Recent lists a Manager opened only while its workspace's Manager
 
   openPhoneSearch("user-ada", manager.id, { listedAgents: [RECENT_AGENT, manager] });
   assert.ok(!rows().includes("Relay Manager"), "the Managers are off for the workspace");
+});
+
+test("⌘K's Agents lists the workspace's Managers first, then its agents beside their tasks, and one chosen opens where it lives", async () => {
+  const manager: ListedAgent = {
+    ...RECENT_AGENT,
+    id: "manager-1",
+    taskId: null,
+    kind: AGENT_KIND.MANAGER,
+    title: "Relay Manager",
+    // Note that the agent moved after the Manager, so only its tier puts the Manager first.
+    createdAt: 0,
+  };
+
+  const opened: string[] = [];
+  const shown: [string, string][] = [];
+  handState(experimentsOn(EXPERIMENT.MANAGERS));
+  writeExperiments(experimentsOn(EXPERIMENT.MANAGERS));
+  openPalette(
+    tasksControl({
+      me: "user-ada",
+      workspaces: [RECENT_WORKSPACE],
+      workspace: RECENT_WORKSPACE,
+      tasks: [RECENT_TASK],
+      listedAgents: [RECENT_AGENT, manager],
+      agentView: { agentId: undefined, onOpen: (agentId) => opened.push(agentId) },
+      onShowAgent: (taskId, agentId) => shown.push([taskId, agentId]),
+    }),
+  );
+  chooseFilter("Agents");
+  await settle();
+  assert.deepEqual(rows(), ["Relay Manager", RECENT_AGENT_ROW]);
+
+  press("Relay Manager");
+  await settle();
+  assert.deepEqual(opened, [manager.id], "the Manager opens its own page");
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
+  });
+  type("relay");
+  assert.deepEqual(rows(), ["Relay Manager"], "under All, the Manager typed is found");
+
+  type("invoice");
+  press(RECENT_AGENT_ROW);
+  await settle();
+  assert.deepEqual(shown, [[RECENT_TASK.id, RECENT_AGENT.id]], "the agent opens on its task's tab");
 });
 
 test("a phone's Recent is the account's: another account signed in on the window lists none of it", () => {
@@ -2593,12 +2639,15 @@ test("People says the members are being read until they answer, and a refused re
   await vi.waitFor(() => assert.deepEqual(rows(), ["Charles Pan · charles@example.com"]));
 });
 
-test("Tasks says the account's tasks are being read before the list first answers", () => {
+test("Tasks, and Agents, which the task list carries, say the account's tasks are being read before the list first answers", () => {
   membersAnswer([]);
   openPalette(tasksControl({ workspace: ACME, listRead: false }));
-  chooseFilter("Tasks");
-  assert.equal(emptyLine(), "Reading your tasks");
-  assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+
+  for (const filter of ["Tasks", "Agents"]) {
+    chooseFilter(filter);
+    assert.equal(emptyLine(), "Reading your tasks", filter);
+    assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+  }
 });
 
 test("Tasks says a refused list with a Retry that reads it again", () => {
@@ -3060,7 +3109,7 @@ test("with no task open, ⌘K draws no This task filter, which would list nothin
 
   assert.deepEqual(
     filterOptions().map((option) => option.textContent),
-    ["All", "Tasks", "Inbox", "People", "Automations", "Files", "Commands", "Settings"],
+    ["All", "Tasks", "Agents", "Inbox", "People", "Automations", "Files", "Commands", "Settings"],
   );
 });
 

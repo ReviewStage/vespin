@@ -11,6 +11,24 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..759328206fa54776c5cce90525b99fe3
          });
          // Update sticky headers and check bounds
          (_a = stickyHeaderRef.current) === null || _a === void 0 ? void 0 : _a.reportScrollEvent(event.nativeEvent);
+diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
+index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e11b1ea3a0 100644
+--- a/dist/recyclerview/hooks/useBoundDetection.js
++++ b/dist/recyclerview/hooks/useBoundDetection.js
+@@ -108,6 +108,13 @@ export function useBoundDetection(recyclerViewManager, scrollViewRef) {
+         if (!recyclerViewManager.isOffsetProjectionEnabled) {
+             return;
+         }
++        // Note that a list whose threshold was taken away drops the autoscroll it had pending, since nothing else clears it once bounds stop being checked, and the scroll it waited to make would carry the reader off the row they just opened.
++        const maintained = recyclerViewManager.props.maintainVisibleContentPosition;
++        const threshold = maintained === null || maintained === void 0 ? void 0 : maintained.autoscrollToBottomThreshold;
++        if (threshold === undefined || threshold < 0) {
++            pendingAutoscrollToBottom.current = false;
++            return;
++        }
+         if (pendingAutoscrollToBottom.current) {
+             pendingAutoscrollToBottom.current = false;
+             requestAnimationFrame(() => {
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 index 08724d1f33824ef563948cff17904d7f497739d4..295617f664f16f49f6e96bdbc6670d70f2a9e3bb 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js

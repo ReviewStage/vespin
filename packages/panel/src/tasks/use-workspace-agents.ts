@@ -26,7 +26,7 @@ import {
 } from "../use-app-state.js";
 
 /**
- * use-workspace-agents.ts -- a workspace's newest agents as the task list the host holds carries them: what an automation's Agent picker and an `@` list offer before a word is typed.
+ * use-workspace-agents.ts -- a workspace's newest agents as the task list the host holds carries them: what an automation's Agent picker and an `@` list offer before a word is typed, and every unarchived one, which ⌘K's Agents filter searches.
  *
  * The task list carries every agent of the account's workspaces the
  * account may see, the archived among them, under the
@@ -117,15 +117,17 @@ export function useAgentsListed(): AgentsListed | undefined {
   return useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
 }
 
-/** `workspaceId`'s newest agents, on `repository` where one is named, as the task list carries them; none while no workspace is named. */
-export function useWorkspaceAgents(
+/**
+ * Every unarchived agent of `workspaceId` the task list carries, in no
+ * order, Managers among them; none while no workspace is named, so a reader
+ * that names none while it is shut hears no step of an agent's turn.
+ */
+export function useUnarchivedAgents(
   workspaceId: string | undefined,
-  repository: string | null,
-): WorkspaceAgents {
+): readonly ListedAgent[] | undefined {
   const { agents } = useTaskListCollections();
-  const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
 
-  const { data: unarchived } = useLiveQuery((q) =>
+  const { data } = useLiveQuery((q) =>
     workspaceId === undefined
       ? undefined
       : q
@@ -134,6 +136,17 @@ export function useWorkspaceAgents(
             and(eq(agent.workspaceId, workspaceId), isUndefined(agent.archivedAt)),
           ),
   );
+
+  return workspaceId === undefined ? undefined : data;
+}
+
+/** `workspaceId`'s newest agents, on `repository` where one is named, as the task list carries them; none while no workspace is named. */
+export function useWorkspaceAgents(
+  workspaceId: string | undefined,
+  repository: string | null,
+): WorkspaceAgents {
+  const listed = useQuery({ ...appStateQuery, select: selectAgentsListed }).data;
+  const unarchived = useUnarchivedAgents(workspaceId);
 
   return useMemo(
     () =>

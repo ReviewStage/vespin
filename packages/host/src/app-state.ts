@@ -46,6 +46,7 @@ import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -116,6 +117,10 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   /** The same account, its Inbox holding about as many threads as a busy real account (600 beside the staged ones), so launch and a workspace switch are timed at a real account's size. */
   INBOX_LARGE: "inbox-large",
+  /** The same account, its release Manager days into its work: its chat's newest page with older pages past it, and its transcript's newest window, each turn dozens of calls deep, so opening a busy Manager's page is timed at its size. */
+  INBOX_MANAGER_LONG: "inbox-manager-long",
+  /** The same account, its release Manager asking beside its staged questions each shape a decide's controls must stand in: a yes or no too wide for one line, under a title cut inside a link; six long options; two too long to press side by side; and a pick of several. */
+  INBOX_ASKS: "inbox-asks",
   /** The same account, its tasks each a long description, several agents, and a long transcript, any of them opened from the sidebar as a signed-in window opens one, so opening a task is timed at a real task's size. */
   TASKS_OPEN: "tasks-open",
   /** The same account and items, its tasks assigned to it and its agents at work, which its own page lists. */
@@ -767,6 +772,9 @@ export interface AppManagerChat extends ManagerChatPageView {
 /** Each Manager's chat the host holds for the windows: those a window shows, and the few let go lately, by the agent's id, each as its own read stands. */
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
+/** The Manager chat threads the account is in, as the host holds them for the windows: the newest page, by the account signed in, as its read stands, with the account's own marks drawn over it. */
+export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
+
 /** The automations' held reads, by their names: each workspace's automations, each workspace's runs, and each automation's runs (`compose-automations.ts`). */
 export type AppAutomationReads = Pick<
   AppState,
@@ -853,6 +861,7 @@ export interface AppHostReads {
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
 
@@ -1067,6 +1076,8 @@ export interface AppState {
   [LIVE_READ.HISTORY]: AppHistories;
   /** Each Manager's chat the windows show, held while a window shows it and a while after: what the Manager's page draws. */
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  /** The Manager chat threads the account is in, across every Manager it reaches, by the account, held while a window shows them and a while after: what the Inbox's feed draws. */
+  [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   /** Each task's description the windows opened, held while a window has it open and a while after: what the task's page, a section's chip, and a mention's saved text draw. */
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -1254,6 +1265,8 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
   },
+  // Note that the threads cross whole, since a page is at most fifty threads and a move reorders them.
+  [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.DEVICE_PRESENCE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.HOSTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

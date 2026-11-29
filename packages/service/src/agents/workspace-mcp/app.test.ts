@@ -9,6 +9,7 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listAgentBrowserTabs } from "@repo/database/models/agent-browser-tabs";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
+import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -18,6 +19,7 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { conversations, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -1009,7 +1011,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list words a Manager's inbox_post for a decision or a to-do alone, and a Manager with no Inbox is told of no Inbox thread by chat_send",
+    "tools/list offers a Manager inbox_post in words pointing it at chat_send's ask, which its chat_send words, and a Manager with no Inbox is told of no ask by chat_send",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -1021,23 +1023,123 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .where(eq(agentTable.id, agent.agentId)),
         );
 
-        const described = (name: string) =>
-          Effect.gen(function* () {
-            const client = yield* connected(fetch, agent.bearer);
-            const listed = yield* Effect.promise(() => client.listTools());
-            yield* Effect.promise(() => client.close());
+        const listedTools = Effect.gen(function* () {
+          const client = yield* connected(fetch, agent.bearer);
+          const listed = yield* Effect.promise(() => client.listTools());
+          yield* Effect.promise(() => client.close());
 
-            return listed.tools.find((tool) => tool.name === name)?.description ?? "";
-          });
+          return listed.tools;
+        });
 
-        const posting = yield* described("inbox_post");
-        assert.ok(posting.includes("Use this whenever you need a person to decide"), posting);
-        assert.ok(!posting.includes("whenever you need something"), posting);
+        const asking = yield* listedTools;
+        // Note that a session begun before chat_send took an ask still calls inbox_post, which its harness passes on only while it is listed.
+        const posting = asking.find((tool) => tool.name === "inbox_post")?.description ?? "";
+        assert.ok(posting.includes("use it instead"), posting);
+        const sending = asking.find((tool) => tool.name === "chat_send")?.description ?? "";
+        assert.ok(sending.includes("add an ask to that message"), sending);
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
-        const sending = yield* described("chat_send");
-        // Note that a chat's own threads are told of all the same, never an Inbox thread.
-        assert.ok(sending.length > 0 && !sending.includes("Inbox thread"), sending);
+        const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
+        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread.
+        const words = unasked?.description ?? "";
+        assert.ok(words.length > 0 && !words.includes("ask") && !words.includes("Inbox"), words);
+      }),
+  );
+
+  it.effect(
+    "a Manager's inbox_post lands as chat_send with its ask does, one chat message and one Inbox thread keyed by its id and none under its own key, the same call made again posting nothing more, a post whose key names a message of the chat is a reply in its thread, and one whose key names a thread it posted before goes on that thread",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        // A thread the Manager posted before it asked in its chat, under a key of its own.
+        yield* postToInbox(
+          { ...agent, taskId: null },
+          {
+            key: "hang-watch",
+            to: `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: agent.userId }, { workspace: "acme", repository: null })})`,
+            title: "Watching the text-measure hang",
+            body: "No new events since Friday.",
+          },
+          NO_SANDBOX,
+        );
+        const client = yield* connected(fetch, agent.bearer);
+
+        const posted = (input: Readonly<Record<string, WireBoundaryInput>>) =>
+          Effect.promise(() => client.callTool({ name: "inbox_post", arguments: input }));
+
+        const asking = {
+          key: "invite-base",
+          title: "Invite page base",
+          body: "Which base should the invite page ship from?",
+          ask: {
+            type: "decide",
+            options: [{ label: "main" }, { label: "release" }],
+            recommended: "main",
+          },
+        };
+
+        const first = yield* posted(asking);
+        const asked = firstJson(first);
+        const again = firstJson(yield* posted(asking));
+        const messageId = String(asked.message_id);
+
+        const reply = firstJson(
+          yield* posted({ key: messageId, body: "Going with main unless you say otherwise." }),
+        );
+
+        const followed = firstJson(
+          yield* posted({
+            key: "hang-watch",
+            body: "It came back: two events today.",
+            ask: { type: "decide", options: [{ label: "Patch it" }, { label: "Wait" }] },
+          }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(first.isError, false, JSON.stringify(asked));
+        assert.deepEqual(again, asked);
+        assert.deepEqual(
+          [asked.ask?.key, reply.status, reply.thread_ts],
+          [messageId, "accepted", messageId],
+        );
+
+        const chat = yield* readManagerChatPage(agent.userId, agent.agentId, { limit: 10 });
+        assert.deepEqual(
+          chat.map((message) => [message.text, message.threadRoot]),
+          [
+            ["Going with main unless you say otherwise.", messageId],
+            ["Which base should the invite page ship from?", null],
+          ],
+        );
+
+        const threads = yield* Database.use((db) =>
+          db
+            .select({ key: inboxItem.key, title: inboxItem.title })
+            .from(inboxItem)
+            .where(eq(inboxItem.agentId, agent.agentId)),
+        );
+
+        assert.deepEqual(
+          [...threads].sort((one, other) => one.key.localeCompare(other.key)),
+          [
+            { key: messageId, title: "Invite page base" },
+            { key: "hang-watch", title: "Watching the text-measure hang" },
+          ],
+        );
+        // Note that the clock stands still, so both messages share a time and are compared as a set.
+        assert.deepEqual(
+          followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
+          ["It came back: two events today.", "No new events since Friday."],
+        );
       }),
   );
 

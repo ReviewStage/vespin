@@ -77,6 +77,11 @@
         "emoji": {
           "type": "string",
           "maxLength": 32
+        },
+        "glyph": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
         }
       },
       "required": [
@@ -84,7 +89,7 @@
         "color"
       ],
       "additionalProperties": false,
-      "description": "A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji worn in the character's place or none. Refused for a coding agent."
+      "description": "A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent."
     }
   },
   "required": [

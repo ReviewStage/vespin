@@ -1,6 +1,6 @@
 // queued-lines.tsx -- the messages queued behind an agent's turn, standing in a glass of their own over its composer, as the panel stands its queue over the box: each with Steer and Delete, a long press offering them with Edit, Move Up and Move Down, one being edited muted with Cancel, and Resume while the queue stands paused.
 
-import { Button, HStack, Image, ScrollView, VStack } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
@@ -16,6 +16,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { type HeldAct, HeldSwiftMenu } from "./held-menu.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
@@ -138,7 +139,7 @@ function QueuedActs({
   );
 }
 
-/** A queued line's long press: Steer, Move Up where a line stands above it, Move Down where one stands below, and Delete, each where it is offered. */
+/** A queued line's long press: Steer, Edit, Move Up where a line stands above it, Move Down where one stands below, and Delete, each where it is offered; Cancel alone while it is edited. */
 function heldActs(
   line: QueuedLine,
   place: number,
@@ -340,7 +341,9 @@ export function QueuedLines({
         </HStack>
       )}
       {lines.length > LINES_IN_SIGHT ? (
-        <ScrollView modifiers={[frame({ height: row * LINES_IN_SIGHT })]}>{stack}</ScrollView>
+        <Scroll bar={SCROLL_BAR.APART} modifiers={[frame({ height: row * LINES_IN_SIGHT })]}>
+          {stack}
+        </Scroll>
       ) : (
         stack
       )}

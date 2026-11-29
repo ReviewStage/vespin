@@ -15,6 +15,7 @@ import {
   agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
+  type MessageComment,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -261,6 +262,7 @@ function lineOf(
     state,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.restoresFiles === true ? { restoresFiles: true } : undefined),
+    ...(message.comment === undefined ? undefined : { comment: message.comment }),
     ...(message.refused !== undefined && "rewound" in message.refused
       ? { rewound: true }
       : undefined),
@@ -497,6 +499,7 @@ export function useAgentComposer(input: {
     readonly attachments: readonly AgentAttachment[];
     readonly steers: boolean;
     readonly rewinds?: { readonly messageId: string; readonly restoreFiles: boolean } | undefined;
+    readonly comment?: MessageComment | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -516,6 +519,7 @@ export function useAgentComposer(input: {
           ? undefined
           : { attachments: line.attachments, pictures }),
         steers: line.steers,
+        ...(line.comment === undefined ? undefined : { comment: line.comment }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined
           ? undefined
@@ -746,6 +750,7 @@ export function useAgentComposer(input: {
       text: line.text,
       attachments: line.attachments,
       steers: line.rewinds === undefined && input.running === true,
+      comment: line.comment,
       ...(line.rewinds === undefined || line.rewound === true
         ? undefined
         : { rewinds: { messageId: line.rewinds, restoreFiles: line.restoresFiles === true } }),

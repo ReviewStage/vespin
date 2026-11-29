@@ -1,11 +1,12 @@
 /**
- * tasks-page-choices.ts -- what the Tasks page keeps of how its reader reads it: which view it shows, each workspace's filter, each view's display, and the List's folds, kept on the account so every device shows the page alike.
+ * tasks-page-choices.ts -- what the Tasks page keeps of how its reader reads it: which view it shows, each workspace's filter, and each view's display, kept on the account so every device shows the page alike, and the List's folds, kept on this device.
  *
- * Each is one of the account's view choices, read through
+ * Each choice is one of the account's view choices, read through
  * `useAccountChoice` (`view-choices.ts`): the filter per workspace
  * (`VIEW_CHOICE_KEY.TASKS_FILTER`), since a creator and a repository are a
- * workspace's own, and the view, both displays, and the folds once for the
- * account. A display is kept with the properties its view offered then
+ * workspace's own, and the view and both displays once for the account.
+ * The List's folds are this device's (`useDeviceFold`), as the sidebar's
+ * are. A display is kept with the properties its view offered then
  * (`KeptTasksDisplay`), so a property a view gains since is drawn as the
  * view's own display draws it rather than read as one turned off. A choice
  * this window kept itself before the account kept it moves up to the
@@ -38,7 +39,7 @@ import {
 import { Schema, SchemaTransformation } from "effect";
 import { useCallback, useMemo } from "react";
 import { keptKey, useKept, useKeptLeaving } from "../use-kept.js";
-import { useAccountChoice } from "../view-choices.js";
+import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 
 /** The maker Made by once offered for the app's own tasks, which a filter this window kept before it went may still name. */
 const RETIRED_APP_MAKER = "app";
@@ -205,15 +206,9 @@ export interface ListFoldsChoice {
   readonly change: (changed: (standing: ListFolds) => ListFolds) => void;
 }
 
-/** The List's folded groups, kept on the account as each is pressed, unless the run is `staged`. */
+/** The List's folded groups, kept on this device as each is pressed (`useDeviceFold`), unless the run is `staged`. */
 export function useListFoldsChoice(staged: boolean): ListFoldsChoice {
-  const folds = useAccountChoice(
-    VIEW_CHOICE_KEY.TASKS_LIST_FOLDS,
-    null,
-    NO_FOLDS,
-    staged,
-    useKeptLeaving(KEPT.FOLDS),
-  );
+  const folds = useDeviceFold(VIEW_CHOICE_KEY.TASKS_LIST_FOLDS, KEPT.FOLDS, NO_FOLDS, staged);
 
   return { folds: folds.value, change: folds.change };
 }

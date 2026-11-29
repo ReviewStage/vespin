@@ -11,8 +11,9 @@ import { ManagerFacePicker, type ManagerFaceRecent } from "./manager-face-picker
  * manager-face-picker.test.ts -- a face pressed asks its colors, gray first
  * then the section colors, and the color pressed picks the face in it and
  * keeps it first in Recent; a search finds an emoji typed first, then the
- * characters, then the emoji by name, and Enter presses the first found; an
- * emoji picked keeps the character standing beside it.
+ * characters, then the glyphs, then the emoji by name, and Enter presses the
+ * first found; an emoji or a glyph picked keeps the character standing
+ * beside it.
  */
 
 declare global {
@@ -81,6 +82,13 @@ function mount(start: ManagerFace, recent: ManagerFaceRecent): ManagerFace[] {
   act(() => root.render(onQueryClient(createElement(Picker))));
 
   return picked;
+}
+
+/** Lets Lucide, which the picker loads whole the first time it shows a glyph, land before a search looks in it. */
+async function lucideLoaded(): Promise<void> {
+  await act(async () => {
+    await import("lucide-react");
+  });
 }
 
 /** The names of the grid's groups, in order. */
@@ -182,17 +190,19 @@ test("a character pressed asks its colors, gray first, and the color pressed pic
   expect(colorNames(true)).toEqual(["Teal"]);
 });
 
-test("a search finds an emoji typed first, then the characters, then the emoji by name, and Enter presses the first; an emoji picked keeps the character standing", async () => {
+test("a search finds an emoji typed first, then the characters, then the glyphs, then the emoji by name, and Enter presses the first; an emoji picked keeps the character standing", async () => {
   const recent = memoryRecent([]);
   const picked = mount({ character: "ghost", color: "blue" }, recent);
+  await lucideLoaded();
 
   search("🐱");
   await vi.waitFor(() => expect(groups()).toEqual(["Emoji"]));
   expect(offered("Emoji")).toEqual(["🐱"]);
 
   search("cat");
-  await vi.waitFor(() => expect(groups()).toEqual(["Characters", "Emoji"]));
+  await vi.waitFor(() => expect(groups()).toEqual(["Characters", "Icons", "Emoji"]));
   expect(offered("Characters")).toEqual(["Cat"]);
+  expect(offered("Icons")).toContain("Cat");
   expect(offered("Emoji")).toContain("cat face");
 
   const field = search("fox");
@@ -205,4 +215,22 @@ test("a search finds an emoji typed first, then the characters, then the emoji b
   await act(async () => button("Purple").click());
   expect(picked).toEqual([{ character: "ghost", color: "purple", emoji: "🦊" }]);
   expect(recent.faces).toEqual([{ character: "ghost", color: "purple", emoji: "🦊" }]);
+});
+
+test("a glyph pressed asks its colors, gray first, and the color pressed picks it on the character standing, which it asks again from its own", async () => {
+  const recent = memoryRecent([]);
+  const picked = mount({ character: "mug", color: "blue" }, recent);
+  await lucideLoaded();
+
+  search("rocket");
+  await vi.waitFor(() => expect(offered("Icons")).toContain("Rocket"));
+  await act(async () => button("Rocket").click());
+  expect(colorNames(true)).toEqual(["Gray"]);
+
+  await act(async () => button("Teal").click());
+  expect(picked).toEqual([{ character: "mug", color: "teal", glyph: "rocket" }]);
+  expect(recent.faces).toEqual([{ character: "mug", color: "teal", glyph: "rocket" }]);
+
+  await act(async () => button("Rocket").click());
+  expect(colorNames(true)).toEqual(["Teal"]);
 });

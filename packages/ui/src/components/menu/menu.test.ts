@@ -366,7 +366,7 @@ function standInResizeObserver(): void {
   );
 }
 
-test("an item standing for a wait, or tagged beside a detail, is heard with those words after its label", () => {
+test("an item standing for a wait, tagged beside a detail, or wearing a mark on its glyph, is heard with those words after its label", () => {
   mount(
     createElement(Harness, {
       groups: [
@@ -385,6 +385,7 @@ test("an item standing for a wait, or tagged beside a detail, is heard with thos
             detail: "pnpm serve",
             onSelect: () => undefined,
           },
+          { label: "Acme", detail: "5 members", markWords: "2 waiting", onSelect: () => undefined },
         ],
       ],
     }),
@@ -396,6 +397,7 @@ test("an item standing for a wait, or tagged beside a detail, is heard with thos
     "Stop Dev server, pnpm dev, Running",
     "Check, Running",
     "Serve, Default, pnpm serve",
+    "Acme, 5 members, 2 waiting",
   ]);
 });
 

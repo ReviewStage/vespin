@@ -84,6 +84,15 @@ const MANAGER: AgentSummary = {
   startedBy: DEAN,
 };
 
+/** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+function pressWords(scope: Element, words: string): void {
+  const button =
+    [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
+    assert.fail(`no ${words} to press`);
+
+  button.click();
+}
+
 /** One message of the chat, by its id and `seq`, from a person or the Manager, sent a second after the one before it. */
 function row(
   id: string,
@@ -535,7 +544,7 @@ test("a person's picture stands as its chip where their words name it, not as a 
   );
 });
 
-test("a message on its way stands in its sender's run as its row will, under the message before it, and the Manager working on it says so over the box, never in a row of the chat", async () => {
+test("a message on its way stands in its sender's run as its row will, under the message before it, and the Manager working on it says so in a quiet line the chat ends on, never in a row of its own", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "Ship the invite flow.", DEAN),
@@ -554,14 +563,17 @@ test("a message on its way stands in its sender's run as its row will, under the
     },
   );
 
-  // Note that the Manager at work on it draws no row of the chat, only the line over the box.
+  // Note that the Manager at work on it draws no row of the chat, only the quiet line the chat's log ends on.
   assert.deepEqual(rowsIn(container), [
     [DEAN.name, "Ship the invite flow."],
     ["Iris", "On it."],
     [DEAN.name, "Seven days."],
     [null, "Not five."],
   ]);
-  assert.equal(container.querySelector("[data-manager-working]")?.textContent, "Iris is working…");
+  assert.equal(
+    container.querySelector('[role="log"] [data-manager-working]')?.textContent,
+    "Iris is working…",
+  );
 });
 
 test("a thread's reply the service refused stands marked in its thread, and Retry sends it again there under its own key, with its files", async () => {
@@ -585,9 +597,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
     },
   );
 
-  assert.equal(
-    container.querySelector('button[aria-label="Not delivered"]'),
-    null,
+  assert.ok(
+    !(container.textContent ?? "").includes("Not sent"),
     "a reply refused in a thread stands in its thread, not at the chat's end",
   );
 
@@ -602,12 +613,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
   const thread =
     container.querySelector("[data-thread-tab]") ?? assert.fail("the thread opens beside the chat");
 
-  const mark =
-    thread.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused reply wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  assert.match(thread.textContent ?? "", /Not sent/u, "the refused reply says it was not sent");
+  await act(async () => pressWords(thread, "Retry"));
   await settleQueries();
 
   assert.deepEqual(threads, ["first"]);
@@ -846,6 +853,50 @@ test("a thread whose message is older than the pages read asks for the page it m
   assert.deepEqual(older, [7, 7]);
 });
 
+test("the turn under way's work folds under the working line the chat ends on, closed until its chevron opens it below the line", async () => {
+  const { container } = await drawChat([row("ask", 1, "What first?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.RUNNING, turnId: "turn-1" },
+    transcript: [
+      {
+        id: "turn-1",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-list_tasks",
+            toolCallId: "list-1",
+            state: "output-available",
+            input: {},
+            output: { tasks: [] },
+          },
+        ],
+        startedAt: 1_000,
+      },
+    ],
+  });
+
+  const line =
+    container.querySelector('[role="log"] [data-manager-working]') ??
+    assert.fail("the chat ends on the working line");
+
+  const summary = line.querySelector("summary") ?? assert.fail("the line is a fold");
+
+  assert.equal(summary.textContent, "Iris is working…");
+  assert.equal(summary.getAttribute("aria-expanded"), "false");
+  assert.equal(container.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
+
+  await act(async () => summary.click());
+  await settleQueries();
+
+  const call =
+    line.querySelector('[data-call-id="list-1"]') ?? assert.fail("the turn's call opens");
+
+  assert.ok(
+    summary.compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "below the line",
+  );
+});
+
 test("a call the Manager holds for an answer stands at the chat's foot, whose Allow sends the answer", async () => {
   const { container, answered } = await drawChat([row("told", 1, "Running the invite tests.")], {
     manager: {
@@ -895,12 +946,7 @@ test("Retry on a refused message whose file ids this window no longer keeps send
     ],
   });
 
-  const mark =
-    container.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused message wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  await act(async () => pressWords(container, "Retry"));
   await settleQueries();
 
   assert.deepEqual(sent, ["Here is the invite mock."]);

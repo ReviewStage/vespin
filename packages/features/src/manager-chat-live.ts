@@ -97,8 +97,6 @@ export const managerChatReactAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
-export type ManagerChatReactAnswer = typeof managerChatReactAnswerSchema.Type;
-
 /**
  * A member's edit of their own message of a Manager's chat
  * (`PATCH /api/agents/{id}/chat-messages/{message}`): its words as they now
@@ -201,27 +199,29 @@ export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
  * message go in the draw its row lands in, whether or not the send has
  * answered.
  */
+export const managerChatMessageRowFields = {
+  id: EffectSchema.String,
+  seq: countedNumber,
+  clientKey: EffectSchema.String,
+  authorKind: EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  authorUserId: EffectSchema.NullOr(EffectSchema.String),
+  authorName: EffectSchema.String,
+  text: EffectSchema.String,
+  attachments: EffectSchema.Array(managerChatAttachmentSchema),
+  threadRoot: EffectSchema.NullOr(EffectSchema.String),
+  broadcast: EffectSchema.Boolean,
+  turnId: EffectSchema.NullOr(EffectSchema.String),
+  lineId: EffectSchema.NullOr(EffectSchema.String),
+  createdAt: countedNumber,
+  editedAt: EffectSchema.NullOr(countedNumber),
+  reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
+  reactionCounts: EffectSchema.optionalKey(EffectSchema.Array(countedNumber)),
+  reactionsReacted: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.Boolean)),
+  reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+};
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct({
-    id: EffectSchema.String,
-    seq: countedNumber,
-    clientKey: EffectSchema.String,
-    authorKind: EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-    authorUserId: EffectSchema.NullOr(EffectSchema.String),
-    authorName: EffectSchema.String,
-    text: EffectSchema.String,
-    attachments: EffectSchema.Array(managerChatAttachmentSchema),
-    threadRoot: EffectSchema.NullOr(EffectSchema.String),
-    broadcast: EffectSchema.Boolean,
-    turnId: EffectSchema.NullOr(EffectSchema.String),
-    lineId: EffectSchema.NullOr(EffectSchema.String),
-    createdAt: countedNumber,
-    editedAt: EffectSchema.NullOr(countedNumber),
-    reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
-    reactionCounts: EffectSchema.optionalKey(EffectSchema.Array(countedNumber)),
-    reactionsReacted: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.Boolean)),
-    reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  }),
+  row: EffectSchema.Struct(managerChatMessageRowFields),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
@@ -260,8 +260,13 @@ export interface ManagerChatPageView {
   readonly before?: number;
 }
 
-/** A message from its row: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, and one with no emoji beside it drawn by its name alone. */
-function messageOf(row: ManagerChatLiveRow): ManagerChatLiveMessage {
+/** The lists a message's row carries its reactions in, which a reader zips into one (`managerChatMessageOf`). */
+type ReactionLists = "reactionKinds" | "reactionCounts" | "reactionsReacted" | "reactionEmoji";
+
+/** A message from its row, any read's row that carries a message's fields: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, and one with no emoji beside it drawn by its name alone. */
+export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
+  row: Row,
+): Omit<Row, ReactionLists> & { readonly reactions?: readonly ManagerChatReactionCount[] } {
   const { reactionKinds, reactionCounts, reactionsReacted, reactionEmoji, ...message } = row;
 
   if (reactionKinds === undefined) return message;
@@ -327,7 +332,7 @@ export function withEditPress<Message extends ManagerChatLiveMessage>(
 /** A page of the chat from its rows: at most a page of them, newest first, and where the next older page stands before, where the statement read past the page. */
 export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(messageOf);
+  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(managerChatMessageOf);
   const oldest = messages.at(-1);
 
   return ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined

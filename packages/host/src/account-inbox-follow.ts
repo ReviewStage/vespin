@@ -1,20 +1,24 @@
 import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import {
+  ACCOUNT_INBOX_HELD_ON,
   ACCOUNT_INBOX_READ,
   type AccountInboxLiveAnswer,
   type AccountInboxLiveRows,
   accountInboxOfLiveRows,
   nextFailedRunExpiry,
 } from "@repo/features/inbox-live";
-import type { EntityPool, HeldRows } from "@repo/sync";
+import type { EntityPool, PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
 import {
   type AccountWideReads,
   changedIds,
   INBOX_CHANGE,
   INBOX_ITEM,
+  INBOX_KEEPING,
+  INBOX_THREAD,
   type InboxChange,
-  type PlacedInboxItem,
+  type InboxKeeping,
+  type PlacedInboxFields,
   settles,
 } from "./inbox-collections.js";
 import { answeredCollection, rowsOf } from "./live-collection.js";
@@ -59,7 +63,22 @@ const IDLE = Duration.seconds(30);
  * too where the first answer carries it, since the follow takes its parts
  * from that answer.
  */
-type AnsweredPart = Exclude<keyof AccountInboxLiveAnswer["queries"], "agents">;
+type AnsweredPart = Exclude<
+  keyof AccountInboxLiveAnswer["queries"],
+  "agents" | "outsideTasks" | "outsideAgents"
+>;
+
+/**
+ * The parts of `queries` a poll is held on (`ACCOUNT_INBOX_HELD_ON`): every
+ * part but the tasks outside the list and their agents, which only an ask
+ * for them carries, so the digest the follow sends is the one a released
+ * build sends over the parts it decodes. Note that it holds on those the
+ * first answer carries, since a service before `agents` answers none of it.
+ */
+function heldOnOf(queries: AccountInboxLiveAnswer["queries"]): readonly AnsweredPart[] {
+  // SAFETY: each is a part of the read the answer carries, `agents` among them, which the follow takes where the first answer carries it, as it takes its parts.
+  return ACCOUNT_INBOX_HELD_ON.filter((part) => part in queries) as readonly AnsweredPart[];
+}
 
 /** A read the service did not answer, `gone` where it never will again. */
 
@@ -83,6 +102,8 @@ export interface AccountInboxDependencies {
   ) => Effect.Effect<AccountInboxLiveAnswer | LiveFailure>;
   /** The sync engine's pool, beside which each account's read stands while it is followed, drawing the inbox writes standing over its rows. */
   readonly pool: EntityPool;
+  /** How the platform keeps the Inbox's items, so the read stands beside the kind its writes are drawn over and draws them over its own entries; whole where none is said. */
+  readonly inboxKeeping?: InboxKeeping;
   /** The account's own reads, among which each account's wait stands while it is followed. */
   readonly accountWide: AccountWideReads;
 }
@@ -239,32 +260,38 @@ export function accountInboxes(
         /** Whether the read lists the item `id` names, open. */
         const lists = (id: string) => answered?.items.some((entry) => entry.id === id) === true;
 
-        const writes: HeldRows<PlacedInboxItem, InboxChange> = yield* dependencies.pool.stand(
-          INBOX_ITEM,
-          {
-            redraw: () => Effect.asVoid(drawn),
-            confirmation: () => {
-              const handed = wait;
+        /** The read as it stands beside the pool, drawing the writes over its own entries. */
+        const beside: PoolRead<PlacedInboxFields, InboxChange> = {
+          redraw: () => Effect.asVoid(drawn),
+          confirmation: () => {
+            const handed = wait;
 
-              return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
-            },
-            beside: {
-              shows: lists,
-              take: (change) => {
-                const next =
-                  answered === undefined ? undefined : rowsChanged(answered, change, userId);
+            return handed === undefined ? undefined : (txid) => confirmWrite(handed, txid);
+          },
+          beside: {
+            shows: lists,
+            take: (change) => {
+              const next =
+                answered === undefined ? undefined : rowsChanged(answered, change, userId);
 
-                if (answered !== undefined && next !== undefined) taken({ ...answered, ...next });
-              },
+              if (answered !== undefined && next !== undefined) taken({ ...answered, ...next });
             },
           },
-        );
+        };
+
+        // Note that the read holds no row of the kind, so it stands beside whichever kind the platform draws the Inbox's writes over.
+        const writes: { readonly standing: () => readonly InboxChange[] } =
+          yield* dependencies.inboxKeeping === INBOX_KEEPING.LEAN
+            ? dependencies.pool.stand(INBOX_THREAD, beside)
+            : dependencies.pool.stand(INBOX_ITEM, beside);
 
         yield* dependencies.accountWide.stand(() => wait);
 
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {
             poll: (after) => dependencies.seal(userId, true, after),
+            // Note that a poll is held past the digest over the parts the read is held on alone that the first answer carries, the one a released build sends, so the parts a newer service carries beside them move no poll.
+            heldOn: heldOnOf(first.queries),
             onTxWait: (handed) => {
               wait = handed;
             },

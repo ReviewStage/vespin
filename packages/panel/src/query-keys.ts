@@ -51,6 +51,8 @@ export const QUERY_ROOT = {
   MEMBER_MACHINES: "member-machines",
   /** The apps the account's own machines always allow, as an agent's `@` lists them off the agent's Mac. */
   MACHINE_ALLOWED_APPS: "machine-allowed-apps",
+  /** One app's icon as one of the account's own Macs answered it, by its bundle id, as a chip draws it off the Mac (`tasks/mac-apps.ts`). */
+  MAC_APP_ICON_ASKED: "mac-app-icon-asked",
   /** The place New task's Runs on picked in this window over the account's last pick, until the account's moves (`tasks/runs-on.tsx`). */
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
@@ -91,8 +93,6 @@ export const QUERY_ROOT = {
   TASK_REVISION: "task-revision",
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
   PICTURE: "picture",
-  /** The section icon picker's wholes loaded on demand (`desktop/section-icon-picker.tsx`), Lucide's, by which; the emoji are `@repo/ui`'s (`useEmojiGroups`). */
-  SECTION_ICONS: "section-icons",
   /** A person's page: how many of their tasks and agents the service counts, their newest read into the task list (`desktop/person-page.tsx`). */
   PERSON_PAGE: "person-page",
 } as const;
@@ -123,6 +123,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.WORKSPACE_BILLING,
   QUERY_ROOT.MERGE_QUEUE,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
+  QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
   QUERY_ROOT.PERSON_PAGE,
   QUERY_ROOT.MEMBER_MACHINES,

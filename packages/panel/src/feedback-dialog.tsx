@@ -48,7 +48,8 @@ import {
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENTS, type Experiment } from "@repo/settings";
+import type { Experiment } from "@repo/settings";
+import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   ALIGN,
   ATTACHMENT_CHIP_STATE,
@@ -106,13 +107,6 @@ const FRESH_DRAFTS = {
 
 function accountSignature(account: AccountSnapshot | undefined): FeedbackSignature | undefined {
   return feedbackSignature(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
-}
-
-/** The dialog's title: Send feedback, or which experiment a note is about where it was opened from that experiment's row. */
-function dialogTitle(about: Experiment | undefined): string {
-  const experiment = EXPERIMENTS.find((entry) => entry.key === about);
-
-  return experiment ? `Feedback on ${experiment.name}` : FEEDBACK_WORDS.TITLE;
 }
 
 function feedbackImageUrl(image: FeedbackImage): string {
@@ -402,7 +396,7 @@ export function FeedbackDialog({
     <Dialog
       open={open}
       size={DIALOG_SIZE.WIDE}
-      title={dialogTitle(shown.about)}
+      title={feedbackTitle(shown.about)}
       busy={busy}
       refused={rejection !== undefined}
       holding={draftHasWords(draft)}

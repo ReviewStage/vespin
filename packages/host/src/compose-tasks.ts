@@ -192,7 +192,13 @@ import {
 import { type OfflineRefused, TASK_QUEUED_WRITE, untaken } from "./queued-writes.js";
 import type { RunMode } from "./run-mode.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
-import { PLAN, type TaskListCollections, taskListCollections } from "./task-list-collections.js";
+import {
+  TASK_LIST_KEEPING,
+  type TaskListCollections,
+  type TaskListKinds,
+  taskListCollections,
+  taskListKinds,
+} from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
@@ -448,6 +454,8 @@ export interface TasksDependencies {
   member: () => { readonly userId: string; readonly name: string } | undefined;
   /** Counts a product event, as the rows the task list's reading left out are counted (`dropped-rows.ts`). */
   recordProductEvent: RecordProductEvent;
+  /** The kinds the task list's plans and agents stand in, as the platform keeps them (`taskListKinds`); in memory where none is named. */
+  taskListKinds?: TaskListKinds;
 }
 
 /** The kind each part of the task list's read counts its dropped rows as. */
@@ -748,6 +756,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
   const { kernel, account, client, kept } = dependencies;
+  /** The kinds the list's plans and agents stand in, every write to a plan drawn over the plans' kind. */
+  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -1262,7 +1272,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => confirmWrite(listWait, txid));
 
   /** A write to a plan's row still served by hand, or one the service already answered, held over the list until it carries it. */
-  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, PLAN);
+  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, listKinds.plan);
 
   /**
    * The account's task list in collections (`task-list-collections.ts`),
@@ -1321,6 +1331,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
+        kinds: listKinds,
       }),
     );
 
@@ -2236,7 +2247,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * service's answer in place, and nothing is read again.
    */
   const renamed: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksRenameParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ name }) =>
@@ -2284,7 +2295,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * again.
    */
   const stood: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksSetStandingParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ assigneeName, ...standing }) =>
@@ -2347,7 +2358,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * its held description takes the service's answer.
    */
   const pinned: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksPinParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ pinned: pin, position }) =>
@@ -2406,7 +2417,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TasksMarkReadParams,
     boolean
   > = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ readMark }) =>
@@ -2459,7 +2470,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * the service answers a start sent again with its agent by.
    */
   const started: WriteDeclaration<PlanRow, FieldChange<PlanRow>, Start, TasksStartAnswer> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
     // Note that a start that draws no row names no key, so its change is never drawn.
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
@@ -2543,7 +2554,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     { readonly taskId: string },
     boolean
   > = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change: () => () => ROW_GONE,
     send: ({ taskId }) =>
@@ -2582,7 +2593,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     readonly answered: (task: Task) => Answer;
     readonly refused: (failure: Failure | typeof TASK_CALL_FAILURE.UNANSWERED) => Answer;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, Answer> => ({
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: declared.keys,
     change: declared.drawn,
     send: (input) =>
@@ -2710,7 +2721,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       HttpClient.HttpClient
     >;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, TasksFollowersAnswer> => ({
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: (input) => [input.taskId],
     change: (input) => (row) => {
       const followers = rowFollowersOf(row);
