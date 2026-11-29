@@ -300,6 +300,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
   /** A held Manager's chat, which the panel reads on app state, read again at once, as Try again asks. */
   AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
+  /**
+   * The Manager chat threads the account is in, across every Manager it
+   * reaches, their newest page held followed while a window holds the stream
+   * open, under the account signed in: what it holds reaches the panel on
+   * app state (`LIVE_READ.MANAGER_THREADS`), so the stream carries nothing.
+   */
+  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
+  /** The held Manager chat threads, which the panel reads on app state, read again at once, as Try again asks. */
+  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
   /** The page of a held Manager's chat older than the oldest message it holds, as the held chat names it, laid past them on app state: whether it landed, or why it was not read. */
   AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
   AGENTS_MESSAGE: "agents.message",
@@ -1209,6 +1218,8 @@ export const PORT_ACT_USE = {
   AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
+  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
+  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_CHAT_REACT: ACT_USE.WRITE,

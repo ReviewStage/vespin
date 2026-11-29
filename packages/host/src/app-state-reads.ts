@@ -266,6 +266,10 @@ export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwa
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 
+/** The Manager chat threads the account is in, their newest page as the host follows it for it (`ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW`); none until read. */
+export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.MANAGER_THREADS][accountId];
+
 /** The apps the account let in over MCP, the command-line tool's sign-in among them, as the host follows them for it; none until read. */
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
