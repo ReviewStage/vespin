@@ -13,12 +13,17 @@ import {
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { Option, Schema } from "effect";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Schema } from "effect";
+import { useCallback, useMemo } from "react";
 import { useSteadyDoor } from "../steady-door.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { isKept, type KeptKey, keptKey, useKept, useKeptLeaving } from "../use-kept.js";
-import { type AccountChoice, useAccountChoice, useViewChoice } from "../view-choices.js";
+import { type KeptKey, keptKey, useKept, useKeptLeaving } from "../use-kept.js";
+import {
+  type AccountChoice,
+  type DeviceFold,
+  useAccountChoice,
+  useDeviceFold,
+} from "../view-choices.js";
 
 /**
  * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, Following, the Tasks head's, and the repositories', kept on this device, what the Inbox lists kept on the account, and how wide its list stands kept on this Mac.
@@ -211,65 +216,6 @@ function useMovedUp<Key extends ViewChoiceKey>(
   return useAccountChoice(key, null, fallback, staged, useKeptLeaving(kept));
 }
 
-/** One of the sidebar's folds as this device keeps it, and the press that makes another over the fold standing as it is pressed. */
-interface DeviceFold<Value> {
-  readonly value: Value;
-  readonly change: (changed: (standing: Value) => Value) => void;
-}
-
-/**
- * The sidebar's fold `kept` names, kept on this device. Note that a device
- * keeping none of it yet draws the account's `key` meanwhile and, once the
- * account's read answers, keeps that (or `fallback`, where the account
- * keeps none) here, so nothing a member folded before folds left the
- * account stands open again; from then on the account's is neither read
- * nor written. A press before the read answers is made over the account's
- * fold as drawn. A `staged` run keeps its folds in the window alone.
- */
-function useDeviceFold<Key extends ViewChoiceKey>(
-  key: Key,
-  kept: KeptKey<ViewChoiceValue<Key>>,
-  fallback: ViewChoiceValue<Key>,
-  staged: boolean,
-): DeviceFold<ViewChoiceValue<Key>> {
-  const [onDevice, keep, changeKept] = useKept(kept, fallback);
-  const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
-  const [unseeded, setUnseeded] = useState(() => !isKept(kept));
-
-  const account = useViewChoice(key, unseeded && !staged ? null : undefined);
-  const seed = unseeded && !staged ? Option.getOrUndefined(account.value) : undefined;
-  const { answered } = account;
-
-  useEffect(() => {
-    if (!unseeded || staged || !answered) return;
-    setUnseeded(false);
-
-    // Note that another window, or a press here, may have kept one since this surface was drawn, which stands.
-    if (!isKept(kept)) keep(seed ?? fallback);
-  }, [unseeded, staged, answered, seed, fallback, kept, keep]);
-
-  if (staged) {
-    return {
-      value: held ?? fallback,
-      change: (changed) => hold((was) => changed(was ?? fallback)),
-    };
-  }
-
-  return {
-    value: seed ?? onDevice,
-    change: (changed) => {
-      if (!unseeded) {
-        changeKept(changed);
-
-        return;
-      }
-
-      setUnseeded(false);
-      changeKept((was) => changed(seed ?? was));
-    },
-  };
-}
-
 /** Each of the sidebar's folds, as this device keeps it. */
 interface FoldChoices {
   readonly groups: DeviceFold<ViewChoiceValue<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS>>;
@@ -371,7 +317,7 @@ export function useInboxViewChoices(): InboxViewChoices {
   const show = useMovedUp(KEY.INBOX_SHOW, KEPT.INBOX_SHOW, INBOX_SHOW.OPEN, staged);
   const whose = useMovedUp(KEY.INBOX_WHOSE, KEPT.WHOSE, MINE, staged);
   const pinnedFirst = useMovedUp(KEY.INBOX_PINNED_FIRST, KEPT.PINNED_FIRST, true, staged);
-  const folded = useMovedUp(KEY.INBOX_FOLDED_RUNS, KEPT.FOLDED_RUNS, NO_RUNS, staged);
+  const folded = useDeviceFold(KEY.INBOX_FOLDED_RUNS, KEPT.FOLDED_RUNS, NO_RUNS, staged);
 
   // Note that a fold is made over the runs folded as it is pressed, so a menu left open never opens a run folded since.
   const { change: changeFolded } = folded;

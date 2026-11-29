@@ -9,12 +9,9 @@
  * heading names, which My tasks heads, the sidebar's Tasks head. A parent's
  * sub-tasks stand open by the parent's id wherever it stands, as the
  * sidebar opens them, the latest `MAX_OPENED_TASKS` kept
- * (`openedTasksBounded`). Each is kept in the app's `NSUserDefaults` as JSON,
- * since a group with no repository is a null, which the defaults cannot
- * hold in a list. The folds were the account's for a while
- * (`VIEW_CHOICE_KEY.SIDEBAR_*`), so a phone that keeps none of one yet
- * starts from the account's, once (`useDeviceFold`), and reads and writes
- * the account's no more.
+ * (`openedTasksBounded`). Each is kept in the app's `NSUserDefaults`
+ * (`../device-folds.ts`), starting once from the account's where it kept
+ * them (`VIEW_CHOICE_KEY.SIDEBAR_*`).
  */
 
 import {
@@ -23,38 +20,9 @@ import {
   type TaskTreeGroup,
 } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
-import {
-  openedTasksBounded,
-  VIEW_CHOICE,
-  VIEW_CHOICE_KEY,
-  type ViewChoiceKey,
-  type ViewChoiceValue,
-} from "@repo/features/view-choice-wire";
-import { heldValue, useHeldValue } from "@repo/ui-native";
-import { Option, Schema } from "effect";
-import { useEffect, useMemo } from "react";
-import { Settings } from "react-native";
-import { useViewChoice } from "../view-choices.js";
-
-/** What a seed read from the account that did not keep says in the failure notice; the account is never written here. */
-const FOLD_REFUSED = "Couldn't keep that fold.";
-
-/** One of the sidebar's folds as this phone keeps it: the account's key it was kept under before, the name it is kept under in the defaults, and its value as this launch holds it, none until one is kept. */
-interface DeviceFold<Key extends ViewChoiceKey> {
-  readonly key: Key;
-  readonly name: string;
-  readonly schema: Schema.Codec<ViewChoiceValue<Key>, string>;
-  readonly held: ReturnType<typeof heldValue<ViewChoiceValue<Key> | undefined>>;
-}
-
-/** The fold `name` keeps in the defaults, read once a launch: none where none reads as a value of `key`'s. */
-function deviceFold<Key extends ViewChoiceKey>(key: Key, name: string): DeviceFold<Key> {
-  const valueSchema: Schema.Codec<ViewChoiceValue<Key>, unknown> = VIEW_CHOICE[key].schema;
-  const schema = Schema.fromJsonString(valueSchema);
-  const kept = Schema.decodeUnknownOption(schema)(Settings.get(name));
-
-  return { key, name, schema, held: heldValue(Option.getOrUndefined(kept)) };
-}
+import { openedTasksBounded, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { useMemo } from "react";
+import { deviceFold, useDeviceFold } from "../device-folds.js";
 
 /** Each of the sidebar's folds this phone keeps, under its own name in the defaults. */
 const FOLD = {
@@ -70,15 +38,6 @@ const FOLD = {
 /** No group folded, and no parent opened. */
 const NONE: readonly never[] = [];
 
-/** Keeps `value` as `fold`, in the defaults for the next launch and in memory for every screen reading it. */
-function keepFold<Key extends ViewChoiceKey>(
-  fold: DeviceFold<Key>,
-  value: ViewChoiceValue<Key>,
-): void {
-  Settings.set({ [fold.name]: Schema.encodeSync(fold.schema)(value) });
-  fold.held.set(value);
-}
-
 /** What the tree holds of its own reading: the groups folded shut, Managers among them, and the parents opened. */
 export interface TreeHold {
   readonly folded: (group: TaskTreeGroup) => boolean;
@@ -91,39 +50,6 @@ export interface TreeHold {
   /** The parents whose sub-tasks stand open, by id. */
   readonly opened: ReadonlySet<string>;
   readonly toggleParent: (taskId: string) => void;
-}
-
-/**
- * One of the sidebar's folds as this phone keeps it, `initial` where it
- * keeps none, and the press that makes another over the fold standing as
- * it is pressed. Note that a phone keeping none of it yet draws the
- * account's meanwhile and, once the account's choices are read, keeps that
- * (or `initial`, where the account keeps none) here, so nothing folded
- * before folds left the account stands open again; from then on the
- * account's is neither read nor written.
- */
-function useDeviceFold<Key extends ViewChoiceKey>(
-  fold: DeviceFold<Key>,
-  initial: ViewChoiceValue<Key>,
-): readonly [
-  ViewChoiceValue<Key>,
-  (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) => void,
-] {
-  const onDevice = useHeldValue(fold.held);
-  const unseeded = onDevice === undefined;
-  const account = useViewChoice(fold.key, unseeded ? null : undefined, FOLD_REFUSED);
-  const seed = unseeded ? Option.getOrUndefined(account.value) : undefined;
-  const { answered } = account;
-
-  useEffect(() => {
-    if (!unseeded || !answered || fold.held.read() !== undefined) return;
-    keepFold(fold, seed ?? initial);
-  }, [unseeded, answered, seed, initial, fold]);
-
-  const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) =>
-    keepFold(fold, changed(fold.held.read() ?? seed ?? initial));
-
-  return [onDevice ?? seed ?? initial, change];
 }
 
 /** `ids` with `id` folded in, last, or out. */

@@ -75,14 +75,12 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Option } from "effect";
 import { Stack, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -107,13 +105,13 @@ import {
   useWorkspaceRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
+import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHeldSearchPlacement, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
-import { useViewChoice } from "../view-choices.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
@@ -121,9 +119,8 @@ import { WorkspaceRunsList } from "./automation-page-screens.js";
 /** What the list's field says before anything is typed. */
 const SEARCH_AUTOMATIONS = "Search automations";
 
-/** What the folded group of finished one-time automations is called, as the desktop's list calls it. */
-/** What a fold that did not keep says in the failure notice. */
-const FOLDS_REFUSED = "Couldn't keep how the automations are folded.";
+/** Where this phone keeps which of the list's groups stand folded. */
+const KEPT_FOLDS = deviceFold(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, "automationsFolded");
 
 /** Which of the list's groups stand folded until the reader folds or opens one: Finished alone, as the desktop's list folds it. */
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
@@ -433,26 +430,14 @@ function AutomationsList({
   const managers = useWorkspaceManagers(workspace.id);
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
   const switcher = useWorkspaceSwitcher();
-  // Note that the folds are the account's, as the desktop's list keeps them, and Finished stands folded until one is chosen, since a one-time automation that ran is done with.
-  const folds = useViewChoice(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, null, FOLDS_REFUSED);
-  const kept = Option.getOrElse(folds.value, () => FOLDED_AT_FIRST);
-  const [waiting, setWaiting] = useState<readonly FoldPress[]>([]);
-  const folded = waiting.reduce(foldedWith, kept);
-
-  // Note that a fold pressed before the account's folds were read waits for them and is laid over them, so a press built on the default never writes over the folds another device kept.
-  useEffect(() => {
-    if (!folds.answered || waiting.length === 0) return;
-    setWaiting([]);
-    folds.choose(waiting.reduce(foldedWith, kept));
-  }, [folds, kept, waiting]);
+  // Note that the folds are this phone's, as the desktop's list keeps its own, and Finished stands folded until one is chosen, since a one-time automation that ran is done with.
+  const [folded, changeFolds] = useDeviceFold(KEPT_FOLDS, FOLDED_AT_FIRST);
 
   const fold = (group: AutomationListGroup) => ({
     foldable: true,
     folded: folded.includes(group),
     onFold: (next: boolean) =>
-      folds.answered
-        ? folds.choose(foldedWith(folded, { group, folded: next }))
-        : setWaiting((was) => [...was, { group, folded: next }]),
+      changeFolds((standing) => automationFoldsWith(standing, group, next)),
   });
 
   const tokens = searchTokens(search);
@@ -668,20 +653,6 @@ function sectionOwner(
   return switcher.account === undefined
     ? undefined
     : { person: { name: switcher.account.name, picture: switcher.account.picture } };
-}
-
-/** A press on a group's header: the group, and whether it now stands folded. */
-interface FoldPress {
-  readonly group: AutomationListGroup;
-  readonly folded: boolean;
-}
-
-/** `folds` with a press's group folded or opened as it asked. */
-function foldedWith(
-  folds: readonly AutomationListGroup[],
-  press: FoldPress,
-): readonly AutomationListGroup[] {
-  return automationFoldsWith(folds, press.group, press.folded);
 }
 
 /** An automation's row id in the list. */

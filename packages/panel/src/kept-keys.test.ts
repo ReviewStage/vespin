@@ -159,7 +159,7 @@ test("the Inbox opens on Open, addressed to me, where nothing was kept", () => {
   expect(opening.whose).toEqual({ kind: "mine" });
 });
 
-test("the Inbox's choices this Mac kept move up to the account under their own keys, and leave the Mac", async () => {
+test("the Inbox's choices this Mac kept move up to the account under their own keys, and leave the Mac, while its folded runs stay", async () => {
   keep("app.inboxShow", '"all"');
   keep("app.inboxWhose", '{"kind":"person","userId":"u1","name":"Ana"}');
   keep("app.inboxPinnedFirst", "false");
@@ -177,10 +177,9 @@ test("the Inbox's choices this Mac kept move up to the account under their own k
         value: { kind: "person", userId: "u1", name: "Ana" },
       },
       { key: "inboxPinnedFirst", workspaceId: null, value: false },
-      { key: "inboxFoldedRuns", workspaceId: null, value: ["rest"] },
     ]),
   );
-  expect(written).toHaveLength(4);
+  expect(written).toHaveLength(3);
   expect(choices.now().show).toBe("all");
   expect(choices.now().whose).toEqual({ kind: "person", userId: "u1", name: "Ana" });
   expect(choices.now().pinnedFirst).toBe(false);
@@ -188,7 +187,7 @@ test("the Inbox's choices this Mac kept move up to the account under their own k
   expect(kept("app.inboxShow")).toBeNull();
   expect(kept("app.inboxWhose")).toBeNull();
   expect(kept("app.inboxPinnedFirst")).toBeNull();
-  expect(kept("app.inboxFoldedRuns")).toBeNull();
+  expect(kept("app.inboxFoldedRuns")).toBe('["rest"]');
 });
 
 test("the list, the file tree and the Runs panel stand at the widths they were kept at, held to their bounds", () => {
