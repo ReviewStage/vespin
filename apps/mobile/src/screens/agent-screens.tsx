@@ -154,6 +154,7 @@ import {
 } from "../agents/agent-dock.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
+  useAgentBodyHeldAtFirst,
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
@@ -864,7 +865,8 @@ export function AgentScreen() {
   }>();
 
   const listed = useAgentRow(id || undefined);
-  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined);
+  const bodyHeld = useAgentBodyHeldAtFirst(id, listed && listed.kind === AGENT_KIND.MANAGER);
+  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, bodyHeld);
 
   return (
     <AgentConversation
