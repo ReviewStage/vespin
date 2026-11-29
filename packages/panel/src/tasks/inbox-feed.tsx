@@ -49,6 +49,7 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   type FeedAgentFailed,
@@ -117,6 +118,12 @@ import {
   useNearView,
 } from "@repo/ui";
 import {
+  Conversation,
+  ConversationContent,
+  ConversationLanding,
+  ConversationScrollButton,
+} from "@repo/ui/conversation";
+import {
   AlarmClockIcon,
   CheckCheckIcon,
   CheckIcon,
@@ -126,17 +133,27 @@ import {
 } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import {
+  type InboxThreadStripTab,
+  inboxThreadTab,
+  TAB_WORDS,
+  type ThreadStripTab,
+  threadTab,
+} from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { absurd } from "effect";
 import {
+  createContext,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
@@ -156,6 +173,7 @@ import {
 } from "../task-list-collections.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
+import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
   AnsweredCard,
@@ -173,11 +191,17 @@ import {
   type ManagerAsks,
   ManagerAsksProvider,
 } from "./manager-chat-ask.js";
-import { ChatMessageFiles, ManagerThreadBox } from "./manager-chat-tab.js";
+import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
-import { type InboxReadMarks, useInboxReadMarks } from "./use-inbox-read-marks.js";
-import { type HeldTaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
+import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import {
+  type HeldTaskInboxControl,
+  type InboxImageReads,
+  type TaskInboxControl,
+  useTaskInbox,
+} from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 /** What the feed says, wherever it says it. */
@@ -206,6 +230,9 @@ function earlierWords(count: number): string {
 
 /** How many of a thread's latest replies its card shows, as many as the threads read carries of a Manager's. */
 const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
+
+/** The reader's input that scrolls the feed, which ends the hold on the card a link asked for. */
+const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 /** How many cards the feed draws at first, and how many more each time the last drawn comes near the screen. */
 const FEED_PAGE = 20;
@@ -390,14 +417,17 @@ function MessageActs({
   onView,
   onMarkUnread,
 }: {
-  onView: () => void;
+  /** None where the thread is the one viewed, which offers no View thread. */
+  onView: (() => void) | undefined;
   onMarkUnread: () => void;
 }): React.JSX.Element {
   return (
     <>
-      <MessageAction label={FEED_WORDS.VIEW_THREAD} tooltip onClick={onView}>
-        <MessageSquareTextIcon />
-      </MessageAction>
+      {onView === undefined ? null : (
+        <MessageAction label={FEED_WORDS.VIEW_THREAD} tooltip onClick={onView}>
+          <MessageSquareTextIcon />
+        </MessageAction>
+      )}
       <MessageAction label={FEED_WORDS.MARK_UNREAD_FROM} tooltip onClick={onMarkUnread}>
         <MailIcon />
       </MessageAction>
@@ -438,12 +468,15 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
 }
 
 /** The New rule over the first reply new to the reader, lined up with the messages' words. */
-function NewRule(): React.JSX.Element {
-  return (
+function NewRule({ lands = false }: { lands?: boolean | undefined }): React.JSX.Element {
+  const rule = (
     <div className="ps-channel-text">
       <ThreadRule count={1} label={FEED_WORDS.NEW} />
     </div>
   );
+
+  // Note that a thread drawn whole in its own log opens on its New rule rather than its end, so the reader starts on the first unread words.
+  return lands ? <ConversationLanding>{rule}</ConversationLanding> : rule;
 }
 
 /** Whether a message of an item's thread is someone else's than the reader's. */
@@ -516,7 +549,7 @@ function ItemMessage({
   clamp: boolean;
   images: Parameters<typeof MessageWords>[0]["images"];
   under?: ReactNode;
-  onView: () => void;
+  onView: (() => void) | undefined;
   onMarkUnread: () => void;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
@@ -555,35 +588,308 @@ interface CardDoors {
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
   readonly now: number;
+  /** Opens a thread beside the feed (`InboxFeedProps.onViewThread`); none opens it where its card's place opens. */
+  readonly onViewThread: ((viewed: ViewedThread) => void) | undefined;
+}
+
+/** A thread View thread opens beside the feed: its tab, and whether it was unread as it opened, which its New stands by. */
+export interface ViewedThread {
+  readonly tab: InboxThreadStripTab | ThreadStripTab;
+  readonly unread: boolean;
+}
+
+/** What an item's reply controller reads: the account's feed of the item's holder, its task's, or its agent's on no task. */
+function itemInboxInput(
+  held: ItemHeld,
+  readerId: string | undefined,
+  agents: AgentsControl,
+): Parameters<typeof useTaskInbox>[0] {
+  const task = holderTask(held.holder);
+
+  // Note that the thread reads its item off the account's feed, as the Inbox's list does, so it opens no read of its task's own.
+  return {
+    taskId: task?.id,
+    agentId: task === undefined ? held.agentId : undefined,
+    shown: false,
+    waiting: false,
+    readerId,
+    agents,
+  };
+}
+
+/** What holds an item, which its reply controller reads by: its holder, and the agent that posted it. */
+interface ItemHeld {
+  readonly holder: InboxAnyHolder;
+  readonly agentId: string;
 }
 
 /**
- * A task agent's Inbox thread as its card: its first message, the earlier
- * replies folded, New, its latest replies, and the Inbox's own box, the
- * item's ask standing as the Inbox's thread stands it: inside the box while
- * it waits on the reader, held still under its message while it waits on
- * someone else, and as answered once it is.
+ * Each Inbox item's one reply controller, held beside the feed while a card
+ * near the screen or a tab draws its box, or a reply of the item's is on
+ * its way, which its card and its tab beside the feed both
+ * write through, whichever stands first and however either comes and goes:
+ * so an item has one queue of replies wherever they are written, a reply
+ * sent in the tab waiting behind one sent on the card, and staying Not
+ * delivered behind it if that one does not go (`use-task-inbox.ts`). Each
+ * card and tab claims its item while it stands, and hears its own item's
+ * controller alone.
  */
-function TaskThreadCard({
-  entry,
-  whole,
-  doors,
-  near,
+interface ItemInboxes {
+  readonly get: (itemId: string) => TaskInboxControl | undefined;
+  readonly set: (itemId: string, control: TaskInboxControl) => void;
+  /** Lets go of an item's controller, where it is still the one held. */
+  readonly letGo: (itemId: string, control: TaskInboxControl) => void;
+  /** Hears each change of one item's controller. */
+  readonly subscribe: (itemId: string, heard: () => void) => () => void;
+  /** Holds a controller for the item while any claim on it stands; answers the claim's release. */
+  readonly claim: (itemId: string, held: ItemHeld) => () => void;
+}
+
+/** A store of each claimed item's reply controller, as `ItemInboxes` says, telling `onClaimed` the items claimed as they change. */
+function itemInboxes(
+  onClaimed: (
+    change: (was: ReadonlyMap<string, ItemHeld>) => ReadonlyMap<string, ItemHeld>,
+  ) => void,
+): ItemInboxes {
+  const held = new Map<string, TaskInboxControl>();
+  const ears = new Map<string, Set<() => void>>();
+  const claims = new Map<string, number>();
+
+  const tell = (itemId: string) => {
+    for (const heard of ears.get(itemId) ?? []) heard();
+  };
+
+  return {
+    get: (itemId) => held.get(itemId),
+    set: (itemId, control) => {
+      if (held.get(itemId) === control) return;
+      held.set(itemId, control);
+      tell(itemId);
+    },
+    letGo: (itemId, control) => {
+      if (held.get(itemId) !== control) return;
+      held.delete(itemId);
+      tell(itemId);
+    },
+    subscribe: (itemId, heard) => {
+      const heardHere = ears.get(itemId) ?? new Set();
+      heardHere.add(heard);
+      ears.set(itemId, heardHere);
+
+      return () => {
+        heardHere.delete(heard);
+
+        if (heardHere.size === 0) ears.delete(itemId);
+      };
+    },
+    claim: (itemId, at) => {
+      const count = claims.get(itemId) ?? 0;
+      claims.set(itemId, count + 1);
+
+      if (count === 0) onClaimed((was) => new Map(was).set(itemId, at));
+
+      return () => {
+        const left = (claims.get(itemId) ?? 1) - 1;
+
+        if (left > 0) {
+          claims.set(itemId, left);
+
+          return;
+        }
+
+        claims.delete(itemId);
+        onClaimed((was) => {
+          const next = new Map(was);
+          next.delete(itemId);
+
+          return next;
+        });
+      };
+    },
+  };
+}
+
+const ItemInboxesContext = createContext<ItemInboxes | undefined>(undefined);
+
+/** Holds one claimed item's reply controller in the store while it is claimed; draws nothing. */
+function ItemInboxHost({
+  inboxes,
+  itemId,
+  held,
+  readerId,
+  agents,
 }: {
-  entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
-  whole: InboxItem | undefined;
-  doors: CardDoors;
-  /** Whether the card stands near the screen, which alone draws its box. */
-  near: boolean;
+  inboxes: ItemInboxes;
+  itemId: string;
+  held: ItemHeld;
+  readerId: string | undefined;
+  agents: AgentsControl;
+}): null {
+  const inbox = useTaskInbox(itemInboxInput(held, readerId, agents));
+  // Note that a controller with a reply of the item's on its way or queued, an answer among them, holds its own claim until it settles, so a card leaving the screen mid-send keeps its queue and its sending line.
+  const sending = inbox.sending.has(itemId) || inbox.queuedOn.has(itemId);
+  const heldNow = useRef(held);
+  heldNow.current = held;
+
+  useLayoutEffect(() => {
+    inboxes.set(itemId, inbox);
+
+    return () => inboxes.letGo(itemId, inbox);
+  }, [inboxes, itemId, inbox]);
+
+  useLayoutEffect(
+    () => (sending ? inboxes.claim(itemId, heldNow.current) : undefined),
+    [sending, inboxes, itemId],
+  );
+
+  return null;
+}
+
+/** No item claimed yet. */
+const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
+
+/**
+ * Holds the reply controller of each item a card or a tab draws
+ * (`ItemInboxes`) around the feed and the threads opened beside it, so a
+ * card and its tab write through the same one.
+ */
+export function FeedThreadsProvider({
+  readerId,
+  agents,
+  children,
+}: {
+  readerId: string | undefined;
+  agents: AgentsControl;
+  children: ReactNode;
 }): React.JSX.Element {
-  const { tasks, agents, acts, now } = doors;
-  const { holder } = entry;
-  const task = holderTask(holder);
+  const [claimed, setClaimed] = useState(NO_CLAIMS);
+  const [inboxes] = useState(() => itemInboxes(setClaimed));
+
+  return (
+    <ItemInboxesContext value={inboxes}>
+      {[...claimed].map(([itemId, held]) => (
+        <ItemInboxHost
+          key={itemId}
+          inboxes={inboxes}
+          itemId={itemId}
+          held={held}
+          readerId={readerId}
+          agents={agents}
+        />
+      ))}
+      {children}
+    </ItemInboxesContext>
+  );
+}
+
+/** What a task agent's Inbox thread is drawn from, a card's or its tab's. */
+interface TaskThreadProps {
+  holder: InboxAnyHolder;
+  row: InboxRow;
+  /** Whether New stands, before the newest reply someone else wrote. */
+  unread: boolean;
+  whole: InboxItem | undefined;
+  tasks: TasksControl;
+  agents: AgentsControl;
+  marks: InboxReadMarks;
+  /** Whether every reply stands, as the thread's tab draws it, rather than the earlier ones folded; its log opens on its New rule. */
+  allReplies: boolean;
+  /** View thread on each message; none where the thread is the one viewed. */
+  onView: (() => void) | undefined;
+  /** Whether the box is drawn, a card's only while it stands near the screen, a tab's always; a thread drawing none writes nothing. */
+  boxed: boolean;
+  frame: (messages: ReactNode, box: ReactNode) => ReactNode;
+}
+
+/**
+ * A thread writing through the controller the window's Inbox holds for its
+ * item (`ItemInboxes`), which it claims while it draws its box; its messages
+ * stand from the feed's own item whether or not a controller stands.
+ */
+function HeldTaskThread({
+  inboxes,
+  ...props
+}: TaskThreadProps & { inboxes: ItemInboxes }): React.JSX.Element {
+  const itemId = props.row.id;
+  const { boxed } = props;
+  // Note that the claim reads what holds the item as it is made alone, since an item's holder and agent never change, so a fresh read of the list claims nothing again.
+  const held = useRef<ItemHeld>({ holder: props.holder, agentId: props.row.agentId });
+  held.current = { holder: props.holder, agentId: props.row.agentId };
+
+  useLayoutEffect(
+    () => (boxed ? inboxes.claim(itemId, held.current) : undefined),
+    [boxed, inboxes, itemId],
+  );
+
+  const subscribe = useCallback(
+    (heard: () => void) => inboxes.subscribe(itemId, heard),
+    [inboxes, itemId],
+  );
+
+  const inbox = useSyncExternalStore(subscribe, () => inboxes.get(itemId));
+
+  return <TaskThreadBody {...props} inbox={inbox} />;
+}
+
+/** A thread writing through a controller of its own, as a Manager's page's Inbox tab draws its cards, which holds no item's beside them. */
+function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
+  const inbox = useTaskInbox(
+    itemInboxInput(
+      { holder: props.holder, agentId: props.row.agentId },
+      props.tasks.me,
+      props.agents,
+    ),
+  );
+
+  return <TaskThreadBody {...props} inbox={inbox} />;
+}
+
+/** A task agent's Inbox thread, through its item's controller where the window's Inbox holds one, else its own (`TaskThreadBody`). */
+function TaskThread(props: TaskThreadProps): React.JSX.Element {
+  const inboxes = useContext(ItemInboxesContext);
+
+  return inboxes === undefined ? (
+    <OwnTaskThread {...props} />
+  ) : (
+    <HeldTaskThread {...props} inboxes={inboxes} />
+  );
+}
+
+/**
+ * A task agent's Inbox thread as a card or its tab draws it, its messages
+ * from the feed's own item and, while a controller stands, the newer of it
+ * and the controller's read: its first
+ * message, the earlier replies folded where `allReplies` is off, New, its
+ * replies, and the Inbox's own box, the item's ask standing as the Inbox's
+ * thread stands it: inside the box while it waits on the reader, held still
+ * under its message while it waits on someone else, and as answered once it
+ * is. `frame` lays the messages and the box out, a card's one under the
+ * other and a tab's the box at its foot.
+ */
+function TaskThreadBody({
+  holder,
+  row,
+  unread,
+  whole,
+  tasks,
+  agents,
+  marks,
+  allReplies,
+  onView,
+  boxed,
+  frame,
+  inbox,
+}: TaskThreadProps & {
+  /** The item's reply controller; none while nothing claims it, which draws no box. */
+  inbox: TaskInboxControl | undefined;
+}): React.JSX.Element {
   const readerId = tasks.me;
-  const place = useItemPlace(holder, tasks);
   const { agents: listed } = useTaskListCollections();
-  const row = useTaskListRow(listed, entry.item.agentId);
-  const agentLabel = row === undefined ? holderName(holder) : agentName(row, agents.models);
+  const agentRow = useTaskListRow(listed, row.agentId);
+
+  const agentLabel =
+    agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models);
+
   // Note that a Manager's own item, on no task, wears its Manager's face, as its chat does.
   const face = "agent" in holder ? holder.agent.face : undefined;
 
@@ -594,37 +900,40 @@ function TaskThreadCard({
       <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
     );
 
-  // Note that the card reads its item off the account's feed, as the Inbox's list does, so it opens no read of its task's own.
-  const inbox = useTaskInbox({
-    taskId: task?.id,
-    agentId: task === undefined ? entry.item.agentId : undefined,
-    shown: false,
-    waiting: false,
-    readerId,
-    agents,
-  });
+  const readInboxImage = agents.readInboxImage;
 
-  const board = [...inbox.board.open, ...inbox.board.settled];
-  const held = board.find((each) => each.id === entry.item.id);
-  // Note that the card draws whichever of the feed's own item and the Inbox's read changed last, so neither a send here nor a read landing there is drawn over.
+  // Note that pictures read as the controller reads them, so a thread with none standing still draws them.
+  const ownImages = useMemo<InboxImageReads>(
+    () => ({ read: (itemId, attachmentId) => readInboxImage({ itemId, attachmentId }) }),
+    [readInboxImage],
+  );
+
+  const images = inbox?.images ?? ownImages;
+
+  const held = [...(inbox?.board.open ?? []), ...(inbox?.board.settled ?? [])].find(
+    (each) => each.id === row.id,
+  );
+
+  // Note that the thread draws whichever of the feed's own item and the Inbox's read changed last, so neither a send here nor a read landing there is drawn over.
   const item = newerItem(held, whole);
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  const [earlierOpen, setEarlierOpen] = useState(allReplies);
   const scope = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-
-  const openPlace = () => {
-    readEntry(entry, acts);
-
-    if (task === undefined) tasks.agentView.onOpen(entry.item.agentId);
-    else tasks.onShowTask(task.id);
-  };
-
-  const markUnread = () => void acts.marks.onMark(entry.item, true);
+  const markUnread = () => void marks.onMark(row, true);
   const thread = item?.thread ?? NO_MESSAGES;
   const [root, ...replies] = thread;
   const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
   const shown = replies.slice(earlier.length);
-  const newAt = itemNewAt(shown, entry.unread, readerId);
+  const newAt = itemNewAt(shown, unread, readerId);
+  // Note that a thread drawn whole keeps New on the reply it first stood before, so a reply landing later moves neither New nor where its log stands.
+  const firstNew = useRef<{ readonly id: string | undefined } | undefined>(undefined);
+  const newHere = newAt === undefined ? undefined : shown[newAt]?.id;
+
+  if (allReplies && firstNew.current === undefined && item !== undefined) {
+    firstNew.current = { id: newHere };
+  }
+
+  const newId = allReplies ? firstNew.current?.id : newHere;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
   const asking = openAskOf(thread);
 
@@ -640,7 +949,11 @@ function TaskThreadCard({
     ask === undefined || ask.kind === CHAT_ASK.READER ? null : ask.kind === CHAT_ASK.ANSWERED ? (
       <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
     ) : (
-      <HeldControls ask={ask.ask} title={ask.item.title} draft={inbox.draftOf(ask.item)} />
+      <HeldControls
+        ask={ask.ask}
+        title={ask.item.title}
+        draft={inbox?.draftOf(ask.item) ?? EMPTY_INBOX_DRAFT}
+      />
     );
 
   const wordsAlone =
@@ -649,7 +962,10 @@ function TaskThreadCard({
     ask.ask.fields === undefined;
 
   const question =
-    item === undefined || ask?.kind !== CHAT_ASK.READER || wordsAlone ? undefined : (
+    item === undefined ||
+    inbox === undefined ||
+    ask?.kind !== CHAT_ASK.READER ||
+    wordsAlone ? undefined : (
       <DraftQuestion pane={pane}>
         <AskControls
           ask={ask.ask}
@@ -659,7 +975,7 @@ function TaskThreadCard({
             disabled: false,
             text: {
               self: item.agentId,
-              agent: row,
+              agent: agentRow,
               skills: agents.readSkills,
               keywords: agents.keywords,
               onEnter: () => sendFromPane(pane.current),
@@ -670,7 +986,7 @@ function TaskThreadCard({
       </DraftQuestion>
     );
 
-  const message = (each: InboxMessage, clamp: boolean) =>
+  const message = (each: InboxMessage) =>
     item === undefined ? null : (
       <ItemMessage
         key={each.id}
@@ -678,13 +994,89 @@ function TaskThreadCard({
         message={each}
         agentLabel={agentLabel}
         agentAvatar={agentAvatar}
-        clamp={clamp}
-        images={inbox.images}
+        clamp={!allReplies}
+        images={images}
         under={each.id === askedAt ? askUnder : undefined}
-        onView={openPlace}
+        onView={onView}
         onMarkUnread={markUnread}
       />
     );
+
+  if (item === undefined) return <>{frame(null, null)}</>;
+
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      {frame(
+        <div ref={scope} className="contents">
+          {root === undefined ? null : message(root)}
+          <EarlierFold count={earlier.length} onOpen={() => setEarlierOpen(true)} />
+          {shown.map((each) => (
+            <div key={each.id} className="contents">
+              {each.id === newId ? <NewRule lands={allReplies} /> : null}
+              {message(each)}
+            </div>
+          ))}
+        </div>,
+        // Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card.
+        !boxed || inbox === undefined ? null : (
+          <div ref={pane} className="min-w-0">
+            <AskSends inbox={inbox} item={item} />
+            <InboxAnswerBox
+              item={item}
+              readerId={readerId}
+              control={inbox}
+              agent={agentRow}
+              agents={agents}
+              thread={thread}
+              controls={question}
+              skills={agents.readSkills}
+              keywords={agents.keywords}
+              replyScope={scope}
+              onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
+            />
+          </div>
+        ),
+      )}
+    </InboxPictures>
+  );
+}
+
+/** A task agent's Inbox thread as its card: its place at its head, its latest replies, and its box (`TaskThread`). */
+function TaskThreadCard({
+  entry,
+  whole,
+  doors,
+  near,
+}: {
+  entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
+  whole: InboxItem | undefined;
+  doors: CardDoors;
+  /** Whether the card stands near the screen, which alone draws its box. */
+  near: boolean;
+}): React.JSX.Element {
+  const { tasks, agents, acts, now, onViewThread } = doors;
+  const { holder } = entry;
+  const task = holderTask(holder);
+  const place = useItemPlace(holder, tasks);
+
+  const openPlace = () => {
+    readEntry(entry, acts);
+
+    if (task === undefined) tasks.agentView.onOpen(entry.item.agentId);
+    else tasks.onShowTask(task.id);
+  };
+
+  // Note that the thread opens beside the feed where the feed's holder takes it, New standing where it stood unread as it opened; else where the card's place opens.
+  const viewThread =
+    onViewThread === undefined
+      ? openPlace
+      : () => {
+          onViewThread({
+            tab: inboxThreadTab(entry.item.id, entry.item.agentId),
+            unread: entry.unread,
+          });
+          readEntry(entry, acts);
+        };
 
   return (
     <FeedCard
@@ -700,40 +1092,103 @@ function TaskThreadCard({
         />
       }
     >
-      <div ref={scope} className="contents">
-        {item === undefined ? null : (
-          <InboxPictures itemId={item.id} control={inbox.images}>
-            {root === undefined ? null : message(root, true)}
-            <EarlierFold count={earlier.length} onOpen={() => setEarlierOpen(true)} />
-            {shown.map((each, at) => (
-              <div key={each.id} className="contents">
-                {at === newAt ? <NewRule /> : null}
-                {message(each, true)}
-              </div>
-            ))}
-            {/* Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card. */}
-            {near ? (
-              <div ref={pane} className="min-w-0">
-                <AskSends inbox={inbox} item={item} />
-                <InboxAnswerBox
-                  item={item}
-                  readerId={readerId}
-                  control={inbox}
-                  agent={row}
-                  agents={agents}
-                  thread={thread}
-                  controls={question}
-                  skills={agents.readSkills}
-                  keywords={agents.keywords}
-                  replyScope={scope}
-                  onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-                />
-              </div>
-            ) : null}
-          </InboxPictures>
+      <TaskThread
+        holder={holder}
+        row={entry.item}
+        unread={entry.unread}
+        whole={whole}
+        tasks={tasks}
+        agents={agents}
+        marks={acts.marks}
+        allReplies={false}
+        onView={viewThread}
+        boxed={near}
+        frame={(messages, box) => (
+          <>
+            {messages}
+            {box}
+          </>
         )}
-      </div>
+      />
     </FeedCard>
+  );
+}
+
+/**
+ * A task agent's Inbox thread as its tab beside the window's Inbox feed
+ * draws it (`STRIP_TAB_KIND.INBOX_THREAD`), as a Manager's thread tab draws
+ * its own: the whole thread in the log the tab scrolls, New where it stood
+ * as the thread was opened, and the Inbox's box at its foot, the ask
+ * waiting on the reader inside it, as the card holds it. It says the thread
+ * is gone once the Inbox no longer holds its item.
+ */
+export function InboxThreadTab({
+  itemId,
+  groups,
+  whole,
+  unread,
+  tasks,
+  agents,
+  marks,
+}: {
+  /** The thread's Inbox item, by its id. */
+  itemId: string;
+  /** The reader's Inbox items by what holds each, the thread's among them. */
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  whole: ReadonlyMap<string, InboxItem>;
+  /** Whether the thread was unread as it was opened, which New stands by. */
+  unread: boolean;
+  tasks: TasksControl;
+  agents: AgentsControl;
+  marks: InboxReadMarks;
+}): React.JSX.Element {
+  const found = groups
+    .flatMap(({ holder, items }) => items.map((row) => ({ holder, row })))
+    .find(({ row }) => row.id === itemId);
+
+  // Note that New is held where it stood as the tab opened, a card's View thread or its tab chosen again, since opening it reads it.
+  const [shownUnread] = useState(() => unread || found?.row.unread === true);
+
+  // Note that the thread is read each time its tab is opened while the Inbox is on screen, as the list's pane reads its item, so a Mark unread here stands until the next opening.
+  useReadOnOpen({
+    shown: tasks.shown ? found?.row : undefined,
+    chosen: undefined,
+    active: false,
+    marks,
+  });
+
+  return (
+    <AgentTabFrame label={TAB_WORDS.THREAD}>
+      {found === undefined ? (
+        <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+          {THREAD_WORDS.GONE}
+        </EmptyState>
+      ) : (
+        <TaskThread
+          holder={found.holder}
+          row={found.row}
+          unread={shownUnread}
+          whole={whole.get(itemId)}
+          tasks={tasks}
+          agents={agents}
+          marks={marks}
+          allReplies
+          onView={undefined}
+          boxed
+          frame={(messages, box) => (
+            <>
+              <Conversation>
+                <ConversationContent>
+                  <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
+                </ConversationContent>
+                <ConversationScrollButton />
+              </Conversation>
+              <AgentTabFoot>{box}</AgentTabFoot>
+            </>
+          )}
+        />
+      )}
+    </AgentTabFrame>
   );
 }
 
@@ -792,6 +1247,85 @@ function ThreadMessageLine({
   );
 }
 
+/** A Manager as the task list lists it, and its asks; both none before it is listed. */
+interface ManagerAsksRead {
+  readonly manager: ListedAgent | undefined;
+  readonly asks: ManagerAsks | undefined;
+}
+
+/**
+ * A Manager's asks as its chat draws them, under the messages they were
+ * asked from, read off the account's feed as its page reads them, so an
+ * answer here moves them there too; none before the Manager is listed.
+ */
+function useManagerAsks(
+  managerId: string,
+  tasks: TasksControl,
+  agents: AgentsControl,
+): ManagerAsksRead {
+  const readerId = tasks.me;
+  const { agents: listed } = useTaskListCollections();
+  const manager = useTaskListRow(listed, managerId);
+
+  const inbox = useTaskInbox({
+    taskId: undefined,
+    agentId: managerId,
+    shown: tasks.shown,
+    waiting: false,
+    readerId,
+    agents,
+  });
+
+  const { open, settled } = inbox.board;
+
+  const asks: ManagerAsks | undefined = useMemo(
+    () =>
+      manager === undefined
+        ? undefined
+        : {
+            byMessage: chatAsksByMessage([...open, ...settled], managerId),
+            inbox,
+            agents,
+            readerId,
+            workspaceId: manager.workspaceId,
+          },
+    [manager, open, settled, managerId, inbox, agents, readerId],
+  );
+
+  return { manager, asks };
+}
+
+/**
+ * A Manager's chat thread as its tab beside the window's Inbox feed draws
+ * it, as the Manager's own page draws it beside its chat
+ * (`ManagerThreadTab`): the thread whole, its asks among it, and its box.
+ */
+export function FeedManagerThreadTab({
+  tab,
+  tasks,
+  agents,
+}: {
+  tab: ThreadStripTab;
+  tasks: TasksControl;
+  agents: AgentsControl;
+}): React.JSX.Element | null {
+  const { manager, asks } = useManagerAsks(tab.manager, tasks, agents);
+
+  if (manager === undefined) return null;
+
+  return (
+    <ManagerAsksProvider value={asks}>
+      <ManagerThreadTab
+        key={tab.thread}
+        agent={manager}
+        control={agents}
+        shown={tasks.shown}
+        root={tab.thread}
+      />
+    </ManagerAsksProvider>
+  );
+}
+
 /**
  * A Manager's chat thread as its card: its root, its earlier replies folded
  * under a press that opens the thread in its chat, New, its latest replies,
@@ -808,42 +1342,22 @@ function ManagerThreadCard({
   /** Whether the card stands near the screen, which alone draws its box. */
   near: boolean;
 }): React.JSX.Element {
-  const { tasks, agents, acts, now } = doors;
+  const { tasks, agents, acts, now, onViewThread } = doors;
   const { thread } = entry;
   const readerId = tasks.me;
-  const { agents: listed } = useTaskListCollections();
-  const manager = useTaskListRow(listed, thread.agentId);
+  const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
 
-  // Note that the Manager's items are read off the account's feed, as its page reads them, so an answer here moves them there too.
-  const inbox = useTaskInbox({
-    taskId: undefined,
-    agentId: thread.agentId,
-    shown: tasks.shown,
-    waiting: false,
-    readerId,
-    agents,
-  });
-
-  const { open, settled } = inbox.board;
-
-  const asks: ManagerAsks | undefined = useMemo(
-    () =>
-      manager === undefined
-        ? undefined
-        : {
-            byMessage: chatAsksByMessage([...open, ...settled], thread.agentId),
-            inbox,
-            agents,
-            readerId,
-            workspaceId: manager.workspaceId,
-          },
-    [manager, open, settled, thread.agentId, inbox, agents, readerId],
-  );
-
-  // Note that the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
+  // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
+    if (onViewThread !== undefined) {
+      onViewThread({ tab: threadTab(thread.rootId, thread.agentId), unread: entry.unread });
+      readEntry(entry, acts);
+
+      return;
+    }
+
     readEntry(entry, acts);
     tasks.agentView.onOpen(thread.agentId);
     tasks.onRevealMessage(
@@ -1122,6 +1636,8 @@ export interface InboxFeedProps {
   head?: ((actions: ReactNode) => ReactNode) | undefined;
   /** Whether the head is a phone's, whose corners fit glyphs alone: Unreads is a glyph toggle named with its count. */
   phone?: boolean | undefined;
+  /** Opens a thread beside the feed, in the window's side panel; none opens it where its card's place opens. */
+  onViewThread?: ((viewed: ViewedThread) => void) | undefined;
 }
 
 /** The feed, a fresh order each time it is opened (`useOpenings`); see the module's head. */
@@ -1146,6 +1662,7 @@ function OpenedFeed({
   focus,
   head,
   phone = false,
+  onViewThread,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
@@ -1280,27 +1797,54 @@ function OpenedFeed({
   );
 
   const doors: CardDoors = useMemo(
-    () => ({ tasks, agents, acts, now }),
-    [tasks, agents, acts, now],
+    () => ({ tasks, agents, acts, now, onViewThread }),
+    [tasks, agents, acts, now, onViewThread],
   );
 
   const stream = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
 
-  // Note that the card a link asked for is brought to the middle of the feed's own scroller once, as it lands, so the reader meets the item the link named.
+  // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
     const lines = stream.current;
+    const content = lines?.firstElementChild;
 
-    if (!landed || focusKey === undefined || focused.current === focusKey || lines === null) return;
+    if (
+      !landed ||
+      focusKey === undefined ||
+      focused.current === focusKey ||
+      lines === null ||
+      content === null ||
+      content === undefined
+    ) {
+      return undefined;
+    }
 
-    const card = [...lines.querySelectorAll<HTMLElement>("[data-feed-key]")].find(
-      (each) => each.dataset.feedKey === focusKey,
-    );
+    const center = () => {
+      const card = [...lines.querySelectorAll<HTMLElement>("[data-feed-key]")].find(
+        (each) => each.dataset.feedKey === focusKey,
+      );
 
-    if (card === undefined) return;
-    focused.current = focusKey;
-    centerWithin(lines, card);
-  });
+      if (card === undefined) return;
+      focused.current = focusKey;
+      centerWithin(lines, card);
+    };
+
+    center();
+    const heard = new ResizeObserver(center);
+    heard.observe(content, { box: "border-box" });
+
+    const letGo = () => {
+      heard.disconnect();
+
+      for (const kind of READER_SCROLLS) lines.removeEventListener(kind, letGo);
+    };
+
+    for (const kind of READER_SCROLLS) lines.addEventListener(kind, letGo, { passive: true });
+
+    return letGo;
+  }, [landed, focusKey]);
+
   const waiting = !landed && cards.length === 0;
 
   return (

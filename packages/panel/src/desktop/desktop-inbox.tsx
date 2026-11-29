@@ -24,6 +24,8 @@ import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  FILL_ELEMENT,
+  Fill,
   TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   Toolbar,
@@ -60,7 +62,13 @@ import {
   INBOX_VIEW_ITEMS,
   useInboxColumns,
 } from "../tasks/inbox-columns.js";
-import { InboxFeed } from "../tasks/inbox-feed.js";
+import {
+  FeedManagerThreadTab,
+  FeedThreadsProvider,
+  InboxFeed,
+  InboxThreadTab,
+  type ViewedThread,
+} from "../tasks/inbox-feed.js";
 import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js";
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
@@ -248,6 +256,31 @@ function FeedInbox({
   );
 
   const phone = room === SHELL_ROOM.NARROW;
+  const { sidePanel } = tasks;
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const drawing = useSidePanelDrawing(sidePanel);
+  const views = useTabViews();
+  // The panel holds the keys while the focus went into it last, or while it fills the window over the feed.
+  const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
+  const openedUnread = useRef(new Map<string, boolean>());
+
+  // A card's View thread opens its thread beside the feed through the window's one door for a press, the panel taking the keys, so ⌘W closes it.
+  const viewThread = ({ tab, unread }: ViewedThread) => {
+    if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
+
+    pressTab(
+      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
+      { kind: TAB_PRESS.PANEL, tab },
+    );
+  };
+
+  const openTarget = (target: ToolTarget) => {
+    if (target.kind !== TOOL_TARGET.TASK) return;
+
+    if (target.agent === undefined) tasks.onShowTask(target.task);
+    else tasks.onShowAgent(target.task, target.agent);
+  };
 
   const head = (actions: React.ReactNode) =>
     phone ? (
@@ -271,23 +304,73 @@ function FeedInbox({
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-        <div className="desktop-task relative flex min-h-0 flex-1" data-page="inbox">
-          <InboxFeed
-            tasks={tasks}
-            agents={named}
-            groups={shownGroups}
-            whole={shownWhole}
-            marks={marks}
-            reading={reading}
-            failed={failed}
-            onRetry={onRetry}
-            shown={tasks.shown}
-            workspaceId={tasks.workspace?.id}
-            focus={chosen?.item.id}
-            head={head}
-            phone={phone}
-          />
-        </div>
+        {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
+        <FeedThreadsProvider readerId={tasks.me} agents={named}>
+          <div
+            ref={onArea}
+            className="desktop-task relative flex min-h-0 flex-1"
+            data-panel-open={String(sidePanel.open)}
+            data-page="inbox"
+          >
+            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts. */}
+            <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE} hidden={sidePanel.fullScreen}>
+              <InboxFeed
+                tasks={tasks}
+                agents={named}
+                groups={shownGroups}
+                whole={shownWhole}
+                marks={marks}
+                reading={reading}
+                failed={failed}
+                onRetry={onRetry}
+                shown={tasks.shown}
+                workspaceId={tasks.workspace?.id}
+                focus={chosen?.item.id}
+                head={head}
+                phone={phone}
+                onViewThread={viewThread}
+              />
+            </Fill>
+            {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
+            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+              <SidePanel
+                {...drawing}
+                panel={drawing.panel ?? sidePanel}
+                unread={NO_UNREAD}
+                holder={SIDE_PANEL_HOLDER.INBOX}
+                taskId=""
+                workspaceId={tasks.workspace?.id}
+                repository={null}
+                pages={undefined}
+                agents={named}
+                openAgents={NO_OPEN_AGENTS}
+                shownAgent={undefined}
+                views={views}
+                shown={tasks.shown}
+                focused={sideFocused}
+                onOpenTarget={openTarget}
+                // Note that a phone's panel stands over the feed alone, a Thread tab going back to it.
+                phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
+                taskOfTab={tasks}
+                thread={(tab) => (
+                  <FeedManagerThreadTab key={tab.thread} tab={tab} tasks={tasks} agents={named} />
+                )}
+                inboxThread={(tab) => (
+                  <InboxThreadTab
+                    key={tab.inboxThread}
+                    itemId={tab.inboxThread}
+                    groups={shownGroups}
+                    whole={shownWhole}
+                    unread={openedUnread.current.get(tab.inboxThread) ?? false}
+                    tasks={tasks}
+                    agents={named}
+                    marks={marks}
+                  />
+                )}
+              />
+            ) : null}
+          </div>
+        </FeedThreadsProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );
