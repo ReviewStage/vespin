@@ -1,0 +1,7 @@
+agent first: render 24.07s .. transitionStart 24.80s after the trace start (736 ms); JS running in it 132 ms; longest hold touching it 79 ms, 79 ms of it inside
+agent later: render 31.73s .. transitionStart 32.05s after the trace start (317 ms); JS running in it 152 ms; longest hold touching it 138 ms, 96 ms of it inside
+agent later: render 38.01s .. transitionStart 38.21s after the trace start (199 ms); JS running in it 109 ms; longest hold touching it 137 ms, 106 ms of it inside
+agent later: render 44.40s .. transitionStart 44.64s after the trace start (239 ms); JS running in it 156 ms; longest hold touching it 66 ms, 66 ms of it inside
+agent later: render 50.85s .. transitionStart 51.07s after the trace start (219 ms); JS running in it 125 ms; longest hold touching it 163 ms, 121 ms of it inside
+agent later: render 57.34s .. transitionStart 57.55s after the trace start (211 ms); JS running in it 134 ms; longest hold touching it 148 ms, 101 ms of it inside
+worst JS running inside render..transitionStart: 156 ms
