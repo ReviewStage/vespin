@@ -6,6 +6,7 @@ import {
   type UIEvent,
   useCallback,
   useContext,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -413,6 +414,53 @@ export function ConversationLead({
       </ConversationContent>
     </Conversation>
   );
+}
+
+/** The reader's input that scrolls a log, which ends a landing's hold on its line. */
+const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/**
+ * A line the log opens on rather than its end, as a thread opened at its
+ * New rule does: as it first stands, the log lets go of its end and brings
+ * the line to its top, so the reader starts on the first unread words
+ * however long they run. It keeps the line there as what stands above it
+ * takes its size, a picture loading, until the reader scrolls the log
+ * themselves. A line that stands later than the log lands it then.
+ */
+export function ConversationLanding({ children }: { children: ReactNode }): ReactNode {
+  const { list, log, release } = useConversation();
+  const line = useRef<HTMLDivElement>(null);
+
+  // Note that it lands once every ref of the commit it stands in is set, the log's scroller among them, which a line drawn with its log is set after.
+  useEffect(() => {
+    const box = list.current;
+    const at = line.current;
+
+    if (box === null || at === null) return undefined;
+
+    const land = () => {
+      box.scrollTop += at.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    };
+
+    release();
+    land();
+    const heard = new ResizeObserver(land);
+    const inside = log.current;
+
+    if (inside !== null) heard.observe(inside, { box: "border-box" });
+
+    const letGo = () => {
+      heard.disconnect();
+
+      for (const kind of READER_SCROLLS) box.removeEventListener(kind, letGo);
+    };
+
+    for (const kind of READER_SCROLLS) box.addEventListener(kind, letGo, { passive: true });
+
+    return letGo;
+  }, [list, log, release]);
+
+  return <div ref={line}>{children}</div>;
 }
 
 /**

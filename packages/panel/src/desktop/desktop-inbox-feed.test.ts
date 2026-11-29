@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -14,11 +14,15 @@ import { EXPERIMENT } from "@repo/settings";
 import { experimentsOn } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { SHELL_ROOM } from "../shell-room.js";
 import { handState, readExperiments } from "../testing/app-state.js";
+import { composerEditor, pressInComposer, typeInComposer } from "../testing/composer.js";
 import {
   BILLING,
+  gatedAnswers,
   item,
   mount,
+  noticeOf,
   READER,
   settle,
   THRESHOLD,
@@ -231,3 +235,82 @@ test("a link to a card far down the feed draws the cards down to it, and the nex
   await settle();
   assert.ok(cardsOf(page).length > first.length, "the cards past it are drawn");
 });
+
+/** Presses the button named `label` in `within`. */
+function press(within: ParentNode, label: string): void {
+  const button =
+    within.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+    [...within.querySelectorAll<HTMLButtonElement>("button")].find(
+      (each) => each.textContent?.trim().startsWith(label) === true,
+    ) ??
+    assert.fail(`a button named ${label}`);
+
+  act(() => button.click());
+}
+
+/** Sends the words given from the reply box in `within`, once its editor stands. */
+async function reply(within: HTMLElement, words: string): Promise<void> {
+  await vi.waitFor(() => composerEditor(within));
+  typeInComposer(within, words);
+  composerEditor(within).focus();
+  pressInComposer(within, "Enter");
+}
+
+test("replies from a thread opened beside the feed and from its card go as one queue, though Unreads hides the card and the tab closes while they are on their way: each waits on the one before, and none goes once the first does not", async () => {
+  world.inboxes = new Map([[BILLING.id, [noticeOf(THRESHOLD)]]]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  await settle();
+  const { sent, answer } = gatedAnswers();
+
+  // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
+  press(page.querySelector("[data-feed-key]") ?? assert.fail("the card"), "View thread");
+  await settle();
+  press(page, "Unreads");
+  await settle();
+  assert.equal(
+    page.querySelectorAll("[data-feed-key]").length,
+    0,
+    "Unreads leaves the read card out",
+  );
+
+  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await reply(tab, "First");
+  await settle();
+  assert.equal(sent.length, 1);
+
+  press(page, "Unreads");
+  await settle();
+  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card again");
+  await reply(card, "Second");
+  await settle();
+  assert.equal(sent.length, 1, "the card's reply waits behind the tab's");
+
+  // With both replies still on their way, the card leaves and the tab closes, so nothing draws the thread; the card come back still writes behind them.
+  press(page, "Unreads");
+  press(page, "Close Thread");
+  await settle();
+  assert.equal(page.querySelector("[data-feed-key]"), null);
+  assert.equal(page.querySelector(".side-panel-content"), null);
+  press(page, "Unreads");
+  await settle();
+  const again = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card back");
+  await reply(again, "Third");
+  await settle();
+  assert.equal(sent.length, 1, "the reply from the card come back waits behind the first too");
+
+  await act(async () => answer({ failure: AGENT_CALL_FAILURE.UNANSWERED }));
+  await settle();
+  assert.deepEqual(
+    sent.map((each) => each.text),
+    ["First"],
+    "a reply behind one that did not go goes nowhere",
+  );
+  assert.deepEqual(undeliveredIn(again), ["First", "Second", "Third"]);
+});
+
+/** The words of each reply in `within` marked Not delivered over its box, in the order they stand. */
+function undeliveredIn(within: HTMLElement): (string | null)[] {
+  return [...within.querySelectorAll<HTMLElement>('button[aria-label="Not delivered"]')].map(
+    (mark) => mark.parentElement?.textContent?.replace("Not delivered", "") ?? null,
+  );
+}
