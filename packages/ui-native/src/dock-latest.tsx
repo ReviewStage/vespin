@@ -27,20 +27,34 @@ const OfferLatest = createContext<((jump: Latest | undefined) => void) | undefin
 /** The jump the dock's content offers now, while the reader stands scrolled back from its newest row; none otherwise. */
 const DockLatest = createContext<Latest | undefined>(undefined);
 
+/** Says the dock's composer sent the reader's words; none outside a dock. */
+const SaySent = createContext<(() => void) | undefined>(undefined);
+
+/** How many times the dock's composer has sent, which its content hears change. */
+const DockSent = createContext(0);
+
 /**
  * Holds the one Jump to latest of a dock: its content, such as an agent's
  * transcript, offers it once the reader scrolls back and takes it back at
  * the newest row, and the row of capsules over the dock's composer draws it
  * at its end (`DockChips`), so the press stands in the composer's row rather
- * than floating over the transcript.
+ * than floating over the transcript. It also hears the dock's composer
+ * send (`useSaySent`), which its content, such as a thread, hears to bring
+ * the reader to its newest row, where the reply lands, as Slack does.
  */
 export function DockLatestProvider({ children }: { readonly children: ReactNode }) {
   const [latest, setLatest] = useState<Latest | undefined>(undefined);
+  const [sent, setSent] = useState(0);
   const offer = useCallback((next: Latest | undefined) => setLatest(next), []);
+  const saySent = useCallback(() => setSent((was) => was + 1), []);
 
   return (
     <OfferLatest value={offer}>
-      <DockLatest value={latest}>{children}</DockLatest>
+      <SaySent value={saySent}>
+        <DockSent value={sent}>
+          <DockLatest value={latest}>{children}</DockLatest>
+        </DockSent>
+      </SaySent>
     </OfferLatest>
   );
 }
@@ -76,4 +90,14 @@ export function useLandedBelow(keys: readonly string[], away: boolean): number {
   }, [away]);
 
   return useMemo(() => (seen === undefined ? 0 : landedBelow(seen, keys)), [seen, keys]);
+}
+
+/** Says the dock's composer sent the reader's words, which its content hears (`useDockSent`); none outside a dock. */
+export function useSaySent(): (() => void) | undefined {
+  return useContext(SaySent);
+}
+
+/** How many times the dock's composer has sent, which a log hears change to bring the reader to its newest row; none outside a dock. */
+export function useDockSent(): number {
+  return useContext(DockSent);
 }

@@ -41,7 +41,15 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
-import { type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type StyleProp,
   StyleSheet,
@@ -53,7 +61,7 @@ import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
-import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import { LATEST_REACH, useDockSent, useLandedBelow, useOfferLatest } from "./dock-latest.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -988,6 +996,16 @@ export function ThreadPage(props: ThreadPageProps) {
     setAway(false);
     position.value = THREAD_END;
   }, [position]);
+
+  // Note that the reader's own send brings them to the thread's foot, where their reply lands, as Slack's does, the foot then keeping to it as it is drawn; the sends made before the page opened move nothing.
+  const sent = useDockSent();
+  const sentBefore = useRef(sent);
+
+  useEffect(() => {
+    if (sentBefore.current === sent) return;
+    sentBefore.current = sent;
+    jumpToLatest();
+  }, [sent, jumpToLatest]);
 
   // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page in a split view's column has no dock and offers none.
   const offerLatest = useOfferLatest();

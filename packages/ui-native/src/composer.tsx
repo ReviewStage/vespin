@@ -52,6 +52,7 @@ import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
+import { useSaySent } from "./dock-latest.js";
 import { font } from "./font.js";
 import {
   BAR_EDGE,
@@ -885,7 +886,16 @@ function useComposerParts(props: ComposerProps): ComposerParts {
     void pressSend(taking, words, act);
   };
 
-  const send = onSend === undefined ? undefined : () => takeFor(onSend);
+  // Note that a send says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands.
+  const saySent = useSaySent();
+
+  const send =
+    onSend === undefined
+      ? undefined
+      : () => {
+          saySent?.();
+          takeFor(onSend);
+        };
   const { onSave, onSteer } = props.saving ?? {};
 
   // Note that a box's field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard. The pill's field stands as a list row's words, its line centered on the presses beside it, the + leading it with no room of its own between.
