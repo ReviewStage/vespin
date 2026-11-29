@@ -108,6 +108,20 @@ describe("a tap's face", () => {
   });
 });
 
+describe("a glyph face standing", () => {
+  // Note that the regression this catches is a character ringed over a glyph face, which keeps the character it falls back to, or a tap on it handing on the glyph rather than the character.
+  it("leaves its fallback character unringed, and a tap picks that character without the glyph", () => {
+    const standing = { character: "cat", color: "blue", glyph: "book-open" } as const;
+
+    const cat = faceGroups({ ...STATE, color: "red", standing })
+      .find((group) => group.name === "Characters")
+      ?.cells.find((cell) => cell.label === "Cat");
+
+    expect(cat?.picked).toBe(false);
+    expect(cat?.face).toEqual({ character: "cat", color: "red" });
+  });
+});
+
 describe("recentFaces", () => {
   // Note that the regression this catches is Recent listing one face twice, in its old color and its new, or growing without end.
   it("puts the face picked first, once, in its color, and keeps at most the most", () => {
