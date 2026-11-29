@@ -20,3 +20,8 @@ export function useKept<T>(built: T, keep: (held: T, built: T) => T): T {
     return box.held;
   }, [box, built, keep]);
 }
+
+/** The set last kept where `built` holds the same members, so a set rebuilt on each render from rows that moved elsewhere keeps its identity (`useKept`). */
+export function keptMembers<T>(held: ReadonlySet<T>, built: ReadonlySet<T>): ReadonlySet<T> {
+  return held.size === built.size && [...built].every((member) => held.has(member)) ? held : built;
+}

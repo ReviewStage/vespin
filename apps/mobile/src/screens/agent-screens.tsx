@@ -87,6 +87,7 @@ import {
   type Glyph,
   glyphSymbol,
   HeadNote,
+  keptMembers,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -1186,9 +1187,13 @@ const AgentConversation = memo(function AgentConversation({
   const dockIds = useMemo(() => appsDockMediaIds(inUse), [inUse]);
 
   // Note that every picture and recording of the transcript is handed to its row by its id, which it reads where it is drawn, so one landing draws that piece alone and never this page, whose rows may hold an open long-press menu; a sound clip alone is read here, as the file it plays from.
-  const addressed = useMemo(
-    () => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
-    [items],
+  // Note that the ids, and the calls drawn below, are kept while they stand the same, since the rows move on each change of a working turn while these seldom do, and the rows read both through what they key.
+  const addressed = useKept(
+    useMemo(
+      (): ReadonlySet<string> => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
+      [items],
+    ),
+    keptMembers,
   );
 
   const mediaIds = useMemo(
@@ -1197,7 +1202,12 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const sentFiles = useSentFiles(useMemo(() => shownFiles(items), [items]));
-  const drawn = useMemo(() => drawnCallIds(items), [items]);
+
+  const drawn = useKept(
+    useMemo(() => drawnCallIds(items), [items]),
+    keptMembers,
+  );
+
   const approvals = useAgentApprovals(agent, id, drawn);
   const waitingWords = approvals.waiting?.words;
   // The rows as the list draws them, the working line saying the agent waits on the member while a call does.
