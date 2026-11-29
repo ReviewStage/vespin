@@ -204,13 +204,15 @@ export function agentLineSender(agent: Agent): LineSender {
 /**
  * Another coding agent as the row of a line it relays keeps it: as
  * `agentLineSender` does, with the member it acts for now (`actingMember`),
- * so the turn the line opens acts for that member in turn. A message, a
- * start's brief, and a report relay; a wakeup, the agent's line to itself,
- * relays no one.
+ * so the turn the line opens acts for that member in turn, read for the
+ * turn given where the line tells of one, as a report does of its settled
+ * turn, since a later turn may have started since. A message, a start's
+ * brief, and a report relay; a wakeup, the agent's line to itself, relays
+ * no one.
  */
-export const relayedLineSender = (agent: Agent) =>
+export const relayedLineSender = (agent: Agent, turnId?: string) =>
   Effect.map(
-    actingMember({ userId: agent.userId, conversationId: agent.conversationId }),
+    actingMember({ userId: agent.userId, conversationId: agent.conversationId }, turnId),
     (member): LineSender => ({
       ...agentLineSender(agent),
       ...(Option.isSome(member) ? { askerUserId: member.value } : undefined),

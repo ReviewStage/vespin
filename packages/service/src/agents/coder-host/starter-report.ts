@@ -148,7 +148,7 @@ export function reportToStarter(
       {
         text: reportLine(mention, turn, words),
         clientKey: turn.turnId,
-        sender: yield* relayedLineSender(agent.value),
+        sender: yield* relayedLineSender(agent.value, turn.turnId),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
       },
     );

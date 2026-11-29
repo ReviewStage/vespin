@@ -152,8 +152,11 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
         yield* openRunningTurn(working, [{ agent: worker.id }]);
         const woken = yield* actingMember(working);
 
+        // Dean's turn settled and Erin's began before its report was sent: the report reads Dean's own turn.
+        const deans = yield* openRunningTurn(working, [{ member: dean }]);
         yield* openRunningTurn(working, [{ member: erin }]);
         const asked = yield* actingMember(working);
+        const reported = yield* actingMember(working, deans);
 
         // The worker's report back relays Erin, so the orchestrator's next turn asks for her, not its starter.
         yield* openRunningTurn(orchestrating, [yield* relayed(worker.id, working)]);
@@ -161,6 +164,7 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
         assert.deepEqual(started, Option.some(dean));
         assert.deepEqual(woken, Option.some(dean));
         assert.deepEqual(asked, Option.some(erin));
+        assert.deepEqual(reported, Option.some(dean));
         assert.equal(yield* turnAsker(orchestrating), erin);
       }),
   );

@@ -70,14 +70,18 @@ function actingSenderOf(line: {
 }
 
 const findAsker = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    turnId: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({
     starter: Schema.String,
     asker: Schema.NullOr(Schema.String),
     turnMember: Schema.NullOr(Schema.String),
     startMember: Schema.NullOr(Schema.String),
   }),
-  execute: ({ userId, conversationId }) =>
+  execute: ({ userId, conversationId, turnId }) =>
     Database.use((db) => {
       const newestTurn = db
         .select({ id: turns.id })
@@ -92,7 +96,7 @@ const findAsker = SqlSchema.findOneOption({
         .where(
           and(
             eq(messages.conversationId, agentTable.conversationId),
-            eq(messages.turnId, sql`(${newestTurn})`),
+            eq(messages.turnId, turnId ?? sql`(${newestTurn})`),
             eq(messages.role, MESSAGE_ROLE.USER),
           ),
         )
@@ -184,7 +188,7 @@ export function turnAsker(
   target: ConversationTarget,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findAsker(target),
+    findAsker({ ...target, turnId: null }),
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker }) => asker ?? starter,
@@ -194,16 +198,18 @@ export function turnAsker(
 
 /**
  * Who the agent of the conversation given acts for, as the module says: the
- * member behind the line that opened its turn under way, else the member
+ * member behind the line that opened its turn under way, or the turn given
+ * where one is, such as a settled turn its report tells of, else the member
  * behind the line it was started on, each while still a member of its
  * workspace; none where no member stands behind either, and none for a
  * conversation of another account or of no agent.
  */
 export function actingMember(
   target: ConversationTarget,
+  turnId?: string,
 ): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
   return Effect.map(
-    findAsker(target),
+    findAsker({ ...target, turnId: turnId ?? null }),
     Option.flatMap(({ turnMember, startMember }) =>
       Option.fromNullishOr(turnMember ?? startMember),
     ),
