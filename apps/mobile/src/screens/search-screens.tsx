@@ -1,5 +1,6 @@
 // search-screens.tsx -- the Search tab: the system's search field in its bar over the tasks, Inbox items, agents, people, and automations it finds, scoped as ⌘K's filters scope them (All, Tasks, Inbox, People, Automations; agents under All alone, as ⌘K has no Agents filter), then the places it goes to under Commands as "Go to …", as ⌘K finds them, and the row that starts a task on what was typed; or, before anything is typed, those last opened, the workspace's Managers, and those places, each row drawn by its own list's row.
 
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { firingMark } from "@repo/features/automation-firing-mark";
 import { automationRunStanding, automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
@@ -67,7 +68,14 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter, useSegments } from "expo-router";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  startTransition,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -86,7 +94,7 @@ import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings } from "../settings-button.js";
 import { TabColumns } from "../split-columns.js";
 import { tabGroupOf, useOnTab } from "../tab-route.js";
-import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
+import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { useRemind } from "./inbox-remind.js";
@@ -660,6 +668,25 @@ function useRecentScreen(leave: (() => void) | undefined) {
           </RowForEach>
         </ListSection>
       )}
+      <StartSections managers={managers} asking={asking} goTo={goTo} />
+    </RowList>
+  );
+
+  return { results, status, deletion, remind };
+}
+
+/** Search's Managers and Go to, as they stand under Recent, or alone before Recent is first read. */
+function StartSections({
+  managers,
+  asking,
+  goTo,
+}: {
+  readonly managers: readonly ListedAgent[];
+  readonly asking: AgentAsking;
+  readonly goTo: ReturnType<typeof useGoTo>;
+}) {
+  return (
+    <>
       {managers.length === 0 ? null : (
         <ListSection title={GO_TO_WORDS.MANAGERS}>
           {managers.map((agent) => (
@@ -668,10 +695,32 @@ function useRecentScreen(leave: (() => void) | undefined) {
         </ListSection>
       )}
       <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </RowList>
+    </>
+  );
+}
+
+/**
+ * What Search draws with nothing typed before Recent is first read: its
+ * Managers and Go to, which read no whole list, so the tab's first frame
+ * stands drawn rather than bare while Recent's reads begin behind it.
+ */
+function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }) {
+  const managers = useWorkspaceManagers(useTasksWorkspace()?.id);
+  const asking = useAgentRowAsk();
+  const goTo = useGoTo(leave);
+
+  const open = useOpenPicked(
+    new Map(managers.map((agent) => [agent.id, iosAgentRoute(agent.id)] as const)),
+    leave,
   );
 
-  return { results, status, deletion, remind };
+  return (
+    <Screen>
+      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+        <StartSections managers={managers} asking={asking} goTo={goTo} />
+      </RowList>
+    </Screen>
+  );
 }
 
 /** What Search draws before anything is typed under the Stack's bar, with the questions and sheets its rows' acts raise beside it. */
@@ -689,23 +738,25 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 }
 
 /**
- * Whether the Search tab is the one shown, by the route's segments
- * (`(tabs)`, `(search)`, ...): its root or a page pushed on its own stack;
- * while a sheet stands over the tabs, as it stood under the sheet. Note that
- * Recent reads the task list and the Inbox whole, so it stands only while
- * Search is shown, since the tab stays mounted behind the others and a read
- * there would be built again on each delivery for nothing.
+ * Whether the Search tab has been shown since launch, by the route's
+ * segments (`(tabs)`, `(search)`, ...): its root or a page pushed on its own
+ * stack. Note that Recent stands from then on, as a tab's whole-list read
+ * stays once begun (`useWholeListRead`), so a return finds its rows and its
+ * scroll where they were rather than read and drawn again; before Search is
+ * first shown it reads nothing. Note that the first showing begins Recent in
+ * a transition, because its first render reads the task list and the Inbox
+ * whole, and inside the tab's own switch it held a bare page about 0.9 s on
+ * a busy account; Managers and Go to stand drawn meanwhile.
  */
-function useSearchTabShown(): boolean {
-  const tab = iosTabOfGroup(tabGroupOf(useSegments()));
-  const shown = tab === IOS_TAB.SEARCH;
-  const [kept, keep] = useState(shown);
+function useSearchTabBegun(): boolean {
+  const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
+  const [begun, begin] = useState(shown);
 
   useEffect(() => {
-    if (tab !== undefined) keep(shown);
-  }, [tab, shown]);
+    if (shown) startTransition(() => begin(true));
+  }, [shown]);
 
-  return tab === undefined ? kept : shown;
+  return begun;
 }
 
 /**
@@ -825,7 +876,7 @@ function SearchStackScreen(words: SearchWords) {
   const compose = useComposeAction();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
-  const shown = useSearchTabShown();
+  const begun = useSearchTabBegun();
   // Note that only a regular window ends the search, since it opens the pick on another tab, while a compact one pushes it on Search's own stack, whose results Back returns to.
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
@@ -867,10 +918,10 @@ function SearchStackScreen(words: SearchWords) {
       </Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
-      ) : shown ? (
+      ) : begun ? (
         <SearchRecentList leave={leave} />
       ) : (
-        <Screen>{null}</Screen>
+        <SearchStartList leave={leave} />
       )}
     </>
   );
