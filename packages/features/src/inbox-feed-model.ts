@@ -56,7 +56,12 @@ import {
   isUnread,
   readersItem,
 } from "./inbox-list-model.js";
-import { INBOX_MESSAGE_AUTHOR } from "./inbox-wire.js";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  type InboxPerson,
+  inboxWaitsOn,
+} from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
@@ -92,6 +97,32 @@ export const FEED_NEED_WORDS = {
   [FEED_NEED.MENTION]: "Mentioned you",
   [FEED_NEED.REMINDER]: "Reminder",
 } as const satisfies Record<FeedNeed, string>;
+
+/** Where the asks of one thread stand for the reader, as a Manager's chat marks the thread under its root (`threadAskStanding`). */
+export const THREAD_ASK = {
+  /** An ask of it waits on the reader: the feed's needs-you ask (`FEED_NEED.ASK`). */
+  NEEDS_YOU: "needs-you",
+  /** An ask of it stands open and waits on another member. */
+  WAITING_ON: "waiting-on",
+  /** Its asks were answered. */
+  ANSWERED: "answered",
+} as const;
+
+export type ThreadAskStanding =
+  | { readonly kind: typeof THREAD_ASK.NEEDS_YOU }
+  | { readonly kind: typeof THREAD_ASK.WAITING_ON; readonly waitsOn: InboxPerson }
+  | { readonly kind: typeof THREAD_ASK.ANSWERED };
+
+/** What a thread's mark says of where its asks stand, on every client. */
+export const THREAD_ASK_WORDS = {
+  NEEDS_YOU: FEED_NEED_WORDS[FEED_NEED.ASK],
+  ANSWERED: "Answered",
+} as const;
+
+/** Words for whom an ask waits on: "Waiting on Grace Hopper". */
+export function waitingOnWords(name: string): string {
+  return `Waiting on ${name}`;
+}
 
 /** What a card's fold of its earlier replies says: "1 earlier reply", "12 earlier replies", or "Earlier replies" where the read does not say how many. */
 export function earlierRepliesWords(count: number | undefined): string {
@@ -250,6 +281,37 @@ function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: num
   return threadNeedsReader(item, readerId) && !putOff;
 }
 
+/**
+ * Where the asks among a thread's items stand for the reader at `now`, the
+ * first that holds: one waits on them (the feed's needs-you ask, read by the
+ * same rule, so the chat, the feed, and the Inbox's count agree); one stands
+ * open and waits on another member; one was answered. None where the thread
+ * holds no ask, or the only open one is the reader's own but put off or its
+ * agent's turn.
+ */
+export function threadAskStanding(
+  items: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): ThreadAskStanding | undefined {
+  if (items.some((item) => askWaitsOnReader(item, readerId, now))) {
+    return { kind: THREAD_ASK.NEEDS_YOU };
+  }
+
+  for (const item of items) {
+    const waitsOn = inboxWaitsOn(item);
+    const open = item.status === INBOX_STATUS.OPEN && item.digest.openAsks.length > 0;
+
+    if (open && waitsOn !== undefined && waitsOn.userId !== readerId) {
+      return { kind: THREAD_ASK.WAITING_ON, waitsOn };
+    }
+  }
+
+  const answered = items.some((item) => item.status === INBOX_STATUS.ANSWERED);
+
+  return answered ? { kind: THREAD_ASK.ANSWERED } : undefined;
+}
+
 /** Whether a Manager thread's message the read carries is unread for the reader and mentions them: someone else's, past their mark of the thread. */
 function threadMessageMentions(
   message: ManagerThreadMessage,
@@ -337,7 +399,12 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
     unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({ activityAt, due, ...(remindAt === undefined ? undefined : { remindAt }) }),
     ...needFields({
-      ask: asks.some(({ item }) => askWaitsOnReader(item, readerId, now)),
+      ask:
+        threadAskStanding(
+          asks.map(({ item }) => item),
+          readerId,
+          now,
+        )?.kind === THREAD_ASK.NEEDS_YOU,
       mention,
       due,
     }),

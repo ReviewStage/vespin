@@ -24,7 +24,11 @@
  *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
- * accent's ink, which opens the thread. The thread stands in a tab of the
+ * accent's ink, which opens the thread. Where the thread holds an ask, the
+ * summary says where it stands after it (`mark`), as a badge: in the
+ * needs-you tone while it waits on the reader, so a thread asking them is
+ * told from one that does not, and quiet once answered or while it waits
+ * on someone else. The thread stands in a tab of the
  * side panel beside the channel: the message it answers, then the replies
  * under a rule that counts them (`ThreadRule`). The first message after
  * the reader's mark of the channel stands under a rule in the accent's ink
@@ -32,8 +36,7 @@
  *
  * The summary and the rule may say words of their own in the count's place
  * (`label`), as a feed's card folds its earlier replies ("12 earlier
- * replies", "Show fewer replies") or marks where its new ones start
- * ("New"). Set at a message's text column (`ps-channel-text`), a summary
+ * replies", "Show fewer replies"). Set at a message's text column (`ps-channel-text`), a summary
  * with no faces starts its words exactly where the message's do.
  *
  * It is drawn in the Tailwind theme's utilities.
@@ -43,9 +46,26 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { CHAT_EDIT_WORDS, CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { ReplayUnmask } from "../../session-replay-marks.js";
+import type { StatusTone } from "../../status-tone.js";
+import { Badge } from "../badge/badge.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { OneLine } from "../one-line/one-line.js";
 import { MessageActions, MessageFrame } from "./message.js";
+
+/** Where a thread's ask stands, as its summary and its rule mark it: the words, in the needs-you tone while it waits on the reader and the neutral one otherwise. */
+export interface ThreadMark {
+  readonly words: string;
+  readonly tone: StatusTone;
+}
+
+/** Where a thread's ask stands, as a badge beside its summary or its rule. */
+function ThreadMarkBadge({ mark }: { mark: ThreadMark }): React.JSX.Element {
+  return (
+    <span className="ui-thread-mark flex flex-none items-center">
+      <Badge tone={mark.tone}>{mark.words}</Badge>
+    </span>
+  );
+}
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
@@ -150,9 +170,12 @@ export function ThreadReplies({
   faces,
   open = false,
   label,
+  mark,
   onOpen,
 }: {
   count: number;
+  /** Where the thread's ask stands, as a badge after the summary: its words, in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
+  mark?: ThreadMark | undefined;
   /** Words of its own in the count's place, such as "12 earlier replies"; the count's where none is given. */
   label?: string | undefined;
   /** One face to each replier, the first to answer first. */
@@ -161,7 +184,7 @@ export function ThreadReplies({
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  return (
+  const summary = (
     <ButtonPrimitive
       type="button"
       className="ui-thread-replies -ms-ui-4 flex [border:0] bg-transparent font-ui w-max max-w-full items-center gap-icon-gap-compact rounded-ui-6 px-ui-4 py-ui-2 text-caption font-ui-semibold text-accent-ink cursor-press hover:bg-fill-strong data-[open]:bg-fill-strong"
@@ -182,22 +205,35 @@ export function ThreadReplies({
       {label ?? repliesWords(count)}
     </ButtonPrimitive>
   );
+
+  if (mark === undefined) return summary;
+
+  return (
+    <span className="ui-thread-replies-marked flex min-w-0 items-center gap-icon-gap">
+      {summary}
+      <ThreadMarkBadge mark={mark} />
+    </span>
+  );
 }
 
-/** The rule under a thread's message, in its tab, that counts the replies after it, or says its own words (`label`); none before anyone answered. */
+/** The rule under a thread's message, in its tab, that counts the replies after it, or says its own words (`label`), with where the thread's ask stands after them (`mark`); none before anyone answered. */
 export function ThreadRule({
   count,
   label,
+  mark,
 }: {
   count: number;
-  /** Words of its own in the count's place, such as "New" over a card's first new reply; the count's where none is given. */
+  /** Words of its own in the count's place; the count's where none is given. */
   label?: string | undefined;
+  /** Where the thread's ask stands, as a badge after the words; none where it asks nothing. */
+  mark?: ThreadMark | undefined;
 }): React.JSX.Element | null {
   if (count === 0) return null;
 
   return (
     <div className="ui-thread-rule flex items-center gap-ui-8 py-ui-6 text-caption text-muted-foreground">
       <span className="flex-none">{label ?? repliesWords(count)}</span>
+      {mark === undefined ? null : <ThreadMarkBadge mark={mark} />}
       <span className="h-px flex-1 bg-border" />
     </div>
   );

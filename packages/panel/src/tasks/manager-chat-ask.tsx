@@ -22,6 +22,11 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
+  type ThreadAskStanding,
+  threadAskStanding,
+  waitingOnWords,
+} from "@repo/features/inbox-feed-model";
+import {
   filesLost,
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
@@ -42,6 +47,7 @@ import {
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { Equal } from "effect";
@@ -93,11 +99,6 @@ const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
 /** Hands a Manager's chat its asks. */
 export const ManagerAsksProvider = ManagerAsksContext.Provider;
 
-/** Words for whom a held ask waits on. */
-function waitingOnWords(name: string): string {
-  return `Waiting on ${name}`;
-}
-
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
   asks: ManagerAsks,
@@ -119,6 +120,28 @@ function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem
     .toReversed()
     .map((id) => asks.byMessage.get(id))
     .find((item) => item !== undefined);
+}
+
+/**
+ * Where the asks of a Manager's thread stand for the reader, those its
+ * `messages` carry, root and replies alike, by the feed's own rule
+ * (`threadAskStanding`), so the chat marks a thread exactly where the
+ * Inbox counts it; none where none of them asks, or outside a Manager's
+ * page.
+ */
+export function useThreadAskStanding(messages: readonly string[]): ThreadAskStanding | undefined {
+  const asks = useContext(ManagerAsksContext);
+  const now = useMinute();
+
+  if (asks === undefined) return undefined;
+
+  const items = messages.flatMap((id) => {
+    const item = asks.byMessage.get(id);
+
+    return item === undefined ? [] : [inboxRowOf(item)];
+  });
+
+  return items.length === 0 ? undefined : threadAskStanding(items, asks.readerId, now);
 }
 
 /** The ask the chat message `messageId` carries, where it stands for the reader; none for a message that asks nothing. */

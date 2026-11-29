@@ -149,7 +149,12 @@ import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { THREAD_WORDS, ThreadSummary, useThreadDoors } from "./manager-chat-threads.js";
+import {
+  THREAD_WORDS,
+  ThreadAskRule,
+  ThreadSummary,
+  useThreadDoors,
+} from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
@@ -220,6 +225,7 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
     open: thread.open === root,
     summary: (
       <ThreadSummary
+        root={root}
         replies={thread.replies.get(root)}
         face={doors.manager.face}
         open={thread.open === root}
@@ -1497,7 +1503,7 @@ export function ManagerThreadTab({
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
 
-    if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
+    if (row.kind === CHAT_ROW.RULE) return <ThreadAskRule count={row.count} messages={threadIds} />;
 
     if (row.kind === CHAT_ROW.GREETING) return null;
 
