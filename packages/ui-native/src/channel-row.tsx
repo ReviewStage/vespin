@@ -3,18 +3,21 @@
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender, ChatThreadMark } from "./transcript-model.js";
 
@@ -44,6 +47,14 @@ const REPLIED_TO_HINT = "Opens the thread";
 
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
+  // Note that a reminded message's tint reaches a step past its seat and its words, as the panel's row wash does, so its face and words keep their places.
+  reminded: {
+    marginHorizontal: -SPACE.TIGHT,
+    paddingHorizontal: SPACE.TIGHT,
+    paddingVertical: SPACE.TIGHT,
+    borderRadius: RADIUS.BLOCK,
+  },
+  reminder: { flexDirection: "row", alignItems: "center", gap: 4 },
   seat: { width: CHANNEL_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: SPACE.TIGHT + 2 },
@@ -157,6 +168,8 @@ export function SenderPress({
  * name in bold with when it was sent (`stamp`) over what it holds, where it
  * opens their run (`opens`); its words alone past the seat where it goes on
  * the run, so a run reads as one block, as the panel's channel stands it.
+ * The message the reader's reminder came due on (`reminded`) stands on the
+ * attention tint with Reminder over it, as the panel's does.
  */
 export function ChannelMessage({
   sender,
@@ -164,6 +177,7 @@ export function ChannelMessage({
   opens,
   stamp,
   onOpenLink,
+  reminded = false,
   children,
 }: {
   readonly sender: ChatSender;
@@ -173,11 +187,13 @@ export function ChannelMessage({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   /** When it was sent, as its head says it; none where it is not known. */
   readonly stamp?: string | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due. */
+  readonly reminded?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
 
-  return (
+  const seated = (
     <View style={styles.seated}>
       <View style={styles.seat}>
         {opens ? (
@@ -209,6 +225,33 @@ export function ChannelMessage({
         ) : null}
         {children}
       </View>
+    </View>
+  );
+
+  if (!reminded) return seated;
+
+  return (
+    <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
+      <ReminderLine />
+      {seated}
+    </View>
+  );
+}
+
+/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, past the seat where the words start. */
+function ReminderLine() {
+  const colors = useColors();
+  const size = useScaledSize(ROLE_SIZE.TIME);
+
+  return (
+    <View style={[styles.reminder, { paddingStart: CHANNEL_SEAT }]}>
+      <SymbolView
+        name={glyphSymbol(GLYPH.TIME)}
+        size={size}
+        tintColor={colors.TEXT_MUTED}
+        accessibilityElementsHidden
+      />
+      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{REMIND_WORDS.DUE}</Text>
     </View>
   );
 }

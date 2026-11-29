@@ -1,0 +1,95 @@
+// use-chat-reminders.tsx -- a Manager's chat and its threads' per-message reminders: each message's Remind me about this in its long press, and the mark on the message the reader's reminder came due on, as the panel's chat offers and marks them.
+
+import { threadMessageReminder } from "@repo/features/inbox-feed-model";
+import { type LongPressGroup, type MessageItem, TRANSCRIPT_ITEM } from "@repo/ui-native";
+import { type ReactNode, useMemo } from "react";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
+import { useRemind } from "../screens/inbox-remind.js";
+
+/** What a chat's messages offer and wear of the reader's reminders, and the picker sheet a time of their own is picked in, which the screen draws beside its rows. */
+export interface ChatReminders {
+  readonly groups: (item: MessageItem) => readonly LongPressGroup[];
+  readonly reminded: (item: MessageItem) => boolean;
+  readonly sheet: ReactNode;
+}
+
+/** The root of the thread a chat message stands in: the page's own where it is a thread's page, else the thread a reply also sent to the chat answers, else the message's own, a message being its own thread's root. */
+function rootOf(item: Extract<MessageItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>, root?: string) {
+  return root ?? item.repliedTo?.root ?? item.thread?.root ?? item.place.row;
+}
+
+/**
+ * The reminders of the Manager `agentId` names, over the messages its chat
+ * holds (`chatMessages`), in the chat or on one thread's page (`root`).
+ * Each message offers Remind me about this, which sets its thread's one
+ * reminder on it (`AGENTS_REMIND_THREAD`), and the message it stands on
+ * offers Change reminder and Remove reminder, and wears the reminder's mark
+ * once it came due, however the thread is read. A thread the reader's threads
+ * read does not hold, as one past its first page, offers the menu and wears
+ * no mark. A line still on its way, or the greeting, offers none.
+ */
+export function useChatReminders(input: {
+  readonly agentId: string;
+  readonly chatMessages: ReadonlySet<string> | undefined;
+  /** The thread's root, on a thread's own page; none in the chat. */
+  readonly root?: string | undefined;
+}): ChatReminders {
+  const { agentId, chatMessages, root } = input;
+  const { messageMenu, sheet } = useRemind();
+  const { page } = useManagerThreads(chatMessages !== undefined);
+
+  const reads = useMemo(() => {
+    const now = Date.now();
+
+    const threads = new Map(
+      (page?.threads ?? [])
+        .filter((thread) => thread.agentId === agentId)
+        .map((thread) => [thread.rootId, thread]),
+    );
+
+    // Where the reminder of the thread a held chat message stands in stands, and whether it stands on that message; none for any other line.
+    const standingOn = (item: MessageItem) => {
+      if (item.kind !== TRANSCRIPT_ITEM.SAID || chatMessages?.has(item.place.row) !== true) {
+        return undefined;
+      }
+
+      const rootId = rootOf(item, root);
+      const thread = threads.get(rootId);
+      const standing = thread === undefined ? undefined : threadMessageReminder(thread, now);
+      const remindAt = thread?.remindAt ?? undefined;
+
+      return {
+        rootId,
+        messageId: item.place.row,
+        remindAt: remindAt !== undefined && remindAt > now ? remindAt : undefined,
+        holds: standing?.messageId === item.place.row,
+        due: standing?.due === true,
+      };
+    };
+
+    return {
+      groups: (item: MessageItem): readonly LongPressGroup[] => {
+        const on = standingOn(item);
+
+        if (on === undefined) return [];
+
+        return [
+          [
+            messageMenu({
+              thread: { agentId, rootId: on.rootId, remindAt: on.remindAt, asks: [] },
+              messageId: on.messageId,
+              holds: on.holds,
+            }),
+          ],
+        ];
+      },
+      reminded: (item: MessageItem) => {
+        const on = standingOn(item);
+
+        return on !== undefined && on.holds && on.due;
+      },
+    } satisfies Omit<ChatReminders, "sheet">;
+  }, [page, agentId, chatMessages, root, messageMenu]);
+
+  return { ...reads, sheet };
+}

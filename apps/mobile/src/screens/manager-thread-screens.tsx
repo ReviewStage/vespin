@@ -58,6 +58,7 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
 import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces } from "../agents/use-managers.js";
@@ -394,6 +395,8 @@ export function ManagerThread({
     resolveOf,
   });
 
+  const reminders = useChatReminders({ agentId: id, chatMessages, root });
+
   // A reply of the reader's the service refused, marked Not delivered where it went, with Retry, Edit, and Delete, by the key it went under.
   const sending = chatPage?.sending;
 
@@ -492,11 +495,14 @@ export function ManagerThread({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
           onReact={reacting.react}
           undelivered={undelivered}
         />
       </PicturesProvider>
+      {reminders.sheet}
     </GlassDock>
   );
 }

@@ -15,7 +15,9 @@ import {
   feedUnreadCount,
   feedUnreads,
   inboxFeedEntries,
+  itemMessageReminder,
   threadAskStanding,
+  threadMessageReminder,
 } from "./inbox-feed-model.js";
 import type { InboxAgentHolder } from "./inbox-list-model.js";
 import {
@@ -355,6 +357,43 @@ describe("a Manager thread's mention", () => {
 
     expect(entryOf(thread({ unread: true, mentionsUnread: true }))?.need).toBe(FEED_NEED.MENTION);
     expect(entryOf(thread({ unread: true, mentionsUnread: false }))?.need).toBeUndefined();
+  });
+});
+
+describe("the message a reminder stands on", () => {
+  const REPLY = "1a2b3c4d";
+
+  it.each([
+    [
+      "ahead",
+      thread({ remindAt: NOW + 1, remindThrough: 5_000, remindMessageId: REPLY }),
+      { messageId: REPLY, due: false },
+    ],
+    [
+      "come due, and still marked once the thread is read after it",
+      thread({ remindAt: 9_000, remindThrough: 5_000, readThrough: 9_500, remindMessageId: REPLY }),
+      { messageId: REPLY, due: true },
+    ],
+    [
+      "set on the thread as a whole",
+      thread({ remindAt: 9_000, remindThrough: 5_000, remindMessageId: null }),
+      undefined,
+    ],
+    [
+      "ended by a change since it was set",
+      thread({ remindAt: 9_000, remindThrough: 4_000, remindMessageId: REPLY }),
+      undefined,
+    ],
+  ])("a Manager thread's reminder %s", (_, each, standing) => {
+    expect(threadMessageReminder(each, NOW)).toEqual(standing);
+  });
+
+  it("reads an item's reminder come due on its message whether or not the item still carries its time, and none on the item as a whole", () => {
+    expect([
+      itemMessageReminder(item("ahead", { remindAt: NOW + 1, remindMessageId: REPLY }), NOW),
+      itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW),
+      itemMessageReminder(item("whole", { remindAt: NOW - 1 }), NOW),
+    ]).toEqual([{ messageId: REPLY, due: false }, { messageId: REPLY, due: true }, undefined]);
   });
 });
 
