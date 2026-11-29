@@ -10,6 +10,7 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
@@ -153,6 +154,7 @@ test("the sidebar's Inbox counts the cards that need the reader, an ask waiting 
 });
 
 test("lists a Manager's thread and a task's thread by latest activity, and keeps a card read in place where it stood until the Inbox is opened again", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   // Note that the task's thread was last active at 3s, before the Manager's at 5s.
   world.inboxes = new Map([[BILLING.id, [{ ...THRESHOLD, unread: true }]]]);
   const { page } = mount({ drawnWhileOpen: true });
@@ -166,10 +168,9 @@ test("lists a Manager's thread and a task's thread by latest activity, and keeps
   await settle();
   assert.deepEqual(cardPlaces(page), ["Release manager", BILLING.name]);
 
-  // The reader reads the task's thread in place, and its agent writes on it after, the newest activity of all.
-  const markRead = page.querySelector<HTMLButtonElement>('button[aria-label="Mark as read"]');
-  assert.ok(markRead);
-  act(() => markRead.click());
+  // The reader views the task's thread for a second, which reads it in place, and its agent writes on it after, the newest activity of all.
+  viewFor(cardNamed(page, BILLING.name));
+  vi.useRealTimers();
 
   const written = { ...THRESHOLD, updatedAt: 9_000 };
   world.inboxes = new Map([[BILLING.id, [written]]]);
@@ -190,8 +191,8 @@ test("lists a Manager's thread and a task's thread by latest activity, and keeps
 /** What an intersection observer is told of an element, as far as the feed reads it. */
 type Seen = (entries: readonly Partial<IntersectionObserverEntry>[]) => void;
 
-/** Every element an intersection observer watches, with its callback, as the window would report one coming near. */
-const watched = new Map<Element, Seen>();
+/** Every element an intersection observer watches, with each callback watching it, as the window would report one coming near. */
+const watched = new Map<Element, Set<Seen>>();
 
 /** An intersection observer that reports nothing of its own, since the layout below stands still, until `comeNear` says an element came near. */
 class StandInIntersectionObserver {
@@ -200,18 +201,53 @@ class StandInIntersectionObserver {
     this.#seen = seen;
   }
   observe(target: Element): void {
-    watched.set(target, this.#seen);
+    watched.set(target, new Set([...(watched.get(target) ?? []), this.#seen]));
+  }
+  unobserve(target: Element): void {
+    watched.get(target)?.delete(this.#seen);
   }
   disconnect(): void {
-    for (const [target, seen] of watched) if (seen === this.#seen) watched.delete(target);
+    for (const seen of watched.values()) seen.delete(this.#seen);
   }
+}
+
+/** Tells each observer watching `element` it stands on screen, wholly, or off it. */
+function report(element: Element, shown: boolean): void {
+  const seen = watched.get(element);
+  assert.ok(seen !== undefined && seen.size > 0, "the element is watched");
+
+  const entry = {
+    target: element,
+    isIntersecting: shown,
+    intersectionRatio: shown ? 1 : 0,
+    boundingClientRect: new DOMRect(),
+  };
+
+  act(() => {
+    for (const each of seen) each([entry]);
+  });
 }
 
 /** Reports `element` near the screen, as the window does once the reader scrolls to it. */
 function comeNear(element: Element): void {
-  const seen = watched.get(element);
-  assert.ok(seen, "the element is watched");
-  act(() => seen([{ isIntersecting: true, boundingClientRect: new DOMRect() }]));
+  report(element, true);
+}
+
+/** The card whose place is `place`. */
+function cardNamed(page: HTMLElement, place: string): HTMLElement {
+  return (
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === place,
+    ) ?? assert.fail(`the card of ${place}`)
+  );
+}
+
+/** Brings `card` on screen in a focused window and holds it there a second and a bit, as a reader viewing it does; the clock stays the test's until `vi.useRealTimers`. */
+function viewFor(card: Element): void {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  report(card, true);
+  act(() => vi.advanceTimersByTime(1_200));
 }
 
 /** How tall each of the feed's cards stands, against jsdom's window, 768 tall: the first four stand within a screenful of it, the rest further down. */
@@ -327,7 +363,7 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   const { sent, answer } = gatedAnswers();
 
   // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
-  press(page.querySelector("[data-place-key]") ?? assert.fail("the card"), "View thread");
+  press(page.querySelector("[data-place-key]") ?? assert.fail("the card"), CHAT_THREAD_WORDS.REPLY);
   await settle();
   press(page, "Unreads");
   await settle();
@@ -962,3 +998,64 @@ test.each([LANDS_FIRST.CHAT, LANDS_FIRST.THREADS])(
     }
   },
 );
+/** Presses the name `name` stands as in `within`, which hangs its card (`ActorRef`). */
+function pressName(within: ParentNode, name: string): void {
+  const ref =
+    [...within.querySelectorAll<HTMLElement>("[data-actor-ref]")].find(
+      (each) => each.textContent?.trim() === name,
+    ) ?? assert.fail(`the name ${name}`);
+
+  act(() => ref.click());
+}
+
+test("a Manager thread card names its Manager as the Inbox's thread names an agent, a press on its name opening the Manager", async () => {
+  world.listedWorkspace = SHARED_WORKSPACE;
+  world.members = SHARED_MEMBERS;
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page, asked } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === THREAD.managerTitle,
+    ) ?? assert.fail("the Manager's card");
+
+  // Note that the Manager is named as the task list names it, its title, which hangs its card.
+  pressName(card, AGENT.title ?? assert.fail("the Manager's title"));
+  await settle();
+  assert.deepEqual(asked.openedAgents, [MANAGER_ID]);
+});
+
+test("a card read by viewing it stays unread once it is marked unread on screen, until it leaves the screen and is viewed again", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
+  world.inboxes = new Map([[BILLING.id, [{ ...THRESHOLD, unread: true }]]]);
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const card = cardNamed(page, BILLING.name);
+
+  viewFor(card);
+  await settle();
+  assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`], "viewing the card reads it");
+
+  // The thread is marked unread while its card stands on screen, nothing new written on it.
+  const unread = { ...THRESHOLD, unread: true };
+  world.inboxes = new Map([[BILLING.id, [unread]]]);
+  act(() => world.deliverFeed({ rows: { [INBOX_SCOPE_KIND.TASK]: { [BILLING.id]: [unread] } } }));
+  act(() => vi.advanceTimersByTime(3_000));
+  await settle();
+  assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`], "it stays unread while it stands");
+
+  // Scrolled away and back, it is read again.
+  report(card, false);
+  report(card, true);
+  act(() => vi.advanceTimersByTime(1_200));
+  vi.useRealTimers();
+  await settle();
+  assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`, `read:${THRESHOLD.id}`]);
+});
