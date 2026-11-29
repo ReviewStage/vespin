@@ -72,7 +72,6 @@ import {
   type ChoiceBarLook,
   type ChoiceItem,
   type CountPart,
-  cssCustomProperties,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -755,7 +754,6 @@ function OwnAgentPage({
     onResize: setThreadWidth,
   });
 
-  const threadBeside = slackHeaderOn() && split.open && !split.alone;
   const closeThread = () => setBesideThread(undefined);
   // Whether the thread stands alone over the chat, as last drawn, which a link's ask reads without waiting on it.
   const threadAlone = useRef(false);
@@ -847,13 +845,6 @@ function OwnAgentPage({
             ref={onArea}
             className="desktop-task relative flex min-h-0 flex-1"
             data-panel-open={String(sidePanel.open)}
-            // The prototype's chat-app layout stands a thread beside the chat as a column of the page's whole height, the head's presses stopping at its edge (`slack-layout.ts`).
-            data-thread-beside={threadBeside ? "" : undefined}
-            style={
-              threadBeside
-                ? cssCustomProperties({ "--slack-thread-width": `${split.drawn}px` })
-                : undefined
-            }
           >
             <Fill
               as={FILL_ELEMENT.SECTION}
