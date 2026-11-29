@@ -7,7 +7,11 @@ import {
   type AgentStatus,
   type ListedAgent,
 } from "@repo/features/agent-wire";
-import { PRODUCT_STANDING_FIELD, PRODUCT_SURFACE } from "@repo/features/analytics";
+import {
+  PRODUCT_PICTURE_KIND,
+  PRODUCT_STANDING_FIELD,
+  PRODUCT_SURFACE,
+} from "@repo/features/analytics";
 import { descriptionHead } from "@repo/features/description-blocks";
 import { commentRowLines } from "@repo/features/description-comment-model";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
@@ -40,6 +44,7 @@ import {
 } from "@repo/features/link-grammar";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { PinPlace } from "@repo/features/pin-order";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
@@ -338,6 +343,7 @@ import {
   useTaskWrites,
   useWaiting,
 } from "../tasks/use-tasks.js";
+import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   useComposeAction,
@@ -3434,7 +3440,13 @@ function OverviewDescription({
   const shown = whole ? body : descriptionHead(body);
 
   const onBlocks = threadsOnBlocks(threads, blocks);
-  const { pictureSource, videoAt, fileAt } = useDescriptionPictures(shown);
+
+  const files = useMemo(
+    () => ({ taskId: task.id, types: overview.document?.fileTypes }),
+    [task.id, overview.document?.fileTypes],
+  );
+
+  const { pictureSource, videoAt, fileAt } = useDescriptionPictures(shown, files);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
   // Note that a chip's pull request is read through the task's own workspace, as the panel's is, whichever one the phone works in.
@@ -3447,8 +3459,19 @@ function OverviewDescription({
 
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
+  // Note that each picture of the description reads its own source where it is drawn, under its task, so one landing draws that picture alone.
+  const withPictures = (section: ReactNode) => (
+    <PicturesProvider
+      owner={PICTURE_OWNER.TASK}
+      ownerId={task.id}
+      kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
+    >
+      {section}
+    </PicturesProvider>
+  );
+
   if (blocks.length === 0) {
-    return (
+    return withPictures(
       <ListSection title={WORDS.DESCRIPTION}>
         <WordsRow
           words={shown}
@@ -3460,11 +3483,11 @@ function OverviewDescription({
           linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
         />
-      </ListSection>
+      </ListSection>,
     );
   }
 
-  return (
+  return withPictures(
     <ListSection title={WORDS.DESCRIPTION}>
       {/* Note that the blocks are recycled as the page scrolls, as the Inbox's rows are, so a long description mounts only the blocks near the screen, each its own host of words, rather than every one as the page opens. */}
       <RowForEach data={blocks} keyOf={(block) => `${block.from}`}>
@@ -3515,7 +3538,7 @@ function OverviewDescription({
           );
         }}
       </RowForEach>
-    </ListSection>
+    </ListSection>,
   );
 }
 
