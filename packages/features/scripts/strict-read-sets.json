@@ -58,6 +58,14 @@
       ".command.kind"
     ]
   },
+  "taskSections": {
+    "list": [
+      ".sections[].icon.kind"
+    ],
+    "write": [
+      ".sections[].icon.kind"
+    ]
+  },
   "workspaceSandboxSetup": {
     "editRunAction": [
       ".runActions[].actions[].availableIn",
