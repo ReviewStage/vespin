@@ -50,7 +50,13 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1, fontWeight: "600" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
-  summary: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6 },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    gap: 6,
+  },
   repliedTo: { alignSelf: "flex-start", maxWidth: "100%" },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
@@ -249,10 +255,13 @@ export function ThreadReplies({
           />
         ))}
       </View>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}>
+      {/* Note that the count and the reason are one text that shrinks beside the faces, so a long reason wraps inside the row at the largest sizes rather than running off its edge. */}
+      <Text
+        style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}
+      >
         {thread.words}
+        {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
-      {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
     </Press>
   );
 }
@@ -326,7 +335,7 @@ export function ThreadRule({
 
   return (
     <View style={styles.rule}>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+      <Text style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
         {words}
         {reason === undefined ? null : <MetaReason reason={reason} />}
       </Text>
