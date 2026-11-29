@@ -160,7 +160,7 @@ import {
   EDIT_DESCRIPTION_TOOL,
   requestedNotes,
 } from "../coder-host/description-edit.js";
-import { INBOX_TOOLS, postThreadToolOf } from "../coder-host/inbox.js";
+import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inbox.js";
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
@@ -575,6 +575,9 @@ const INBOX_LOADED: Served = { ...LOADED, gates: [TOOL_GATE.INBOX] };
 /** Loaded from the first turn, behind the starter's Inbox, and closed to an agent a Manager started, which reaches people through it. */
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
+/** As `OWN_THREADS_LOADED`, and closed to a Manager, which posts its asks on its chat's messages (`chat_send`'s `ask`). */
+const CODER_THREADS_LOADED: Served = { ...LOADED, gates: [...OWN_THREAD_GATES, TOOL_GATE.CODER] };
+
 /** Behind the workspace's Slack bot, which every Slack tool acts as. */
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
@@ -586,12 +589,8 @@ const CATALOG = [
     (admitted, input, { sandbox }) =>
       runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
     {
-      ...OWN_THREADS_LOADED,
-      variant: (_experiments, open) =>
-        postThreadToolOf({
-          manager: open.has(TOOL_GATE.MANAGER),
-          slackOn: open.has(TOOL_GATE.SLACK),
-        }),
+      ...CODER_THREADS_LOADED,
+      variant: (_experiments, open) => postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
     },
   ),
   served(
@@ -605,7 +604,10 @@ const CATALOG = [
   served(
     INBOX_TOOLS.WITHDRAW,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
-    OWN_THREADS_LOADED,
+    {
+      ...OWN_THREADS_LOADED,
+      variant: (_experiments, open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
+    },
   ),
   // The pull request, the description, and pages and pictures.
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
