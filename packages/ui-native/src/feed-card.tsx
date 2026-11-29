@@ -1,6 +1,6 @@
 // feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's name with Remind me and Mark as read, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
 
-import { Button, Divider, HStack, LazyVStack, ScrollView, Spacer, VStack } from "@expo/ui/swift-ui";
+import { Button, Divider, HStack, LazyVStack, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
@@ -27,6 +27,7 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage, menuActContent } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
+import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import {
@@ -100,7 +101,11 @@ export function FeedList<Entry>({
 
   return (
     <PictureSetProvider>
-      <ScrollView modifiers={onRefresh === undefined ? [] : [refreshable(onRefresh)]}>
+      {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
+      <Scroll
+        bar={SCROLL_BAR.FOLLOWS}
+        modifiers={onRefresh === undefined ? [] : [refreshable(onRefresh)]}
+      >
         <LazyVStack
           alignment="leading"
           spacing={CARD_GAP}
@@ -110,7 +115,9 @@ export function FeedList<Entry>({
             padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
           ]}
         >
-          {empty ?? (
+          {empty !== undefined && empty !== null ? (
+            <InsidePageScroll>{empty}</InsidePageScroll>
+          ) : (
             <LazyVStack.ForEach
               data={entries}
               keyExtractor={keyExtractor}
@@ -121,7 +128,7 @@ export function FeedList<Entry>({
             </LazyVStack.ForEach>
           )}
         </LazyVStack>
-      </ScrollView>
+      </Scroll>
     </PictureSetProvider>
   );
 }

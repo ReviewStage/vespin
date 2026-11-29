@@ -1,6 +1,6 @@
 // empty-state.tsx -- what a screen or a column says when it has nothing to show, in the system's own ContentUnavailableView, or the system's bare spinner while what it shows is still read; a read that failed while the phone is offline says only that the place comes back with the connection.
 
-import { ContentUnavailableView, ProgressView, ScrollView, VStack } from "@expo/ui/swift-ui";
+import { ContentUnavailableView, ProgressView, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityLabel,
   font,
@@ -15,6 +15,7 @@ import { useAccessibilitySize } from "./accessibility.js";
 import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
 import { type Glyph, glyphImage } from "./glyph.js";
 import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
+import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 
@@ -99,6 +100,7 @@ export function EmptyState({
   const colors = useColors();
   const large = useAccessibilitySize();
   const reached = useServiceReached();
+  const inside = useInsidePageScroll();
 
   if (loading) return <LoadingState title={title} />;
 
@@ -134,8 +136,14 @@ export function EmptyState({
   );
 
   // Note that at an accessibility size the words outgrow a short screen, such as Search's over its keyboard, so they scroll there rather than stand cut short with "…".
+  // Note that standing alone the state is its page's scroll, so a tab root's large title collapses as it scrolls, while inside a list's empty row the list is, and the bar stays the list's.
   return large ? (
-    <ScrollView modifiers={[scrollDismissesKeyboard("immediately")]}>{view}</ScrollView>
+    <Scroll
+      bar={inside ? SCROLL_BAR.APART : SCROLL_BAR.FOLLOWS}
+      modifiers={[scrollDismissesKeyboard("immediately")]}
+    >
+      {view}
+    </Scroll>
   ) : (
     view
   );
