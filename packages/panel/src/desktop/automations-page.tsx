@@ -825,8 +825,10 @@ function AutomationList({
         <AutomationListHeads managers={shown.managers !== undefined} more={!coarse} />
       )}
       {groups.map((group) => {
-        const mine = group.automations.every((automation) => automation.mine === true);
-        const name = automationOwnerName(group.owner, shown.workspace?.name, mine);
+        // Note that an owner or admin also reads teammates' personal automations, which stand in the reader's group, so the head is the reader's where any is theirs, while its name says Only you only where all are.
+        const mine = group.automations.some((automation) => automation.mine === true);
+        const allMine = group.automations.every((automation) => automation.mine === true);
+        const name = automationOwnerName(group.owner, shown.workspace?.name, allMine);
 
         return (
           <AutomationGroupList
