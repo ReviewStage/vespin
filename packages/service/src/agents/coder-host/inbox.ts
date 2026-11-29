@@ -897,6 +897,40 @@ function bodyFiles(
   });
 }
 
+/**
+ * The files a Manager's message without an ask draws in its words that
+ * read, each as a post's body reads it (`bodyFile`), in the order first
+ * named and at most a message's pictures. Note that one that does not read
+ * is left out rather than refusing the message, since its words already
+ * say it and still stand as written.
+ */
+export function readableBodyFiles(
+  poster: ThreadPoster,
+  body: string,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  readonly InboxBodyPicture[],
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)].slice(
+    0,
+    INBOX_BOUNDS.MAX_MESSAGE_PICTURES,
+  );
+
+  return Effect.gen(function* () {
+    const read: InboxBodyPicture[] = [];
+
+    for (const path of paths) {
+      const file = yield* bodyFile(poster, path, sandbox);
+
+      if (Result.isSuccess(file)) read.push(file.success);
+    }
+
+    return read;
+  });
+}
+
 /** What a post's options carry as the store keeps them: each option's media by its place, and the files among them, under the ids those name. */
 interface KeptOptionMedia {
   readonly media: readonly (readonly InboxOptionMedia[] | undefined)[];

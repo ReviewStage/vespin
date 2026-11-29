@@ -14,10 +14,11 @@
  * stands it is posted as the Manager's Inbox thread keyed by the row's id
  * (`inbox.ts`'s `postChatAsk`), which is how every client finds the ask on
  * its message, and through which its answer, push, unread, and reminders
- * work as any thread's do. The pictures the ask's words draw are cut out of
- * the chat's copy of them and kept again beside the Manager's transcript,
- * as a set it shows is, so its message carries them as its own files; the
- * Inbox's copy keeps its own. This door holds the input to its bound and
+ * work as any thread's do. The pictures a message's words draw are cut out
+ * of the chat's copy of them and kept again beside the Manager's transcript,
+ * as a set it shows is, so its message carries them as its own files, ask or
+ * none; an ask's Inbox copy keeps its own, and a picture of a message with
+ * no ask that does not read stays in its words as written. This door holds the input to its bound and
  * refuses what is not one, a caller that is no Manager, or a send on a
  * spoken turn, whose reply is its plain text the voice says, unless it
  * carries an ask.
@@ -68,6 +69,7 @@ import {
   type InboxWriteResult,
   postChatAsk,
   postToInbox,
+  readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
@@ -287,15 +289,20 @@ function chatPictureOf(
   }));
 }
 
+/** A picture a message's words draw, kept as a file of its message, by the destination its words draw it from. */
+interface ChatPicture {
+  readonly path: string;
+  readonly attachment: ManagerChatAttachment;
+}
+
 /**
- * The pictures an ask's words draw, kept again beside the Manager's
+ * The pictures a message's words draw, kept again beside the Manager's
  * transcript as the files of its chat message, each captioned with its alt
  * text, as a set it shows is. Note that each is put in the store under an
- * id of its own rather than sharing the Inbox copy's, because a row's
- * delete removes the objects under its keys, its copy for a phone with it;
- * and that a transcript with no
- * room for them leaves the message with none, since the Inbox's copy still
- * draws them.
+ * id of its own rather than sharing the one it was read from, because a
+ * row's delete removes the objects under its keys, its copy for a phone
+ * with it; and that a transcript with no room for them leaves the message
+ * with none, its words then standing as written.
  */
 function chatAttachmentsOf(
   target: ConversationTarget,
@@ -321,11 +328,12 @@ function chatAttachmentsOf(
 
     if (Option.isNone(kept)) return [];
 
-    return kept.value.map(({ id, mediaType, width, height, byteCount }, index) => {
-      const caption = alts.get(drawn[index]?.path ?? "") ?? "";
+    return kept.value.map(({ id, mediaType, width, height, byteCount }, index): ChatPicture => {
+      const path = drawn[index]?.path ?? "";
+      const caption = alts.get(path) ?? "";
       const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
 
-      return caption === "" ? picture : { ...picture, caption };
+      return { path, attachment: caption === "" ? picture : { ...picture, caption } };
     });
   });
 }
@@ -377,7 +385,6 @@ export function runSendToUser(
 
   const said = {
     clientKey: call.clientKey,
-    text: ask === undefined ? text : chatWordsOf(text),
     ...(threadTs === undefined
       ? undefined
       : { inReplyTo: threadTs, broadcast: broadcast === true }),
@@ -417,11 +424,24 @@ export function runSendToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
-    const attachments =
-      asked === undefined ? [] : yield* chatAttachmentsOf(target, text, asked.success.files);
+    // Note that the pictures its words draw stand as its own files, ask or none, as a set it shows does: an ask's read with it, any other's each that reads.
+    const files =
+      asked === undefined ? yield* readableBodyFiles(poster, text, sandbox) : asked.success.files;
+
+    const pictures = files.length === 0 ? [] : yield* chatAttachmentsOf(target, text, files);
+    const attachments = pictures.map((each) => each.attachment);
+    const kept = new Set(pictures.map((each) => each.path));
+
+    // Note that an ask's words lose every picture its Inbox copy keeps, and a plain message's only those it now carries, so one that did not read stands as written.
+    const words =
+      asked === undefined
+        ? kept.size === 0
+          ? text
+          : withoutPictures(text, (destination) => kept.has(destination)).trim()
+        : chatWordsOf(text);
 
     // Note that the row is written before the call answers, so the id answered names a message that stands.
-    const written = yield* writeManagerSaid(manager, { ...said, attachments });
+    const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
     // Note that a reply's id names the thread it stands in, as Slack takes it, so only an id the chat does not hold is refused.
     if (written.kind === MANAGER_SAID.NO_THREAD) {
