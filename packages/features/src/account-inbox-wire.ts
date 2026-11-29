@@ -61,6 +61,19 @@ export const ACCOUNT_INBOX_REPOSITORYLESS = {
   INCLUDE: "include",
 } as const;
 
+/**
+ * The query a reader names to be carried the task list's rows of each task
+ * the read names that the live list holds not (`ACCOUNT_INBOX_READ`'s
+ * `outsideTasks` and `outsideAgents`), so it draws them without reading
+ * each alone. Note that only an ask past no digest is carried them, since a
+ * held poll's look would read them every few seconds, and that a build from
+ * before it never asks and is carried none.
+ */
+export const ACCOUNT_INBOX_OUTSIDE = {
+  QUERY: "outside",
+  CARRY: "carry",
+} as const;
+
 /** One open item as the account's read carries it: where it waits, who posted it, and what it is called. */
 export const accountInboxEntrySchema = EffectSchema.Struct({
   id: wireUuidSchema,

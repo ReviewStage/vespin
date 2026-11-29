@@ -2644,7 +2644,7 @@ export function AgentTranscript({
               )}
             </PictureSetProvider>
           )}
-          // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
+          // Note that a row lit as it lands is drawn again as `landed` moves. Note too that FlashList draws its rows again as their item, `renderItem` or this moves, and `renderItem` is made anew on each draw of the list, so every row on screen draws again whenever the list does, whatever of its drawing moved.
           extraData={landed}
           ListHeaderComponent={
             <>

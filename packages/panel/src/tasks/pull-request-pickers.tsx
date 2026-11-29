@@ -5,6 +5,7 @@ import type {
   PullRequestLabel,
   PullRequestReviewTeam,
 } from "@repo/features/agent-wire";
+import { REVIEW_PICKER_WORDS } from "@repo/features/pull-request-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
   PULL_REQUEST_ACTION,
@@ -72,25 +73,16 @@ import type { PullRequestWrites } from "./pull-request-writes.js";
  * asks no review, so only its labels are offered.
  */
 
-/** The pickers' own words. */
+/** The pickers' own words: those the iPhone's say too, and the panel's own. */
 const PICKER_WORDS = {
+  ...REVIEW_PICKER_WORDS,
   REVIEWERS: "Edit reviewers",
   LABELS: "Edit labels",
-  REVIEWER: "Reviewer",
-  LABEL: "Label",
   REVIEWERS_BUSY: "Updating reviewers",
   LABELS_BUSY: "Updating labels",
-  REVIEWERS_MENU: "Request a review",
-  LABELS_MENU: "Labels",
   LABELS_SEARCH: "Search labels",
   NO_REVIEWER_MATCH: "No one matches",
   NO_LABEL_MATCH: "No labels match",
-  READING: "Reading the repository…",
-  FAILED: "The repository could not be read.",
-  RETRY: "Retry",
-  NO_REVIEWERS: "Nobody else may be asked.",
-  NO_LABELS: "This repository has no labels.",
-  TEAM: "Team",
 } as const;
 
 /** The changes each picker's menu sends, which show its button busy while one is out. */

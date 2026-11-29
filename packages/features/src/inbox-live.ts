@@ -4,6 +4,7 @@
 
 import { Schema as EffectSchema } from "effect";
 import {
+  ACCOUNT_INBOX_OUTSIDE,
   ACCOUNT_INBOX_REPOSITORYLESS,
   type AccountFailedRun,
   type AccountInboxAnswer,
@@ -64,6 +65,16 @@ function latestOrder<Key extends string>(key: Key) {
   ] as const;
 }
 
+/** The parts a poll of what waits is held on (`ACCOUNT_INBOX_READ`'s `heldOn`): every part but the tasks outside the list and their agents. */
+export const ACCOUNT_INBOX_HELD_ON = [
+  "items",
+  "taskless",
+  "tasks",
+  "automations",
+  "agents",
+  "failedRuns",
+] as const;
+
 /**
  * What waits on the developer across the account, as one live read
  * declares it, by the account (`inbox`): one part per part of the account
@@ -78,6 +89,19 @@ function latestOrder<Key extends string>(key: Key) {
  * build that reads one (`HOSTED_API_VERSION` 6 on), which the service binds
  * as `taskless` from the headers the build names itself in, so the Dock
  * counts it as a task's.
+ *
+ * Beside them, to a reader that asks (`ACCOUNT_INBOX_OUTSIDE`) past no
+ * digest, it carries the task list's own rows of each task `tasks` names
+ * that the live list holds not as of `liveSince`, which the service binds
+ * as the list does (`standsLive`), with every agent of each, as a read of
+ * one task outside the list answers it (`TASK_ROWS_READ`), so the reader
+ * draws them without reading each alone. Every other ask answers them
+ * empty, and a service before them none, so a reader keeps what it was
+ * carried rather than taking a later answer's empty rows in its place. The
+ * poll is held on the parts before them alone (`ACCOUNT_INBOX_HELD_ON`),
+ * which is the digest a released build sends, since its decode strips the
+ * two, and which a newer build sends too.
+ *
  * The service answers `unavailable` where its
  * deployment's Realtime is misconfigured, which the desktop answers by
  * asking again.
@@ -88,11 +112,17 @@ export const ACCOUNT_INBOX_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_REPOSITORYLESS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
+    [ACCOUNT_INBOX_OUTSIDE.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     taskless: LIVE_PARAM.SERVED,
+    liveSince: LIVE_PARAM.SERVED,
+    outsideCarried: LIVE_PARAM.SERVED,
   },
   query: {
     [ACCOUNT_INBOX_REPOSITORYLESS.QUERY]: EffectSchema.optionalKey(
       EffectSchema.Literal(ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE),
+    ),
+    [ACCOUNT_INBOX_OUTSIDE.QUERY]: EffectSchema.optionalKey(
+      EffectSchema.Literal(ACCOUNT_INBOX_OUTSIDE.CARRY),
     ),
   },
   mode: LIVE_MODE.SNAPSHOT,
@@ -117,7 +147,12 @@ export const ACCOUNT_INBOX_READ = liveRead({
       key: "id",
       order: [["failedAt", ORDER.DESC]],
     }),
+    /** The task list's row of each task `tasks` names outside the live list, carried only to an ask for them; absent from a service before them. */
+    outsideTasks: liveRows({ ...TASK_LIST_READ.parts.tasks, optional: true }),
+    /** Every agent of those tasks, archived ones among them, as the task list's agents answer them; absent from a service before them. */
+    outsideAgents: liveRows({ ...TASK_LIST_READ.parts.agents, optional: true }),
   },
+  heldOn: ACCOUNT_INBOX_HELD_ON,
   olderParts: ["items", "taskless", "tasks", "automations", "failedRuns"],
 });
 

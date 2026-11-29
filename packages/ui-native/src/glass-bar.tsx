@@ -161,11 +161,19 @@ export const BAR_GLASS: readonly ModifierConfig[] = [
  * docks on, and with the keyboard up on the folded iPhone Duo a share of the
  * whole window left the transcript a line or two.
  */
-export function BarHead({ children }: { readonly children: ReactNode }) {
+export function BarHead({
+  children,
+  inPlace = true,
+}: {
+  readonly children: ReactNode;
+  /** Whether it scrolls in place past its share; a head standing inside a list that scrolls, such as a feed card's box, stands whole instead, the list scrolling it, since a scroll of its own caught the swipes that scroll the list. */
+  readonly inPlace?: boolean | undefined;
+}) {
   const { height: window } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
   const [tall, setTall] = useState(0);
-  const most = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
+  const share = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
+  const most = inPlace ? share : Number.POSITIVE_INFINITY;
   const scrolls = tall > most;
 
   // Note that the head is always the same scroll view, its height its words' own up to the share and no taller, scrolling only past it, because swapping a plain stack for a scroll view as the head crossed the share remounted what it holds: a field in it, such as an ask's, lost the keyboard the moment the keyboard's rise shrank the share.
