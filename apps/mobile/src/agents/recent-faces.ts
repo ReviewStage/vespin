@@ -1,38 +1,40 @@
 /**
- * recent-faces.ts -- the Manager faces the member last picked on this phone, which the face picker's Recent offers, kept in the app's `NSUserDefaults` for the next launch.
+ * recent-faces.ts -- the Manager faces the account picked last, which every face picker's Recent offers, kept on the account as the desktop keeps them, so every device offers the same Recent.
  *
- * Each face is kept as the wire carries it (`managerFaceSchema`), in the
- * color it was picked in, newest first (`recentFaces`), as the panel's
- * section icon picker keeps the icons a Mac chose last. The list is held
- * here, read from the defaults once at launch, as `recent-opened.ts` holds
- * Search's, since only this module writes it.
+ * They are one of the account's view choices
+ * (`VIEW_CHOICE_KEY.RECENT_MANAGER_FACES`, read through `../view-choices.ts`),
+ * each face as the wire carries it, in the color it was picked in, newest
+ * first (`recentFaces`), as the panel's `manager-face-recent.tsx` keeps
+ * them. A pick is drawn at once over the host's read.
  */
 
-import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
-import { heldValue, recentFaces, useHeldValue } from "@repo/ui-native";
-import { Option, Schema } from "effect";
-import { Settings } from "react-native";
+import type { ManagerFace } from "@repo/features/manager-face";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { recentFaces } from "@repo/ui-native";
+import { Option } from "effect";
+import { useViewChoice } from "../view-choices.js";
 
-/** The defaults key the list is kept under. */
-const RECENT_KEY = "managerFacesRecent";
+/** What a Recent that did not keep says in the failure notice. */
+const RECENT_REFUSED = "Couldn't keep the face among Recent.";
 
-/** The list kept at launch, none where the defaults hold nothing readable, such as a build that kept another shape. */
-const decodeKept = Schema.decodeUnknownOption(Schema.Array(managerFaceSchema));
+/** No face picked yet, one list for every draw. */
+const NO_FACES: readonly ManagerFace[] = [];
 
-/** The list as the phone holds it now, newest first. */
-const recent = heldValue(
-  Option.getOrElse(decodeKept(Settings.get(RECENT_KEY)), (): readonly ManagerFace[] => []),
-);
-
-/** Puts `picked` at the head of the list for this launch and the next, and tells every picker reading it. */
-export function keepRecentFace(picked: ManagerFace): void {
-  const next = recentFaces(recent.read(), picked);
-
-  Settings.set({ [RECENT_KEY]: next });
-  recent.set(next);
+/** The faces the account picked last, newest first, and the door that keeps one more among them. */
+export interface RecentFaces {
+  readonly recent: readonly ManagerFace[];
+  readonly keep: (picked: ManagerFace) => void;
 }
 
-/** The faces the member last picked on this phone, newest first. */
-export function useRecentFaces(): readonly ManagerFace[] {
-  return useHeldValue(recent);
+/** The faces the account picked last, and the door that puts a pick at their head. */
+export function useRecentFaces(): RecentFaces {
+  const { value, choose } = useViewChoice(
+    VIEW_CHOICE_KEY.RECENT_MANAGER_FACES,
+    null,
+    RECENT_REFUSED,
+  );
+
+  const recent = Option.getOrElse(value, () => NO_FACES);
+
+  return { recent, keep: (picked) => choose(recentFaces(recent, picked)) };
 }

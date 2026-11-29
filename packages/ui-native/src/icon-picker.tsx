@@ -1,64 +1,71 @@
-// icon-picker.tsx -- the app's one icon picker on iOS, as the panel's `IconPicker` is the desktop's: a sheet with a search, and tabs where it has them, over named groups of choices, each a picture or an emoji in a grid, the one chosen ringed in copper, a choice with options opening the system's menu of them.
+// icon-picker.tsx -- the app's one icon picker on iOS, as the panel's `IconPicker` is the desktop's: a full-height sheet with Remove and Close in its bar, its tabs, a filter with the color a pick takes beside it, a bar of its groups, and the groups' choices in an even grid under their names, a tap picking one.
 
 import {
   BottomSheet,
   Circle,
-  Form,
+  Divider,
   Group,
   Host,
   HStack,
   Image,
+  LazyVStack,
+  Menu,
   NavigationStack,
-  Section,
+  Picker,
+  Rectangle,
+  ScrollView,
   Spacer,
   Button as SwiftUIButton,
+  TextField,
   Toolbar,
   ToolbarItem,
   useNativeState,
   VStack,
   ZStack,
 } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
+  accessibilityHidden,
   accessibilityLabel,
+  autocorrectionDisabled,
   background,
   buttonStyle,
   font,
   foregroundStyle,
   frame,
-  listRowBackground,
-  listRowInsets,
+  labelsHidden,
   navigationBarTitleDisplayMode,
   navigationTitle,
-  onAppear,
+  padding,
+  pickerStyle,
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
   resizable,
-  scrollContentBackground,
-  searchable,
+  scrollPosition,
+  scrollTargetLayout,
   strokeBorder,
+  tag,
+  textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { headerMenu } from "./interactions.js";
+import { GLYPH, type Glyph } from "./glyph.js";
+import { GlyphImage } from "./glyph-label.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
-import { type ChoiceMark, choicePressAt, choiceTree, type MenuChoice } from "./row-menu-model.js";
-import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
-import { ElevatedGround, toneColor, useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
+import { ElevatedGround, useColors } from "./tokens/colors.js";
+import { RADIUS, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
-/** How many choices stand in one row of the grid: six, so a Manager's six colors fill a row on the narrowest phone. */
-const GRID_COLUMNS = 6;
+/** How many choices stand in one row of the grid: eight even columns, so the six characters fit one row and a phone's width holds a finger's press for each. */
+const GRID_COLUMNS = 8;
 
-/** A choice's side in the grid, in points at the default text size, a little larger than a row's lead, so a finger finds each. */
-const CHOICE_SIDE = 32;
+/** A choice's side in the grid, in points at the default text size. */
+const CHOICE_SIDE = 30;
 
 /** The room between a choice and the ring the chosen one wears, and the ring's width, in points. */
 const RING_GAP = 3;
@@ -67,19 +74,32 @@ const RING_WIDTH = 2;
 /** How much of a choice's side a bare emoji fills, a little under it, since its line stands taller than its face. */
 const BARE_EMOJI_SCALE = 0.8;
 
-/**
- * How many choices the sheet draws at once before a group waits for its place
- * to scroll near: about a screen and a half of the grid, so a tab of some two
- * thousand emoji opens on its first category and draws the rest as the reader
- * reaches them.
- */
-const DRAWN_AHEAD = 120;
+/** A group's mark in the bar of groups, in points at the default text size, a step smaller than a choice's. */
+const BAR_MARK_SIDE = 22;
 
-/** No color at all, for a ring's room where no choice is chosen and the tabs' row. */
+/** The rule under the group in view in the bar of groups, in points. */
+const BAR_RULE_HEIGHT = 2;
+
+/** The swatch beside the filter, in points: the color a pick takes, as a filled circle. */
+const SWATCH_SIDE = 22;
+
+/** How many rows past those on screen the grid keeps built on each side, so a fling lands on drawn choices. */
+const OVERSCAN_ROWS = 12;
+
+/** No color at all, for a ring's or a rule's room where it stands for nothing, so nothing shifts. */
 const CLEAR = "#00000000";
 
-/** What the sheet's bar names its act. */
-const DONE = "Done";
+/** What the sheet's bar names its acts, as Notion's and Apple's icon sheets do. */
+const WORDS = {
+  REMOVE: "Remove",
+  CLOSE: "Close",
+} as const;
+
+/** The kinds of row the grid stands its groups in: a group's name, then its choices a row at a time. */
+const GRID_ROW = {
+  NAME: "name",
+  CHOICES: "choices",
+} as const;
 
 /** What a choice is drawn as: a picture of the asset catalog, or an emoji, on a disc of its color where it has one. */
 export const ICON_PICKER_LOOK = {
@@ -98,50 +118,69 @@ type IconPickerLook =
       readonly edge?: string | undefined;
     };
 
-/** One of a choice's options, such as a face's color: its name, led by its mark, checked where it stands, and what VoiceOver calls it. */
-type IconPickerOption = {
-  readonly label: string;
-  readonly mark: ChoiceMark;
-  readonly on: boolean;
-  readonly heard: string;
-};
-
-/** One choice of the picker: what tells it apart, its name, which it is heard as, how it is drawn, whether it is the one chosen, and the options a press offers, where it offers any rather than picking it at once. */
-type IconPickerChoice = {
+/** One choice of the picker: what tells it apart in its group, its name, which it is heard as, how it is drawn, and whether it is the one chosen. */
+export type IconPickerChoice = {
   readonly key: string;
   readonly label: string;
   readonly look: IconPickerLook;
   readonly picked: boolean;
-  readonly options?: readonly IconPickerOption[] | undefined;
 };
 
-/** A named group of the picker's choices, such as a character's faces. */
+/** A named group of the picker's choices, such as an emoji category, and the glyph the bar of groups draws it by; its first choice where it has none. */
 type IconPickerGroup = {
   readonly key: string;
   readonly name: string;
   readonly choices: readonly IconPickerChoice[];
+  readonly glyph?: Glyph | undefined;
+};
+
+/** One color of the swatch: what tells it apart, its name, and its fill in the theme drawn. */
+type IconPickerColor = {
+  readonly key: string;
+  readonly label: string;
+  readonly fill: string;
+};
+
+/** The color a pick takes, chosen beside the filter: its colors, the one chosen, and where a choice goes. */
+type IconPickerSwatch = {
+  /** What VoiceOver calls the swatch, such as "Color". */
+  readonly label: string;
+  readonly colors: readonly IconPickerColor[];
+  readonly chosen: string;
+  readonly onChoose: (key: string) => void;
 };
 
 type IconPickerSheetProps = {
   /** The sheet's title, in its bar. */
   readonly title: string;
-  /** What the search asks for, such as "Search faces". */
-  readonly searchPrompt: string;
-  /** What the sheet says where a search finds nothing. */
-  readonly empty: string;
   readonly presented: boolean;
-  readonly onDismiss: () => void;
-  /** Hears the search's words as they are typed, which the caller narrows its groups by. */
+  /** Puts the sheet away, from Close or a swipe down. */
+  readonly onClose: () => void;
+  /** Takes the icon away, from Remove at the bar's leading end; no Remove where none is given, as a Manager always wears a face. */
+  readonly onRemove?: (() => void) | undefined;
+  /** Its tabs, the system's segmented control under the bar, where it has more than one. */
+  readonly tabs?: ListScopes | undefined;
+  /** What the filter asks for, such as "Filter…". */
+  readonly filterPrompt: string;
+  /** Hears the filter's words as they are typed, which the caller narrows its groups by. */
   readonly onQuery: (query: string) => void;
-  /** Its tabs, the system's segmented control over its groups, where it has them, which the caller stands only while nothing is searched. */
-  readonly scopes?: ListScopes | undefined;
+  /** The color a pick takes, beside the filter; none where the tab shown picks no color. */
+  readonly swatch?: IconPickerSwatch | undefined;
+  /** What the sheet says where it has no choice to show. */
+  readonly empty: string;
   readonly groups: readonly IconPickerGroup[];
-  /** Hands on the key of the choice pressed, and the place of the option chosen among its options where it has them. */
-  readonly onPick: (key: string, option: number | undefined) => void;
+  /** Hands on the key of the group the choice pressed stands in, and the choice's key, since one choice may stand in two groups (Recent and its own). */
+  readonly onPick: (group: string, key: string) => void;
 };
 
-/** What the grid hands a press: the choice's key, and its option's place where it has options. */
-type PickChoice = (key: string, option: number | undefined) => void;
+/** One row of the grid, by the key of the group it stands in: the group's name over its choices, or up to `GRID_COLUMNS` of its choices. */
+type GridRow = { readonly group: string } & (
+  | { readonly kind: typeof GRID_ROW.NAME; readonly name: string }
+  | { readonly kind: typeof GRID_ROW.CHOICES; readonly choices: readonly IconPickerChoice[] }
+);
+
+/** What the grid hands a press: the choice's group and its key. */
+type PickChoice = (group: string, key: string) => void;
 
 /** A choice's face: its picture, or its emoji, on its disc where it has one. */
 function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly side: number }) {
@@ -176,156 +215,318 @@ function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly si
 }
 
 /**
- * One choice to press: its face, ringed in copper while it is the one
- * chosen, heard as its name and as selected where it is. One with options
- * opens the system's menu of them on a tap, built natively from their tree as
- * it opens (`headerMenu`), so a grid of thousands holds no views of menus
- * nobody opened; any other picks it at once. Note that it draws again only
- * when its own choice changes, so a group drawn as the reader scrolls near
- * it redraws none of the groups drawn before.
+ * One choice to press, filling its column: its face, ringed in copper while
+ * it is the one chosen, heard as its name and as selected where it is. Note
+ * that it draws again only when its own choice changes, so a row recycled
+ * as the grid scrolls redraws none of the others.
  */
 const Choice = memo(function Choice({
+  group,
   choice,
   onPick,
 }: {
+  readonly group: string;
   readonly choice: IconPickerChoice;
   readonly onPick: PickChoice;
 }) {
   const colors = useColors();
-  const dark = useColorScheme() === "dark";
   const side = useScaledSize(CHOICE_SIDE);
   const ringed = side + 2 * (RING_GAP + RING_WIDTH);
-  const options = choice.options;
-
-  const menu = useMemo(() => {
-    if (options === undefined) return undefined;
-
-    const choices = options.map(
-      (option, at): MenuChoice => ({ ...option, onPress: () => onPick(choice.key, at) }),
-    );
-
-    const inks = {
-      act: colors.TEXT_MUTED,
-      tone: (tone: StatusTone) => toneColor(colors, tone),
-      section: (color: TaskSectionIconColor) => sectionInk(color, dark),
-    };
-
-    return { choices, tree: JSON.stringify({ groups: choiceTree(choices, inks) }) };
-  }, [options, onPick, choice.key, colors, dark]);
-
-  const heard = [
-    accessibilityLabel(choice.label),
-    ...(choice.picked ? [accessibilityAddTraits(["isSelected"])] : []),
-  ];
-
-  const face = (
-    <ZStack
-      modifiers={[
-        frame({ width: ringed, height: ringed }),
-        // Note that every choice keeps its ring's room, clear where it is not chosen, so a pick never shifts the grid.
-        strokeBorder({
-          content: choice.picked ? colors.ACCENT : CLEAR,
-          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-          shape: "circle",
-          style: { lineWidth: RING_WIDTH },
-        }),
-      ]}
-    >
-      <ChoiceFace look={choice.look} side={side} />
-    </ZStack>
-  );
-
-  if (menu !== undefined)
-    return (
-      <HStack
-        modifiers={[
-          headerMenu(menu.tree, (path) => choicePressAt(menu.choices, path)?.(), undefined),
-          buttonStyle("plain"),
-          ...heard,
-        ]}
-      >
-        {face}
-      </HStack>
-    );
 
   return (
     <SwiftUIButton
-      onPress={() => onPick(choice.key, undefined)}
-      modifiers={[buttonStyle("plain"), ...heard]}
+      onPress={() => onPick(group, choice.key)}
+      modifiers={[
+        buttonStyle("plain"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+        accessibilityLabel(choice.label),
+        ...(choice.picked ? [accessibilityAddTraits(["isSelected"])] : []),
+      ]}
     >
-      {face}
+      <ZStack
+        modifiers={[
+          frame({ width: ringed, height: ringed }),
+          // Note that every choice keeps its ring's room, clear where it is not chosen, so a pick never shifts the grid.
+          strokeBorder({
+            content: choice.picked ? colors.ACCENT : CLEAR,
+            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+            shape: "circle",
+            style: { lineWidth: RING_WIDTH },
+          }),
+        ]}
+      >
+        <ChoiceFace look={choice.look} side={side} />
+      </ZStack>
     </SwiftUIButton>
   );
 });
 
-/** A group's choices in rows of `GRID_COLUMNS`, each row standing from the section's leading edge, so the columns line up down the group. */
-function ChoiceGrid({
-  choices,
-  onPick,
-}: {
-  readonly choices: readonly IconPickerChoice[];
-  readonly onPick: PickChoice;
-}) {
-  const rows = gridRows(choices);
+/** A column a short row lacks, holding its room, so the columns line up down the group. */
+function EmptyColumn() {
+  return <Spacer modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]} />;
+}
+
+/** Every group as the grid's rows, in order: its name, then its choices in rows of `GRID_COLUMNS`, so the lazy stack builds only the rows near the screen however many choices there are. */
+function gridRows(groups: readonly IconPickerGroup[]): readonly GridRow[] {
+  return groups.flatMap((group) => [
+    { group: group.key, kind: GRID_ROW.NAME, name: group.name },
+    ...Array.from({ length: Math.ceil(group.choices.length / GRID_COLUMNS) }, (_, at) => ({
+      group: group.key,
+      kind: GRID_ROW.CHOICES,
+      choices: group.choices.slice(at * GRID_COLUMNS, (at + 1) * GRID_COLUMNS),
+    })),
+  ]);
+}
+
+/** A row's place in the grid, which a recycled row is told apart by: the grid is built anew for each filter and tab, so a place names one row while it stands. */
+function gridRowKey(_row: GridRow, at: number): string {
+  return String(at);
+}
+
+/** Each group's name row's key in the grid, by the group's key, which the bar of groups scrolls to. */
+function nameRows(rows: readonly GridRow[]): ReadonlyMap<string, string> {
+  const places = new Map<string, string>();
+
+  rows.forEach((row, at) => {
+    if (row.kind === GRID_ROW.NAME) places.set(row.group, gridRowKey(row, at));
+  });
+
+  return places;
+}
+
+/** A group's name as a list's section header stands, over its choices in the grid. */
+function GroupName({ name }: { readonly name: string }) {
+  const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
-      {rows.map((row) => (
-        <HStack key={row[0]?.key ?? "empty"} spacing={SPACE.ROW}>
-          {row.map((choice) => (
-            <Choice key={choice.key} choice={choice} onPick={onPick} />
-          ))}
-          <Spacer />
-        </HStack>
-      ))}
+    <HStack modifiers={[padding({ top: SPACE.EDGE, bottom: SPACE.TIGHT })]}>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
+          foregroundStyle(colors.TEXT_MUTED),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {name}
+      </Text>
+      <Spacer />
+    </HStack>
+  );
+}
+
+/**
+ * The name of the group in view, standing over the grid's top on the
+ * sheet's own ground while its choices scroll under it. Note that it is
+ * drawn over the grid rather than pinned in it, because a recycled row
+ * cannot be a section's pinned header; it stands where the group's own name
+ * row stands at the top, so the two meet as one, and a reader hears the
+ * row's name alone.
+ */
+function NameBand({ name }: { readonly name: string }) {
+  const colors = useColors();
+
+  return (
+    <VStack
+      modifiers={[
+        padding({ horizontal: SPACE.EDGE }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        background(colors.GROUPED),
+        accessibilityHidden(true),
+      ]}
+    >
+      <GroupName name={name} />
     </VStack>
   );
 }
 
-/** A group's choices in the grid's rows. */
-function gridRows(choices: readonly IconPickerChoice[]): readonly (readonly IconPickerChoice[])[] {
-  return Array.from({ length: Math.ceil(choices.length / GRID_COLUMNS) }, (_, at) =>
-    choices.slice(at * GRID_COLUMNS, (at + 1) * GRID_COLUMNS),
-  );
-}
+/** One row of the grid as it is drawn: a group's name, or its choices in even columns, a short row keeping the room of those it lacks. */
+function GridRowView({ row, onPick }: { readonly row: GridRow; readonly onPick: PickChoice }) {
+  if (row.kind === GRID_ROW.NAME) return <GroupName name={row.name} />;
 
-/** A group not yet drawn: the grid's room, empty, which draws the group once it scrolls near (`onReach`), so the form's length holds steady as it fills. */
-function WaitingGrid({ count, onReach }: { readonly count: number; readonly onReach: () => void }) {
-  const ringed = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
-  const rows = Math.ceil(count / GRID_COLUMNS);
+  const lacking = GRID_COLUMNS - row.choices.length;
 
   return (
-    <Spacer
-      modifiers={[
-        frame({ height: rows * ringed + Math.max(0, rows - 1) * SPACE.TIGHT }),
-        onAppear(onReach),
-      ]}
-    />
+    <HStack spacing={0}>
+      {row.choices.map((choice) => (
+        <Choice key={choice.key} group={row.group} choice={choice} onPick={onPick} />
+      ))}
+      {Array.from({ length: lacking }, (_, at) => (
+        <EmptyColumn key={`lacking-${String(at)}`} />
+      ))}
+    </HStack>
   );
 }
 
-/** The groups drawn at once: those whose choices before them number under `DRAWN_AHEAD`, and each the reader has scrolled near. */
-function drawnGroups(
-  groups: readonly IconPickerGroup[],
-  reached: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const drawn = new Set(reached);
-  let before = 0;
+/** What a group's tab in the bar of groups wears: its glyph, else its first choice, a step smaller than a choice. */
+function GroupMark({ group }: { readonly group: IconPickerGroup }) {
+  const colors = useColors();
+  const side = useScaledSize(BAR_MARK_SIDE);
+  const first = group.choices[0];
 
-  for (const group of groups) {
-    if (before < DRAWN_AHEAD) drawn.add(group.key);
-    before += group.choices.length;
-  }
+  if (group.glyph !== undefined)
+    return <GlyphImage glyph={group.glyph} color={colors.TEXT_MUTED} />;
 
-  return drawn;
+  if (first === undefined) return null;
+
+  return <ChoiceFace look={first.look} side={side} />;
 }
 
-/** The picker's page: its search in the bar's drawer, its tabs where it has them, its groups under their names, and Done. */
+/**
+ * The bar of groups across the sheet, as the panel's emoji picker's
+ * category bar: each group's mark, a press scrolling the grid to the
+ * group's name, the group in view ruled under in the ink and heard as
+ * selected.
+ */
+function GroupBar({
+  groups,
+  inView,
+  onJump,
+}: {
+  readonly groups: readonly IconPickerGroup[];
+  readonly inView: string | undefined;
+  readonly onJump: (group: string) => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack
+      spacing={0}
+      modifiers={[
+        padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT }),
+        accessibilityAddTraits(["isTabBar"]),
+      ]}
+    >
+      {groups.map((group) => {
+        const current = group.key === inView;
+
+        return (
+          <SwiftUIButton
+            key={group.key}
+            onPress={() => onJump(group.key)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel(group.name),
+              ...(current ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <VStack
+              spacing={SPACE.TIGHT}
+              modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}
+            >
+              <GroupMark group={group} />
+              <Rectangle
+                modifiers={[
+                  frame({ height: BAR_RULE_HEIGHT }),
+                  foregroundStyle(current ? colors.TEXT : CLEAR),
+                ]}
+              />
+            </VStack>
+          </SwiftUIButton>
+        );
+      })}
+    </HStack>
+  );
+}
+
+/** The swatch: the color a pick takes as a filled circle, whose press opens the system's palette of the colors, the one chosen marked as the system marks it. */
+function Swatch({ swatch }: { readonly swatch: IconPickerSwatch }) {
+  const colors = useColors();
+  const side = useScaledSize(SWATCH_SIDE);
+  const chosen = swatch.colors.find((each) => each.key === swatch.chosen);
+
+  return (
+    <Menu
+      label={
+        <Circle
+          modifiers={[
+            foregroundStyle(chosen?.fill ?? colors.TEXT_MUTED),
+            frame({ width: side, height: side }),
+          ]}
+        />
+      }
+      modifiers={[accessibilityLabel(`${swatch.label}, ${chosen?.label ?? ""}`)]}
+    >
+      <Picker<string>
+        label={swatch.label}
+        selection={swatch.chosen}
+        onSelectionChange={swatch.onChoose}
+        modifiers={[pickerStyle("palette"), labelsHidden()]}
+      >
+        {swatch.colors.map((each) => (
+          <Image
+            key={each.key}
+            systemName="circle.fill"
+            color={each.fill}
+            modifiers={[tint(each.fill), tag(each.key), accessibilityLabel(each.label)]}
+          />
+        ))}
+      </Picker>
+    </Menu>
+  );
+}
+
+/** The filter under the tabs: the system's search glyph and a field of one line on the raised fill, as a search field stands, and the swatch beside it where the tab picks a color. */
+function FilterRow({
+  prompt,
+  onQuery,
+  swatch,
+}: {
+  readonly prompt: string;
+  readonly onQuery: (query: string) => void;
+  readonly swatch: IconPickerSwatch | undefined;
+}) {
+  const colors = useColors();
+  const text = useNativeState("");
+
+  return (
+    <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
+      <HStack
+        spacing={SPACE.TIGHT * 2}
+        modifiers={[
+          padding({ horizontal: SPACE.ROW, vertical: SPACE.TIGHT * 2 }),
+          background(
+            colors.RAISED,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+          ),
+        ]}
+      >
+        <GlyphImage glyph={GLYPH.SEARCH} color={colors.TEXT_MUTED} />
+        <TextField
+          text={text}
+          placeholder={prompt}
+          onTextChange={onQuery}
+          modifiers={[
+            accessibilityLabel(prompt),
+            autocorrectionDisabled(),
+            textInputAutocapitalization("never"),
+          ]}
+        />
+      </HStack>
+      {swatch === undefined ? null : <Swatch swatch={swatch} />}
+    </HStack>
+  );
+}
+
+/**
+ * The picker's page: its tabs, its filter and swatch, the bar of groups
+ * while nothing is filtered and it offers more than one, its groups under
+ * their names in one lazy stack of recycled rows, the name of the group in
+ * view standing at the top (`NameBand`), and Remove and Close in its bar.
+ * The group in view is the one whose row leads the grid, as the scroll view
+ * reports it (`scrollPosition`, by the rows' keys), the first until it
+ * reports one; a press in the bar scrolls its group's name row there.
+ */
 function IconPickerPage(props: IconPickerSheetProps) {
   const colors = useColors();
-  const query = useNativeState("");
-  const [reached, setReached] = useState<ReadonlySet<string>>(() => new Set());
-  const drawn = drawnGroups(props.groups, reached);
+  const position = useNativeState<string | null>(null);
+  const [leading, setLeading] = useState<string | undefined>(undefined);
+  const [filtering, setFiltering] = useState(false);
+  const { groups, onQuery } = props;
+  const rows = useMemo(() => gridRows(groups), [groups]);
+  const names = useMemo(() => nameRows(rows), [rows]);
+  const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
+  const leadRow = leading === undefined ? undefined : rows[Number(leading)];
+  const inView = groups.find((group) => group.key === (leadRow?.group ?? groups[0]?.key));
 
   // Note that every choice hears one press that reads the caller's latest, so a choice redraws only when it changes, never because the caller's handler did.
   const latestPick = useRef(props.onPick);
@@ -333,56 +534,107 @@ function IconPickerPage(props: IconPickerSheetProps) {
   useEffect(() => {
     latestPick.current = props.onPick;
   });
-  const onPick = useCallback<PickChoice>((key, option) => latestPick.current(key, option), []);
-  const reach = (key: string) => setReached((before) => new Set(before).add(key));
+  const onPick = useCallback<PickChoice>((group, key) => latestPick.current(group, key), []);
+
+  // Note that a new tab or filter builds the grid anew, so it starts again from its top.
+  useEffect(() => {
+    position.value = null;
+    setLeading(undefined);
+  }, [rows, position]);
+
+  const jump = (group: string) => {
+    const key = names.get(group);
+
+    if (key === undefined) return;
+    position.value = key;
+    setLeading(key);
+  };
+
+  const filter = (words: string) => {
+    setFiltering(words.trim() !== "");
+    onQuery(words);
+  };
+
+  const drawRow = useCallback(
+    ({ item }: { readonly item: GridRow }) => <GridRowView row={item} onPick={onPick} />,
+    [onPick],
+  );
+
+  const tabs = props.tabs !== undefined && props.tabs.scopes.length > 1 ? props.tabs : undefined;
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
-        <Form
+        <VStack
+          spacing={SPACE.ROW}
           modifiers={[
-            scrollContentBackground("hidden"),
             background(colors.GROUPED),
             navigationTitle(props.title),
             navigationBarTitleDisplayMode("inline"),
-            searchable(query, {
-              placement: "navigationBarDrawer",
-              prompt: props.searchPrompt,
-              onChange: props.onQuery,
-            }),
           ]}
         >
-          {props.scopes === undefined ? null : (
-            <Section>
-              <HStack
+          {tabs === undefined ? null : (
+            <HStack modifiers={[padding({ horizontal: SPACE.EDGE })]}>
+              <ScopeControl {...tabs} />
+            </HStack>
+          )}
+          <FilterRow prompt={props.filterPrompt} onQuery={filter} swatch={props.swatch} />
+          <VStack spacing={0}>
+            {groups.length > 1 && !filtering ? (
+              <>
+                <GroupBar groups={groups} inView={inView?.key} onJump={jump} />
+                <Divider />
+              </>
+            ) : (
+              <Divider />
+            )}
+            <ZStack alignment="top">
+              <ScrollView
                 modifiers={[
-                  listRowBackground(CLEAR),
-                  listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }),
+                  scrollPosition(position, {
+                    anchor: "top",
+                    onChange: (key) => setLeading(key ?? undefined),
+                  }),
                 ]}
               >
-                <ScopeControl {...props.scopes} />
-              </HStack>
-            </Section>
-          )}
-          {props.groups.length === 0 ? (
-            <Section>
-              <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{props.empty}</Text>
-            </Section>
-          ) : (
-            props.groups.map((group) => (
-              <Section key={group.key} title={group.name}>
-                {drawn.has(group.key) ? (
-                  <ChoiceGrid choices={group.choices} onPick={onPick} />
-                ) : (
-                  <WaitingGrid count={group.choices.length} onReach={() => reach(group.key)} />
-                )}
-              </Section>
-            ))
-          )}
-        </Form>
+                <LazyVStack
+                  alignment="leading"
+                  spacing={SPACE.TIGHT}
+                  modifiers={[
+                    padding({ horizontal: SPACE.EDGE, bottom: SPACE.PAGE }),
+                    scrollTargetLayout(),
+                  ]}
+                >
+                  {groups.length === 0 ? (
+                    <Text
+                      modifiers={[foregroundStyle(colors.TEXT_MUTED), padding({ top: SPACE.EDGE })]}
+                    >
+                      {props.empty}
+                    </Text>
+                  ) : (
+                    <LazyVStack.ForEach
+                      data={rows}
+                      keyExtractor={gridRowKey}
+                      overscanCount={OVERSCAN_ROWS}
+                      estimatedItemSize={rowSide}
+                    >
+                      {drawRow}
+                    </LazyVStack.ForEach>
+                  )}
+                </LazyVStack>
+              </ScrollView>
+              {inView === undefined ? null : <NameBand name={inView.name} />}
+            </ZStack>
+          </VStack>
+        </VStack>
         <Toolbar.Content>
+          {props.onRemove === undefined ? null : (
+            <ToolbarItem placement="cancellationAction">
+              <SwiftUIButton label={WORDS.REMOVE} onPress={props.onRemove} />
+            </ToolbarItem>
+          )}
           <ToolbarItem placement="confirmationAction">
-            <SwiftUIButton label={DONE} onPress={props.onDismiss} />
+            <SwiftUIButton label={WORDS.CLOSE} onPress={props.onClose} />
           </ToolbarItem>
         </Toolbar.Content>
       </Toolbar>
@@ -392,20 +644,25 @@ function IconPickerPage(props: IconPickerSheetProps) {
 
 /**
  * The app's one icon picker, the panel's `IconPicker` in the way iOS picks
- * an icon: a sheet over the screen that opens it, rising to half height and
- * dragged to full, its title and Done in its bar and the system's search
- * field in the bar's drawer, its tabs, where it has them, as the system's
- * segmented control, over the choices in named groups, each group a grid
- * six wide of pictures or emoji, the one chosen ringed in copper, as a
- * picked option is. A choice with options, such as a face's colors, opens
- * the system's menu of them, as the panel's pops its colors up; any other
- * is chosen at once. A long grid draws its groups as the reader scrolls
- * near them (`DRAWN_AHEAD`). The caller narrows its groups by the search's
- * words (`onQuery`), so a search finds what the panel's would; a press
- * hands on the choice's key, and its option's place, and the caller decides
- * whether the sheet goes. It stands
- * on the lifted ground in a host of its own beside its screen, as every
- * sheet of choices does.
+ * an icon, as Notion's and Apple's icon sheets do: a sheet at full height
+ * over the screen that opens it, its title in its bar, Remove at its
+ * leading end where the icon can be taken away and Close at its trailing
+ * end; its tabs, where it has more than one, as the system's segmented
+ * control; a filter under them with the color a pick takes beside it, a
+ * swatch opening the system's palette, where the tab shown picks a color;
+ * and the choices in named groups, each a grid eight even columns wide of
+ * pictures or emoji, the ones chosen ringed in copper. Where it offers more
+ * than one group and nothing is filtered, a bar of them stands over the
+ * grid, as the panel's category bar does, each group's glyph or first
+ * choice scrolling to it and the group in view ruled under; the name of
+ * the group in view stands at the grid's top while its choices scroll under
+ * it. Its rows stand in one lazy stack that builds only those near the
+ * screen and reuses them as it scrolls (`LazyVStack.ForEach`), so a picker
+ * of every emoji or every glyph lists them all. The caller narrows its
+ * groups by the filter's words (`onQuery`), so a filter finds what the
+ * panel's search would; a tap hands on the choice's group and key, and the
+ * caller picks it and puts the sheet away. It stands on the lifted ground
+ * in a host of its own beside its screen, as every sheet of choices does.
  */
 export function IconPickerSheet(props: IconPickerSheetProps) {
   return (
@@ -424,13 +681,13 @@ function IconPickerHost(props: IconPickerSheetProps) {
       <BottomSheet
         isPresented={props.presented}
         onIsPresentedChange={(shown) => {
-          if (!shown) props.onDismiss();
+          if (!shown) props.onClose();
         }}
       >
         <Group
           modifiers={[
-            presentationDetents(["medium", "large"]),
-            presentationDragIndicator("visible"),
+            presentationDetents(["large"]),
+            presentationDragIndicator("hidden"),
             presentationBackground(colors.GROUPED),
           ]}
         >

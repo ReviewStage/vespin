@@ -1,13 +1,13 @@
-// manager-face-picker-model.test.ts -- the face picker offers Recent and the characters, finds a character or an emoji by name, and a color picked from a face's menu is that face in that color.
+// manager-face-picker-model.test.ts -- the face picker offers Recent and the characters, finds a character or an emoji by name, and a tap picks a face in the swatch's color.
 
 import { emojiGroups } from "@repo/features/emoji-model";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
 import { describe, expect, it } from "vitest";
 import {
   FACE_TAB,
   type FacePickerState,
   faceGroups,
-  RECENT_FACES_MOST,
   recentFaces,
 } from "./manager-face-picker-model.js";
 
@@ -32,6 +32,7 @@ const STANDING: ManagerFace = { character: "planet", color: "blue" };
 const STATE: FacePickerState = {
   tab: FACE_TAB.CHARACTERS,
   query: "",
+  color: "gray",
   recent: [],
   standing: STANDING,
   emoji: EMOJI,
@@ -43,8 +44,8 @@ function listed(state: FacePickerState) {
 }
 
 describe("faceGroups", () => {
-  // Note that the regression this catches is a grid that loses Recent, draws every character in its color rather than the one standing, or lists the characters in another order than the panel's.
-  it("offers Recent, then the characters, the one standing in its color and the rest gray", () => {
+  // Note that the regression this catches is a grid that loses Recent, rings another character than the one standing, or lists the characters in another order than the panel's.
+  it("offers Recent, then the characters, the one standing ringed", () => {
     const recent: ManagerFace[] = [{ character: "cat", color: "red", emoji: "🚀" }];
     const groups = faceGroups({ ...STATE, recent });
 
@@ -53,13 +54,13 @@ describe("faceGroups", () => {
       ["Characters", ["Ghost", "Planet", "Cat", "Backpack", "Mug", "Speech bubble"]],
     ]);
     expect(groups[0]?.cells[0]).toMatchObject({ face: recent[0], disc: true, picked: false });
-    expect(groups[1]?.cells.map((cell) => [cell.face.color, cell.picked])).toEqual([
-      ["gray", false],
-      ["blue", true],
-      ["gray", false],
-      ["gray", false],
-      ["gray", false],
-      ["gray", false],
+    expect(groups[1]?.cells.map((cell) => cell.picked)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
     ]);
   });
 
@@ -87,36 +88,23 @@ describe("faceGroups", () => {
       ["Animals & Nature", ["🦊", "🐱"]],
       ["Travel & Places", ["🚀"]],
     ]);
-    expect(groups[1]?.cells[0]).toMatchObject({ face: standing, disc: true, picked: true });
+    expect(groups[1]?.cells[0]).toMatchObject({ disc: true, picked: true });
     expect(groups[0]?.cells[0]).toMatchObject({ disc: false, picked: false });
   });
 });
 
-describe("a face's colors", () => {
-  // Note that the regression this catches is a color that picks another face than the one pressed, an emoji lost from the pick, or a menu that checks a face the Manager does not wear.
-  it("offers nine colors, gray first, checks the face standing, and picks the face in the color chosen", () => {
-    const standing = { character: "ghost", color: "pink", emoji: "🦊" } as const;
-    const fox = faceGroups({ ...STATE, query: "fox", standing })[0]?.cells[0];
+describe("a tap's face", () => {
+  // Note that the regression this catches is a tap that picks a face in another color than the swatch shows, drops the emoji, or loses the standing character an older client draws.
+  it("is the character or the emoji in the swatch's color, and a recent face in its own", () => {
+    const standing = { character: "mug", color: "pink" } as const;
+    const recent: ManagerFace[] = [{ character: "cat", color: "red" }];
+    const state = { ...STATE, color: "teal", standing, recent } as const;
+    const [recentGroup, characters] = faceGroups(state);
+    const fox = faceGroups({ ...state, query: "fox" })[0]?.cells[0];
 
-    expect(fox?.colors.map((color) => color.label)).toEqual([
-      "Gray",
-      "Red",
-      "Orange",
-      "Yellow",
-      "Green",
-      "Teal",
-      "Blue",
-      "Purple",
-      "Pink",
-    ]);
-    expect(fox?.colors.filter((color) => color.on).map((color) => color.heard)).toEqual([
-      "Pink 🦊",
-    ]);
-    expect(fox?.colors[1]?.face).toEqual({ character: "ghost", color: "red", emoji: "🦊" });
-
-    const cat = faceGroups({ ...STATE, query: "cat" })[0]?.cells[0];
-
-    expect(cat?.colors[5]?.face).toEqual({ character: "cat", color: "teal" });
+    expect(recentGroup?.cells[0]?.face).toEqual({ character: "cat", color: "red" });
+    expect(characters?.cells[0]?.face).toEqual({ character: "ghost", color: "teal" });
+    expect(fox?.face).toEqual({ character: "mug", color: "teal", emoji: "🦊" });
   });
 });
 
@@ -133,12 +121,14 @@ describe("recentFaces", () => {
       { character: "cat", color: "blue" },
     ]);
 
-    const many = Array.from({ length: RECENT_FACES_MOST }, (_, at) => ({
+    const many = Array.from({ length: VIEW_CHOICE_LIST_BOUNDS.RECENT }, (_, at) => ({
       character: "ghost" as const,
       color: "gray" as const,
       emoji: String.fromCodePoint(0x1f600 + at),
     }));
 
-    expect(recentFaces(many, { character: "mug", color: "green" })).toHaveLength(RECENT_FACES_MOST);
+    expect(recentFaces(many, { character: "mug", color: "green" })).toHaveLength(
+      VIEW_CHOICE_LIST_BOUNDS.RECENT,
+    );
   });
 });

@@ -1,6 +1,6 @@
 // manager-face-look.ts -- how a Manager's face is drawn: which picture of the asset catalog a character is, at rest or at work, and the disc an emoji stands on.
 
-import type { ManagerFace } from "@repo/features/manager-face";
+import type { ManagerFace, ManagerFaceColor } from "@repo/features/manager-face";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { MANAGER_FACE_FILL } from "./tokens/manager-face-fills.js";
 
@@ -33,11 +33,16 @@ export function managerFaceAsset(face: ManagerFace, working: boolean): string {
 /** How much of an emoji face's disc its emoji fills, wherever one is drawn. */
 export const MANAGER_FACE_EMOJI_SCALE = 0.62;
 
-/** The disc an emoji face stands on: the fill of its color in the theme's shade, the one a character's body is filled with (`MANAGER_FACE_FILL`). */
-export function managerFaceFill(face: ManagerFace, dark: boolean): string {
-  const fill = MANAGER_FACE_FILL[face.color];
+/** A face color's fill in the theme's shade, the one a character's body is filled with (`MANAGER_FACE_FILL`), as the face picker's swatch offers it. */
+export function managerColorFill(color: ManagerFaceColor, dark: boolean): string {
+  const fill = MANAGER_FACE_FILL[color];
 
   return dark ? fill.DARK : fill.LIGHT;
+}
+
+/** The disc an emoji face stands on: the fill of its color in the theme's shade. */
+export function managerFaceFill(face: ManagerFace, dark: boolean): string {
+  return managerColorFill(face.color, dark);
 }
 
 /** How thick an emoji face's hairline stands, in points, as the panel's 0.5 px edge. */

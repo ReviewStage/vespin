@@ -631,30 +631,6 @@ export function menuTree(
 }
 
 /**
- * A menu of choices alone, one group with no menu around them, as the
- * native module builds a menu button's (`headerMenu`), such as a face's
- * colors in the face picker; a press's place is `choicePressAt`'s.
- */
-export function choiceTree(
-  choices: readonly MenuChoice[],
-  inks: MenuInks,
-): readonly (readonly MenuNode[])[] {
-  return choices.length === 0 ? [] : [choices.map((choice) => choiceNode(choice, inks, []))];
-}
-
-/** The press a place in `choiceTree`'s menu names: its one group, then the choice's place in it. */
-export function choicePressAt(
-  choices: readonly MenuChoice[],
-  path: readonly number[],
-): (() => void) | undefined {
-  const [group, at, ...rest] = path;
-
-  if (group !== 0 || at === undefined || rest.length > 0) return undefined;
-
-  return choices[at]?.onPress;
-}
-
-/**
  * The swipes from one edge as the native module stands them: each filled
  * with the system color its meaning takes (`fill`), a menu's own nodes
  * within it in that fill too, and a delete red without the destructive role,
