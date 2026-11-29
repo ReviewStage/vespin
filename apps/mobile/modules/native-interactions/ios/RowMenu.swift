@@ -14,12 +14,12 @@ import UIKit
 // MARK: - The tree
 
 /// How a node's icon is drawn: a glyph, a person's photo from a file on this device, or an integration's mark (`MENU_ICON`).
-private enum MenuIconKind: String, Decodable {
+enum MenuIconKind: String, Decodable {
   case glyph, photo, mark, emoji
 }
 
 /// A node's icon (`MenuIcon`).
-private struct MenuIconData: Decodable {
+struct MenuIconData: Decodable {
   let kind: MenuIconKind
   let asset: String?
   let system: String?
@@ -45,12 +45,12 @@ private struct MenuIconData: Decodable {
 }
 
 /// What a node is: an act, a choice the system checks, or a menu of more nodes (`MENU_NODE`).
-private enum MenuNodeKind: String, Decodable {
+enum MenuNodeKind: String, Decodable {
   case act, choice, menu
 }
 
 /// One node of a row's menu or swipes (`MenuNode`).
-private struct MenuNodeData: Decodable {
+struct MenuNodeData: Decodable {
   let kind: MenuNodeKind
   let label: String
   let detail: String?
@@ -77,13 +77,13 @@ private struct SwipeEdgeData: Decodable {
 }
 
 /// A tree read from its JSON, or nothing where it reads as no tree, which draws as no menu rather than failing the row.
-private func readTree<Tree: Decodable>(_ json: String, as type: Tree.Type) -> Tree? {
+func readTree<Tree: Decodable>(_ json: String, as type: Tree.Type) -> Tree? {
   guard let data = json.data(using: .utf8) else { return nil }
   return try? JSONDecoder().decode(type, from: data)
 }
 
 /// What a press sends: the place of the item pressed.
-private typealias PressPlace = ([Int]) -> Void
+typealias PressPlace = ([Int]) -> Void
 
 // MARK: - Colors
 
@@ -260,7 +260,7 @@ private func nodeLabel(_ node: MenuNodeData) -> some View {
 }
 
 /// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; or a menu of its nodes, in its tint. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
-private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
+func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
   switch node.kind {
   case .act:
     let destructive = node.destructive == true
@@ -333,8 +333,8 @@ private struct RowMenuPreview: View {
 // MARK: - UIKit's menu
 
 /// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; or a menu of its nodes. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
-private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> UIMenuElement {
-  let image = iconUIImage(node.icon)
+private func menuElement(_ node: MenuNodeData, at place: [Int], tinted: Bool, press: @escaping PressPlace) -> UIMenuElement {
+  let image = tintedIcon(iconUIImage(node.icon), node: node, tinted: tinted)
   switch node.kind {
   case .act, .choice:
     let action = UIAction(title: node.label, subtitle: node.detail, image: image) { _ in press(place) }
@@ -343,16 +343,24 @@ private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping
     if node.kind == .choice { action.state = node.on == true ? .on : .off }
     return action
   case .menu:
-    let nodes = (node.nodes ?? []).enumerated().map { index, inner in menuElement(inner, at: place + [index], press: press) }
+    let nodes = (node.nodes ?? []).enumerated().map { index, inner in menuElement(inner, at: place + [index], tinted: tinted, press: press) }
     return UIMenu(title: node.label, image: image, children: nodes)
   }
 }
 
+/// A template icon drawn in its node's tint where `tinted`, as SwiftUI's menu draws a button's glyph in its `tint` (`menuNode`), so a UIKit menu standing in for a SwiftUI one draws its glyphs in the same ink; the icon as it is otherwise, and always for a destructive node, which the system draws red.
+private func tintedIcon(_ image: UIImage?, node: MenuNodeData, tinted: Bool) -> UIImage? {
+  guard tinted, let image, image.renderingMode != .alwaysOriginal, node.destructive != true, let tint = node.tint else {
+    return image
+  }
+  return image.withTintColor(UIColor(vespinHex: tint), renderingMode: .alwaysOriginal)
+}
+
 /// A menu's tree as UIKit's own menu, for a view UIKit holds rather than SwiftUI (`ContextMenuView`): headed by its title where it has one, each group inline after a divider, as `RowMenuItems` stands them, a press sending the item's place as a row's menu sends it; nothing where the tree reads as none or holds nothing.
-func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
+func treeUIMenu(_ json: String, tinted: Bool = false, press: @escaping ([Int]) -> Void) -> UIMenu? {
   guard let tree = readTree(json, as: RowMenuData.self), !tree.groups.isEmpty else { return nil }
   let groups = tree.groups.enumerated().map { group, nodes in
-    UIMenu(options: .displayInline, children: nodes.enumerated().map { index, node in menuElement(node, at: [group, index], press: press) })
+    UIMenu(options: .displayInline, children: nodes.enumerated().map { index, node in menuElement(node, at: [group, index], tinted: tinted, press: press) })
   }
   return UIMenu(title: tree.title ?? "", children: groups)
 }

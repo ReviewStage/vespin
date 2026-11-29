@@ -1,0 +1,370 @@
+// TaskRowView.swift -- a task's row content as one native SwiftUI view, drawn whole from one flat value (`task-row-native.ts`), in place of the ~22–34 `@expo/ui` views `TaskRow` composes: the native rows probe's row (STAG-6494), a proof never merged as is.
+//
+// JavaScript works out everything a row draws: its words, inks, sizes at the
+// reader's text size, marks, and the Status menu's tree. It hands them over as
+// one JSON string, so the row is one Fabric view whose props are one string,
+// decoded once per change. The frame around it (insets, selection, menu,
+// preview, swipes, VoiceOver, drag) stays `RowFrame`'s, on the `@expo/ui`
+// stacks it wraps this view in, so the probe changes only what the row
+// draws inside them. A pick in the Status menu sends its place, as a row's
+// menu does, and its handler stays in JavaScript.
+
+import ExpoModulesCore
+import ExpoUI
+import SwiftUI
+
+// MARK: - The value
+
+/// A glyph: one of the asset catalog's symbols, or an SF Symbol.
+struct RowGlyphData: Decodable {
+  let asset: String?
+  let system: String?
+
+  var image: Image {
+    if let asset { return Image(asset) }
+    return Image(systemName: system ?? "questionmark")
+  }
+}
+
+/// The ring that leads the row: its status's glyph in its tone, and the Status menu it opens where the row offers one.
+struct RowRingData: Decodable {
+  let glyph: RowGlyphData
+  let ink: String
+  let size: Double
+  let heard: String
+  /// The Status menu's choices, each a node of the row's menu tree; none where the ring is its mark alone.
+  let menu: [MenuNodeData]?
+  /// The lead column's width, which the ring's target stands centered in.
+  let width: Double
+  let target: Double
+  let reachLeading: Double
+  let reachTrailing: Double
+}
+
+/// One of the working mark's cells: where it stands in the mark, and how strongly it is drawn.
+struct WorkingCellData: Decodable {
+  let x: Double
+  let y: Double
+  let shade: Double
+}
+
+/// What a mark at the line's end is (`END_MARK` in `task-row-native.ts`).
+enum EndMarkKind: String, Decodable {
+  case glyph, dot, progress, working, face, unassigned, words
+}
+
+/// One mark at the line's end, in the order the line stands them.
+struct EndMarkData: Decodable {
+  let kind: EndMarkKind
+  /// Where it stands among the marks that step aside before the name is cut: 1 goes first, then 2; none for a mark that always stands.
+  let spare: Int?
+  let glyph: RowGlyphData?
+  let under: RowGlyphData?
+  let underOpacity: Double?
+  let ink: String?
+  let size: Double?
+  let words: String?
+  let wordsInk: String?
+  let value: Double?
+  let label: String?
+  let hidden: Bool?
+  let cell: Double?
+  let cells: [WorkingCellData]?
+  let letter: String?
+  let photo: String?
+  let corner: Double?
+}
+
+/// A task row's whole content.
+struct TaskRowData: Decodable {
+  let name: String
+  /// The name with the words a search typed set in bold, as Markdown; none outside a search.
+  let marked: String?
+  let unread: Bool
+  let ink: String
+  /// Whether the name stands in the system's primary style, as a row of the system's sidebar list does.
+  let systemInk: Bool
+  let titleLines: Int
+  /// Whether the end stands under the name, as it does at an accessibility size.
+  let stacked: Bool
+  let depthPad: Double
+  let leadWidth: Double
+  let rowGap: Double
+  let endGap: Double
+  let ring: RowRingData
+  let end: [EndMarkData]
+}
+
+// MARK: - The props
+
+/// The row's one value, as JSON, and what a pick in its Status menu sends.
+public final class TaskRowViewProps: UIBaseViewProps {
+  @Field var row: String = ""
+  var onStatusPick = EventDispatcher()
+
+  private var decodedJSON: String?
+  private var decoded: TaskRowData?
+
+  /// The row's value, decoded only as its JSON changes, or nothing where it reads as none.
+  var value: TaskRowData? {
+    if decodedJSON != row {
+      decodedJSON = row
+      decoded = readTree(row, as: TaskRowData.self)
+    }
+    return decoded
+  }
+}
+
+// MARK: - The view
+
+public struct TaskRowView: ExpoSwiftUI.View {
+  @ObservedObject public var props: TaskRowViewProps
+
+  public init(props: TaskRowViewProps) {
+    self.props = props
+  }
+
+  public var body: some View {
+    if let row = props.value {
+      TaskRowContent(row: row) { [props] place in props.onStatusPick(["path": place]) }
+        .padding(.leading, row.depthPad)
+    }
+  }
+}
+
+/// The row's line: its ring, its name, and its end, which stands under the name at an accessibility size; marks that may step aside do so, agents first, before the name is cut.
+private struct TaskRowContent: View {
+  let row: TaskRowData
+  let pick: PressPlace
+
+  var body: some View {
+    let spared = row.end.compactMap(\.spare).max() ?? 0
+    if row.stacked {
+      HStack(alignment: .top, spacing: row.rowGap) {
+        lead
+        VStack(alignment: .leading, spacing: 2) {
+          title(fixed: false)
+          endMarks(dropped: 0)
+        }
+        Spacer()
+      }
+    } else if spared == 0 {
+      HStack(alignment: .center, spacing: row.rowGap) {
+        lead
+        title(fixed: false)
+        Spacer()
+        endMarks(dropped: 0)
+      }
+    } else {
+      // Note that each layout but the last keeps the whole name, so the first that fits is the one with the fewest marks set aside.
+      ViewThatFits(in: .horizontal) {
+        ForEach(0...spared, id: \.self) { dropped in
+          HStack(alignment: .center, spacing: row.rowGap) {
+            lead
+            HStack(spacing: 0) {
+              title(fixed: dropped < spared)
+              Spacer(minLength: row.rowGap)
+            }
+            endMarks(dropped: dropped)
+          }
+        }
+      }
+    }
+  }
+
+  private var lead: some View {
+    RowRing(ring: row.ring, pick: pick)
+      .frame(width: row.leadWidth)
+  }
+
+  @ViewBuilder
+  private func title(fixed: Bool) -> some View {
+    let text = row.marked.map { Text(LocalizedStringKey($0)) } ?? Text(row.name)
+    let styled = text
+      .font(.system(.body).weight(row.unread ? .semibold : .regular))
+      .lineLimit(row.titleLines)
+    Group {
+      if row.systemInk {
+        styled.foregroundStyle(.primary)
+      } else {
+        styled.foregroundStyle(Color(vespinHex: row.ink))
+      }
+    }
+    .fixedSize(horizontal: fixed, vertical: false)
+  }
+
+  private func endMarks(dropped: Int) -> some View {
+    HStack(spacing: row.endGap) {
+      ForEach(Array(row.end.enumerated()), id: \.offset) { _, mark in
+        if (mark.spare ?? Int.max) > dropped {
+          EndMark(mark: mark)
+        }
+      }
+    }
+  }
+}
+
+/// The status ring, opening its Status menu where it has one, its target reaching toward the row's leading edge and into the gap before the name, as `StatusRing` stands it.
+private struct RowRing: View {
+  let ring: RowRingData
+  let pick: PressPlace
+
+  private var mark: some View {
+    ring.glyph.image
+      .font(.system(size: ring.size))
+      .foregroundStyle(Color(vespinHex: ring.ink))
+      .accessibilityLabel(ring.heard)
+  }
+
+  var body: some View {
+    if let nodes = ring.menu {
+      let vertical = (ring.target - ring.width) / 2
+      Menu {
+        ForEach(Array(nodes.enumerated()), id: \.offset) { index, node in
+          menuNode(node, at: [index], press: pick)
+        }
+      } label: {
+        HStack { mark }
+          .frame(width: ring.width, height: ring.target)
+          .padding(.leading, ring.reachLeading)
+          .padding(.trailing, ring.reachTrailing)
+          .contentShape(Rectangle())
+      }
+      .menuStyle(.button)
+      .buttonStyle(.borderless)
+      .menuIndicator(.hidden)
+      .accessibilityLabel("Status")
+      .padding(.leading, -ring.reachLeading)
+      .padding(.trailing, -ring.reachTrailing)
+      .padding(.vertical, -vertical)
+      .zIndex(1)
+    } else {
+      mark
+    }
+  }
+}
+
+/// One mark at the line's end, as `TaskRow`'s end draws it.
+private struct EndMark: View {
+  let mark: EndMarkData
+
+  private var ink: Color { Color(vespinHex: mark.ink ?? "#000000") }
+
+  var body: some View {
+    switch mark.kind {
+    case .glyph:
+      let glyph = (mark.glyph?.image ?? Image(systemName: "questionmark"))
+        .font(.footnote)
+        .foregroundStyle(ink)
+      if mark.hidden == true {
+        glyph.accessibilityHidden(true)
+      } else {
+        glyph.accessibilityLabel(mark.label ?? "")
+      }
+    case .dot:
+      Circle()
+        .frame(width: mark.size ?? 6, height: mark.size ?? 6)
+        .foregroundStyle(ink)
+        .accessibilityLabel(mark.label ?? "")
+    case .progress:
+      let size = mark.size ?? 14
+      HStack(spacing: 4) {
+        Gauge(value: mark.value ?? 0) { EmptyView() }
+          .gaugeStyle(.accessoryCircularCapacity)
+          .tint(ink)
+          .scaleEffect(size / 58)
+          .frame(width: size, height: size)
+        Text(mark.words ?? "")
+          .font(.footnote)
+          .monospacedDigit()
+          .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#000000"))
+          .lineLimit(1)
+          .fixedSize()
+      }
+      .accessibilityHidden(true)
+    case .working:
+      WorkingCells(side: mark.size ?? 16, cell: mark.cell ?? 3, cells: mark.cells ?? [], ink: ink)
+        .accessibilityLabel(mark.label ?? "")
+    case .face:
+      RowFace(mark: mark)
+    case .unassigned:
+      let size = mark.size ?? 16
+      ZStack {
+        (mark.under?.image ?? Image(systemName: "circle"))
+          .font(.system(size: size))
+          .foregroundStyle(ink)
+          .opacity(mark.underOpacity ?? 1)
+        (mark.glyph?.image ?? Image(systemName: "circle.dashed"))
+          .font(.system(size: size))
+          .foregroundStyle(ink)
+      }
+      .accessibilityHidden(true)
+    case .words:
+      Text(mark.words ?? "")
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(ink)
+        .fixedSize()
+    }
+  }
+}
+
+/// The panel's working mark: two pixels standing mid-chase round a 3×3 grid, each cell placed as JavaScript reads them (`WorkingMark`).
+private struct WorkingCells: View {
+  let side: Double
+  let cell: Double
+  let cells: [WorkingCellData]
+  let ink: Color
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      ForEach(Array(cells.enumerated()), id: \.offset) { _, placed in
+        RoundedRectangle(cornerRadius: cell / 4)
+          .frame(width: cell, height: cell)
+          .foregroundStyle(ink)
+          .opacity(placed.shade)
+          .offset(x: placed.x, y: placed.y)
+      }
+    }
+    .frame(width: side, height: side, alignment: .topLeading)
+  }
+}
+
+/// Who is on the task: their photo where one is given, their letter on its hue otherwise and where the photo fails, never while it loads (`Avatar`).
+private struct RowFace: View {
+  let mark: EndMarkData
+
+  var body: some View {
+    let size = mark.size ?? 16
+    let shape = RoundedRectangle(cornerRadius: mark.corner ?? size / 2)
+    ZStack {
+      if let photo = mark.photo, let url = URL(string: photo) {
+        AsyncImage(url: url) { phase in
+          switch phase {
+          case .success(let image):
+            image.resizable().scaledToFill()
+          case .failure:
+            letter(size: size, shape: shape)
+          default:
+            Color.clear
+          }
+        }
+        .clipShape(shape)
+      } else {
+        letter(size: size, shape: shape)
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityLabel(mark.label ?? "")
+  }
+
+  private func letter(size: Double, shape: RoundedRectangle) -> some View {
+    ZStack {
+      shape.foregroundStyle(Color(vespinHex: mark.ink ?? "#888888"))
+      Text(mark.letter ?? "")
+        .font(.system(size: size * 0.5, weight: .semibold, design: .rounded))
+        .foregroundStyle(Color(vespinHex: mark.wordsInk ?? "#ffffff"))
+        .accessibilityHidden(true)
+    }
+  }
+}

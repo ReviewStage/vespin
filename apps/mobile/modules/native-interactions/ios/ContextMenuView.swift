@@ -21,6 +21,9 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   /// The menu's tree as JSON, read only as a long press opens it.
   var menu = ""
 
+  /// Whether each glyph stands in its node's tint, as SwiftUI's menu draws it, for a view standing in for a SwiftUI menu, such as a held message's (`HeldMenu` under the native rows probe).
+  var tinted = false
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     addInteraction(UIContextMenuInteraction(delegate: self))
@@ -30,7 +33,7 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
-    let built = treeUIMenu(menu) { [weak self] place in self?.onPressPlace(["path": place]) }
+    let built = treeUIMenu(menu, tinted: tinted) { [weak self] place in self?.onPressPlace(["path": place]) }
     guard let built else { return nil }
     return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in built }
   }

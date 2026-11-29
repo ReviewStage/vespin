@@ -90,6 +90,7 @@ import {
   WorkingMark,
 } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { NATIVE_ROWS_PROBE } from "./native-rows-probe.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import {
@@ -124,6 +125,7 @@ import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
+import { NativeTaskRowContent } from "./task-row-native.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -1753,7 +1755,54 @@ export function TaskRow(props: TaskRowProps) {
     ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
 
-  const row: ReactElement = (
+  const searched = useContext(RowSearchedContext);
+  const systemLook = useContext(RowSystemLookContext);
+  const choosing = useContext(RowChoosingContext);
+  const lines = useRowLines();
+  const stacked = useAccessibilitySize();
+  const dark = useColorScheme() === "dark";
+
+  // Note that under the probe a task's row is one native view, drawn from one value, its frame staying `RowFrame`'s; a Manager's row, which leads with its face, draws as before (STAG-6494).
+  const native: ReactElement | undefined =
+    NATIVE_ROWS_PROBE && props.manager === undefined ? (
+      <NativeTaskRowContent
+        input={{
+          name,
+          marked: searchedTitleMarkdown(name, searched),
+          unread,
+          ink: titleInk(colors, unread, finished),
+          systemInk: systemLook,
+          titleLines: lines.title,
+          stacked,
+          depthPad: depth * column,
+          lead,
+          endGap: END_GAP,
+          edge: inset.lead,
+          status: props.status,
+          statusMenu: choosing ? undefined : props.statusMenu,
+          inks: {
+            act: colors.TEXT_MUTED,
+            tone: (tone) => toneColor(colors, tone),
+            section: (color) => sectionInk(color, dark),
+          },
+          blocked: props.blocked === true,
+          needsYou: props.needsYou === true,
+          subTasks: props.subTasks,
+          agents: props.agents,
+          spared: [
+            ...(agentsMarked ? (["agents"] as const) : []),
+            ...(props.subTasks === undefined ? [] : (["subTasks"] as const)),
+          ],
+          assignee: props.assignee,
+          unassigned: props.unassigned === true,
+          at: props.at,
+          now: minute,
+          taskKey,
+        }}
+      />
+    ) : undefined;
+
+  const row: ReactElement = native ?? (
     <HStack modifiers={[padding({ leading: depth * column })]}>
       <RowHead
         look={look}

@@ -16,6 +16,7 @@ import {
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
+import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedViews } from "./hosted-views.js";
@@ -29,6 +30,7 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { NATIVE_ROWS_PROBE } from "./native-rows-probe.js";
 import { NativeText as Text } from "./native-text.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
@@ -623,6 +625,15 @@ export function HeldMenu({
   const width = known ?? measured;
 
   if (acts.length === 0 && groups.length === 0) return children;
+
+  // Note that under the probe the views stand in one UIKit view of their own, its menu attached natively, with no SwiftUI host, so a message costs no hosting controller as it mounts (STAG-6494).
+  if (NATIVE_ROWS_PROBE) {
+    return (
+      <ContextMenu groups={[acts.map(heldItem)]} title={title} tinted>
+        <View style={known === undefined ? styles.host : { width: known }}>{children}</View>
+      </ContextMenu>
+    );
+  }
 
   return (
     <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>

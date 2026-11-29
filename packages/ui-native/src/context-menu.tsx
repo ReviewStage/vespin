@@ -15,6 +15,7 @@ interface PressedPlace {
 /** The native view's props: the menu's tree as JSON, and the views it holds. */
 interface NativeContextMenuProps {
   readonly menu: string;
+  readonly tinted?: boolean | undefined;
   readonly onPressPlace: (event: NativeSyntheticEvent<PressedPlace>) => void;
   readonly children: ReactNode;
 }
@@ -44,11 +45,14 @@ const NativeContextMenu: ComponentType<NativeContextMenuProps> =
 export function ContextMenu({
   groups,
   title,
+  tinted,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
   /** What heads the menu, such as a chip's name; none where it says nothing over its acts. */
   readonly title?: string | undefined;
+  /** Whether each glyph stands in its act's ink, as SwiftUI's menu draws it, where this menu stands in for one (`HeldMenu` under the native rows probe). */
+  readonly tinted?: boolean | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -59,6 +63,7 @@ export function ContextMenu({
   return (
     <NativeContextMenu
       menu={longPressTree(groups, title, colors, dark)}
+      tinted={tinted}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
     >
       {children}

@@ -84,6 +84,11 @@ public final class NativeInteractionsModule: Module {
       }
     }
 
+    // Whether this launch asked for the native rows probe (`-nativeRows true`), read once as JavaScript first asks: a proof's A/B on one build, never shipped (STAG-6494).
+    Constant("nativeRowsProbe") { () -> Bool in
+      UserDefaults.standard.bool(forKey: "nativeRows")
+    }
+
     OnDestroy {
       ModifierName.all.forEach { ViewModifierRegistry.unregister($0) }
     }
@@ -92,11 +97,18 @@ public final class NativeInteractionsModule: Module {
     // A zero-size view inside React Native views hosted in SwiftUI, through which a scroll around them cancels their presses (`ScrollCancelsPressesView`).
     View(ScrollCancelsPressesView.self) {}
 
+    // A task's row content as one SwiftUI view drawn from one flat value, the native rows probe's (`TaskRowView.swift`, STAG-6494).
+    ExpoUIView(TaskRowView.self)
+
     View(ContextMenuView.self) {
       Events("onPressPlace")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu
+      }
+
+      Prop("tinted") { (view: ContextMenuView, tinted: Bool) in
+        view.tinted = tinted
       }
     }
 
