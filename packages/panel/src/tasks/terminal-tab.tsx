@@ -1,12 +1,4 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  readOnlyTerminalLook,
-  TERMINAL_ACTION,
-  TERMINAL_STATE,
-  type TerminalAction,
-  type TerminalBar,
-  terminalLook,
-} from "@repo/features/terminal-model";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -48,6 +40,14 @@ import {
   TERMINAL_HOST_CLASS,
   TERMINAL_SCREEN_CLASS,
 } from "./terminal-look.js";
+import {
+  readOnlyTerminalLook,
+  TERMINAL_ACTION,
+  TERMINAL_STATE,
+  type TerminalAction,
+  type TerminalBar,
+  terminalLook,
+} from "./terminal-model.js";
 import type { TerminalKind } from "./terminal-session.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type ShellTab, TerminalsContext, useTerminalTabSession } from "./use-terminal-session.js";

@@ -119,7 +119,6 @@ import {
   TASK_REGION,
 } from "@repo/features/tasks-model";
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
@@ -266,6 +265,7 @@ import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { TaskKey } from "../tasks/task-standing.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,

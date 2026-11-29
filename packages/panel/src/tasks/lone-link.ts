@@ -4,8 +4,8 @@ import {
   pullRequestAddressOf,
   readGitHubPage,
   readLink,
-} from "./link-grammar.js";
-import { parsedUrl } from "./parsed-url.js";
+} from "@repo/features/link-grammar";
+import { parsedUrl } from "@repo/features/parsed-url";
 
 /**
  * lone-link.ts -- what a link standing alone in a paragraph of a message is drawn as: a pull request's card, a page of ours, or the lines of a file at a commit; nothing for any other link, which stays the chip or link it is.
