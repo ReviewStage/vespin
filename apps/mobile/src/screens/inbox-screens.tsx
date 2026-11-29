@@ -218,7 +218,7 @@ import {
   threadMenu,
   undeliveredOf,
 } from "./inbox-ask.js";
-import { clearDue, InboxFeedList } from "./inbox-feed.js";
+import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -2030,7 +2030,7 @@ function useInboxFeedScreen(held: InboxHeld) {
     );
 
     acts.markAll(items);
-    clearDue(items, acts.remind);
+    clearDue(shown.unread.flatMap(dueItemIds), acts.remindMany);
 
     for (const entry of shown.unread) {
       const marked =
