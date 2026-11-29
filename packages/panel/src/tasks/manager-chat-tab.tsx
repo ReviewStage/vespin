@@ -1569,6 +1569,7 @@ export function ManagerThreadTab({
               shown={shown}
               agent={agent}
               replyScope={list}
+              inThread={composer.sendWords}
               chatBox={chatBox.dock({
                 box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,
@@ -1641,6 +1642,7 @@ export function ManagerThreadBox({
           shown={false}
           agent={agent}
           replyScope={replyScope}
+          inThread={chatBox.composer.sendWords}
           chatBox={chatBox.dock({
             box: threadReplyBox(chatBox.box),
             approvalsWaiting: chatBox.approvals.waiting,

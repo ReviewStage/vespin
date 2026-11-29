@@ -323,8 +323,8 @@ export interface HeldComposer extends AgentComposerControl {
   readonly takeBackLine: (id: string) => void;
   /** Why each refused line did not go, by its id. */
   readonly failedNotes: ReadonlyMap<string, ComposerNote>;
-  /** Sends the words given as a new line of the developer's own, under a fresh key, leaving the box as it is; nothing on a closed agent. */
-  readonly sendWords: (text: string) => void;
+  /** Sends the words and files given as a new line of the developer's own, under a fresh key, leaving the box as it is; nothing where both are empty, or on a closed agent. */
+  readonly sendWords: (text: string, attachments?: readonly AgentAttachment[]) => void;
   /** The developer's line open for writing again where it stands, by its message id; none while none is. */
   readonly editing: string | undefined;
   /** Opens one of the developer's lines for writing again where it stands. */
@@ -840,12 +840,12 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text) => {
-        if (text.trim() === "" || closed !== undefined) return;
+      sendWords: (text, attachments = NO_FILES) => {
+        if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
           text: text.trim(),
-          attachments: [],
+          attachments,
           steers: input.running === true,
         });
       },

@@ -18,9 +18,9 @@
  * stands under the message with nothing to press, saying whom it waits on.
  */
 
-import type { AgentSummary } from "@repo/features/agent-wire";
+import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
+import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import {
   FEED_NEED_WORDS,
   type FeedNeed,
@@ -66,6 +66,7 @@ import {
   type RefObject,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -438,21 +439,55 @@ export function ItemReplyBox({
   );
 }
 
-/** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field, and the answers on their way or that did not go over it (`AskSends`). */
+/** How the chat's own box sends words and files as the reader's message in the thread, as its row draws it while it goes and once sent. */
+export type ThreadSender = (text: string, attachments: readonly AgentAttachment[]) => void;
+
+/**
+ * The thread's box while one of its messages' asks waits on the reader: the
+ * Inbox's own box, its controls over the field, and the answers on their way
+ * or that did not go over it (`AskSends`). Note that words that answer
+ * nothing go as the chat's own message in the thread (`inThread`), since a
+ * Manager's chat draws no plain reply on its ask's item, and the ask keeps
+ * waiting; only an answer goes to the item.
+ */
 function AskBox({
   asks,
   item,
   ask,
   agent,
   replyScope,
+  inThread,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
   ask: ReaderAsk;
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
+  inThread: ThreadSender;
 }): React.JSX.Element {
-  const { inbox, agents, readerId } = asks;
+  const { inbox: asked, agents, readerId } = asks;
+  const writer = useDraftWriter();
+
+  const inbox: TaskInboxControl = useMemo(
+    () => ({
+      ...asked,
+      onMessage: (on, draft, taken) => {
+        const message = inboxThreadSend(on.thread ?? [], draft);
+
+        if (message === undefined || message.answers !== undefined) {
+          asked.onMessage(on, draft, taken);
+
+          return;
+        }
+
+        // Note that the box lets go of the words it sent at once, as the Inbox's does, keeping the picks with the ask.
+        writer.update(asked.placeOf(on), (was) => ({ ...was, text: "", attachments: [] }));
+        inThread(message.text, message.attachments);
+        taken?.();
+      },
+    }),
+    [asked, writer, inThread],
+  );
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
@@ -505,8 +540,9 @@ function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void
 /**
  * The box at the foot of a Manager's thread: the Inbox's box holding the
  * ask the latest of the thread's `messages` carries while it waits on the
- * reader, root or reply alike, else `chatBox`, the chat's own box replying
- * in the thread.
+ * reader, root or reply alike, its words that answer nothing sent as the
+ * chat's own (`inThread`), else `chatBox`, the chat's own box replying in
+ * the thread.
  */
 export function ChatThreadBox({
   messages,
@@ -514,6 +550,7 @@ export function ChatThreadBox({
   agent,
   replyScope,
   chatBox,
+  inThread,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
@@ -523,6 +560,8 @@ export function ChatThreadBox({
   /** The thread whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
   chatBox: ReactNode;
+  /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
+  inThread: ThreadSender;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -569,6 +608,7 @@ export function ChatThreadBox({
       ask={asking.ask}
       agent={agent}
       replyScope={replyScope}
+      inThread={inThread}
     />
   );
 }
