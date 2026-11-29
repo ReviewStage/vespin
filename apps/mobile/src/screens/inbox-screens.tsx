@@ -3,7 +3,7 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
+import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
   type InboxFields,
@@ -18,9 +18,11 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_MEDIA,
+  INBOX_NOT_READ,
   INBOX_READ_MARK,
   INBOX_RUN_LABEL,
   INBOX_SCOPES,
+  INBOX_SETTLED_STANDING,
   INBOX_SHOW,
   INBOX_SHOW_EMPTY,
   INBOX_SHOW_LABEL,
@@ -41,16 +43,25 @@ import {
   inboxThreadMessages,
   isDone,
   isUnread,
+  knownAsk,
   MARK_ALL_READ,
   MINE,
   narrowedByWhose,
+  READING_INBOX,
+  READING_OLDER_INBOX,
+  SEARCH_INBOX,
 } from "@repo/features/inbox-list-model";
+import {
+  inboxAnsweredAsks,
+  inboxAnsweredMarks,
+  inboxHeldAsks,
+} from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
   type UndeliveredReply,
 } from "@repo/features/inbox-undelivered";
-import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -93,8 +104,11 @@ import {
   ListRow,
   type ListScopes,
   ListSection,
+  LOADING_ROW_LOOK,
+  LoadingRow,
   type MarkdownVideo,
   menuWithout,
+  NewerAskCard,
   NoSelection,
   PATH_PART,
   previewMessages,
@@ -106,6 +120,7 @@ import {
   type Scope,
   Screen,
   StackBarMenu,
+  StackSubtitle,
   THREAD_MEDIA,
   type ThreadMedia,
   type ThreadMessage,
@@ -133,7 +148,7 @@ import {
 } from "react";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
@@ -155,6 +170,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
+import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import {
   pendingThreadFile,
   type ThreadAnswer,
@@ -174,6 +190,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
 import {
   SPLIT_TAB,
+  STAYS_PAGE,
   useHandToSplit,
   usePickInPlace,
   useSplitPicked,
@@ -183,6 +200,7 @@ import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
@@ -192,9 +210,11 @@ import {
   useSplitBuild,
 } from "./app-sidebar.js";
 import {
+  HeldAskCard,
   NO_THREAD_ACTS,
-  OpenAskCard,
+  type OptionMediaDoors,
   openAskFiles,
+  SettledAskCard,
   ThreadComposer,
   threadActs,
   threadMenu,
@@ -212,6 +232,27 @@ const ACTIVITY_NOT_READ = "Activity could not be read.";
 
 /** What Activity's search is named and says before anything is typed, in the tab's own word where the panel's says "inbox". */
 const SEARCH_ACTIVITY = "Search activity";
+
+/** The words a list of threads says while it reads, where a read failed, and in its search: Activity's in the tab, and the panel's own on an agent's own Inbox, which is pushed over the agent rather than standing in the tab. */
+const LIST_WORDS = {
+  ACTIVITY: {
+    reading: READING_ACTIVITY,
+    notRead: ACTIVITY_NOT_READ,
+    search: SEARCH_ACTIVITY,
+    glyph: GLYPH.ACTIVITY,
+  },
+  AGENT_INBOX: {
+    reading: READING_INBOX,
+    notRead: INBOX_NOT_READ,
+    search: SEARCH_INBOX,
+    glyph: GLYPH.INBOX,
+  },
+} as const;
+
+type ListWords = (typeof LIST_WORDS)[keyof typeof LIST_WORDS];
+
+/** What an agent's own Inbox is named under the agent's name in its bar, as the panel's agent page names its tab. */
+const AGENT_INBOX_WORDS = "Inbox";
 
 /** The act under a read that failed, as the app's other failures say it, rather than the panel's Retry. */
 const TRY_AGAIN = "Try again";
@@ -265,6 +306,13 @@ function askFileKind(mediaType: string) {
   return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
 }
 
+/** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
+function newerAskMessages(item: InboxItem): ReadonlySet<string> {
+  const newer = (item.thread ?? []).filter((each) => each.ask !== undefined && !knownAsk(each.ask));
+
+  return new Set(newer.map((each) => each.id));
+}
+
 type InboxRowsProps = {
   readonly look: ListLook;
   /** The rows drawn, in one run where `runs` is none. */
@@ -286,6 +334,8 @@ type InboxRowsProps = {
   readonly empty?: ReactNode | undefined;
   /** Starts Select mode with the threads the system ticked at once, such as by a two-finger drag. */
   readonly onChooseStart: (ids: readonly string[]) => void;
+  /** The paging of the account's older items, which the list's last row tells as it comes and goes, a spinner standing under the rows while a page is read; none where All is not shown. */
+  readonly olderPages?: InboxOlderPages | undefined;
 };
 
 /**
@@ -313,9 +363,11 @@ function InboxRows({
   scopes,
   empty,
   onChooseStart,
+  olderPages,
 }: InboxRowsProps) {
   // The members' pictures, read once for every row rather than once a row.
   const pictureOf = useMemberPictures();
+  const onAtEnd = olderPages?.onAtEnd;
 
   return (
     <RowList
@@ -337,6 +389,7 @@ function InboxRows({
           onMark={onMark}
           remindMenu={remindMenu}
           onResolve={onResolve}
+          onAtEnd={onAtEnd}
         />
       ) : (
         <InboxRunSections
@@ -346,8 +399,13 @@ function InboxRows({
           onMark={onMark}
           remindMenu={remindMenu}
           onResolve={onResolve}
+          onAtEnd={onAtEnd}
         />
       )}
+      {/* Note that the spinner stands only under rows, since a list with none stands its empty state, which says it reads. */}
+      {olderPages?.reading === true && listed.length > 0 ? (
+        <LoadingRow words={READING_OLDER_INBOX} look={LOADING_ROW_LOOK.LIST_END} />
+      ) : null}
     </RowList>
   );
 }
@@ -360,11 +418,18 @@ function InboxRows({
  */
 function InboxRunSections({
   runs,
+  onAtEnd,
   ...acts
-}: InboxRowActs & { readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] }) {
+}: InboxRowActs & {
+  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[];
+  /** Told whether the last run's last row stands on the screen, as All reads its older items there; none where nothing reads past the rows. */
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+}) {
   const { onFold } = useInboxRunFolds();
+  // Note that the list's end is the last run that draws rows, since a folded run draws none, so Everything else folded leaves Pinned's last row to read on.
+  const last = runs.findLastIndex(({ items }) => items.length > 0);
 
-  return runs.map(({ run, items, count, folded }) => (
+  return runs.map(({ run, items, count, folded }, at) => (
     <ListSection
       key={run}
       title={INBOX_RUN_LABEL[run]}
@@ -373,7 +438,7 @@ function InboxRunSections({
       folded={folded}
       onFold={(shut) => onFold(run, shut)}
     >
-      <InboxItemRows listed={items} {...acts} />
+      <InboxItemRows listed={items} onAtEnd={at === last ? onAtEnd : undefined} {...acts} />
     </ListSection>
   ));
 }
@@ -418,10 +483,15 @@ type InboxRowActs = {
  */
 export function InboxItemRows({
   listed,
+  onAtEnd,
   ...acts
-}: InboxRowActs & { readonly listed: readonly InboxListed<InboxAnyHolder>[] }) {
+}: InboxRowActs & {
+  readonly listed: readonly InboxListed<InboxAnyHolder>[];
+  /** Told whether the run's last row stands on the screen; none where nothing reads past the rows. */
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+}) {
   return (
-    <RowForEach data={listed} keyOf={(each) => each.item.id}>
+    <RowForEach data={listed} keyOf={(each) => each.item.id} onAtEnd={onAtEnd}>
       {(each) => <InboxItemRow listed={each} {...acts} />}
     </RowForEach>
   );
@@ -580,7 +650,10 @@ function InboxEmpty({
   onRetry,
   onShow,
   whose,
+  words = LIST_WORDS.ACTIVITY,
 }: {
+  /** The list's words, Activity's unless an agent's own Inbox draws it. */
+  readonly words?: ListWords;
   readonly show: InboxShow;
   /** Whom the items listed are addressed to, in whose words the list says it holds none. */
   readonly whose: InboxWhose;
@@ -593,13 +666,14 @@ function InboxEmpty({
 }) {
   // Note that a feed that failed stays failed, but one that answered still reads until the screen's own rows answered, since the kept rows load after the document says the feed stands.
   if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
-    return <EmptyState title={READING_ACTIVITY} symbol={GLYPH.ACTIVITY} loading />;
+    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
     return (
       <EmptyState
-        title={ACTIVITY_NOT_READ}
+        title={words.notRead}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -620,7 +694,7 @@ function InboxEmpty({
   return (
     <EmptyState
       title={INBOX_SHOW_EMPTY[whose.kind][show]}
-      symbol={GLYPH.ACTIVITY}
+      symbol={words.glyph}
       action={
         instead === undefined
           ? undefined
@@ -691,14 +765,15 @@ function moreMenu(
  * The ⋯ menu's view choices after its scopes, the account's as the panel's
  * View options offers them: Addressed to, where it narrows the scope shown
  * (`narrowedByWhose`), Anyone or Me, and the teammate the account names
- * where one is, its choice checked; then Pinned tasks first, a switch. Note
+ * where one is, its choice checked; then Pinned tasks first, a switch,
+ * where the list splits its pinned tasks' threads (`pinned`). Note
  * that the phone offers no other teammate, having no people menu to list
  * them by; one chosen on the Mac stands here, and Me or Anyone lets it go.
  */
 function viewEntries(
   show: InboxShow,
   { whose, onWhose }: InboxWhoseChoice,
-  { pinnedFirst, onPinnedFirst }: InboxPinnedFirst,
+  pinned: InboxPinnedFirst | undefined,
 ): Pick<BarMenu, "submenus" | "groups"> {
   const named = whose.kind === INBOX_WHOSE.PERSON ? [whose] : [];
 
@@ -728,19 +803,22 @@ function viewEntries(
 
   return {
     submenus: narrowedByWhose(show) ? [addressed] : [],
-    groups: [
-      {
-        choices: [
-          {
-            label: INBOX_VIEW_WORDS.PINNED_FIRST,
-            symbol: GLYPH.PIN,
-            on: pinnedFirst,
-            onPress: () => onPinnedFirst(!pinnedFirst),
-          },
-        ],
-        items: [],
-      },
-    ],
+    groups:
+      pinned === undefined
+        ? []
+        : [
+            {
+              choices: [
+                {
+                  label: INBOX_VIEW_WORDS.PINNED_FIRST,
+                  symbol: GLYPH.PIN,
+                  on: pinned.pinnedFirst,
+                  onPress: () => pinned.onPinnedFirst(!pinned.pinnedFirst),
+                },
+              ],
+              items: [],
+            },
+          ],
   };
 }
 
@@ -824,7 +902,7 @@ function useAgentLabel(agentId: string): {
   /** A Manager's face, which a menu naming it leads with; none for a coder. */
   readonly face: ManagerFace | undefined;
 } {
-  const agent = useTaskListRow(useTaskListCollections().agents, agentId);
+  const agent = useAgentRow(agentId);
 
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
@@ -856,11 +934,12 @@ type ThreadPlace =
 
 /**
  * A thread's page from its item: its path, its subject, each message with
- * its files as they are read, the open ask's card under them, and the box
- * at its foot that answers or replies, with Remind me and Resolve in its ⋯
- * menu. A compact window's pushed screen docks the box over the screen's
- * foot, above the keyboard, and holds the menu in the stack's bar; a split
- * view's detail stands both in its own column.
+ * its files as they are read, and the box at its foot that answers or
+ * replies, the open ask's controls standing in it over its field, as the
+ * panel's box holds them, with Remind me and Resolve in its ⋯ menu. A
+ * compact window's pushed screen docks the box over the screen's foot,
+ * above the keyboard, and holds the menu in the stack's bar; a split view's
+ * detail stands both in its own column.
  *
  * Note that a split view's detail draws no Remind me picker of its own, and
  * opens its screen's instead, because the column stacks whatever it is
@@ -901,6 +980,19 @@ function ThreadDetail({
     () => inboxThreadMessages(undelivered.item, agentName, readerId),
     [undelivered.item, agentName, readerId],
   );
+
+  // Note that an answered ask keeps its card at the head of the reply that answered it, one with no such card ends its message with Answered, and a withdrawn or replaced one keeps its card stepped back on its own message, as the panel draws a settled thread, so what was asked and picked still reads.
+  const settledAsks = useMemo(() => {
+    const thread = undelivered.item.thread ?? [];
+
+    return {
+      answered: inboxAnsweredAsks(thread),
+      marked: inboxAnsweredMarks(thread),
+      held: inboxHeldAsks(thread),
+    };
+  }, [undelivered.item]);
+
+  const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 
   const hostActs = useHostActs();
 
@@ -998,12 +1090,20 @@ function ThreadDetail({
   }, []);
 
   const navigation = useNavigation();
+  // Note that a thread opened from an agent's own Inbox keeps standing as a page over it through the threads that replace it, since one that dropped the mark would hand itself to the split view and pop the agent's list.
+  const { [STAYS_PAGE.PARAM]: stays } = useLocalSearchParams<{ [STAYS_PAGE.PARAM]?: string }>();
+
+  const threadRoute = (id: string) => {
+    const pathname = onOwnTab(`/inbox/${encodeURIComponent(id)}`);
+
+    return stays === undefined ? pathname : { pathname, params: { [STAYS_PAGE.PARAM]: stays } };
+  };
 
   // A thread the box started opens in this one's place only while this one is in front when the start answers, since the reader may have switched tabs or pushed a page over it meanwhile, and a covered screen stays mounted.
   const openStarted = (id: string) => {
     if (!shown.current || !navigation.isFocused()) return;
 
-    if (place.inStack) router.replace(onOwnTab(`/inbox/${encodeURIComponent(id)}`));
+    if (place.inStack) router.replace(threadRoute(id));
     else place.onOpen(id);
   };
 
@@ -1011,7 +1111,7 @@ function ThreadDetail({
   const stepTo = (id: string | undefined) => {
     if (id === undefined || !place.inStack) return;
     handedOrders.set(id, place.steps.order);
-    router.replace(onOwnTab(`/inbox/${encodeURIComponent(id)}`));
+    router.replace(threadRoute(id));
   };
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
@@ -1092,66 +1192,92 @@ function ThreadDetail({
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
-  const drawn: readonly ThreadMessage[] = messages.map((message, index) => ({
-    ...message,
-    after: events.get(index),
-    undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
-    writer: {
-      ...message.writer,
-      id: message.writer.agent ? undefined : message.writer.userId,
-      picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-      harness: message.writer.agent ? harness : undefined,
-      manager: message.writer.agent ? writerManager : undefined,
-      onOpen: writerOpen(message.writer),
-    },
-    stamp:
-      message.stamp === undefined
-        ? undefined
-        : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
-    media: message.media.map((each): ThreadMedia => {
-      const source = sources.get(each.attachmentId);
-      const key = each.attachmentId;
-      const onRetry = () => retry(key);
+  const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
+    const answered = settledAsks.answered.get(message.id);
+    const held = settledAsks.held.get(message.id);
+    const newer = newerAsks.has(message.id);
+    const links = { repository: holderRepository(holder), openLink };
 
-      if (each.kind === INBOX_MEDIA.VIDEO) {
+    return {
+      ...message,
+      after: events.get(index),
+      answered:
+        answered === undefined ? undefined : (
+          <SettledAskCard
+            ask={answered.ask}
+            draft={answered.draft}
+            title={cardTitle(item.title)}
+            links={links}
+          />
+        ),
+      // Note that an ask of a type this build does not know says where to answer it on its own message, as the panel's card does, rather than vanishing; the box still replies.
+      held:
+        held !== undefined ? (
+          <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
+        ) : newer ? (
+          <NewerAskCard words={NEWER_APP_ASK} />
+        ) : undefined,
+      settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
+      // Note that the card says what its stamp and values would, but for a do's press, which its stamp still says.
+      values: answered === undefined ? message.values : undefined,
+      undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
+      writer: {
+        ...message.writer,
+        id: message.writer.agent ? undefined : message.writer.userId,
+        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+        harness: message.writer.agent ? harness : undefined,
+        manager: message.writer.agent ? writerManager : undefined,
+        onOpen: writerOpen(message.writer),
+      },
+      stamp:
+        message.stamp === undefined || answered?.stamped === false
+          ? undefined
+          : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
+      media: message.media.map((each): ThreadMedia => {
+        const source = sources.get(each.attachmentId);
+        const key = each.attachmentId;
+        const onRetry = () => retry(key);
+
+        if (each.kind === INBOX_MEDIA.VIDEO) {
+          return {
+            kind: THREAD_MEDIA.VIDEO,
+            key,
+            source,
+            label: each.name,
+            onOpenElsewhere: openOnWeb,
+            onRetry,
+          };
+        }
+
+        if (each.kind === INBOX_MEDIA.AUDIO) {
+          return { kind: THREAD_MEDIA.AUDIO, key, source, label: each.name, onRetry };
+        }
+
+        if (each.kind === INBOX_MEDIA.FILE) {
+          const size = sizes.get(key);
+
+          return {
+            kind: THREAD_MEDIA.FILE,
+            key,
+            source,
+            name: each.name,
+            mediaType: each.mediaType,
+            size,
+            onRetry,
+          };
+        }
+
         return {
-          kind: THREAD_MEDIA.VIDEO,
+          kind: THREAD_MEDIA.PICTURE,
           key,
           source,
-          label: each.name,
-          onOpenElsewhere: openOnWeb,
+          alt: each.name,
+          size: pictureSizes.get(key),
           onRetry,
         };
-      }
-
-      if (each.kind === INBOX_MEDIA.AUDIO) {
-        return { kind: THREAD_MEDIA.AUDIO, key, source, label: each.name, onRetry };
-      }
-
-      if (each.kind === INBOX_MEDIA.FILE) {
-        const size = sizes.get(key);
-
-        return {
-          kind: THREAD_MEDIA.FILE,
-          key,
-          source,
-          name: each.name,
-          mediaType: each.mediaType,
-          size,
-          onRetry,
-        };
-      }
-
-      return {
-        kind: THREAD_MEDIA.PICTURE,
-        key,
-        source,
-        alt: each.name,
-        size: pictureSizes.get(key),
-        onRetry,
-      };
-    }),
-  }));
+      }),
+    };
+  });
 
   // Note that a picture the words name by one of the thread's own files is drawn from its bytes as read, and any other from the address it names.
   const pictureSource = (written: string): string | null | undefined => {
@@ -1192,6 +1318,26 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  // What the open ask's option media is drawn from and opened by, in the box's head.
+  const askDoors: OptionMediaDoors = {
+    source: (attachmentId) => sources.get(attachmentId),
+    retry,
+    openPage: (page) =>
+      openLink(
+        linkOf(
+          {
+            kind: LINK_DESTINATION.PAGE,
+            taskId: page.place.taskId,
+            pageId: page.pageId,
+          },
+          workspaceStep,
+        ),
+      ),
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
   const page = (
     <ThreadPage
       path={path}
@@ -1210,30 +1356,6 @@ function ThreadDetail({
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
-      ask={
-        <OpenAskCard
-          item={item}
-          answer={answer}
-          doors={{
-            source: (attachmentId) => sources.get(attachmentId),
-            retry,
-            openPage: (page) =>
-              openLink(
-                linkOf(
-                  {
-                    kind: LINK_DESTINATION.PAGE,
-                    taskId: page.place.taskId,
-                    pageId: page.pageId,
-                  },
-                  workspaceStep,
-                ),
-              ),
-            openLink,
-            openVideoElsewhere: openOnWeb,
-            repository: holderRepository(holder),
-          }}
-        />
-      }
       {...(inStack
         ? {}
         : {
@@ -1246,7 +1368,8 @@ function ThreadDetail({
                 item={item}
                 answer={answer}
                 agentName={agentName}
-                place={{ workspaceId, taskId: task?.id }}
+                place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+                doors={askDoors}
                 inColumn
               />
             ),
@@ -1303,7 +1426,8 @@ function ThreadDetail({
             item={item}
             answer={answer}
             agentName={agentName}
-            place={{ workspaceId, taskId: task?.id }}
+            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+            doors={askDoors}
           />
         }
       >
@@ -1348,6 +1472,7 @@ function ThreadNotDrawn({
       <EmptyState
         title={ACTIVITY_NOT_READ}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -1385,6 +1510,8 @@ function ThreadColumn({
 
 /** What the tab's root screen holds above its two layouts, so a rotation or a fold keeps it: the list's search words and how to change them, and the Remind me picker sheet its rows' menus open. */
 type InboxHeld = {
+  /** The agent whose threads alone the list holds, for the Inbox pushed from its page; none for the tab's own Inbox. */
+  readonly agent?: string | undefined;
   readonly search: string;
   readonly setSearch: (search: string) => void;
   readonly remind: ReturnType<typeof useRemind>;
@@ -1393,30 +1520,37 @@ type InboxHeld = {
 
 /** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */
 function useInboxScreen(
-  { search, setSearch, remind, scope }: InboxHeld,
+  { agent, search, setSearch, remind, scope }: InboxHeld,
   chosen?: string | undefined,
 ) {
   const { show, choose } = scope;
   const addressed = useInboxWhose();
   const pinned = useInboxPinnedFirst();
   const { whose } = addressed;
-  const listing = useInboxListing({ show, search, chosen, pinnedFirst: pinned.pinnedFirst, whose });
+  // Note that an agent's Inbox lists its threads in one run, as the panel's agent's Inbox tab lists them, so it offers no Pinned tasks first.
+  const runs = agent === undefined ? pinned : undefined;
+
+  const listing = useInboxListing({
+    show,
+    search,
+    chosen,
+    pinnedFirst: runs?.pinnedFirst === true,
+    whose,
+    agent,
+    // Note that only the Inbox tab's own All reads the account's older items, never an agent's Inbox, whose threads are one agent's.
+    readsOlder: agent === undefined,
+  });
+
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
   useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
   const acts = useInboxActs();
   const scopes = scopePills(show, choose, listing.counts);
   const selecting = useInboxChoosing();
 
-  const menu = moreMenu(
-    scopes,
-    viewEntries(show, addressed, pinned),
-    listing.listed,
-    acts.markAll,
-    {
-      listed: listing.listed.length > 0,
-      onSelect: selecting.start,
-    },
-  );
+  const menu = moreMenu(scopes, viewEntries(show, addressed, runs), listing.listed, acts.markAll, {
+    listed: listing.listed.length > 0,
+    onSelect: selecting.start,
+  });
 
   // Note that only the threads still listed stand chosen, so a thread a scope, a search, or the service took away is never acted on unseen.
   const picked = selecting.choosing.on ? selecting.choosing.chosen : [];
@@ -1468,8 +1602,15 @@ function useInboxScreen(
 // workspace switcher beside it at the bar's leading edge, and its search and
 // its ⋯ menu, which holds the scopes, as round glass buttons at its trailing
 // one, each row pushing its thread as the Stack's next screen.
-function InboxStackList(held: InboxHeld) {
+/** What an agent's own Inbox is headed by: the agent's name in the bar, "Inbox" under it, led by a Manager's face. */
+type InboxHeading = {
+  readonly title: string;
+  readonly face: ManagerFace | undefined;
+};
+
+function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
   const router = useRouter();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
@@ -1490,6 +1631,7 @@ function InboxStackList(held: InboxHeld) {
 
   const field = useRefilledSearchField(search);
   const placement = useHeldSearchPlacement(search);
+  const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.
   // Note that the count stands inline in the bar, as Photos' Select Items does, rather than in the large title, because iOS left the large title blank once its words changed under it.
@@ -1497,14 +1639,15 @@ function InboxStackList(held: InboxHeld) {
     <>
       <Stack.Screen
         options={{
-          title: choosing?.title ?? INBOX_TITLE,
-          headerLargeTitleEnabled: choosing === undefined,
+          title: choosing?.title ?? heading?.title ?? INBOX_TITLE,
+          // Note that an agent's Inbox is a page pushed over the agent, so its title stands inline, as every pushed page's does.
+          headerLargeTitleEnabled: choosing === undefined && heading === undefined,
         }}
       >
         {choosing !== undefined ? null : (
           <Stack.SearchBar
             ref={field}
-            placeholder={SEARCH_ACTIVITY}
+            placeholder={words.search}
             placement={placement}
             allowToolbarIntegration={false}
             onChangeText={(event) => setSearch(event.nativeEvent.text)}
@@ -1512,6 +1655,18 @@ function InboxStackList(held: InboxHeld) {
           />
         )}
       </Stack.Screen>
+      {/* Note that an agent's own Inbox names the agent in the bar, "Inbox" under it, as its page names it over its state, since no tab around it says whose threads it holds. */}
+      {heading === undefined || choosing !== undefined ? null : (
+        <StackSubtitle
+          words={AGENT_INBOX_WORDS}
+          leading={regular}
+          face={
+            heading.face === undefined
+              ? undefined
+              : { title: heading.title, face: heading.face, working: false }
+          }
+        />
+      )}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
@@ -1522,9 +1677,9 @@ function InboxStackList(held: InboxHeld) {
             {choosing.all.label}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
-      ) : (
+      ) : held.agent === undefined ? (
         <SettingsBarButton switcher={switcher} />
-      )}
+      ) : null}
       <Stack.Toolbar placement="right">
         {choosing !== undefined ? (
           <Stack.Toolbar.Button variant="plain" onPress={choosing.done.onPress}>
@@ -1536,8 +1691,8 @@ function InboxStackList(held: InboxHeld) {
             <StackBarMenu menu={menu} />
           </Stack.Toolbar.View>
         )}
-        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand. */}
-        {choosing !== undefined ? null : (
+        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone. */}
+        {choosing !== undefined || held.agent !== undefined ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
             accessibilityLabel={compose.label}
@@ -1588,7 +1743,16 @@ function InboxStackList(held: InboxHeld) {
               id,
               listing.shown.map(({ item }) => item.id),
             );
-            router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
+
+            const route = onOwnTab(
+              iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
+            );
+
+            router.push(
+              held.agent === undefined
+                ? route
+                : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
+            );
           }}
           onRefresh={acts.refresh}
           onMark={acts.mark}
@@ -1596,6 +1760,7 @@ function InboxStackList(held: InboxHeld) {
           onResolve={acts.resolve}
           choosing={choosing?.rows}
           onChooseStart={chooseStart}
+          olderPages={listing.olderPages}
           empty={
             listing.listed.length === 0 ? (
               <InboxEmpty
@@ -1607,6 +1772,7 @@ function InboxStackList(held: InboxHeld) {
                 counts={listing.counts}
                 onRetry={() => void acts.refresh()}
                 onShow={choose}
+                words={words}
               />
             ) : undefined
           }
@@ -1654,6 +1820,7 @@ function inboxListColumn(
       onResolve={acts.resolve}
       choosing={choosing?.rows}
       onChooseStart={chooseStart}
+      olderPages={listing.olderPages}
       empty={
         listing.listed.length === 0 ? (
           <InboxEmpty
@@ -1810,13 +1977,32 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   );
 }
 
-/** What the Inbox's root keeps across its layouts: its search, its scope, and Remind me's sheet. */
-function useInboxHeld(): InboxHeld {
+/** What the Inbox's root keeps across its layouts: its search, its scope, and Remind me's sheet, and the agent its list holds alone, for an agent's Inbox. */
+function useInboxHeld(agent?: string): InboxHeld {
   const [search, setSearch] = useState("");
   const remind = useRemind();
   const scope = useInboxScope();
 
-  return { search, setSearch, remind, scope };
+  return { agent, search, setSearch, remind, scope };
+}
+
+/**
+ * An agent's or a Manager's own Inbox, pushed over its page from the
+ * threads capsule over its composer: the Inbox's own list, under the same
+ * scope and search, holding only the threads that agent posted, as the
+ * panel's agent's Inbox tab lists them, each row opening its thread over it.
+ */
+export function AgentInboxScreen() {
+  const { id = "" } = useLocalSearchParams<{ id: string }>();
+  const held = useInboxHeld(id);
+  const { name, face } = useAgentLabel(id);
+
+  return (
+    <>
+      <InboxStackList {...held} heading={{ title: name, face }} />
+      {held.remind.sheet}
+    </>
+  );
 }
 
 /** The Inbox's search, scope and Remind me sheet, held above an iPad's split view for its list column and its page alike; none elsewhere, where the Inbox's root holds its own. */
@@ -1858,10 +2044,13 @@ export function InboxListColumn() {
 
 /** The Inbox's pushed screen: one thread, named by the route's `id`, its path small in the bar over its heading. */
 export function InboxThreadScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; [STAYS_PAGE.PARAM]?: string }>();
+  const { id } = params;
   const { listed, readerId, feed, retry } = useInboxThread(id);
   const steps = useThreadSteps(id);
-  const handed = useHandToSplit(SPLIT_TAB.INBOX, id);
+  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in.
+  const handing = params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE ? undefined : id;
+  const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);
 

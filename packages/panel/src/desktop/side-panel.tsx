@@ -238,13 +238,12 @@ import {
   type TabLook,
   type TabPin,
   type TabViews,
-  type TranscriptCopier,
-  useTranscriptCopier,
   type WorkerStandings,
 } from "./strip-tabs.js";
 import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
+import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
 /** A phone's Activity, as the panel's strip is handed it: where it lists the tabs, how a row's press leaves the list, none where the panel lists none (a task's), and where the tab shown is handed on. */
 interface StripActivity {
@@ -1069,7 +1068,13 @@ export function panelOffers(input: {
   const ownerOf = (agentId: string): CloudBrowserOwner => {
     const subject = agentSubject(agents, agentId, cards.held, false);
 
-    return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+    return {
+      name: subject.name,
+      icon: <AgentGlyph agent={subject.agent} />,
+      subject,
+      models: agents.models,
+      onOpen: () => cards.onOpenAgent(agentId),
+    };
   };
 
   // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
@@ -2944,7 +2949,13 @@ export function SidePanel({
     const ownerOf = (agentId: string): CloudBrowserOwner => {
       const subject = agentSubject(agents, agentId, drawnTranscripts, false);
 
-      return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+      return {
+        name: subject.name,
+        icon: <AgentGlyph agent={subject.agent} />,
+        subject,
+        models: agents.models,
+        onOpen: () => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agentId }),
+      };
     };
 
     const drawn: DrawnCloudBrowser[] = [
@@ -2953,7 +2964,7 @@ export function SidePanel({
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts]);
+  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   // The "+" offers each tab the agents' browsers hold, which stands in the strip only once opened from there.
   // Note that a task's strip under one agent offers that agent's browser tabs alone.

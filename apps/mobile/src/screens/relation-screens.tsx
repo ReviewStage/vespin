@@ -38,7 +38,7 @@ import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskRelationWrites } from "../tasks/use-relations.js";
-import { useDrawnTasks, useTaskOverview } from "../tasks/use-tasks.js";
+import { useTaskOverview, useWorkspaceTasks } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
 
 /** The sheet's own words. */
@@ -143,8 +143,8 @@ export function TaskRelationScreen({
   const router = useRouter();
   const colors = useColors();
   const overview = useTaskOverview(taskId);
-  // Note that the sheet offers every task the list holds, which the page under it, reading only the tasks it draws, does not.
-  const drawn = useDrawnTasks();
+  // Note that the sheet offers every task of the task's workspace the list holds, which the page under it, reading only the tasks it draws, does not.
+  const drawn = useWorkspaceTasks(overview?.task.workspaceId);
   const writes = useTaskRelationWrites();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const [search, setSearch] = useState("");
@@ -206,6 +206,7 @@ export function TaskRelationScreen({
             <EmptyState
               title={TASK_UNREAD}
               symbol={GLYPH.TASK}
+              readFailed
               action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
             />
           )}

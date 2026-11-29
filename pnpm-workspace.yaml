@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.183
+  ai: 7.0.184
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -321,8 +321,13 @@ patchedDependencies:
 # still at its estimate. It patches `dist/`, which Metro reads, never `src/`.
 # Upstream tracks the missing estimate for an unmeasured row as
 # Shopify/flash-list#2526 (fix PR #2531, open), and rows misplaced as they
-# are measured during a fast scroll as #2175. Delete the patch when a release
-# finds the held row outside its drawn rows.
+# are measured during a fast scroll as #2175. It also drops the autoscroll to
+# the end a list had pending once its `autoscrollToBottomThreshold` is taken
+# away: bounds stop being checked then, so the pending scroll was never
+# cleared, and the transcript, which takes the threshold away as the reader
+# opens a row, scrolled the row they opened off the screen under what it
+# opened below it. Delete the patch when a release finds the held row outside
+# its drawn rows and clears a pending autoscroll as its threshold goes.
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
 #
 # `@tiptap/extension-list` 3.33.1 strips an ordered list item's continuation

@@ -97,7 +97,13 @@ const elementPathSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_ELEMENT_PATH_CHARS),
 );
 
-/** An element picked in the frame, as it posts it: its path, its words, the heading it stands under, and where it stands. */
+/** The most characters of a picked element's crop, a base64 JPEG, past what the longest side the script draws makes. */
+const MAX_CROP_CHARS = 2_000_000;
+
+/** The longest side, in pixels, of a picked element's crop. */
+const CROP_SIDE = 1_200;
+
+/** An element picked in the frame, as it posts it: its path, its words, the heading it stands under, where it stands, and a crop of it. */
 const pickedSchema = EffectSchema.Struct({
   path: elementPathSchema,
   quote: EffectSchema.String.check(
@@ -110,6 +116,10 @@ const pickedSchema = EffectSchema.Struct({
   box: frameBoxSchema,
   /** Whether the quote is words selected in the element rather than the element as a whole. */
   words: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /** A picture of the element picked as the page drew it, a base64 JPEG; none where the frame could not draw one. */
+  crop: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(MAX_CROP_CHARS)),
+  ),
 });
 
 export type PagePicked = typeof pickedSchema.Type;
@@ -158,7 +168,13 @@ export const pagePickAnswerSchema = EffectSchema.Union([
  * its siblings of its kind, from the body down; one too long to keep names
  * the nearest element above it that fits. Its words are its text, its
  * whitespace run together, else its label or alternative text, else its
- * kind; its section is the last heading at or before it.
+ * kind; its section is the last heading at or before it. An element picked
+ * goes with a crop of it: a copy of it, each node's computed style written
+ * on it, drawn in an SVG's foreign object onto a canvas over the nearest
+ * ground behind it, as a JPEG no longer on a side than `CROP_SIDE`. A page
+ * loads no image but its own data, so nothing taints the canvas; a part of
+ * an SVG drawing, which paints nothing outside it, and a frame that cannot
+ * draw it, or takes more than a second to, send the pick without one.
  */
 export const PAGE_PICK_SCRIPT = `(() => {
   "use strict";
@@ -167,6 +183,8 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const MAX_QUOTE = ${DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS};
   const MAX_SECTION = ${DESCRIPTION_COMMENT_BOUNDS.MAX_SECTION_CHARS};
   const MARK = "data-ui-pick";
+  const MAX_CROP = ${MAX_CROP_CHARS};
+  const CROP_SIDE = ${CROP_SIDE};
   const PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
   const WORDS = "ui-comment-words";
   const pick = { on: false, hovered: null, shown: null, hinted: null, styled: false };
@@ -247,6 +265,67 @@ export const PAGE_PICK_SCRIPT = `(() => {
   };
 
   const target = (event) => (event.target instanceof Element ? event.target : null);
+
+  // A copy of a node with its computed style written on it, its children copied the same way; a canvas becomes the picture it holds.
+  const styled = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.cloneNode();
+    if (!(node instanceof Element)) return null;
+    if (node instanceof HTMLCanvasElement) {
+      const picture = document.createElement("img");
+      try { picture.src = node.toDataURL(); } catch { return null; }
+      picture.setAttribute("style", "width:" + node.clientWidth + "px;height:" + node.clientHeight + "px");
+      return picture;
+    }
+    const copy = node.cloneNode(false);
+    if (copy instanceof HTMLScriptElement) return null;
+    copy.removeAttribute(MARK);
+    const computed = getComputedStyle(node);
+    let written = "";
+    for (const name of computed) written += name + ":" + computed.getPropertyValue(name) + ";";
+    copy.setAttribute("style", written);
+    for (const child of node.childNodes) {
+      const each = styled(child);
+      if (each !== null) copy.appendChild(each);
+    }
+    return copy;
+  };
+
+  // The ground drawn behind an element: the nearest color behind it that is not clear, else white.
+  const groundOf = (element) => {
+    for (let at = element; at instanceof Element; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      if (color !== "transparent" && !/rgba\\([^)]*,\\s*0\\)$/.test(color)) return color;
+    }
+    return "#ffffff";
+  };
+
+  // A picture of an element as the page draws it, a base64 JPEG, of an element drawing a box.
+  const cropOf = async (element) => {
+    const rect = element.getBoundingClientRect();
+    const width = Math.ceil(rect.width);
+    const height = Math.ceil(rect.height);
+    const copy = styled(element);
+    if (copy === null) return undefined;
+    copy.style.setProperty("margin", "0");
+    copy.style.setProperty("position", "static");
+    copy.style.setProperty("transform", "none");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '"><foreignObject width="100%" height="100%">' + new XMLSerializer().serializeToString(copy) + "</foreignObject></svg>";
+    const picture = new Image();
+    picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    await picture.decode();
+    const scale = Math.min(devicePixelRatio || 1, CROP_SIDE / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (context === null) return undefined;
+    context.fillStyle = groundOf(element);
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/jpeg", 0.85);
+    const crop = data.slice(data.indexOf(",") + 1);
+    return crop.length > 0 && crop.length <= MAX_CROP ? crop : undefined;
+  };
 
   const boxOf = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
@@ -413,7 +492,17 @@ export const PAGE_PICK_SCRIPT = `(() => {
       const element = target(event);
       if (name !== "click" || element === null) return;
       stop();
-      post({ picked: { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(element.getBoundingClientRect()) } });
+      const rect = element.getBoundingClientRect();
+      const picked = { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(rect) };
+      // Note that an element drawing no box has nothing to crop, and a part of a drawing paints nothing outside its drawing, so each goes at once, with no crop rather than a blank one.
+      if (rect.width < 1 || rect.height < 1 || (element instanceof SVGElement && !(element instanceof SVGSVGElement))) return post({ picked });
+      // Note that a crop not drawn within a second is left out, so the comment's card never waits on it longer.
+      let timer;
+      const late = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), 1000); });
+      Promise.race([cropOf(element), late]).catch(() => undefined).then((crop) => {
+        clearTimeout(timer);
+        post({ picked: crop === undefined ? picked : Object.assign({ crop }, picked) });
+      });
     }, true);
   }
 

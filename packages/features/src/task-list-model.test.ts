@@ -15,6 +15,7 @@ import {
   tasksById,
   tasksInStatuses,
   taskTime,
+  unheldSubTaskParents,
 } from "./task-list-model.js";
 import {
   TASK_PRIORITY,
@@ -345,4 +346,36 @@ test("a parent counts the finished sub-task the service counted outside the list
   expect(counts.get("other")).toEqual({ finished: 1, total: 1 });
   expect(counts.get("lone")).toEqual({ finished: 1, total: 1 });
   expect(counts.get("left")).toEqual({ finished: 0, total: 1 });
+});
+
+test("the parents whose counted sub-tasks the list does not all hold are asked for, but a finished parent at the top", () => {
+  const withStatus = (name: string, parent: string | undefined, status: TaskStatus) => ({
+    ...childTask(name, 1, parent),
+    status,
+  });
+
+  expect(
+    unheldSubTaskParents([
+      // The service counted a finished child the list holds none of.
+      {
+        ...withStatus("parent", undefined, TASK_STATUS.IN_PROGRESS),
+        subTasks: { finished: 1, total: 2 },
+      },
+      withStatus("working", "parent", TASK_STATUS.IN_PROGRESS),
+      // The list holds every child the service counted.
+      { ...withStatus("held", undefined, TASK_STATUS.TODO), subTasks: { finished: 0, total: 1 } },
+      withStatus("drafting", "held", TASK_STATUS.TODO),
+      // A finished parent at the top stands nowhere to hold its children under.
+      {
+        ...withStatus("shipped", undefined, TASK_STATUS.DONE),
+        subTasks: { finished: 1, total: 1 },
+      },
+      // A finished sub-task stands under its parent, so its own children are asked for.
+      withStatus("review", undefined, TASK_STATUS.IN_PROGRESS),
+      {
+        ...withStatus("closed", "review", TASK_STATUS.DONE),
+        subTasks: { finished: 1, total: 1 },
+      },
+    ]),
+  ).toEqual(["parent", "closed"]);
 });

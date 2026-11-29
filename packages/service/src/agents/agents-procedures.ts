@@ -55,10 +55,22 @@ import {
   updateAgentTargetDevice,
 } from "@repo/database/models/agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  type ManagerChatMessage,
+  readManagerChatMessage,
+  readManagerChatThread,
+} from "@repo/database/models/manager-chat-messages";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
+import {
+  clearThreadReminder,
+  markThreadRead,
+  markThreadSeen,
+  markThreadUnread,
+  remindThread,
+} from "@repo/database/models/thread-reads";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
 import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
 import {
@@ -70,6 +82,7 @@ import {
   type AgentPullRequest,
   type AgentReadRequest,
   type AgentSummary,
+  type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
@@ -257,6 +270,100 @@ const movedChatMark = /* @__PURE__ */ Effect.fnUntraced(function* (
   const through = new Date(unreadThroughOf(message.value.createdAt.getTime()));
 
   return yield* hostedStoreOrUnavailable(markAgentUnread(userId, agentId, through));
+});
+
+/** A thread of a Manager's chat, by its root message's id, as the reader's marks of it are keyed. */
+const managerThread = (agentId: string, threadId: string) => ({
+  agentId,
+  kind: THREAD_KIND.MANAGER_CHAT,
+  threadId,
+});
+
+/** A thread of the Manager's chat as the member reaches it, its root then its replies, oldest first, or refused as not found where the id names no root. */
+const reachedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+): Effect.fn.Return<readonly ManagerChatMessage[], HostedRefusal, DatabaseServices> {
+  const messages = yield* hostedStoreOrUnavailable(readManagerChatThread(userId, agentId, root));
+
+  if (messages.length === 0) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return messages;
+});
+
+/**
+ * The asking member's own mark of one thread of a Manager's chat moved as
+ * `readMark` asks, and the write's transaction id, by the whole chat's rule
+ * (`movedChatMark`): a look reads it through now, never back, and Mark
+ * unread moves it back to just before the message it names, which must be
+ * the thread's root or one of its replies. The chat's own mark and its
+ * other threads' are left as they stand. A thread the member reaches no
+ * root of is refused as not found.
+ */
+const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  request: AgentReadRequest,
+): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  const thread = managerThread(agentId, root);
+
+  if (request.readMark !== READ_MARK.UNREAD) {
+    // Note that a look reads the root alone, since it is sent on every open and leave of the thread.
+    const opened = yield* hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, root));
+
+    if (Option.isNone(opened) || opened.value.threadRoot !== null) {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+    }
+
+    const now = new Date(yield* Clock.currentTimeMillis);
+    const look = request.readMark === READ_MARK.READ ? markThreadRead : markThreadSeen;
+
+    return yield* hostedStoreOrUnavailable(look(userId, thread, now));
+  }
+
+  const { unreadFrom } = request;
+  const messages = yield* reachedThread(userId, agentId, root);
+
+  if (unreadFrom === undefined) return undefined;
+  const message = messages.find((each) => each.id === unreadFrom);
+
+  if (message === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const through = new Date(unreadThroughOf(message.createdAt.getTime()));
+
+  return yield* hostedStoreOrUnavailable(markThreadUnread(userId, thread, through));
+});
+
+/**
+ * The asking member's own reminder on one thread of a Manager's chat set
+ * for `until`, over the thread's newest message as it stands now, so a
+ * message after it ends the reminder, as an Inbox item's change does; or
+ * cleared where `until` is null. Whether the thread is read is left alone.
+ * A thread the member reaches no root of is refused as not found.
+ */
+const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  until: number | null,
+): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
+  const messages = yield* reachedThread(userId, agentId, root);
+  const thread = managerThread(agentId, root);
+
+  const txid =
+    until === null
+      ? yield* hostedStoreOrUnavailable(clearThreadReminder(userId, thread))
+      : yield* hostedStoreOrUnavailable(
+          remindThread(
+            userId,
+            thread,
+            new Date(until),
+            new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
+          ),
+        );
+
+  return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
 
 /** The session alone of the agent the path names, as `reachedAgentSession` reads it. */
@@ -543,7 +650,10 @@ export function agentsProcedures(
      * `readMark` reads a Manager's chat through now for the asking member
      * alone (`markAgentRead`), which a look at its page sends; a mark by
      * hand moves their mark back to just before the message it names
-     * (`unreadFrom`), as Mark unread does, and changes nothing naming none.
+     * (`unreadFrom`), as Mark unread does, and changes nothing naming none;
+     * naming a thread of the chat (`thread`) moves their mark of that thread
+     * alone (`movedThreadMark`), the chat's and its other threads' left as
+     * they stand.
      * `disabledServers` replaces the list of MCP servers switched off for
      * it, which its next turn reads as it starts, set only by its starter,
      * whose own accounts its servers are. A model and effort, and the
@@ -594,7 +704,11 @@ export function agentsProcedures(
       }
 
       if ("readMark" in body) {
-        const txid = yield* movedChatMark(userId, agent.id, body);
+        const txid =
+          body.thread === undefined
+            ? yield* movedChatMark(userId, agent.id, body)
+            : yield* movedThreadMark(userId, agent.id, body.thread, body);
+
         const marked = yield* summaryOf(userId, agent);
 
         return txid === undefined ? { agent: marked } : { agent: marked, txid };
@@ -660,6 +774,15 @@ export function agentsProcedures(
       const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
 
       return yield* committedAgent(userId, changed);
+    }),
+    /** The asking member's own reminder on one thread of a Manager's chat set or cleared (`remindedThread`), as an Inbox item's is. */
+    remindThread: signedIn.remindThread.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+
+      return yield* remindedThread(userId, agent.id, input.params.thread, input.body.until);
     }),
     /** The agent deleted for good (`agent-lifecycle.ts`), stopped for good first, by any member who reaches it. */
     delete: signedIn.delete.effect(function* ({ input, context }) {

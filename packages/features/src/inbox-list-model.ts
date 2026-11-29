@@ -776,6 +776,23 @@ function askWords(ask: InboxReadAsk | undefined): readonly string[] {
   return fieldWords(ask.fields ?? []);
 }
 
+/**
+ * Every line of words one message says, as a search reads it: its words,
+ * each file it names read as its name, and what it asks, picks, or fills in;
+ * those of an item's thread are its words after its title
+ * (`inboxItemWords`), and a thread kept apart from its messages keeps each
+ * message's beside it, so a search finds them where they are kept.
+ */
+export function inboxMessageWords(message: InboxMessage): readonly string[] {
+  // Note that each file a message names reads as its name, so a search finds it by name and a snippet of it reads no marker.
+  return [
+    plainWords(markersAsNames(message.text)),
+    ...askWords(message.ask),
+    ...(message.answers?.choices ?? []),
+    ...valueWords(message.answers?.values),
+  ].filter((each) => each.length > 0);
+}
+
 /** Each item's words as `inboxItemWords` last read them, kept for as long as the item stands. */
 const itemWords = new WeakMap<InboxItem, readonly string[]>();
 
@@ -793,14 +810,7 @@ export function inboxItemWords(item: InboxItem): readonly string[] {
 
   if (kept !== undefined) return kept;
 
-  // Note that each file a message names reads as its name, so a search finds it by name and a snippet of it reads no marker.
-  const said = (item.thread ?? []).flatMap((message) => [
-    plainWords(markersAsNames(message.text)),
-    ...askWords(message.ask),
-    ...(message.answers?.choices ?? []),
-    ...valueWords(message.answers?.values),
-  ]);
-
+  const said = (item.thread ?? []).flatMap(inboxMessageWords);
   const words = [item.title, ...said].filter((each) => each.length > 0);
   itemWords.set(item, words);
 
@@ -1092,7 +1102,7 @@ function needsReader(item: InboxRow, readerId: string | undefined): boolean {
  * Whether an item waits on the reader at `now`: it needs them (`needsReader`)
  * and holds no reminder still ahead (`remindsLater`), what Open lists for them
  * and every count of what needs them counts, the sidebar's Inbox row's among
- * them (`places-waiting.ts`'s `waitingThreads`).
+ * them.
  */
 export function waitsOnReaderNow(
   item: InboxRow,
@@ -1242,6 +1252,25 @@ export interface AgentThreadsLine {
   readonly opens: InboxRow;
 }
 
+/** Whether the agent `agentId` posted the thread, the one rule an agent's own Inbox, its Inbox tab and the line over its box count its threads by. */
+export function postedBy(agentId: string): (item: Pick<InboxFields, "agentId">) => boolean {
+  return (item) => item.agentId === agentId;
+}
+
+/** The groups narrowed to the threads the agent `agentId` posted, as an agent's own Inbox lists them, a group left with none let go. */
+export function agentInboxGroups<Holder extends InboxAnyHolder, Item extends InboxFields>(
+  groups: readonly InboxGroup<Holder, Item>[],
+  agentId: string,
+): InboxGroup<Holder, Item>[] {
+  const posts = postedBy(agentId);
+
+  return groups.flatMap((group) => {
+    const items = group.items.filter(posts);
+
+    return items.length === 0 ? [] : [{ holder: group.holder, items }];
+  });
+}
+
 /**
  * The line over an agent's box, as the panel's threads dock draws it: while
  * any of the agent's threads waits on the reader, Inbox and how many wait,
@@ -1254,7 +1283,7 @@ export function agentThreadsLine(
   readerId: string | undefined,
   now: number,
 ): AgentThreadsLine | undefined {
-  const posted = items.filter((item) => item.agentId === agentId);
+  const posted = items.filter(postedBy(agentId));
 
   const waiting = posted
     .filter((item) => waitsOnReaderNow(item, readerId, now))
