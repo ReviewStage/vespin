@@ -460,6 +460,7 @@ export function managerChatView(
     (line, index, lines): ManagerChatLine => {
       const answers = repliedTo(line.message);
       const next = lines[index + 1];
+
       const closes =
         line.place.closes || (next !== undefined && repliedTo(next.message) !== undefined);
 
