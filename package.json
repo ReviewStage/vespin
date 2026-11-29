@@ -40,7 +40,7 @@
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",
-    "lint-staged": "17.6.2",
+    "lint-staged": "17.6.3",
     "oxlint": "1.95.0",
     "tsx": "catalog:",
     "turbo": "2.11.13",
