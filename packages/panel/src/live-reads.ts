@@ -69,6 +69,7 @@ import {
 } from "@repo/features/agent-view";
 import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { IntegrationProviderParams } from "@repo/features/integration-view";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -222,6 +223,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.HOSTS]: () => askAct(ACT_KIND.HOSTS_FOLLOW),
   [LIVE_READ.MACHINES]: () => askAct(ACT_KIND.MACHINES_FOLLOW),
   [LIVE_READ.MACHINE_ASKS]: () => askAct(ACT_KIND.MACHINE_ASKS_FOLLOW),
+  [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
@@ -273,6 +275,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.INTEGRATIONS]: () => askAct(ACT_KIND.INTEGRATIONS_FOLLOW),
@@ -348,9 +351,12 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HOSTS,
   LIVE_READ.MACHINES,
   LIVE_READ.MACHINE_ASKS,
+  LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
   LIVE_READ.INBOX_ITEMS,
+  LIVE_READ.INBOX_OLDER,
+  LIVE_READ.INBOX_FOUND,
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
@@ -368,6 +374,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
@@ -575,6 +582,10 @@ export const machinesQuery = (accountId: string | undefined) =>
 export const machineAsksQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MACHINE_ASKS, accountIds(accountId));
 
+/** The account's view choices (a sort, a filter, a fold), by the account. */
+export const viewChoicesQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.VIEW_CHOICES, accountIds(accountId));
+
 /** This Mac's host, by the account, which the host reads on its own every few seconds and holds for the session. */
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
@@ -585,6 +596,13 @@ export const agentOriginQuery = (agentId: string | undefined) =>
 
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
+
+/** The account's settled items older than the feed holds, as All read them a page at a time past it, which the host holds for the session; none before a page is read. */
+export const inboxOlderQuery = () => liveReadQuery(LIVE_READ.INBOX_OLDER, []);
+
+/** The items `place`'s search found on the service past what the host holds, and the words they were found by, held while its words stand; disabled while the place asks nothing. */
+export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
+  liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);
 
 /** One holder's own inbox, by its kind and its id. */
 export const holderInboxQuery = (holder: InboxHolderKey | undefined) =>
@@ -714,6 +732,10 @@ export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
 /** An agent's own tools, by the agent. */
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
+
+/** The Manager chat threads the account is in, across every Manager it reaches, their newest page, by the account. */
+export const managerThreadsQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
 
 /** The outside MCP clients the account allowed, by the account. */
 export const mcpClientsQuery = (accountId: string | undefined) =>

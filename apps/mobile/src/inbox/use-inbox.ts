@@ -4,7 +4,7 @@
  * What the list holds, in what order, and what each row says are the list
  * model's (`@repo/features/inbox-list-model`), which the panel's Inbox reads
  * too, over the holders the host's document groups
- * (`inbox-groups.ts`); this only reads them
+ * (`inbox-groups.tsx`); this only reads them
  * into the app's Query client and sends the panel's acts on the host's port,
  * each thread drawn with the reader's sends still out (`use-thread-answer.ts`).
  */
@@ -18,8 +18,9 @@ import { base64Bytes } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { sizeLabel } from "@repo/features/attachment-model";
 import { base64PictureSize, type ImageDimensions } from "@repo/features/image-signature";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import { type InboxFields, type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
+  agentInboxGroups,
   INBOX_MEDIA,
   INBOX_SHOW,
   type InboxAnyHolder,
@@ -30,12 +31,13 @@ import {
   type InboxPinnedRun,
   type InboxRun,
   type InboxShow,
+  type InboxWhose,
   inboxAtNow,
   inboxCounts,
   inboxGroup,
+  inboxKeptSearchWordsOf,
   inboxList,
   inboxPinnedRuns,
-  inboxRowGroups,
   inboxSearchWordsOf,
   inboxShownItems,
   isUnread,
@@ -43,7 +45,13 @@ import {
   settledOnRead,
   taskHolder,
 } from "@repo/features/inbox-list-model";
-import { INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
+import {
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxItem,
+  type InboxMessage,
+} from "@repo/features/inbox-wire";
 import {
   acknowledgedNote,
   closedNote,
@@ -60,13 +68,18 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
   answerKeeper,
   INBOX_FEED,
   type InboxFeed,
   inboxFeedHolds,
+  inboxOlderItem,
+  selectInboxBeyondFeed,
   selectInboxFeed,
+  selectInboxHeldBeyondFeed,
+  selectInboxHoldings,
+  selectInboxOlder,
   selectInboxReader,
   selectTaskListStatus,
   selectWorkspaces,
@@ -83,7 +96,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Settings } from "react-native";
 import {
   cachedFile,
   cachedPicture,
@@ -95,27 +107,34 @@ import {
 } from "../cached-media.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { usePictureShownCount } from "../picture-shown.js";
+import { useTaskRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { useInboxGroupsRead, useInboxWaiting } from "./inbox-groups.js";
-import { useInboxRunFolds } from "./inbox-runs.js";
+import {
+  useInboxGroupsRead,
+  useInboxThreadRowRead,
+  useInboxWaiting,
+  useInboxWholeGroupsIn,
+} from "./inbox-groups.js";
+import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { useInboxShown } from "./inbox-shown.js";
+import { useInboxRunFolds } from "./inbox-view-choices.js";
+import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
+import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import {
   refusedWords,
   SETTLE,
   type SettledThread,
   useSendsDrawn,
+  useSendsDrawnOnRows,
   useSettleUndo,
 } from "./use-thread-answer.js";
 
 /** What a thread's videos and files are named under among the app's caches. */
 const INBOX_MEDIA_PREFIX = "inbox";
-
-/** The defaults key the Inbox's scope is kept under, as the panel keeps its window's. */
-const INBOX_SCOPE_KEY = "inboxScope";
 
 /** No file of a thread read yet. */
 const NOTHING_READ: ThreadMediaRead = {
@@ -132,9 +151,11 @@ const CLOSE_WENT = {
 } as const;
 
 type UseChosenInboxResult = {
-  /** Every holder's items as the list reads them, each as its row (`inboxRowGroups`). */
+  /** Every holder's items as the list reads them, each as its row, the reader's sends drawn on them. */
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
-  /** The same holders' whole items, the reader's sends drawn on them, which a search reads every word of. */
+  /** The holders as the reach lists them, the older items All read past the feed and those `place`'s search found beside the feed's, the reader's sends drawn on them; the very `groups` where none stands. Nothing counts them. */
+  readonly listed: readonly InboxGroup<InboxAnyHolder>[];
+  /** The same holders' whole items, the reader's sends drawn on them, which a search reads every word of, where the document holds them; none where the phone keeps them on disk. */
   readonly whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[];
   /** Whether the holders were read, so a screen never says the Inbox is empty before its rows answered. */
   readonly read: boolean;
@@ -147,41 +168,51 @@ type UseChosenInboxResult = {
  * panel's Inbox lists the chosen workspace's alone, heard anew as another is
  * chosen; every workspace's before the account's workspaces are read. With
  * them, the workspace chosen and how many the account has, which the Inbox
- * widget names (`inbox-widget/`).
+ * widget names (`inbox-widget/`). Where `place` names a search asking the
+ * service, All lists the items it found too.
  */
-export function useChosenInbox(reach: InboxReach = INBOX_ATTENTION): UseChosenInboxResult {
+export function useChosenInbox(
+  reach: InboxReach = INBOX_ATTENTION,
+  place?: InboxSearchPlace | undefined,
+): UseChosenInboxResult {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
-  const { groups: read, read: answered } = useInboxGroupsRead(chosen?.id, reach);
-  const whole = useSendsDrawn(read);
-  const groups = useMemo(() => inboxRowGroups(whole), [whole]);
+  const {
+    groups: read,
+    listed: readListed,
+    read: answered,
+  } = useInboxGroupsRead(chosen?.id, reach, place);
 
-  return { groups, whole, read: answered, chosen, workspaces: workspaces.length };
+  // Note that the reader's sends are drawn once, over every row listed, the older ones among them, and the rows counted are the same drawn rows but the older ones.
+  const listed = useSendsDrawnOnRows(readListed);
+  const groups = useMemo(() => countedOf(read, readListed, listed), [read, readListed, listed]);
+  const whole = useSendsDrawn(useInboxWholeGroupsIn(chosen?.id, reach));
+
+  return { groups, listed, whole, read: answered, chosen, workspaces: workspaces.length };
 }
 
-/** The scope kept, or Open, the panel's own first scope, where none was ever chosen. */
-function keptScope(): InboxShow {
-  const kept: unknown = Settings.get(INBOX_SCOPE_KEY);
+/**
+ * The groups counted among `drawn`, the listed groups `listed` with the
+ * reader's sends drawn on them: the very `drawn` where `counted`, the
+ * groups the feed's items alone make, are the listed ones, and otherwise
+ * each holder's drawn rows the feed holds, so no older item is counted.
+ */
+function countedOf(
+  counted: readonly InboxGroup<InboxAnyHolder>[],
+  listed: readonly InboxGroup<InboxAnyHolder>[],
+  drawn: readonly InboxGroup<InboxAnyHolder>[],
+): readonly InboxGroup<InboxAnyHolder>[] {
+  if (counted === listed) return drawn;
+  const ids = new Set(counted.flatMap(({ items }) => items.map(({ id }) => id)));
 
-  return Object.values(INBOX_SHOW).find((show) => show === kept) ?? INBOX_SHOW.OPEN;
-}
+  return drawn.flatMap((group) => {
+    const items = group.items.filter(({ id }) => ids.has(id));
 
-type UseInboxScopeResult = {
-  readonly show: InboxShow;
-  readonly choose: (show: InboxShow) => void;
-};
+    if (items.length === 0) return [];
 
-/** The Inbox's scope, kept in the app's defaults across launches, and the choice of another. */
-export function useInboxScope(): UseInboxScopeResult {
-  const [show, setShow] = useState(keptScope);
-
-  const choose = (next: InboxShow) => {
-    Settings.set({ [INBOX_SCOPE_KEY]: next });
-    setShow(next);
-  };
-
-  return { show, choose };
+    return items.length === group.items.length ? [group] : [{ ...group, items }];
+  });
 }
 
 /** What the Inbox lists: its rows in the list's order, what each scope counts, whether any row is unread, the reader they were read for, and where the feed they come from stands. */
@@ -199,69 +230,150 @@ export interface InboxListing {
   readonly readerId: string | undefined;
   /** Every line of words each thread's row says, read from its whole item, as the list's search reads them (`inboxSearchWordsOf`). */
   readonly wordsOf: (row: InboxRow) => readonly string[];
+  /** The paging of the account's older items past the feed, which All's last row tells as it comes and goes; none under any other scope. */
+  readonly olderPages: InboxOlderPages | undefined;
+  /** Whether the service is still asked for the items the search finds past what the phone holds, which may add to what it found, so a screen never says it found nothing before the service looked. */
+  readonly searching: boolean;
+}
+
+/** Every item the host holds past the feed, All's older items and each place's found ones, which a thread opened by its id is read from; the older items alone where none stands. */
+function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
+  return selectInboxHeldBeyondFeed(state) ?? selectInboxOlder(state);
 }
 
 /** No run folded, for a listing whose pinned tasks' threads do not stand first. */
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
 /**
- * The Inbox under `show`, narrowed by `search`, the reader's own items alone
- * as the panel's Inbox lists them until told otherwise, the item `chosen`
+ * The Inbox under `show`, narrowed by `search`, the items addressed to
+ * `whose`, the reader's own where none is named, as the panel's Inbox lists
+ * them until told otherwise, the item `chosen`
  * kept among them whatever the scope, as the panel keeps the item its pane
  * shows. Where `pinnedFirst` asks it, as the Inbox tab's list and its steps
  * do, the pinned tasks' threads stand first under Pinned and the rest under
  * Everything else, as the panel's Inbox stands them, and a run the reader
- * folded (`useInboxRunFolds`) draws none of its rows. Note that a reminder is
- * weighed on the clock as the list is drawn, so an item comes back the next
- * time the document moves after it comes due.
+ * folded (`useInboxRunFolds`) draws none of its rows. Where `searchPlace`
+ * names where the search is typed, as the Inbox tab's field and the Search
+ * tab do, its words are asked of the service too once typing pauses
+ * (`use-inbox-service-search.ts`), under All alone, since an item past what
+ * the phone holds is settled long ago and no other scope lists one; the
+ * items it finds are listed beside the rest, never counted, and found by the
+ * listing's own search as every other is. Note that a reminder is weighed
+ * on the clock as the list is drawn, so an item comes back the next time
+ * the document moves after it comes due.
  */
 export function useInboxListing(view: {
   readonly show: InboxShow;
   readonly search: string;
   readonly chosen?: string | undefined;
   readonly pinnedFirst?: boolean | undefined;
+  /** Whom the items listed are addressed to; the reader's own where none is named. */
+  readonly whose?: InboxWhose | undefined;
+  /** The agent whose threads alone are listed, as the panel's agent's Inbox tab lists them; every agent's where none is given. */
+  readonly agent?: string | undefined;
+  /** Whether the listing reads the account's older items a page at a time under All, as the Inbox tab's own list does; a listing that draws no list of its own, such as an open thread's steps, lists those read already and reads none. */
+  readonly readsOlder?: boolean | undefined;
+  /** Where the search is typed, which asks the service for what it finds past what the phone holds; none for a listing whose search is the screen's alone, such as an open thread's steps. Read once, as the listing is first drawn. */
+  readonly searchPlace?: InboxSearchPlace | undefined;
 }): InboxListing {
-  // Note that only All lists a settled thread the reader read, so only All reads every item kept; another scope reads the chosen thread beside what asks for attention, since the list keeps it once it is settled and read.
+  // Note that only All lists a settled thread the reader read, so only All reads every item kept; another scope reads the chosen thread beside what asks for attention, since the list keeps it once it is settled and read. An agent's Inbox reads every thread that agent posted, which the scope then narrows as it narrows the whole Inbox.
   const reach = useMemo(
     (): InboxReach =>
-      view.show === INBOX_SHOW.ALL
-        ? INBOX_WHOLE
-        : view.chosen === undefined
-          ? INBOX_ATTENTION
-          : { kind: INBOX_REACH.ATTENTION, thread: view.chosen },
-    [view.show, view.chosen],
+      view.agent !== undefined
+        ? { kind: INBOX_REACH.AGENT, agentId: view.agent }
+        : view.show === INBOX_SHOW.ALL
+          ? INBOX_WHOLE
+          : view.chosen === undefined
+            ? INBOX_ATTENTION
+            : { kind: INBOX_REACH.ATTENTION, thread: view.chosen },
+    [view.agent, view.show, view.chosen],
   );
 
-  const { groups, whole, read } = useChosenInbox(reach);
+  // Note that the search is asked of the service only under All, which alone lists an item past the feed, and only where it is typed into a place; the items found are listed with the feed's from then on (`inbox-groups.tsx`).
+  const service = useInboxServiceSearch(
+    view.searchPlace ?? INBOX_SEARCH_PLACE.INBOX,
+    view.search,
+    view.searchPlace !== undefined && view.show === INBOX_SHOW.ALL,
+  );
+
+  const place = service.asks ? view.searchPlace : undefined;
+
+  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
+
+  const { agent } = view;
+
+  // Note that an agent's Inbox narrows what the read answered to the threads that agent posted, by the rule its line and the panel's tab count them by, since a read is not bound to hold its reach alone.
+  const groups = useMemo(
+    () => (agent === undefined ? reached : agentInboxGroups(reached, agent)),
+    [reached, agent],
+  );
+
+  // What the list lists beside them: under All the older items read past the feed too, which an agent's Inbox, whose reach lays none in, never holds.
+  const listedGroups = useMemo(
+    () =>
+      reachedListed === reached
+        ? groups
+        : agent === undefined
+          ? reachedListed
+          : agentInboxGroups(reachedListed, agent),
+    [reachedListed, reached, groups, agent],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  // Note that All alone lists the account's older items, read a page at a time past the feed once it has been read, as the Inbox tab's last row comes on screen, and never counts them.
+  const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
+  const olderPaging = useInboxOlderPages(readerId, listsOlder && read);
+  const olderPages = listsOlder ? olderPaging : undefined;
 
   const { data: feed = INBOX_FEED.READING } = useQuery({
     ...appStateQuery,
     select: selectInboxFeed,
   });
 
-  // Note that the search reads every word of each thread from its whole item, by the row's id, as the panel's Inbox searches it.
+  const { show, search, chosen, pinnedFirst = false, whose = MINE } = view;
+  const tokens = useMemo(() => searchTokens(search), [search]);
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const stored = told?.stored === true;
+  const searched = useSearchedWords(stored ? tokens : NO_TOKENS);
+
+  // What lies past the feed that the list may list: the older items All read, and the items the search found beside them while it asks.
+  const beyondShown = useCallback(
+    (state: AppStateSnapshot) =>
+      place === undefined
+        ? selectInboxOlder(state)
+        : (selectInboxBeyondFeed(state, { older: true, place }) ?? selectInboxOlder(state)),
+    [place],
+  );
+
+  const { data: beyond } = useQuery({ ...appStateQuery, select: beyondShown });
+
+  // Note that the search reads every word of each thread: where the phone keeps them on disk, its title and the words typed its kept messages say, or the whole words of an item past the feed, which no kept message holds (`inboxKeptSearchWordsOf`); and otherwise its whole item's, by the row's id, as the panel's Inbox searches it, the items past the feed among them.
   const wordsOf = useMemo(() => {
+    const beyondItem = (itemId: string) => inboxOlderItem(beyond, itemId);
+
+    if (stored) return inboxKeptSearchWordsOf(searched, beyondItem);
     const byId = new Map(whole.flatMap(({ items }) => items.map((item) => [item.id, item])));
 
-    return inboxSearchWordsOf((itemId) => byId.get(itemId));
-  }, [whole]);
+    return inboxSearchWordsOf((itemId) => byId.get(itemId) ?? beyondItem(itemId));
+  }, [stored, searched, whole, beyond]);
 
-  const { show, search, chosen, pinnedFirst = false } = view;
   const folds = useInboxRunFolds();
   const folded = pinnedFirst ? folds.folded : NO_FOLDS;
   // Note that the last listing is kept where the new one lists the same rows, because a new array resets every row its list holds (`RowForEach`), as a pick in a split view's list would on each press.
   const [keep] = useState(answerKeeper<InboxListing>);
 
-  return useMemo(() => {
-    const standing = inboxAtNow(groups, Date.now());
+  const listing = useMemo(() => {
+    const now = Date.now();
+    const standing = inboxAtNow(groups, now);
+    // What the list lists: what stands, and under All the older items and those the search found beside it, which nothing counts.
+    const listedStanding = listedGroups === groups ? standing : inboxAtNow(listedGroups, now);
 
-    const list = inboxList(standing, {
+    const list = inboxList(listedStanding, {
       show,
       chosen,
       readerId,
-      whose: MINE,
-      search: { tokens: searchTokens(search), wordsOf },
+      whose,
+      search: { tokens, wordsOf },
       pinnedFirst,
       folded,
     });
@@ -272,17 +384,47 @@ export function useInboxListing(view: {
       runs: inboxPinnedRuns(list),
       feed,
       read,
-      counts: inboxCounts(standing, readerId, MINE),
+      counts: inboxCounts(standing, readerId, whose),
       readerId,
       wordsOf,
+      olderPages,
+      searching: service.searching,
     });
-  }, [keep, groups, wordsOf, readerId, feed, read, show, search, chosen, pinnedFirst, folded]);
+  }, [
+    keep,
+    groups,
+    listedGroups,
+    wordsOf,
+    readerId,
+    feed,
+    read,
+    show,
+    search,
+    chosen,
+    pinnedFirst,
+    whose,
+    folded,
+    olderPages,
+    service.searching,
+  ]);
+
+  // Note that All drawing no row, as a filter leaving out every item read so far, reads the next older page, since an empty run has no last row to come on screen; a search drawing none reads none, as the service's search finds what the pages do not.
+  const olderDrawn = olderPages?.onDrawn;
+  const drawsOlder = listing.listed.length > 0 || tokens.length > 0;
+
+  useEffect(() => {
+    olderDrawn?.(drawsOlder);
+  }, [olderDrawn, drawsOlder]);
+
+  return listing;
 }
 
 /** A thread as its screen draws it: its whole item, its sends drawn on it, with what holds it. */
 export interface InboxThreadHeld {
   readonly holder: InboxAnyHolder;
   readonly item: InboxItem;
+  /** Where the phone keeps the Inbox on disk, that the thread's messages are still being read, so its thread stands with only the messages its row carries until they load. */
+  readonly reading?: true;
 }
 
 /** The threads either side of the thread in front, by id, and how its screen opens one; none at an end. */
@@ -403,9 +545,63 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [id],
   );
 
-  const read = useInboxGroupsRead(undefined, reach);
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
+  const own = useInboxGroupsRead(undefined, reach);
+  const keyed = useInboxThreadRowRead(id, reach);
+  // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
+  const keyedHolds = keyed.listed.some((group) => group.items.some((item) => item.id === id));
+  const read = !own.read && keyedHolds ? keyed : own;
+  const wholeRead = useInboxWholeGroupsIn(undefined, reach);
+  const messages = useThreadMessages(id);
+  const stored = told?.stored === true;
+  // The thread's whole copy past the feed, where All read it or a search found it and the feed holds none of it, which no kept message holds.
+  const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
 
-  const groups = useSendsDrawn(read.groups);
+  // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with the messages its row carries until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
+  const threaded = useMemo(
+    () =>
+      !stored
+        ? wholeRead
+        : read.listed.flatMap((group) => {
+            const row = group.items.find((item) => item.id === id);
+            const fed = read.groups.some((each) => each.items.some((item) => item.id === id));
+
+            if (row === undefined) return [];
+
+            if (!fed && olderWhole !== undefined)
+              return [{ holder: group.holder, items: [olderWhole] }];
+
+            return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
+          }),
+    [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
+  );
+
+  const sent = useSendsDrawn(threaded);
+
+  // The digest of the thread's row, while the messages kept for it are still read.
+  const digest = useMemo(
+    () =>
+      !stored || messages !== undefined
+        ? undefined
+        : read.listed.flatMap((group) => group.items).find((item) => item.id === id)?.digest,
+    [stored, messages, read.listed, id],
+  );
+
+  // Note that the messages the row's digest carries stand on the thread until its kept messages load, laid in under the reader's sends rather than before them, so a send's own reply, its files with it, is the one drawn under its key.
+  const groups = useMemo(
+    () =>
+      digest === undefined
+        ? sent
+        : sent.map((group) => ({
+            ...group,
+            items: group.items.map((item) =>
+              item.id === id ? { ...item, thread: inboxThreadOfRow(digest, item.thread) } : item,
+            ),
+          })),
+    [sent, digest, id],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const { data: answered = INBOX_FEED.READING } = useQuery({
@@ -426,7 +622,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   // Note that the feed is answered for this thread only once the screen's own read of the items kept on disk answered too, so a thread still loading is neither looked for nor missing.
   const reads = {
     feed: answered,
-    rowsRead: read.read,
+    rowsRead: own.read,
     held,
     tasks: tasksRead,
     inFeed: inFeed !== undefined,
@@ -438,7 +634,20 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const found = home === undefined || Predicate.isString(home) ? undefined : home;
   const homed = useHomeGroups(found?.taskId ?? undefined);
   const outside = useSendsDrawn(homed.groups);
-  const listed = inFeed ?? (lookedFor ? listedIn(outside, id) : undefined);
+  const shown = inFeed ?? (lookedFor ? listedIn(outside, id) : undefined);
+
+  // Note that a thread of the feed kept on disk says so until its messages load, so what acts on its thread, a notification's choice among it, waits for them.
+  const listed = useMemo(
+    () =>
+      shown !== undefined &&
+      shown === inFeed &&
+      stored &&
+      messages === undefined &&
+      shown.item !== olderWhole
+        ? { ...shown, reading: true as const }
+        : shown,
+    [shown, inFeed, stored, messages, olderWhole],
+  );
 
   const feed = threadStanding(reads, {
     drawn: listed !== undefined,
@@ -457,6 +666,19 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   };
 
   return { listed, readerId, feed, retry };
+}
+
+/** No word typed. */
+const NO_TOKENS: readonly string[] = [];
+
+/** No message read yet of a thread kept on disk. */
+const NO_MESSAGES: readonly InboxMessage[] = [];
+
+/** The whole item a row and its thread's messages make, as a thread's screen draws it. */
+function wholeOf(row: InboxRow, thread: readonly InboxMessage[]): InboxItem {
+  const { digest: _digest, thread: _none, ...fields } = row;
+
+  return { ...fields, thread };
 }
 
 /** The thread `id` names among `groups`, with what holds it; none where none holds it. */
@@ -556,7 +778,7 @@ function useHomeGroups(taskId: string | undefined): HomeGroups {
   );
 
   const { data: read } = useQuery({ ...appStateQuery, select: heldRead });
-  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
+  const task = useTaskRow(taskId);
   const rows = read?.rows;
 
   const groups = useMemo(
@@ -739,13 +961,19 @@ export function useInboxActs(): {
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
-        write(
-          () =>
-            acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place.
+        const withdraw = settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        let sends = 0;
+        void write(
+          () => {
+            sends += 1;
+
+            return acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
               itemId: item.id,
               revision: item.revision,
               clientKey,
-            }),
+            });
+          },
           {
             refused: (answer) =>
               "failure" in answer
@@ -757,10 +985,14 @@ export function useInboxActs(): {
             // Note that a thread answered or resolved already offers no Try again, which could never take.
             retry: (answer) => "failure" in answer,
             went: BUZZ.SUCCESS,
-            // Note that a Try again that went offers Undo as the first send's would.
-            done: () => settled([{ item, key: clientKey }], SETTLE.RESOLVE),
+            // Note that a Try again that went offers Undo again, as the refusal's notice took the press's place.
+            done: () => {
+              if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+            },
           },
-        );
+        ).then((went) => {
+          if (!went) withdraw();
+        });
       },
       markAll: (items) => {
         nodRead(items);

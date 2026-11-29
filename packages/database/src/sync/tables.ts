@@ -72,6 +72,7 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
+import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
@@ -492,6 +493,15 @@ export const agentReadSync = defineSyncTable(agentRead, {
   log: LOG.EVERY,
 });
 
+/** How far an account read one thread, a Manager chat's among them, or that it marked it unread or set a reminder on it, on the account's topic and its inbox's. */
+export const threadReadSync = defineSyncTable(threadRead, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: threadRead.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
+  ],
+  log: LOG.EVERY,
+});
+
 /**
  * A command an agent queued for the account's Mac, on the account's topic,
  * which the Mac's read of the commands it may claim is woken on. Note that
@@ -518,20 +528,17 @@ export const machineCommandAskSync = defineSyncTable(machineCommandAsk, {
 
 /**
  * The account's preferences row, on the account's topic, which the
- * account's read of its default agent, chapters model, and Slack
- * notifications is woken on. Note that where the account last chose to run
- * a task is ignored, because a Start with Runs on, an enroll, and a
- * register each rewrite it and only an agent's start reads it, and so is
- * the row's own instant, which every settings push moves whether or not a
- * column a view reads changed.
+ * account's read of its default agent, chapters model, Slack
+ * notifications, and last Runs on pick is woken on. Note that the row's own
+ * instant is ignored, because every settings push moves it whether or not a
+ * column a view reads changed. The pick is watched, so New task on every
+ * device starts where the last Start chose; a Start, an enroll, or a
+ * register that writes it as it stood wakes nothing, since the capture
+ * notifies only a column that moved.
  */
 export const accountPreferenceSync = defineSyncTable(accountPreference, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountPreference.userId }],
-  ignore: [
-    accountPreference.runsOnMachine,
-    accountPreference.runsOnDeviceId,
-    accountPreference.updatedAt,
-  ],
+  ignore: [accountPreference.updatedAt],
 });
 
 /**
@@ -1020,6 +1027,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentPinSync,
   taskReadSync,
   agentReadSync,
+  threadReadSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,

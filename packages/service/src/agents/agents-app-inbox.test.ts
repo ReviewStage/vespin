@@ -4,18 +4,26 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   createAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import {
+  readConversationPicture,
+  readServedConversationPicture,
+} from "@repo/database/models/conversation-pictures";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, startTask, storeAttachmentInBlob } from "@repo/database/testing";
@@ -26,6 +34,7 @@ import {
 } from "@repo/features/account-inbox-wire";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_KIND,
   AGENT_STATUS,
   agentMessagesAnswerSchema,
 } from "@repo/features/agent-wire";
@@ -60,10 +69,10 @@ import {
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { MP4_TYPE, WEBM_TYPE } from "@repo/features/video-signature";
+import { MP4_TYPE, PLAYABLE_VIDEO_TYPE, WEBM_TYPE } from "@repo/features/video-signature";
 import type { WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { webmBytes } from "@repo/wire/testing";
+import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { MockLanguageModelV4 } from "ai/test";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
@@ -75,13 +84,19 @@ import {
   sessionKey,
   TURN_ORIGIN,
   TURN_TRIGGER,
+  unparsedWire,
   userMessage,
   userMetadataOf,
 } from "../core.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
-import { answerInboxAsk, closeInboxItem, postInboxThread } from "../inbox/inbox-store.js";
+import {
+  agentInboxItemOfKey,
+  answerInboxAsk,
+  closeInboxItem,
+  postInboxThread,
+} from "../inbox/inbox-store.js";
 import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "../storage/attachment-blob-paths.js";
 import {
   ACCOUNT_INBOX,
@@ -104,6 +119,7 @@ import {
   refusal,
   request,
   SAVED,
+  SIZED_PNG,
   SNAPSHOT,
   sessionCookieOf,
   startedAgent,
@@ -113,9 +129,42 @@ import {
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { AGENT_CALLER } from "./agent-tools.js";
 import { CODER } from "./coder-host/bounds.js";
+import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
+import { runSendToUser } from "./coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { SESSION_SEND_OUTCOME } from "./sessions/agent-sessions.js";
+
+/** A sandbox holding the files given at their paths from the checkout, each read as one stream, and making the MP4 given of a WebM for a phone. */
+function sandboxHolding(
+  files: Readonly<Record<string, Uint8Array>>,
+  phoneVideo?: Uint8Array,
+): InboxSandboxDoor {
+  const held = new Map(
+    Object.entries(files).map(([path, bytes]) => [posix.resolve(CODER.CHECKOUT_PATH, path), bytes]),
+  );
+
+  return () =>
+    Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: ({ path: asked }: { path: string }) => {
+        const bytes = held.get(asked);
+
+        return Promise.resolve(
+          bytes === undefined
+            ? null
+            : new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  controller.close();
+                },
+              }),
+        );
+      },
+      phoneVideo: () => Promise.resolve(phoneVideo ?? null),
+    });
+}
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
   /** The owner's task with one agent started on it, its session claimed so a message reaches it, and the inbox as each side sees it. */
@@ -287,6 +336,105 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             },
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy, and the member's answer reaches the Manager naming that message as thread_ts",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, message, blobs } = yield* openInbox(agentSessions);
+        // The agent stands as a Manager on no task, as every Manager does.
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const sessions = agentSessions.agentSessions("deployment");
+        const recording = webmBytes(640, 400);
+        const phoneCopy = mp4Bytes(640, 400);
+
+        const sent = yield* runSendToUser(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            agentSessions: sessions,
+            agentSessionsAs: () => sessions,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            text: 'Which base should the invite page ship from?\n\n![The invite page](shots/invite.png "Today\'s page")\n\n![Accepting an invite](shots/accept.webm)',
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "main" }, { label: "release" }],
+              recommended: "main",
+            },
+          }),
+          sandboxHolding(
+            { "shots/invite.png": SIZED_PNG, "shots/accept.webm": recording },
+            phoneCopy,
+          ),
+        ).pipe(Effect.provide(blobs.layer));
+
+        // The chat's copy draws the screenshot and the recording as its own files, captioned with their alt text, rather than in its words; the Inbox's keeps them as files too.
+        const messageId = String(sent.message_id);
+        const row = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, messageId));
+        assert.equal(row.text, "Which base should the invite page ship from?");
+        const [shown, played, ...more] = row.attachments;
+        assert.ok(shown !== undefined && "id" in shown, JSON.stringify(row));
+        assert.ok(played !== undefined && "id" in played && more.length === 0, JSON.stringify(row));
+        assert.deepEqual(
+          [shown.mediaType, shown.width, shown.height, shown.caption],
+          [INBOX_IMAGE_TYPE.PNG, 2, 1, "The invite page"],
+        );
+        const kept = yield* readConversationPicture(manager.conversationId, shown.id);
+        assert.ok(Option.isSome(kept), "the chat's picture stands beside the Manager's transcript");
+
+        // A phone is served the MP4 its sandbox made of the recording, as the Inbox's copy serves it.
+        const served = yield* readServedConversationPicture(
+          manager.conversationId,
+          played.id,
+          PLAYABLE_VIDEO_TYPE.MP4,
+        );
+
+        assert.deepEqual(
+          Option.map(served, (one) => [...blobs.bytesOf(one.body)]),
+          Option.some([...phoneCopy]),
+        );
+        const keyed = { userId: owner, agentId: agent.id };
+        const item = Option.getOrThrow(yield* agentInboxItemOfKey(keyed, messageId));
+        assert.deepEqual(
+          [
+            item.title,
+            item.status,
+            item.waitsOn?.userId,
+            item.thread?.[0]?.files?.map((file) => file.name),
+          ],
+          [
+            "Which base should the invite page ship from?",
+            INBOX_STATUS.OPEN,
+            owner,
+            ["invite.png", "accept.webm"],
+          ],
+        );
+        // Note that the two copies are kept apart, since deleting a row removes the bytes under its keys.
+        assert.notEqual(item.thread?.[0]?.files?.[0]?.attachmentId, shown.id);
+
+        const before = agentSessions.sent.length;
+
+        const answered = yield* message(item.id, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: openAskOf(item), reply: INBOX_REPLY.CHOSE, choices: ["main"] },
+        });
+
+        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
+        assert.equal(agentSessions.sent.length, before + 1, "the Manager hears the answer");
+        const handed = JSON.stringify(agentSessions.sent.at(-1)?.message.message);
+        assert.ok(handed.includes(`chat_send in thread_ts ${messageId}`), handed);
       }),
   );
 

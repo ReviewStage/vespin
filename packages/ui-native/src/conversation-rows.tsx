@@ -1,7 +1,8 @@
 // conversation-rows.tsx -- a pull request's conversation as rows of its page: each comment or review by who wrote it, where a review left them, and when, its words a short plain preview until opened whole in Markdown; and each review thread by its file and lines, opened to its comments.
 
-import { HStack, RNHostView, VStack } from "@expo/ui/swift-ui";
+import { HStack, VStack } from "@expo/ui/swift-ui";
 import {
+  accessibilityHidden,
   font,
   foregroundStyle,
   lineLimit,
@@ -13,12 +14,14 @@ import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { agoText } from "@repo/features/time-format";
 import { type ReactElement, useMemo } from "react";
 import { useScaledSize } from "./accessibility.js";
+import { type ReactionPill, ReactionPills } from "./button.js";
 import { GLYPH, type MarkLook } from "./glyph.js";
+import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowFrame, RowHead } from "./list-row.js";
 import { Markdown } from "./markdown.js";
 import { Avatar, type Face, ToneGlyph } from "./marks.js";
-import { BotTag } from "./pull-request-page.js";
+import { BotTag, PendingTag } from "./pull-request-page.js";
 import type { RowAction, RowSubmenu } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, useColors } from "./tokens/colors.js";
@@ -81,9 +84,9 @@ function EntryWords({
   if (open) {
     return (
       <UnderHead>
-        <RNHostView matchContents={{ vertical: true }}>
-          <Markdown words={words} repository={repository} onOpenLink={onOpenLink} hidesHtml />
-        </RNHostView>
+        <HostedViews matchContents={{ vertical: true }}>
+          <Markdown words={words} repository={repository} onOpenLink={onOpenLink} githubWords />
+        </HostedViews>
       </UnderHead>
     );
   }
@@ -139,8 +142,8 @@ type ConversationEntryRowProps = {
   readonly open: boolean;
   readonly repository?: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
-  /** The reactions it wears as one line, such as "👍 2  ❤️ 1", under its words; none where it wears none. */
-  readonly reactions?: string | undefined;
+  /** The reactions it wears, drawn as pills under its words, which its row offers no press of (its long press's Add reaction gives or takes one); none where it wears none. */
+  readonly reactions?: readonly ReactionPill[] | undefined;
   /** Its long press menu's submenus, such as Add reaction; none where it offers none. */
   readonly submenus?: readonly RowSubmenu[] | undefined;
 };
@@ -151,9 +154,12 @@ type ConversationEntryRowProps = {
  * and words, and when; then their words, a short plain preview of the first
  * lines while folded, so a long conversation lays out no Markdown it does
  * not show, and the whole Markdown once a press opens it. A press folds it
- * again. The reactions it wears stand under its words in one muted line,
- * and its long press menu offers what is handed it, such as Add reaction. Heard as one element: who, where a review left them, when, and
- * the preview.
+ * again. Where a review left them stands in words beside its mark ("Changes
+ * requested"), as the panel's entry says it. The reactions it wears stand
+ * under its words as pills, and its long press menu offers what is handed
+ * it, such as Add reaction, which gives or takes one, since the row is its
+ * own press. Heard as one element: who, where a review left them, when, and
+ * who reacted.
  */
 export function ConversationEntryRow({
   id,
@@ -189,6 +195,18 @@ export function ConversationEntryRow({
               hidden
             />
           )}
+          {standing === undefined ? null : (
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.TIME }),
+                foregroundStyle(colors.TEXT_MUTED),
+                lineLimit(1),
+                accessibilityHidden(),
+              ]}
+            >
+              {standing.words}
+            </Text>
+          )}
           <WhenWords at={at} now={now} />
         </HStack>
       }
@@ -203,23 +221,21 @@ export function ConversationEntryRow({
         <VStack alignment="leading" spacing={0}>
           {head}
           <EntryWords words={words} open={open} repository={repository} onOpenLink={onOpenLink} />
-          {reactions === undefined ? null : (
+          {reactions === undefined || reactions.length === 0 ? null : (
             <UnderHead>
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {reactions}
-              </Text>
+              <ReactionPills pills={reactions} />
             </UnderHead>
           )}
         </VStack>
       }
       heard={{
         label: by.name,
-        value: [by.bot === true && BOT_TAG_WORDS, standing?.words, agoText(at, now), reactions],
+        value: [
+          by.bot === true && BOT_TAG_WORDS,
+          standing?.words,
+          agoText(at, now),
+          ...(reactions ?? []).map((pill) => pill.who),
+        ],
       }}
     />
   );
@@ -232,6 +248,8 @@ export type ThreadComment = {
   readonly by: Face;
   readonly at: number;
   readonly words: string;
+  /** Whether it is the reader's own, of a review they have not yet submitted, which nobody else sees, tagged Pending after their name. */
+  readonly pending?: boolean | undefined;
 };
 
 type ThreadRowProps = {
@@ -332,6 +350,7 @@ export function ThreadRow({
                     {comment.by.name}
                   </Text>
                   {comment.by.bot === true ? <BotTag /> : null}
+                  {comment.pending === true ? <PendingTag /> : null}
                   <Text
                     modifiers={[
                       font({ textStyle: TYPE_ROLE.TIME }),

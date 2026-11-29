@@ -177,6 +177,13 @@ export const HOSTED_SERVICE_PATH = {
    * whole, or `unavailable`. `live-wire.ts` declares the answer.
    */
   LIVE_INBOX_ITEMS: "/api/live/inbox-items",
+  /**
+   * One page of the account's settled inbox items older than the items read
+   * carries, the latest changed first, past `?before=` where named, each
+   * whole as that read answers it: none the account may not read.
+   * `inbox-live.ts` declares the answer.
+   */
+  LIVE_INBOX_OLDER: "/api/live/inbox-older",
   /** One task's pages and calls under `?id=`, each part's mark sealed for following over Neon Realtime (GET), or `not-found` or `unavailable`. */
   LIVE_TASK_RECORD: "/api/live/task-record",
   /** One task's pages under `?id=`, each at its newest version, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. */
@@ -197,6 +204,8 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
+  LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */
   LIVE_AGENT_TRANSCRIPT: "/api/live/agent-transcript",
   /** One task's inbox under `?id=`, sealed for following over Neon Realtime (GET): its open and latest settled items, or `not-found` or `unavailable`. */
@@ -211,6 +220,8 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_TASK_RELATIONS: "/api/live/task-relations",
   /** The tasks a search finds by their name, number, or key under `?query=`, the latest changed first and few, with every agent of them, as the task list answers them, with `?poll=true` their rows inline. `task-list-live.ts` declares the answer. */
   LIVE_TASK_SEARCH: "/api/live/task-search",
+  /** The inbox items a search finds by their title, their threads' words, or their holder's name under `?query=`, of any age, the latest changed first and at most 50, as the account's inbox items carry them, with `?poll=true` their rows inline. `inbox-live.ts` declares the answer. */
+  LIVE_INBOX_SEARCH: "/api/live/inbox-search",
   /** One page of a workspace's settled tasks under `?workspaceId=`, the newest finished first, past `?beforeAt=&beforeId=` where named, each with every agent of it, as the task list answers them: none the account does not reach. `task-list-live.ts` declares the answer. */
   LIVE_TASK_PAGE: "/api/live/task-page",
   /** A person's tasks and agents in a workspace under `?workspaceId=&personId=`: how many of each the account may read, and a page of the newest, each with every agent of it, as the task list answers them. `task-list-live.ts` declares the answer. */
@@ -297,6 +308,8 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_PRESENCE: "/api/hosts/presence",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, as an agent's `@` offers them on the web (GET). `host-wire.ts` declares the body. */
   HOST_ALLOWED_APPS: "/api/hosts/allowed-apps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of a Mac where none is kept (POST, so the app rides in the body). `host-wire.ts` declares the bodies. */
+  HOST_APP_ICON: "/api/hosts/app-icon",
   /** One of the account's hosts removed, its secret refused at once (POST). */
   HOST_REMOVE: "/api/hosts/remove",
   /** One of the account's machines changed: how agents' commands run there, whether agents may use its apps, or an app it always allows taken back (POST). `host-wire.ts` declares the body. */
@@ -397,7 +410,7 @@ export const HOSTED_SERVICE_PATH = {
    * GitHub holds it now (GET), named by the workspace and the repository
    * (`GITHUB_REPOSITORIES_QUERY`), for a place with no plan to name it by,
    * such as an agent an automation started; the answer is a plan's tree's
-   * (`description-wire.ts`).
+   * (`task-wire.ts`).
    */
   GITHUB_REPOSITORY_TREE: "/api/github/repositories/tree",
   /**
@@ -410,7 +423,7 @@ export const HOSTED_SERVICE_PATH = {
   /**
    * The skills a developer may choose of a repository a workspace's
    * installation reaches (GET), named as `GITHUB_REPOSITORY_TREE` names it;
-   * the answer is a plan's skills' (`description-wire.ts`).
+   * the answer is a plan's skills' (`task-wire.ts`).
    */
   GITHUB_REPOSITORY_SKILLS: "/api/github/repositories/skills",
   /**

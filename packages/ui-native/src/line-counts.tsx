@@ -60,8 +60,8 @@ export function lineCountsHeard(additions: number, deletions: number): string {
 /**
  * The lines a pull request or a change adds and removes, as GitHub and the
  * panel ink them: the added in the complete green and the removed in
- * danger's words ink, which holds its contrast on either ground, in the
- * time's style and figures of one width, drawn short past a thousand. A
+ * danger's words ink, which holds its contrast on either ground, in
+ * figures of one width, drawn short past a thousand. A
  * count of none is left out where `hidesNone`, as a file's row leaves it.
  * It takes the time's style unless it stands among a page's lines, as a
  * pull request's heading counts them after its branches. Note that it is

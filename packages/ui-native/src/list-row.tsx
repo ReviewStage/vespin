@@ -49,6 +49,7 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_AGENTS_STATUS, type TaskAgentsStatus } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
@@ -66,6 +67,7 @@ import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { cellFocusRingOff, dragLink, rowHeard, rowMenu, rowSwipes } from "./interactions.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
+  AgentTile,
   Avatar,
   type Face,
   FailedMark,
@@ -80,6 +82,7 @@ import {
   WorkingMark,
 } from "./marks.js";
 import { useMinute } from "./minute.js";
+import { PickedCheck } from "./picked-check.js";
 import {
   choiceLook,
   filledGroups,
@@ -103,6 +106,7 @@ import {
 import {
   RowChoosingContext,
   RowOpenContext,
+  RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
   RowSystemLookContext,
@@ -204,7 +208,6 @@ const SWIPE_FILL = {
   [ROW_ACTION_TONE.ARCHIVE]: SYSTEM_COLOR.PURPLE,
 } as const satisfies Record<RowActionTone, SystemColor>;
 
-/** Whether a group holds anything to draw. */
 function menuGroupFilled(group: RowMenuGroup): boolean {
   return (group.submenus?.length ?? 0) + (group.actions?.length ?? 0) > 0;
 }
@@ -228,7 +231,7 @@ type RowActs = {
   readonly menuGroups?: readonly RowMenuGroup[] | undefined;
   /** The long press menu whole, in its own order, for a row whose menu follows the panel's right-click rather than leading with its swipes: each group set apart by a divider, after Open. Where given, the swipes stand behind the swipe alone, and `menuSubmenus`, `menuActions` and `menuGroups` are left out. */
   readonly menu?: readonly LongPressGroup[] | undefined;
-  /** What the long press lifts over its menu, a glance at what the row opens (`ThreadPreview`, `TaskPreview`, `AgentPreview`), as the system's own apps lift one. */
+  /** What the long press lifts over its menu, a glance at what the row opens (`threadPreview`, `taskPreview`, `agentPreview`), as the system's own apps lift one. */
   readonly preview?: RowPreview | undefined;
   /** Its vespin.dev link, which a drag carries out of the row: into another app as a URL, or onto a section here (`ListSection`'s `onDropLink`). */
   readonly link?: string | undefined;
@@ -240,22 +243,55 @@ type RowActs = {
  * What holds an Inbox row's thread, named on its first line: a task, its
  * status ring leading its name, or an agent on no task by its name, a
  * Manager's face leading it, as `TaskRow`'s lead takes a status or a
- * Manager, and the panel's row leads with its holder's glyph.
+ * Manager, and the panel's row leads with its holder's glyph; or, for a
+ * comment thread, who wrote its first comment, their face or the agent's
+ * tile leading their name, as the panel's comment heads its words.
  */
 type RowHolder = { readonly name: string } & (
-  | { readonly status?: TaskStatus | undefined; readonly manager?: undefined }
+  | {
+      readonly status?: TaskStatus | undefined;
+      readonly manager?: undefined;
+      readonly writer?: undefined;
+    }
   | {
       readonly status?: undefined;
       /** The Manager's face, and whether it works, which the face wears. */
       readonly manager: { readonly face: ManagerFaceValue; readonly working: boolean };
+      readonly writer?: undefined;
+    }
+  | {
+      readonly status?: undefined;
+      readonly manager?: undefined;
+      /** The writer's face: a member's picture or letters, or a coding agent's tile, wearing its harness's mark where it is known. */
+      readonly writer: Face & {
+        readonly agent: boolean;
+        readonly harness?: ModelProvider | undefined;
+      };
     }
 );
+
+/**
+ * How a thread's row stands: as the Inbox lists it, its holder's line over
+ * its title, both flush with the holder's mark, as Mail's sender leads its
+ * subject; or as one place among places of other kinds, such as the share
+ * page's, the holder's mark leading the title and the holder named under it
+ * on the title's edge, as an agent's row names its task, so its mark and
+ * words stand on the columns every other row there stands on.
+ */
+export const THREAD_ROW_LOOK = {
+  INBOX: "inbox",
+  PLACE: "place",
+} as const;
+
+type ThreadRowLook = (typeof THREAD_ROW_LOOK)[keyof typeof THREAD_ROW_LOOK];
 
 type ListRowProps = RowActs & {
   /** The row's id, which its list's `onSelect` is called with. */
   readonly id: string;
-  /** The thread's title, the row's first line. */
+  /** The thread's title: the row's first line, but under its task's line where one leads it. */
   readonly title: string;
+  /** How it stands: the Inbox's three lines, or one place among others' (`THREAD_ROW_LOOK`); the Inbox's where none is given. */
+  readonly look?: ThreadRowLook | undefined;
   /** What holds the thread: its task, whose status ring and name stand on the row's first line, over its title, or an agent on no task by its name, led by a Manager's face where it is one. */
   readonly task?: RowHolder | undefined;
   /** What the thread's last line is, which picks the glyph leading it. */
@@ -630,6 +666,7 @@ export function RowFrame({
   const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
+  const pickedRows = useContext(RowPickedContext);
   const voiceOver = useVoiceOver();
   const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
@@ -692,8 +729,23 @@ export function RowFrame({
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
-  // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
+  const pickedHere = pickedRows?.has(id) === true;
+
+  // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
+  const shown =
+    pickedRows === undefined ? (
+      row
+    ) : (
+      <HStack spacing={SPACE.ROW}>
+        {row}
+        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+          <PickedCheck />
+        </HStack>
+      </HStack>
+    );
+
   const frameModifiers = [
+    ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
     tag(id),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...rowPlacement(colors, inset, {
@@ -707,6 +759,7 @@ export function RowFrame({
     ...(heard === undefined
       ? []
       : [
+          // Note that a heard row is one element whose children's own acts are left out, the swipes' and the menu's, which VoiceOver listed twice and each submenu's items with no verb; its Actions are read once from its menu's tree instead (`rowHeard`), and Select mode offers none, as it offers no long press.
           accessibilityElement("ignore"),
           accessibilityLabel(heard.label),
           accessibilityValue(heardValue(heard.value)),
@@ -720,11 +773,11 @@ export function RowFrame({
   ];
 
   if (plain) {
-    return <HStack modifiers={frameModifiers}>{asking(row, question)}</HStack>;
+    return <HStack modifiers={frameModifiers}>{asking(shown, question)}</HStack>;
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{row}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
     question,
   );
 
@@ -810,9 +863,9 @@ export function RowHead({
   readonly dot?: boolean | undefined;
   readonly unread: boolean;
   readonly faded: boolean;
-  /** A parent's fold chevron, standing before its lead mark; none for a row that folds nothing, or a task's, whose chevron stands in its lead's place. */
+  /** A parent's fold chevron, standing before its lead mark; none for a row that folds nothing, or a task's, whose chevron is its `RowDisclosure`'s at the line's end. */
   readonly fold?: ReactNode;
-  /** A mark before the lead, in a column of the lead's width, as a task row's priority stands before its status. */
+  /** A mark before the lead, in a column of the lead's width. */
   readonly mark?: ReactNode;
   readonly lead: ReactNode;
   /** What stands between the lead and the title, such as the avatar of the App that runs a check; nothing where none is given. */
@@ -930,6 +983,32 @@ function LineGlyph({ line }: { readonly line: InboxLineKind | undefined }) {
   return <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />;
 }
 
+/** A comment's writer where a row's ring would stand: an agent's tile, or a member's face. */
+function WriterFace({
+  writer,
+  size,
+}: {
+  readonly writer: NonNullable<RowHolder["writer"]>;
+  readonly size: number;
+}) {
+  if (writer.agent) return <AgentTile harness={writer.harness} size={size} />;
+
+  return <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />;
+}
+
+/** What leads a thread's holder: a Manager's face, livelier while it works, a writer's face, or its task's status ring; none where it names none of them. */
+function HolderMark({ task }: { readonly task: NonNullable<ListRowProps["task"]> }) {
+  const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+
+  if (task.manager !== undefined) {
+    return <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />;
+  }
+
+  if (task.writer !== undefined) return <WriterFace writer={task.writer} size={leadWidth} />;
+
+  return task.status === undefined ? null : <TaskStatusMark status={task.status} />;
+}
+
 /**
  * An Inbox row's first line, over the title, as the panel's lead line: the
  * copper dot in the margin while the thread is unread, the task's status
@@ -972,11 +1051,7 @@ function TaskLine({
       <UnreadDot unread={unread} faded={done} />
       <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
         <HStack modifiers={[frame({ width: leadWidth })]}>
-          {task.manager !== undefined ? (
-            <ManagerFace face={task.manager.face} size={leadWidth} working={task.manager.working} />
-          ) : task.status === undefined ? null : (
-            <TaskStatusMark status={task.status} />
-          )}
+          <HolderMark task={task} />
         </HStack>
         {stacked ? (
           <VStack alignment="leading" spacing={2}>
@@ -1010,8 +1085,8 @@ function FlushLine({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * An Inbox row's last line, the glyph and words of what it asks, in the 13
- * pt line, as the panel's row reads and as Mail's preview stands under its
+ * An Inbox row's last line, the glyph and words of what it asks, in the
+ * row line's style, as the panel's row reads and as Mail's preview stands under its
  * subject: the muted ink at rest or once done and the full ink while unread, only the
  * ask's glyph in the attention ink. Under a task's line it stands flush with
  * the ring, the glyph leading its words; on an agent's own thread, whose
@@ -1107,7 +1182,19 @@ export function ListRow(props: ListRowProps) {
 
   // Note that a task's thread leads with its task's line, the title and the preview flush under its ring, as the panel's lead row stands, while an agent's own thread leads with its title.
   const row: ReactElement =
-    task === undefined ? (
+    props.look === THREAD_ROW_LOOK.PLACE ? (
+      <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
+        <RowHead
+          unread={unread}
+          faded={done}
+          lead={task === undefined ? <LineGlyph line={line} /> : <HolderMark task={task} />}
+          title={title}
+          ink={titleInk(colors, unread, done)}
+          end={end}
+        />
+        <ThreadLine {...props} summary={task?.name ?? props.summary} flush={false} />
+      </VStack>
+    ) : task === undefined ? (
       <VStack alignment="leading" spacing={ROW_INSET.THREAD_LINE_GAP}>
         <RowHead
           unread={unread}
@@ -1167,7 +1254,7 @@ function threadHeard(props: ListRowProps, moment: number): RowHeard {
   };
 }
 
-/** What VoiceOver hears of a task row's end: a thread that needs the reader, then its agents. */
+/** What VoiceOver hears of a task row's agents: failed, at work, or its pull request's state. */
 function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   switch (agents?.kind) {
     case TASK_AGENTS_STATUS.FAILED:
@@ -1188,7 +1275,7 @@ function agentsHeard(agents: TaskAgentsStatus | undefined): string | undefined {
   }
 }
 
-/** What a task row is heard as: its name, then unread, its status, a thread that needs you, its sub-tasks' count, its agents, who is on it, when it last moved, its key, and whether its sub-tasks are open. */
+/** What a task row is heard as: its name, then unread, its status or its Manager at work, Blocked, a thread that needs you, its sub-tasks' count, its agents, who is on it or No assignee, when it last moved, its key, and whether its sub-tasks are open. */
 function taskHeard(props: TaskRowProps, moment: number): RowHeard {
   const {
     name,
@@ -1477,9 +1564,11 @@ export function StatusRing({
   return (
     <Menu
       label={
+        // Note that the ring stands centered in its own column, the target's reach padded round it, so it lines up with a Manager's face, a header's icon, and every other row's lead rather than centering on the whole target.
         <HStack
           modifiers={[
-            frame({ width: lead + reach.leading + reach.trailing, height: target }),
+            frame({ width: lead, height: target }),
+            padding({ leading: reach.leading, trailing: reach.trailing }),
             SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
           ]}
         >

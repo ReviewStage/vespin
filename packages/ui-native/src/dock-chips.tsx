@@ -1,15 +1,17 @@
-// dock-chips.tsx -- what stands over an agent's composer as one row of glass capsules, each a count and a noun, a press opening what it holds, with the one it opened standing under the row.
+// dock-chips.tsx -- what stands over an agent's composer as one row of glass capsules, each a count and a noun, a press opening what it holds, with the one it opened standing under the row, and Jump to latest at its end while the reader stands scrolled back.
 
-import { Button, HStack, Image, ScrollView, VStack } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityHint,
+  accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
   font,
   foregroundStyle,
   frame,
+  hidden,
   lineLimit,
   padding,
   resizable,
@@ -17,8 +19,9 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
-import { BAR_GLASS } from "./glass-bar.js";
-import { type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { useDockLatest } from "./dock-latest.js";
+import { BAR_MARGIN } from "./glass-bar.js";
+import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -38,6 +41,12 @@ const ROW_GAP = SPACE.TIGHT * 2;
 
 /** How far the row's capsules stand clear of the scroll's edge above and below, so the glass's shadow is never cut. */
 const SHADOW_ROOM = 2;
+
+/** What the press that brings the newest row into view says. */
+const JUMP_TO_LATEST = "Jump to latest";
+
+/** The words that set a line's height in Jump to latest, unseen: one space, in a capsule's style. */
+const LINE_OF_WORDS = " ";
 
 /** One capsule of the row: what it holds, as a glyph and a few words, and what a press on it does. */
 export type DockChip = {
@@ -62,6 +71,8 @@ export type DockChip = {
   readonly hint: string;
   /** Whether what it holds stands open under the row, for a capsule that opens in place; none for one that goes elsewhere. */
   readonly open?: boolean | undefined;
+  /** The name a flow finds it by; none where no flow presses it. */
+  readonly testId?: string | undefined;
   readonly onPress: () => void;
 };
 
@@ -85,6 +96,7 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
           ? [accessibilityValue(chip.open === true ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED)]
           : []),
         accessibilityHint(chip.hint),
+        ...(chip.testId === undefined ? [] : [accessibilityIdentifier(chip.testId)]),
       ]}
     >
       <HStack spacing={ROW_GAP}>
@@ -136,6 +148,35 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
 }
 
 /**
+ * The press that brings the newest row into view, at the row's end: the
+ * system's glass button, as a capsule is, holding the down arrow alone. Note
+ * that the arrow stands over an unseen line of a capsule's words, so the
+ * press stands exactly as tall as the capsules beside it at every text size,
+ * as SwiftUI lays the two out alike. iOS draws its glass solid where the
+ * reader turned on Reduce Transparency.
+ */
+function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <Button
+      onPress={onPress}
+      modifiers={[buttonStyle("glass"), tint(colors.TEXT), accessibilityLabel(JUMP_TO_LATEST)]}
+    >
+      <ZStack>
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), hidden(), accessibilityHidden()]}
+        >
+          {LINE_OF_WORDS}
+        </Text>
+        <Image {...glyphImage(GLYPH.JUMP_DOWN)} size={glyph} />
+      </ZStack>
+    </Button>
+  );
+}
+
+/**
  * What stands over an agent's composer, as one row: a capsule of the
  * system's glass for each thing that waits there, each a count and a noun
  * ("Approval 1", "Inbox 7", "#128", "2 queued"), copper only on a count
@@ -146,7 +187,11 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
  * fields. A press on one opens what it holds: elsewhere, such as a thread or
  * a pull request's page, or in place, its content (`opened`) standing under
  * the row, one at a time. The row stands one line tall however much waits,
- * so the transcript keeps the screen; nothing stands while nothing waits.
+ * so the transcript keeps the screen. Jump to latest stands at the row's
+ * end, as tall as its capsules, while the dock's transcript stands scrolled
+ * back from its newest row (`useDockLatest`), the row holding it alone where
+ * nothing waits; nothing stands while nothing waits and the reader stands at
+ * the newest row.
  */
 export function DockChips({
   chips,
@@ -156,29 +201,62 @@ export function DockChips({
   /** What the capsule standing open holds, under the row; none while none is open. */
   readonly opened?: ReactNode;
 }) {
-  if (chips.length === 0 && opened === undefined) return null;
+  const latest = useDockLatest();
+
+  if (chips.length === 0 && opened === undefined && latest === undefined) return null;
+
+  // Note that the row scrolls across the bar's whole column and insets its capsules inside the scroll as far as the bar stands in, so the first capsule's edge stands over the composer's, the last one's end stands over the composer's end once scrolled to it, and the scroll's clip at the column's edge never cuts a capsule's rounded border, as it did standing flush with the scroll's own edge.
+  // Note that Jump to latest stands outside the scroll at the row's end, where the composer's end is, so the capsules scroll under nothing and it never scrolls away; the scroll then insets its last capsule from it by the row's gap.
+  const capsules =
+    chips.length === 0 ? (
+      <Spacer />
+    ) : (
+      <ScrollView axes="horizontal" showsIndicators={false}>
+        <HStack
+          spacing={ROW_GAP}
+          modifiers={[
+            padding({
+              vertical: SHADOW_ROOM,
+              leading: BAR_MARGIN,
+              trailing: latest === undefined ? BAR_MARGIN : ROW_GAP,
+            }),
+          ]}
+        >
+          {chips.map((chip) => (
+            <Capsule key={chip.id} chip={chip} />
+          ))}
+        </HStack>
+      </ScrollView>
+    );
 
   return (
     <VStack spacing={ROW_GAP}>
-      {chips.length === 0 ? null : (
-        <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={ROW_GAP} modifiers={[padding({ vertical: SHADOW_ROOM })]}>
-            {chips.map((chip) => (
-              <Capsule key={chip.id} chip={chip} />
-            ))}
-          </HStack>
-        </ScrollView>
+      {chips.length === 0 && latest === undefined ? null : (
+        <HStack spacing={0}>
+          {capsules}
+          {latest === undefined ? null : (
+            <HStack modifiers={[padding({ vertical: SHADOW_ROOM, trailing: BAR_MARGIN })]}>
+              <JumpToLatest onPress={latest} />
+            </HStack>
+          )}
+        </HStack>
       )}
-      {opened}
+      {opened === undefined ? null : (
+        <VStack modifiers={[padding({ horizontal: BAR_MARGIN })]}>{opened}</VStack>
+      )}
     </VStack>
   );
 }
 
-/** What a capsule opened in place stands in when it brings no glass of its own, such as a held call's banner: the bar's glass, its content inset from its edge. */
-export function DockPanel({ children }: { readonly children: ReactNode }) {
-  return (
-    <VStack modifiers={[padding({ horizontal: SPACE.ROW, vertical: SPACE.ROW }), ...BAR_GLASS]}>
-      {children}
-    </VStack>
-  );
+/**
+ * What stands over a docked bar: what its holder gives, such as an agent's
+ * row of capsules, or, where it gives none, a row holding the dock's Jump to
+ * latest alone while the dock's content offers it, so every bar a transcript
+ * stands over, a Manager thread's composer and an archived agent's bar among
+ * them, stands it where an agent's page does.
+ */
+export function useDockAbove(above: ReactNode | undefined): ReactNode | undefined {
+  const latest = useDockLatest();
+
+  return above ?? (latest === undefined ? undefined : <DockChips chips={[]} />);
 }

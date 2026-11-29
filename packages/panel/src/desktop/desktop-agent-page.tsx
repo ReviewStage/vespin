@@ -34,7 +34,9 @@
  * both sides' bubbles stand at one width, and take the column in a phone's
  * room, as desktop.css says. The agent is read from the task list where
  * it carries it, and else once by its id.
- * Until then the page stands in an agent tab's own shape saying Reading; an
+ * Until then the page stands in a Manager's own shape saying Reading, its
+ * head, its views' row, and its chat's last messages over its box, since a
+ * Manager is the agent on no task the window opens; an
  * agent the service does not hold for the reader, deleted or of a workspace
  * they are not in, is not found; and a read that did not land says so with
  * Retry. Its step is never one Back or Forward goes to
@@ -52,11 +54,14 @@ import {
 import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { readingWords } from "@repo/features/words";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -72,12 +77,15 @@ import {
   Fill,
   IconButton,
   type InlineEditHandle,
+  MoreButton,
   moreLabel,
   NO_BACK_KEY,
   NOT_FOUND_THING,
   NotFound,
   PaneBar,
   SideSplit,
+  SKELETON_KIND,
+  Skeleton,
   Toolbar,
   type ToolbarTitleEdit,
   Tooltip,
@@ -85,7 +93,6 @@ import {
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { ManagerFaceWell } from "@repo/ui/manager-face-picker";
 import {
   agentTab,
   pageTab,
@@ -110,6 +117,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
+import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import { ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
@@ -124,11 +133,12 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
 import { AgentPane } from "./main-tabs.js";
-import { RECENT_MANAGER_FACES } from "./manager-face-recent.js";
+import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import type { TaskHeadBack } from "./phone-head.js";
@@ -213,6 +223,12 @@ const MANAGER_VIEWS_LABEL = "Manager views";
 
 /** What a Manager's Settings button is named and hinted by. */
 const SETTINGS = "Settings";
+
+/** How a Manager's head stands while it is read: its face as wide as a row's face, as its head draws it (`ManagerGlyph`), and its name's block. */
+const MANAGER_SKELETON = {
+  FACE: "var(--spacing-manager-face-row)",
+  NAME: "144px",
+} as const;
 
 /** Where the agent of the page's address stands: on a task, on none, nowhere the reader may open, not read yet, or not read at all. */
 type AgentFound =
@@ -301,7 +317,7 @@ function useOwnAgentThreads(
   tasks: TasksControl,
   agents: AgentsControl,
   agentId: string,
-  onOpenHere: ((item: InboxItem) => void) | undefined,
+  onOpenHere: (item: InboxItem) => boolean,
 ): OwnAgentThreads {
   const control = useTaskInbox({
     taskId: undefined,
@@ -314,9 +330,9 @@ function useOwnAgentThreads(
 
   const inbox = useInboxDoor(tasks);
 
-  const onOpen = useSteadyDoor((item: InboxItem) =>
-    onOpenHere === undefined ? inbox.openItem({ itemId: item.id, opened: true }) : onOpenHere(item),
-  );
+  const onOpen = useSteadyDoor((item: InboxItem) => {
+    if (!onOpenHere(item)) inbox.openItem({ itemId: item.id, opened: true });
+  });
 
   const { open, settled, waiting } = control.board;
 
@@ -424,9 +440,8 @@ function OwnAgentHead({
   // Note that while the name is edited, a Manager's face before it is the well its Change face picks it in, its picker open from the start there.
   const lead =
     editing && face !== undefined ? (
-      <ManagerFaceWell
+      <RecentManagerFaceWell
         face={agent.face}
-        recent={RECENT_MANAGER_FACES}
         open={face.picking}
         onOpenChange={(open, pressedAway) => {
           face.onPicking(open);
@@ -572,6 +587,11 @@ function OwnAgentPage({
   const agents = useOwnAgents(tasks, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
+
+  // Note that the Inbox tab draws the Inbox feed narrowed to the Manager where the reader has it on.
+  const feedOn =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
+
   // Note that a phone's head has no row for views, so a phone's Manager stands on its chat alone, its threads pushed over it as the panel's Thread tab.
   const tabbed = manager && away === undefined;
   // Note that a Manager's page opens on its chat, what it is doing a tab away.
@@ -584,19 +604,48 @@ function OwnAgentPage({
   // The thread the Inbox tab shows beside its list; none while the list stands alone.
   const [chosenThread, setChosenThread] = useState<string | undefined>(undefined);
 
-  const openInInboxTab = (item: InboxItem) => {
-    setChosenThread(item.id);
-    setView(MANAGER_VIEW.INBOX);
+  // Note that a row of an ask standing on one of the chat's messages lands in that message's thread beside the chat, where the ask is answered, rather than in the Inbox tab.
+  const landInChatThread = (item: Pick<InboxItem, "key">): boolean => {
+    const message = managerAskMessage(item, agent.kind);
+
+    if (message !== undefined) {
+      tasks.onRevealMessage(
+        { kind: LINK_DESTINATION.MESSAGE, agentId: agent.id, messageId: message },
+        true,
+      );
+    }
+
+    return message !== undefined;
   };
 
-  const { inbox, threads } = useOwnAgentThreads(
-    tasks,
-    agents,
-    agent.id,
-    tabbed ? openInInboxTab : undefined,
-  );
+  // A thread the dock opens: an ask in its chat's thread, else in the Inbox tab where the page has one, else in the window's Inbox.
+  const openThreadHere = (item: InboxItem): boolean => {
+    if (landInChatThread(item)) return true;
+
+    if (!tabbed) return false;
+    setChosenThread(item.id);
+    setView(MANAGER_VIEW.INBOX);
+
+    return true;
+  };
+
+  const { inbox, threads } = useOwnAgentThreads(tasks, agents, agent.id, openThreadHere);
 
   const holder = useOwnAgentHolder(agent, agents);
+  const { open: openItems, settled: settledItems } = inbox.board;
+
+  // The Manager's asks by the chat message each stands on, which its chat and threads draw and answer.
+  const asks: ManagerAsks = useMemo(
+    () => ({
+      byMessage: chatAsksByMessage([...openItems, ...settledItems], agent.id),
+      inbox,
+      agents,
+      readerId: tasks.me,
+      workspaceId: agent.workspaceId,
+    }),
+    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId],
+  );
+
   const views = useTabViews();
   const label = agentName(agent, agents.models);
   const cards = taskCards({ agents, held: views.held, chosen: () => false, pages: undefined });
@@ -691,12 +740,15 @@ function OwnAgentPage({
   });
 
   // Note that a link to one of the Manager's messages goes back to its chat, closing a thread that stands alone over it, so the chat, shown again, lands on the message itself: in its own rows, or in the thread a reply stands in, which it opens.
+  // Note that a row of an ask asks for its message's thread too, which the chat opens as it lands on the message, so a thread standing alone stays.
+  const askedAt = messageAsked?.ask;
+  const asksThread = messageAsked?.thread === true;
   useEffect(() => {
-    if (messageAsked === undefined) return;
+    if (askedAt === undefined) return;
     setView(MANAGER_VIEW.MESSAGES);
 
-    if (threadAlone.current) setBesideThread(undefined);
-  }, [messageAsked]);
+    if (!asksThread && threadAlone.current) setBesideThread(undefined);
+  }, [askedAt]);
   // Note that Escape closes the thread while it stands, the page shown and its keys not the panel's, as the window's Escape closes the nearest thing open.
   useAppCommand(
     APP_COMMAND.CLOSE_THREAD,
@@ -739,7 +791,8 @@ function OwnAgentPage({
           key={besideThread}
           agent={summary}
           control={agents}
-          shown={tasks.shown}
+          // Note that a panel filling the window covers the thread, so the thread is not shown beneath it.
+          shown={tasks.shown && !sidePanel.fullScreen}
           root={besideThread}
           onOpenTarget={openTarget}
           cards={cards.agent(agent.id)}
@@ -764,124 +817,203 @@ function OwnAgentPage({
 
   return (
     <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
-      <OpenAddressesHere value={openHere}>
-        <div
-          ref={onArea}
-          className="desktop-task relative flex min-h-0 flex-1"
-          data-panel-open={String(sidePanel.open)}
-        >
-          <Fill
-            as={FILL_ELEMENT.SECTION}
-            className="agent-page"
-            aria-label={label}
-            data-chat={chat ? "" : undefined}
-            hidden={sidePanel.fullScreen}
+      <ManagerAsksProvider value={manager ? asks : undefined}>
+        <OpenAddressesHere value={openHere}>
+          <div
+            ref={onArea}
+            className="desktop-task relative flex min-h-0 flex-1"
+            data-panel-open={String(sidePanel.open)}
           >
-            <OwnAgentHead tasks={tasks} agents={agents} agent={agent} label={label} away={away} />
-            {/* Note that the views stand on a tab's bar at the card's top, as a pull request's do, so their words start under the head's. */}
-            {tabbed ? (
-              <PaneBar
-                middle={
-                  <ChoiceBar
-                    label={MANAGER_VIEWS_LABEL}
-                    items={managerViews(openThreads)}
-                    value={view}
-                    look={CHOICE_BAR_LOOK.FILL}
-                    panels={panels}
-                    onChange={setView}
-                  />
-                }
-              />
-            ) : null}
-            {manager && view === MANAGER_VIEW.OVERVIEW ? (
-              <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                <ManagerOverview tasks={tasks} manager={agent} threads={threads} staged={staged} />
-              </Fill>
-            ) : manager && view === MANAGER_VIEW.INBOX ? (
-              <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                <AgentThreadsView
-                  agentId={agent.id}
-                  holder={holder}
-                  tasks={tasks}
-                  agentsOf={agents}
-                  inbox={inbox}
-                  chosen={chosenThread}
-                  shown={tasks.shown && !sidePanel.fullScreen}
-                  active={tasks.shown && !sideFocused}
-                  onChoose={setChosenThread}
-                  onBack={() => setView(MANAGER_VIEW.MESSAGES)}
-                  tabbed
-                />
-              </Fill>
-            ) : (
-              // Note that the chat and the thread beside it are the panel of the tab shown on a Manager's page, each finding in its own words.
-              <Fill
-                id={tabbed ? panels(view).panel : undefined}
-                role={tabbed ? "tabpanel" : undefined}
-                aria-labelledby={tabbed ? panels(view).tab : undefined}
-              >
-                <SideSplit
-                  split={split}
-                  side={threadPane}
-                  main={
-                    // Note that the scope stands as the column's own box, as its fill did.
-                    <FindScope
-                      className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
-                      active={tasks.shown && !sideFocused && !split.sideHeld}
-                      subject={findSubject}
-                    >
-                      <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
-                        <AgentPane
-                          label={label}
-                          tabbed={false}
-                          tab={agentTab(agent.id)}
-                          agents={agents}
-                          // Note that a chat hidden under its thread is not shown, so nothing lands in it unseen.
-                          shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                          views={views}
-                          // Note that a worker's tab stands on a task's strip alone, so its row only follows its standing.
-                          onOpenDelegation={(_agent, callId, _task, status) =>
-                            views.onWorkerStatus(callId, status)
-                          }
-                          onOpenPullRequest={openPullRequest}
-                          onOpenTarget={openTarget}
-                          cards={cards}
-                          threads={threads}
-                          chat={chat}
-                        />
-                      </ThreadDoorsProvider>
-                    </FindScope>
+            <Fill
+              as={FILL_ELEMENT.SECTION}
+              className="agent-page"
+              aria-label={label}
+              data-chat={chat ? "" : undefined}
+              hidden={sidePanel.fullScreen}
+            >
+              <OwnAgentHead tasks={tasks} agents={agents} agent={agent} label={label} away={away} />
+              {/* Note that the views stand on a tab's bar at the card's top, as a pull request's do, so their words start under the head's. */}
+              {tabbed ? (
+                <PaneBar
+                  middle={
+                    <ChoiceBar
+                      label={MANAGER_VIEWS_LABEL}
+                      items={managerViews(openThreads)}
+                      value={view}
+                      look={CHOICE_BAR_LOOK.FILL}
+                      panels={panels}
+                      onChange={setView}
+                    />
                   }
                 />
-              </Fill>
-            )}
-          </Fill>
-          {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
-          {drawing.panel !== undefined || sidePanel.toggleAsked ? (
-            <SidePanel
-              {...drawing}
-              panel={drawing.panel ?? sidePanel}
-              unread={NO_UNREAD}
-              holder={SIDE_PANEL_HOLDER.INBOX}
-              taskId=""
-              workspaceId={workspaceId}
-              repository={repository}
-              pages={undefined}
-              agents={agents}
-              openAgents={NO_OPEN_AGENTS}
-              shownAgent={undefined}
-              views={views}
-              shown={tasks.shown}
-              focused={sideFocused}
-              onOpenTarget={openTarget}
-              phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
-              taskOfTab={tasks}
-              thread={thread}
-            />
-          ) : null}
-        </div>
-      </OpenAddressesHere>
+              ) : null}
+              {manager && view === MANAGER_VIEW.OVERVIEW ? (
+                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                  <ManagerOverview
+                    tasks={tasks}
+                    manager={agent}
+                    threads={threads}
+                    staged={staged}
+                  />
+                </Fill>
+              ) : manager && view === MANAGER_VIEW.INBOX ? (
+                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                  {feedOn ? (
+                    <ManagerInboxFeed
+                      tasks={tasks}
+                      agents={agents}
+                      inbox={inbox}
+                      holder={holder}
+                      managerId={agent.id}
+                      workspaceId={agent.workspaceId}
+                      shown={tasks.shown && !sidePanel.fullScreen}
+                      focus={chosenThread}
+                    />
+                  ) : (
+                    <AgentThreadsView
+                      agentId={agent.id}
+                      holder={holder}
+                      tasks={tasks}
+                      agentsOf={agents}
+                      inbox={inbox}
+                      chosen={chosenThread}
+                      shown={tasks.shown && !sidePanel.fullScreen}
+                      active={tasks.shown && !sideFocused}
+                      onChoose={setChosenThread}
+                      onOpenElsewhere={landInChatThread}
+                      onBack={() => setView(MANAGER_VIEW.MESSAGES)}
+                      tabbed
+                    />
+                  )}
+                </Fill>
+              ) : (
+                // Note that the chat and the thread beside it are the panel of the tab shown on a Manager's page, each finding in its own words.
+                <Fill
+                  id={tabbed ? panels(view).panel : undefined}
+                  role={tabbed ? "tabpanel" : undefined}
+                  aria-labelledby={tabbed ? panels(view).tab : undefined}
+                >
+                  <SideSplit
+                    split={split}
+                    side={threadPane}
+                    main={
+                      // Note that the scope stands as the column's own box, as its fill did.
+                      <FindScope
+                        className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
+                        active={tasks.shown && !sideFocused && !split.sideHeld}
+                        subject={findSubject}
+                      >
+                        <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
+                          <AgentPane
+                            label={label}
+                            tabbed={false}
+                            tab={agentTab(agent.id)}
+                            agents={agents}
+                            // Note that a chat hidden under its thread is not shown, so nothing lands in it unseen.
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                            views={views}
+                            // Note that a worker's tab stands on a task's strip alone, so its row only follows its standing.
+                            onOpenDelegation={(_agent, callId, _task, status) =>
+                              views.onWorkerStatus(callId, status)
+                            }
+                            onOpenPullRequest={openPullRequest}
+                            onOpenTarget={openTarget}
+                            cards={cards}
+                            threads={threads}
+                            chat={chat}
+                          />
+                        </ThreadDoorsProvider>
+                      </FindScope>
+                    }
+                  />
+                </Fill>
+              )}
+            </Fill>
+            {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
+            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+              <SidePanel
+                {...drawing}
+                panel={drawing.panel ?? sidePanel}
+                unread={NO_UNREAD}
+                holder={SIDE_PANEL_HOLDER.INBOX}
+                taskId=""
+                workspaceId={workspaceId}
+                repository={repository}
+                pages={undefined}
+                agents={agents}
+                openAgents={NO_OPEN_AGENTS}
+                shownAgent={undefined}
+                views={views}
+                shown={tasks.shown}
+                focused={sideFocused}
+                onOpenTarget={openTarget}
+                phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
+                taskOfTab={tasks}
+                thread={thread}
+              />
+            ) : null}
+          </div>
+        </OpenAddressesHere>
+      </ManagerAsksProvider>
     </OwnAgentPlaceProvider>
+  );
+}
+
+/** Takes no press: the views a Manager's page stands while it is read are held. */
+function holdView(): void {}
+
+/**
+ * A Manager's page while its agent is read, which `back`, a phone's way
+ * back, leads out of: its head with blocks where its face and its name
+ * stand, its Settings and its ⋯ held where they land, and under it its
+ * views' row, held on Messages, which the page opens on, then its chat's
+ * skeleton over its box (`AgentTabSkeleton`'s `chat`); a phone's head names
+ * it by a block between its way back and its ⋯, with no row of views, as a
+ * phone's Manager stands on its chat alone. Note that it stands in a
+ * Manager's shape before the agent says it is one, because a Manager is
+ * the agent on no task the window opens: every agent the window starts
+ * stands on a task.
+ */
+function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {
+  const name = <Skeleton width={MANAGER_SKELETON.NAME} />;
+  const more = <MoreButton thing={AGENT_THING} disabled />;
+
+  return (
+    <>
+      {back === undefined ? (
+        <>
+          <Toolbar
+            lead={<Skeleton kind={SKELETON_KIND.CIRCLE} width={MANAGER_SKELETON.FACE} />}
+            title={name}
+            actions={
+              <>
+                <IconButton icon={<GLYPH.SETTINGS />} label={SETTINGS} disabled />
+                {more}
+              </>
+            }
+          />
+          <PaneBar
+            middle={
+              <ChoiceBar
+                label={MANAGER_VIEWS_LABEL}
+                items={managerViews(0)}
+                value={MANAGER_VIEW.MESSAGES}
+                look={CHOICE_BAR_LOOK.FILL}
+                disabled
+                onChange={holdView}
+              />
+            }
+          />
+        </>
+      ) : (
+        <PhoneHead place={PHONE_PLACE} start={back} title={name} end={more} />
+      )}
+      <Fill className="desktop-task-column">
+        <Fill as={FILL_ELEMENT.SECTION} className="desktop-agent">
+          <AgentTabSkeleton label={readingWords("the agent")} chat />
+        </Fill>
+      </Fill>
+    </>
   );
 }
 
@@ -922,27 +1054,32 @@ export function AgentRoutePage({
       <OwnAgentPage key={agentId} tasks={tasks} agent={found.agent} away={away} staged={staged} />
     );
 
-  // In the page's own frame, so its row and sheet stand where the task's agent tab will.
+  // In the page's own frame, so its head, its views, and its chat stand where the Manager's page will.
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent">
-        {back === undefined ? (
-          <Toolbar />
-        ) : (
-          <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-        )}
+      <Fill
+        as={FILL_ELEMENT.SECTION}
+        className="agent-page"
+        aria-label="Agent"
+        data-chat={"failed" in found ? undefined : ""}
+      >
         {"failed" in found ? (
-          <ErrorState
-            failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
-            onRetry={found.onRetry}
-            placement={ERROR_STATE_PLACEMENT.CENTERED}
-          >
-            {NOT_READ}
-          </ErrorState>
+          <>
+            {back === undefined ? (
+              <Toolbar />
+            ) : (
+              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
+            )}
+            <ErrorState
+              failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
+              onRetry={found.onRetry}
+              placement={ERROR_STATE_PLACEMENT.CENTERED}
+            >
+              {NOT_READ}
+            </ErrorState>
+          </>
         ) : (
-          <Fill className="desktop-task-column">
-            <AgentTabSkeleton label={readingWords("the agent")} />
-          </Fill>
+          <ManagerPageSkeleton back={back} />
         )}
       </Fill>
     </div>

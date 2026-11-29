@@ -637,6 +637,38 @@ test("where an account kept a draft for one place under its id and a later one u
   assert.equal(app.box(), "Expire invites after a week");
 });
 
+test("a New task draft kept with its words alone restores, and one kept with its repository restores with it", async () => {
+  const before = { kind: DRAFT_PLACE.NEW_TASK, workspaceId: "workspace-personal" } as const;
+  const after = { kind: DRAFT_PLACE.NEW_TASK, workspaceId: "workspace-team" } as const;
+
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      { accountId: DEAN.id, place: before, text: "Export billing as CSV" },
+      { accountId: DEAN.id, place: after, text: "Fix the invite email", repository: "acme/web" },
+    ]),
+  );
+  const held: DraftControl[] = [];
+
+  function Boxes(): null {
+    useDraftsOwner(DEAN);
+    held[0] = useDraft(before);
+    held[1] = useDraft(after);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  await act(async () => root.render(windowRouter().provide(withQueryClient(createElement(Boxes)))));
+
+  const [old, kept] = held;
+  assert.equal(old?.draft.text, "Export billing as CSV");
+  assert.equal(old?.draft.repository, undefined);
+  assert.equal(kept?.draft.text, "Fix the invite email");
+  assert.equal(kept?.draft.repository, "acme/web");
+});
+
 test("the files attached to a draft while only the account's address was known stay with it once its identity learns its id", async () => {
   const place = { kind: DRAFT_PLACE.EDIT, agentId: "agent-1", messageId: "message-1" } as const;
   const picture = { name: "login.png", mediaType: "image/png", data: "iVBORw0KGgo=" } as const;
@@ -1084,11 +1116,12 @@ test("a task's inbox carries its own outdated answers' words to the item as it n
   assert.equal(kept.draftOf(theirs).note, "Weekly");
 });
 
-test("a pick kept by a build that stored its revision in the place still stands on the item at that revision", async () => {
+test("an entry storage holds in a shape no longer read is passed over, and the drafts beside it still stand", async () => {
   const mine = itemOn(INVITES, "b1b2c3d4-0000-4000-8000-000000000001", 1);
   window.localStorage.setItem(
     "app.composerDrafts",
     JSON.stringify([
+      { accountId: null, place: { kind: "chat" }, text: "A box long removed" },
       {
         accountId: null,
         place: {
@@ -1096,10 +1129,10 @@ test("a pick kept by a build that stored its revision in the place still stands 
           taskId: INVITES.plan.id,
           agentId: INVITES.agent.id,
           itemId: mine.id,
-          revision: 1,
         },
         text: "Only teammates",
         choices: ["Approve"],
+        revision: 1,
       },
     ]),
   );

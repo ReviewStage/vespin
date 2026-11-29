@@ -1,0 +1,444 @@
+// feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's name with Remind me and Mark as read, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
+
+import { Button, Divider, HStack, LazyVStack, ScrollView, Spacer, VStack } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
+import {
+  accessibilityAddTraits,
+  accessibilityElement,
+  accessibilityHint,
+  accessibilityLabel,
+  background,
+  buttonStyle,
+  font,
+  foregroundStyle,
+  frame,
+  labelStyle,
+  lineLimit,
+  onAppear,
+  onDisappear,
+  padding,
+  refreshable,
+} from "@expo/ui/swift-ui/modifiers";
+import { sinceHeard, sinceText } from "@repo/features/time-format";
+import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
+import { CHIP_LOOK, Chip } from "./button.js";
+import { earlierRepliesWords } from "./feed-card-model.js";
+import { GLYPH, type Glyph } from "./glyph.js";
+import { GlyphImage, menuActContent } from "./glyph-label.js";
+import { PictureSetProvider } from "./held-menu.js";
+import { FailedMark } from "./marks.js";
+import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
+import { Text } from "./text.js";
+import {
+  MessageView,
+  THREAD_WORDS_INSET,
+  type ThreadDrawing,
+  type ThreadMessage,
+} from "./thread-page.js";
+import { useColors } from "./tokens/colors.js";
+import { MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
+
+/** The panel's word for the rule over what is new to the reader. */
+const NEW_WORD = "New";
+
+/** What a press on a card's place is heard to do. */
+const PLACE_HINT = "Opens where the thread stands";
+
+/** What a press on a card's fold is heard to do. */
+const EARLIER_HINT = "Opens the whole thread";
+
+/** Between one block of the feed and the next, over the hairline that parts them. */
+const CARD_GAP = SPACE.EDGE;
+
+/** How round a card's reply press stands, as the composer's field. */
+const FOOT_RADIUS = 18;
+
+const FOOT_HEIGHT = 36;
+
+/** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */
+const HEAD_ACT = [buttonStyle("borderless"), labelStyle("iconOnly")];
+
+/** How tall a card is taken to stand before it is measured: a head, a root, a fold, two replies, and a foot. */
+const CARD_ESTIMATE = 280;
+
+/** How many cards are mounted past each end of those on screen, so a quick scroll finds them built. */
+const CARD_OVERSCAN = 4;
+
+/**
+ * The feed's list: every card, one under the next, parted by a hairline, in
+ * the reading column of a wide window, as a thread's page centers its
+ * messages; read again on a pull. Note that only the cards near the screen
+ * are mounted, React's tree included, each slot reused for another entry as
+ * the list scrolls (`LazyVStack.ForEach`'s recycling), as `RowForEach` mounts
+ * a list's rows, because a feed of six hundred threads mounting every card
+ * at once blocks the main thread for seconds; `card` keys what it draws by
+ * its entry, so nothing one card held carries over to the next. Where it
+ * holds no entry it stands `empty` in their place, so a pull still reads it
+ * again. Its pictures are one set the viewer swipes through, every card's
+ * together.
+ */
+export function FeedList<Entry>({
+  entries,
+  keyOf,
+  card,
+  onRefresh,
+  empty,
+}: {
+  /** The entries in the order they stand: the same array until they change. */
+  readonly entries: readonly Entry[];
+  /** Each entry's key, unique in the feed. */
+  readonly keyOf: (entry: Entry) => string;
+  /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
+  readonly card: (entry: Entry) => ReactElement;
+  readonly onRefresh?: (() => Promise<void>) | undefined;
+  /** What stands where no card is, such as the feed's empty state; none where cards stand. */
+  readonly empty?: ReactNode | undefined;
+}) {
+  const keyExtractor = useCallback((entry: Entry) => keyOf(entry), [keyOf]);
+  const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
+
+  return (
+    <PictureSetProvider>
+      <ScrollView modifiers={onRefresh === undefined ? [] : [refreshable(onRefresh)]}>
+        <LazyVStack
+          alignment="leading"
+          spacing={CARD_GAP}
+          modifiers={[
+            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY }),
+            padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
+          ]}
+        >
+          {empty ?? (
+            <LazyVStack.ForEach
+              data={entries}
+              keyExtractor={keyExtractor}
+              estimatedItemSize={CARD_ESTIMATE}
+              overscanCount={CARD_OVERSCAN}
+            >
+              {draw}
+            </LazyVStack.ForEach>
+          )}
+        </LazyVStack>
+      </ScrollView>
+    </PictureSetProvider>
+  );
+}
+
+/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`); then its acts. */
+function FeedHead({
+  place,
+  onOpenPlace,
+  unread,
+  remind,
+  markRead,
+}: {
+  readonly place: string;
+  readonly onOpenPlace: () => void;
+  readonly unread: boolean;
+  readonly remind?: BarMenu | undefined;
+  readonly markRead?: BarAction | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
+      <Chip
+        look={CHIP_LOOK.PLACE}
+        label={place}
+        unread={unread}
+        hint={PLACE_HINT}
+        onPress={onOpenPlace}
+      />
+      <Spacer />
+      {remind === undefined ? null : (
+        <BarMenuButton
+          menu={remind}
+          modifiers={[
+            ...HEAD_ACT,
+            foregroundStyle(colors.TEXT_MUTED),
+            accessibilityLabel(remind.label),
+          ]}
+        />
+      )}
+      {markRead === undefined ? null : (
+        <Button
+          {...menuActContent(markRead.label, markRead.symbol, undefined)}
+          onPress={markRead.onPress}
+          modifiers={[
+            ...HEAD_ACT,
+            foregroundStyle(colors.TEXT_MUTED),
+            accessibilityLabel(markRead.label),
+          ]}
+        />
+      )}
+    </HStack>
+  );
+}
+
+/** A line at the words' column under a message, such as the fold of the earlier replies. */
+function WordsLine({ children }: { readonly children: ReactNode }) {
+  return (
+    <HStack modifiers={[padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE })]}>
+      {children}
+      <Spacer />
+    </HStack>
+  );
+}
+
+/** The rule over what is new to the reader, at the words' column: "New" in copper, then a hairline. */
+function NewRule() {
+  const colors = useColors();
+
+  return (
+    <HStack
+      spacing={SPACE.ROW}
+      modifiers={[
+        padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+        accessibilityElement("ignore"),
+        accessibilityLabel(NEW_WORD),
+      ]}
+    >
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+          foregroundStyle(colors.ACCENT_TEXT),
+        ]}
+      >
+        {NEW_WORD}
+      </Text>
+      <Divider modifiers={[foregroundStyle(colors.ACCENT)]} />
+    </HStack>
+  );
+}
+
+/** The thread a card draws: its root, how many replies stand folded before the latest, those latest, and where New stands among them (`feedCardBody`). */
+export type FeedCardThread = {
+  /** Its first message; none where only its latest are read, the fold then standing over them. */
+  readonly root: ThreadMessage | undefined;
+  /** How many replies stand folded; none where some are but how many is not known. */
+  readonly earlier: number | undefined;
+  readonly replies: readonly ThreadMessage[];
+  readonly newAt: number | undefined;
+};
+
+/**
+ * One thread of the Inbox feed: its place's name alone heading it, quiet,
+ * semibold while something of it is new, which opens the place (the task,
+ * or the Manager's chat), with Remind me and, while it is unread, Mark as
+ * read at the head's end; then its root under its writer, "N earlier
+ * replies" at the words' column, which opens the whole thread, New over the
+ * first reply new to the reader, and its latest replies, each message drawn
+ * as a thread's page draws it (`MessageView`), its writer and its time
+ * once a message; and its `foot`, the one slot a card ends in, such as its
+ * reply press (`FeedReplyPress`) or its thread's own box (`ComposerInCard`),
+ * told whether the card stands on screen, so a box stands live only there
+ * (`feedFootOf`). Plain on the ground, as the app's rows stand, under a
+ * hairline that parts it from the one above.
+ */
+export function FeedCard({
+  place,
+  onOpenPlace,
+  unread,
+  remind,
+  markRead,
+  thread,
+  onOpenThread,
+  foot,
+  drawing,
+}: {
+  /** Where the thread stands: its task's name, or its Manager's. */
+  readonly place: string;
+  readonly onOpenPlace: () => void;
+  readonly unread: boolean;
+  /** Remind me's times on the thread. */
+  readonly remind?: BarMenu | undefined;
+  /** Mark as read, while something of the thread is new; none once it is read. */
+  readonly markRead?: BarAction | undefined;
+  readonly thread: FeedCardThread;
+  /** Opens the whole thread, as its fold of earlier replies does. */
+  readonly onOpenThread: () => void;
+  /** What the card ends in, drawn with whether it stands on screen, such as its reply press, or its thread's own box while on screen. */
+  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
+  /** What the messages' words and files are drawn with. */
+  readonly drawing: ThreadDrawing;
+}) {
+  const colors = useColors();
+  const { root, earlier, replies, newAt } = thread;
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.ROW}>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+      <FeedHead
+        place={place}
+        onOpenPlace={onOpenPlace}
+        unread={unread}
+        remind={remind}
+        markRead={markRead}
+      />
+      {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+      {earlier === 0 ? null : (
+        <WordsLine>
+          <Button
+            onPress={onOpenThread}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityAddTraits(["isLink"]),
+              accessibilityHint(EARLIER_HINT),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {earlierRepliesWords(earlier)}
+            </Text>
+          </Button>
+        </WordsLine>
+      )}
+      {replies.map((reply, at) => (
+        <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
+          {at === newAt ? <NewRule /> : null}
+          <MessageView message={reply} head {...drawing} />
+        </VStack>
+      ))}
+      {foot === undefined ? null : <CardFoot foot={foot} />}
+    </VStack>
+  );
+}
+
+/** A card's foot at the words' column, told whether it stands on screen as the list's lazy stack builds it and lets it go, so what it draws can stand live there alone. */
+function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
+  const [onScreen, show] = useState(false);
+
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+      onAppear(() => show(true)),
+      onDisappear(() => show(false)),
+    ],
+    [],
+  );
+
+  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
+}
+
+/**
+ * A card's reply press, standing where its thread's box would: a field's
+ * capsule saying what the box is for, "Reply…", or the open ask that waits
+ * on the reader, led by its glyph, which opens the thread with its box:
+ * what a card stands off screen, and while its thread's box stands
+ * elsewhere.
+ */
+export function FeedReplyPress({
+  words,
+  glyph = GLYPH.REPLY,
+  asks = false,
+  onPress,
+}: {
+  readonly words: string;
+  readonly glyph?: Glyph | undefined;
+  /** Whether it stands for an ask waiting on the reader, its glyph in copper as an ask's is. */
+  readonly asks?: boolean | undefined;
+  readonly onPress: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <Button
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: FOOT_HEIGHT, alignment: "leading" }),
+        background(
+          colors.WELL,
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: FOOT_RADIUS }),
+        ),
+        accessibilityLabel(words),
+      ]}
+    >
+      <HStack spacing={SPACE.TIGHT * 2} modifiers={[padding({ horizontal: SPACE.ROW + 2 })]}>
+        <GlyphImage
+          glyph={glyph}
+          textStyle={TYPE_ROLE.ROW_LINE}
+          color={asks ? colors.ACCENT : colors.TEXT_MUTED}
+        />
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(asks ? colors.TEXT : colors.TEXT_MUTED),
+            lineLimit(1),
+          ]}
+        >
+          {words}
+        </Text>
+        <Spacer />
+      </HStack>
+    </Button>
+  );
+}
+
+/**
+ * What happened to something of the reader's that no thread tells, such as
+ * an agent they started that failed: headed by its place's name as a
+ * thread's card is, then the failed mark, what happened, and when, the whole
+ * line a press that opens it.
+ */
+export function FeedNotice({
+  place,
+  onOpenPlace,
+  words,
+  at,
+  now,
+  onOpen,
+}: {
+  readonly place: string;
+  readonly onOpenPlace: () => void;
+  /** What happened, such as "Fix the login flow failed". */
+  readonly words: string;
+  readonly at: number;
+  readonly now?: number | undefined;
+  readonly onOpen: () => void;
+}) {
+  const colors = useColors();
+  const moment = now ?? Date.now();
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.ROW}>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+      <FeedHead place={place} onOpenPlace={onOpenPlace} unread={false} />
+      <Button
+        onPress={onOpen}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(`${words}, ${sinceHeard(at, moment)}`),
+        ]}
+      >
+        <HStack
+          spacing={SPACE.TIGHT * 2}
+          modifiers={[padding({ horizontal: SPACE.EDGE }), frame({ minHeight: MARK_SIZE.WRITER })]}
+        >
+          <FailedMark />
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT),
+              lineLimit(2),
+            ]}
+          >
+            {words}
+          </Text>
+          <Spacer />
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {sinceText(at, moment)}
+          </Text>
+        </HStack>
+      </Button>
+    </VStack>
+  );
+}

@@ -100,6 +100,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
+import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { admitsPlanWriter, controlsAgent } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";
 import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
@@ -464,9 +465,20 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, channel, delegationId, lines, ...words } = input.body;
-        const metadata = spokenLineMetadata({ channel, delegationId });
-        const spoken = metadata === undefined ? words : { ...words, metadata };
+        const { retry, channel, delegationId, lines, comment, ...words } = input.body;
+
+        // Note that notes on a page go as a comment's line, its member's words drawn in place of the words the agent reads, and the servers they name read from those words alone, as a comment's are.
+        const metadata =
+          comment === undefined
+            ? spokenLineMetadata({ channel, delegationId })
+            : commentLineMetadata({
+                threadId: words.clientKey,
+                page: { title: comment.title },
+                words: comment.words,
+              });
+
+        const said = comment === undefined ? words : { ...words, serverWords: comment.words };
+        const spoken = metadata === undefined ? said : { ...said, metadata };
         // A delegation starts its turn on the caller's lines already recorded, rather than writing its words again.
         const line = lines === undefined ? spoken : { ...spoken, adopts: lines };
 

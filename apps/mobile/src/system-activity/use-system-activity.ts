@@ -25,19 +25,22 @@ import {
   spotlightItems,
 } from "@repo/features/ios-system-activity";
 import { OPENABLE_LINK, openableLinkOf } from "@repo/features/link-grammar";
+import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import type { Collection } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections } from "../host/host-provider.js";
-import { useInboxRowGroupsIn } from "../inbox/inbox-groups.js";
+import { useTaskListCollections, useTaskListRowsSource } from "../host/host-provider.js";
+import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { openInSafari } from "../open-link.js";
 import { useSplashReleased } from "../splash.js";
 import { useOnTab } from "../tab-route.js";
+import { useTaskWindow } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { systemActivityModule } from "./system-activity-module.js";
 
@@ -136,6 +139,16 @@ function spotlightTasksOf(
   return listed;
 }
 
+/** The tasks of a window as Spotlight lists them. */
+function spotlightTasksOfRows(tasks: readonly TaskSummary[]): readonly SpotlightTask[] {
+  return tasks.map((task) => ({
+    id: task.id,
+    name: task.name,
+    status: task.status,
+    workspaceId: task.workspaceId,
+  }));
+}
+
 /**
  * Holds the app's Spotlight index to the chosen workspace's lists while an
  * account is signed in, built at most once each `SPOTLIGHT_SETTLE_MS` from
@@ -145,16 +158,30 @@ function spotlightTasksOf(
  * through a live query: a query held every one of the workspace's tasks and
  * took each delivery's moves through it, which at an account's size, the
  * launch's own deliveries among them, cost the JS thread more than the build
- * it fed. A move to the list only arms the next build.
+ * it fed. A move to the list only arms the next build. Where the list is
+ * kept on disk, which no build reads whole, the tasks are the workspace's
+ * live list (`TASK_WINDOW.LIVE`), the list the client's copy holds, read
+ * through its window once the launch's first screen stands, each move of
+ * it arming the next build alike.
  */
 function useSpotlightIndex(signedIn: boolean): void {
   const workspace = useTasksWorkspace();
   const collections = useTaskListCollections();
+  const { stored } = useTaskListRowsSource();
   const drawn = useSplashReleased();
-  const groups = useInboxRowGroupsIn(workspace?.id);
+  const groups = useInboxGroupsIn(workspace?.id);
+  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
+
+  const live = useTaskWindow(
+    stored && signedIn && drawn && workspace !== undefined
+      ? { kind: TASK_WINDOW.LIVE, workspaceId: workspace.id, since }
+      : undefined,
+  );
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const latest = useRef<SpotlightLists | undefined>(undefined);
+  // Note that a build reads the live window as it stood at the last move, as it reads the client's copy as it stands.
+  const liveRows = useRef(live);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!signedIn) {
@@ -167,6 +194,7 @@ function useSpotlightIndex(signedIn: boolean): void {
 
     if (!drawn || workspace === undefined) return;
     latest.current = { workspace, groups, readerId };
+    liveRows.current = live;
 
     // Note that a build already waiting takes the lists as they stand when it runs, so lists moving every second still build once each pause.
     const arm = () => {
@@ -176,16 +204,23 @@ function useSpotlightIndex(signedIn: boolean): void {
         const read = latest.current;
 
         if (read?.workspace === undefined) return;
-        const tasks = spotlightTasksOf(collections.tasks, read.workspace.id);
+
+        const tasks = stored
+          ? spotlightTasksOfRows(liveRows.current)
+          : spotlightTasksOf(collections.tasks, read.workspace.id);
+
         spotlightIndex(true, spotlightItemsOf({ ...read, tasks }));
       }, SPOTLIGHT_SETTLE_MS);
     };
 
     arm();
+
+    // Note that the live window draws the hook again as it moves, which arms a build as any other move does.
+    if (stored) return undefined;
     const moved = collections.tasks.subscribeChanges(arm);
 
     return () => moved.unsubscribe();
-  }, [signedIn, drawn, workspace, groups, readerId, collections.tasks]);
+  }, [signedIn, drawn, workspace, groups, readerId, collections.tasks, stored, live]);
   useEffect(() => () => clearTimeout(settling.current), []);
 }
 

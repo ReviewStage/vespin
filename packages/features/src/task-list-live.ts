@@ -215,7 +215,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   source: EffectSchema.optionalKey(EffectSchema.NullOr(agentSourceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
-  /** The reader's read mark (`read-mark.ts`): their look at a Manager's chat, else its start; absent from a service before read marks were kept. */
+  /** The reader's read mark (`read-mark.ts`): their look at the agent (a Manager's chat, or a coder marked read), else its start; absent from a service before read marks were kept. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** When a Manager last sent its chat a message (`send_to_user`); null before its first and for a coder, and absent from a statement before it was carried. */
@@ -1024,6 +1024,9 @@ export function listedAgentOf(
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
+    // Note that the list carries a coder's read mark too, which its summary leaves out, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),
