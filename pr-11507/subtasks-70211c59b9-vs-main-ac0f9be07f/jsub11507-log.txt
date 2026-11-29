@@ -1,0 +1,18 @@
+-- jsub11507: main pinned to 1da0a690d4: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 70211c59b9
+== bundle PJjsub11507 base 70211c59b97
+  built 70211c59b97 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJjsub11507B base ac0f9be07fc
+  built ac0f9be07fc base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+A-11507 unfold: fails 1 shots 2 Tap on "Show sub-tasks"... FAILED
+  A-11507 unfolded: Teammate invitations: 0; Invite email copy: 0; Invite landing page: 0 parent not in the dump 
+B-main unfold: fails 1 shots 2 Tap on "Show sub-tasks"... FAILED
+  B-main unfolded: Teammate invitations: 0; Invite email copy: 0; Invite landing page: 0 parent not in the dump 
