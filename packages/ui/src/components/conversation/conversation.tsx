@@ -56,10 +56,10 @@ import {
  *
  * A line landing while the reader has scrolled up the log never moves them,
  * and the way back to the newest line counts it, "↓ 3 new" (`@repo/ui`'s
- * `NewItemsPill`): a line counts where it stands after the first line the log
+ * `NewItemsPill`): a line counts where it stands after the last line the log
  * held as the reader left its end and was not among those, so older lines
- * read in above count nothing, and the count lets go as the log keeps to its
- * end again. The lines are known by their keys, which `ConversationRows`
+ * read in above and lines opened up among those held count nothing, and the
+ * count lets go as the log keeps to its end again. The lines are known by their keys, which `ConversationRows`
  * says, or the caller hands where it draws its lines itself (`keys`).
  *
  * The log scrolls in `@repo/ui`'s `ScrollArea`, and holds its lines in one
@@ -81,13 +81,22 @@ const NEAR_TOP_SCREENS = 1;
 /** No lines, as a log stands before any are said. */
 const NO_KEYS: readonly string[] = [];
 
-/** How many of `keys` landed below the reader since they left the log's end holding `seen`: those after the first line seen that were not among them. */
-function landedBelow(seen: ReadonlySet<string>, keys: readonly string[]): number {
-  const from = keys.findIndex((key) => seen.has(key));
+/**
+ * How many of `keys` landed below the reader since they left the log's end
+ * holding `seen`, first to last: those after the last line held that were
+ * not among them, a line standing last both then and now, as a reply box's
+ * row does, passed over, so lines opened up or read in among those held
+ * count none.
+ */
+function landedBelow(seen: readonly string[], keys: readonly string[]): number {
+  const held = new Set(seen);
+  const last = seen.at(-1);
+  const standsLast = last !== undefined && last === keys.at(-1) ? last : undefined;
+  const from = keys.findLastIndex((key) => held.has(key) && key !== standsLast);
 
   if (from < 0) return 0;
 
-  return keys.slice(from + 1).filter((key) => !seen.has(key)).length;
+  return keys.slice(from + 1).filter((key) => !held.has(key)).length;
 }
 
 interface ConversationScroll {
@@ -192,7 +201,7 @@ export function Conversation({
 
   // The log's lines as last said, and those it held as the reader left its end, none while it keeps to it.
   const lines = useRef<readonly string[]>(NO_KEYS);
-  const seen = useRef<ReadonlySet<string> | undefined>(undefined);
+  const seen = useRef<readonly string[] | undefined>(undefined);
   const [landed, setLanded] = useState(0);
 
   const sayKeys = useCallback((said: readonly string[]) => {
@@ -203,7 +212,7 @@ export function Conversation({
 
   // Note that the lines are taken as the reader leaves the end, and let go as the log keeps to it again, which clears the count.
   useLayoutEffect(() => {
-    seen.current = stuck ? undefined : new Set(lines.current);
+    seen.current = stuck ? undefined : lines.current;
     setLanded(0);
   }, [stuck]);
 
