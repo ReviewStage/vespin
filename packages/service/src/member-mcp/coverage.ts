@@ -381,6 +381,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
+    managerThreads: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,
     agentBrowserTabs: SCREEN_ONLY,
