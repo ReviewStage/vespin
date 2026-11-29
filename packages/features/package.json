@@ -154,6 +154,8 @@
     "./emoji-model": "./src/emoji-model.js",
     "./emoji-wire": "./src/emoji-wire.js",
     "./glyph-wire": "./src/glyph-wire.js",
+    "./slack-emoji": "./src/slack-emoji.js",
+    "./slack-emoji-names": "./src/slack-emoji-names.js",
     "./manager-face": "./src/manager-face.js",
     "./manager-face-ink": "./src/manager-face-ink.js",
     "./manager-greeting": "./src/manager-greeting.js",
