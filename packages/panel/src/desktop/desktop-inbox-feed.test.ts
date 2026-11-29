@@ -94,6 +94,7 @@ const THREAD: ManagerThreadView = {
   remindThrough: null,
   root: chatMessage(ROOT, null, 4_000),
   replies: [chatMessage("1a2b3c4d", ROOT, 5_000)],
+  askedEarlier: [],
 };
 
 /** The places the feed's cards name, first to last. */

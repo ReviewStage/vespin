@@ -144,6 +144,7 @@ function managerThread(words: string): ManagerThreadView {
     remindThrough: null,
     root,
     replies: [],
+    askedEarlier: [],
   };
 }
 

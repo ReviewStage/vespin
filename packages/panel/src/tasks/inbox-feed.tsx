@@ -1398,7 +1398,11 @@ function ManagerThreadCard({
 
   const newAt = threadNewAt(thread, readerId);
   const earlier = thread.replyCount - thread.replies.length;
-  const messages = [thread.root.id, ...thread.replies.map((reply) => reply.id)];
+
+  // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
+  const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
+    (message) => message.id,
+  );
 
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine

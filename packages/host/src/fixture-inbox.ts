@@ -2953,6 +2953,7 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
       remindThrough: null,
       root: managerThreadMessage(MANAGER_THREAD_ROOT),
       replies: [managerThreadMessage("5d9e2a70"), managerThreadMessage("c81f0b37")],
+      askedEarlier: [],
     },
   ],
 };
