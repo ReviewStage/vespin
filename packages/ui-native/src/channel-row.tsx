@@ -1,7 +1,8 @@
-// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, and the rule over a thread's replies.
+// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, the line over a reply also sent to the chat naming its thread, and the rule over a thread's replies.
 //
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -35,6 +36,9 @@ const REPLIER_FACES = 3;
 /** How far the summary's press reaches past its line, above and below, so a short line takes a press across the system's least target. */
 const SUMMARY_REACH = { top: 10, bottom: 10 } as const;
 
+/** What a press on the line over a reply also sent to the chat is heard to do. */
+const REPLIED_TO_HINT = "Opens the thread";
+
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
   seat: { width: CHANNEL_SEAT },
@@ -44,6 +48,7 @@ const styles = StyleSheet.create({
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
   summary: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6 },
+  repliedTo: { alignSelf: "flex-start", maxWidth: "100%" },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
@@ -238,6 +243,38 @@ export function ThreadReplies({
       </View>
       <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}>
         {thread.words}
+      </Text>
+    </Press>
+  );
+}
+
+/**
+ * The line over a reply also sent to the chat, where it stands at the
+ * chat's top: "replied to a thread:" muted, then its root's words
+ * (`excerpt`) on the rest of one line, which opens the thread (`onOpen`), as
+ * Slack heads a reply sent to the channel too.
+ */
+export function RepliedTo({
+  excerpt,
+  onOpen,
+}: {
+  readonly excerpt: string;
+  readonly onOpen: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <Press
+      accessibilityRole="button"
+      accessibilityLabel={`${CHAT_THREAD_WORDS.REPLIED_TO} ${excerpt}`}
+      accessibilityHint={REPLIED_TO_HINT}
+      hitSlop={SUMMARY_REACH}
+      style={styles.repliedTo}
+      onPress={onOpen}
+    >
+      <Text numberOfLines={1} style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+        {`${CHAT_THREAD_WORDS.REPLIED_TO} `}
+        <Text style={{ fontWeight: "600", color: colors.TEXT }}>{excerpt}</Text>
       </Text>
     </Press>
   );

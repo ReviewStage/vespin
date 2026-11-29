@@ -35,6 +35,7 @@ import {
   type ChannelFaces,
   ChannelMessage,
   NewRule,
+  RepliedTo,
   SenderPress,
   ThreadReplies,
   ThreadRule,
@@ -397,6 +398,7 @@ function ChannelSaid({
   const width = rowWidth(drawing.column) - CHANNEL_SEAT;
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
+  const repliedTo = open === undefined ? undefined : item.repliedTo;
   const wordless = item.words.trim() === "";
 
   const threadAct: readonly HeldAct[] =
@@ -418,6 +420,9 @@ function ChannelSaid({
       stamp={item.stamp}
       onOpenLink={drawing.onOpenLink}
     >
+      {repliedTo === undefined || open === undefined ? null : (
+        <RepliedTo excerpt={repliedTo.excerpt} onOpen={() => open(repliedTo.root)} />
+      )}
       {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, so a message of files alone opens its thread too. */}
       <HeldLeadProvider acts={threadAct}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
@@ -472,7 +477,8 @@ function ChannelSaid({
           </View>
         </MessageMenu>
       )}
-      {thread === undefined || open === undefined ? null : (
+      {/* Note that a reply also sent to the chat names its thread over its words rather than summing its replies under them, as Slack draws one. */}
+      {thread === undefined || open === undefined || repliedTo !== undefined ? null : (
         <ThreadReplies thread={thread} faces={faces} onOpen={open} />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
