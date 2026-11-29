@@ -1,0 +1,36 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow rig-pr-proposals
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=127})... COMPLETED
+Assert that "Expire an invite after seven days.*" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-0-today... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=127, mockup=review})... COMPLETED
+Assert that "Expire an invite after seven days.*" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-1-review-page... COMPLETED
+Tap on "Review", Index: 0... COMPLETED
+Assert that "Finish your review" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-1-review-sheet... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=127, mockup=stack})... COMPLETED
+Assert that "Stack 2/3" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-2-stack-page... COMPLETED
+Tap on "Stack 2/3"... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-2-stack-menu... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=127, mockup=people})... COMPLETED
+Assert that "Reviewer" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-3-people-page... COMPLETED
+Tap on "Reviewer"... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-3-people-menu... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=127, mockup=checks})... COMPLETED
+Assert that "Expire an invite after seven days.*" is visible... COMPLETED
+Scrolling DOWN until "Ask the agent to fix.*" is visible with speed 40, visibility percentage 100%, timeout 15000 ms, with centering enabled... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot proposal-4-fix-checks... COMPLETED
