@@ -446,18 +446,20 @@ function tookBack(
 }
 
 /**
- * Says a settle that went in the app's one notice, the thread by its title or
+ * Says a settle in the app's one notice, as it is pressed, the thread by its title or
  * the threads by how many, or in `words` where the caller says it otherwise,
  * such as how many went of several, with Undo, which takes each back by the
  * key it went under, as the panel's toast does: the threads open again,
  * waiting on the reader; or, where the service did not take one back, says
- * why, with Try again where no take-back was reached.
+ * why, with Try again where no take-back was reached. Answers how to
+ * withdraw the notice, for a settle the service then refused, which lets it
+ * go only while it still stands.
  */
 export function useSettleUndo(): (
   threads: readonly SettledThread[],
   settle: Settle,
   words?: string,
-) => void {
+) => () => void {
   const notices = useFailureNotices();
   const acts = useHostActs();
   const write = useWrite();
@@ -495,7 +497,7 @@ export function useSettleUndo(): (
         );
       };
 
-      notices.say({
+      return notices.say({
         kind: NOTICE_KIND.DONE,
         words: words ?? settle.words(threads.map(({ item }) => item)),
         undo: takeBack,
@@ -730,6 +732,8 @@ export function useThreadAnswer(
         at: Date.now(),
       }),
     }));
+    // Note that the resolve says so with its Undo as it is pressed, since its Undo goes by the key it is sent under, and the notice is withdrawn where the service refuses it.
+    const withdraw = settled([{ item, key }], SETTLE.RESOLVE);
     write(
       () => acts[ACT_KIND.AGENTS_INBOX_CLOSE]({ itemId, revision: item.revision, clientKey: key }),
       {
@@ -740,9 +744,11 @@ export function useThreadAnswer(
               ? undefined
               : NOT_RESOLVED[answer.item.status],
         unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
-        inPlace: (words) => refuse(key, draft, words),
+        inPlace: (words) => {
+          withdraw();
+          refuse(key, draft, words);
+        },
         went: BUZZ.SUCCESS,
-        done: () => settled([{ item, key }], SETTLE.RESOLVE),
       },
     );
   };
@@ -755,6 +761,8 @@ export function useThreadAnswer(
     // Note that a Got it's refusal and its letting go touch the box only while the Got it out is still this one.
     const ours = () => threads.read().get(itemId)?.nodding === key;
     hold(itemId, (was) => ({ ...was, note: undefined, nodding: key }));
+    // Note that a pressed Got it says so with its Undo at once, withdrawn where it did not go or someone else settled the thread first.
+    const withdraw = opened ? () => undefined : settled([{ item, key }], SETTLE.ACKNOWLEDGE);
     void write(
       () =>
         acts[ACT_KIND.AGENTS_INBOX_ANSWER]({
@@ -783,7 +791,7 @@ export function useThreadAnswer(
     ).then((went) => {
       if (ours()) hold(itemId, (was) => ({ ...was, nodding: undefined }));
 
-      if (went && taken && !opened) settled([{ item, key }], SETTLE.ACKNOWLEDGE);
+      if (!went || !taken) withdraw();
     });
   };
 

@@ -301,8 +301,8 @@ function OpenAskControls({
  * the reply rather than sending it, and each press or pick taking it off
  * again pressed again, the box's Send sending it with the note: a decide's
  * options to pick, the recommended tagged, or its two presses where it is a
- * yes or no in other words (`decideButtons`), the first going ahead and the
- * second holding back; a do's steps to tick, each with its code under it,
+ * yes or no in other words (`decideButtons`) and they fit on one line, the
+ * first going ahead and the second holding back; a do's steps to tick, each with its code under it,
  * then Mark done, which ticks every one, and Couldn't do it; or an answer's
  * fields to fill, a text field stopping at the panel's most.
  */
@@ -319,33 +319,14 @@ function AskControls({
 }): ReactNode {
   const { draft, onDraft } = answer;
 
-  if (ask.type === INBOX_ASK.DECIDE && decideButtons(ask)) {
-    const recommended = recommendedLabels(ask);
-
-    return (
-      <AskActs
-        acts={ask.options.map((option, at) => {
-          const picked = draft.choices.includes(option.label);
-
-          return {
-            label: option.label,
-            symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
-            pressed: picked,
-            recommended: recommended.includes(option.label),
-            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
-          };
-        })}
-      />
-    );
-  }
-
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
+    const recommended = recommendedLabels(ask);
 
-    return (
+    const rows = (
       <ChoiceList
         choices={ask.options.map((option) => cardChoice(option, doors))}
-        recommended={recommendedLabels(ask)}
+        recommended={recommended}
         picked={draft.choices}
         multiple={ask.multiple === true}
         // Note that a pick of several says so over its options, in the panel's words, since its round marks read as a pick of one until something is picked.
@@ -362,6 +343,26 @@ function AskControls({
               }
             : undefined
         }
+      />
+    );
+
+    if (!decideButtons(ask)) return rows;
+
+    // Note that a yes or no stands as its two presses only where they fit on one line, and as the same rows as any decide where they don't (`AskActs`).
+    return (
+      <AskActs
+        rows={rows}
+        acts={ask.options.map((option, at) => {
+          const picked = draft.choices.includes(option.label);
+
+          return {
+            label: option.label,
+            symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
+            pressed: picked,
+            recommended: recommended.includes(option.label),
+            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
+          };
+        })}
       />
     );
   }

@@ -146,6 +146,30 @@ export function pinnedManagersOf<Agent extends AgentSummary>(
   return inPinOrder(pinned, (each) => each.place);
 }
 
+/** An agent this window pinned or unpinned, on the task it stands on (none for a Manager on none), and when, which the service has not answered. */
+export interface PendingAgentPin {
+  readonly pinned: boolean;
+  readonly taskId: string | null;
+  readonly at: number;
+}
+
+/** `pins` with each agent still out pinned or unpinned, a pin made here standing last among them; the same array where none is out. */
+export function agentPinsWith(
+  pins: readonly TaskAgentPin[],
+  pending: ReadonlyMap<string, PendingAgentPin>,
+): readonly TaskAgentPin[] {
+  if (pending.size === 0) return pins;
+  const left = pins.filter(({ agentId }) => !pending.has(agentId));
+
+  const kept = [...pending].flatMap(([agentId, { pinned, taskId, at }]) =>
+    pinned
+      ? [pins.find((pin) => pin.agentId === agentId) ?? { agentId, taskId, pinnedAt: at }]
+      : [],
+  );
+
+  return [...left, ...kept];
+}
+
 /** What a run of a group's rows is: task rows, or one Manager. */
 export const PLACED_RUN = {
   ROWS: "rows",

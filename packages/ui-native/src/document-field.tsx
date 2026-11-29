@@ -220,7 +220,6 @@ function blockAt(blocks: readonly DocumentBlock[], markdown: string, at: number)
 /** The least a field grown to its words stands before it first tells its height: one body line and its insets. */
 const FIT_LEAST = 44;
 
-/** No files held. */
 const NO_FILES: ReadonlySet<string> = new Set();
 
 /** A link pressed in the read-only head, which opens nothing: the field stands in its place a frame later. */

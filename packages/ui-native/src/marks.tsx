@@ -98,7 +98,7 @@ export function UnreadDot({
 }
 
 /**
- * A glyph in a tone's ink at a text style's size, the caption's unless
+ * A glyph in a tone's ink at a text style's size, the time's unless
  * another is named, so it grows with Dynamic Type beside the words it leads:
  * one of Lucide's from the asset catalog's symbol sets, or an SF Symbol from
  * the system, which SwiftUI sizes, weighs, and sets on the baseline alike.

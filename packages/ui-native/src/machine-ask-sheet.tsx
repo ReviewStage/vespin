@@ -244,7 +244,7 @@ function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: Re
   );
 }
 
-/** The ask's face: the head, the question, what it asks, and Allow once filled, Always allow beside it, Deny… in red. */
+/** The ask's face: the head, the question, what it asks, and Allow once filled, Always allow under it, Deny… in red. */
 function AskFaceView({
   machine,
   subject,

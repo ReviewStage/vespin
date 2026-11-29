@@ -80,6 +80,7 @@ import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { sendAgentPin } from "./agent-pins-drawn.js";
 
 /** What an agent's recordings are named under among the app's caches. */
 const AGENT_MEDIA_PREFIX = "agent";
@@ -234,7 +235,8 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => void;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean) => void;
+  /** Pins or unpins the agent on `taskId`, none for a Manager on none. */
+  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -298,9 +300,10 @@ export function useAgentRowActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      pin: (agentId, pinned) => {
+      pin: (agentId, pinned, taskId) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
+        // Note that the pin stands in the press's own frame, laid over the document's until the service answers (`agent-pins-drawn.ts`).
+        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           // Note that the pin is its agent's subject, so a later Pin or Unpin holds off a stale Try again.

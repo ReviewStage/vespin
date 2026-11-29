@@ -1,4 +1,4 @@
-// diagram.tsx -- a description's Mermaid fence drawn as its diagram, as the panel's card draws it: Mermaid run in one hidden sealed web view while the words stand, each picture kept by its appearance and code, Show code and Show diagram, and its code where Mermaid could not draw it.
+// diagram.tsx -- a description's Mermaid fence drawn as its diagram, as the panel's card draws it: Mermaid run in one hidden sealed web view while the words stand, each picture kept by its palette and code, Show code and Show diagram, and its code where Mermaid could not draw it.
 
 import {
   DIAGRAM_ROLE,
@@ -37,7 +37,7 @@ const HANDED_IN = "about:blank";
 /** The web view's whitelist: every address, so that each navigation reaches `staysHandedIn`. */
 const EVERY_ADDRESS = ["*"];
 
-/** How many pictures the app keeps in each appearance, the oldest let go first; enough for every diagram in a few descriptions. */
+/** How many pictures the app keeps in each palette, the oldest let go first; enough for every diagram in a few descriptions. */
 const HELD_PICTURES = 32;
 
 /** Each role's color in the brand's palette, as the panel's diagram reads the same roles off its own. */
@@ -295,7 +295,7 @@ function useDiagram(code: string): Drawing {
  * picture at its own size, held to the column, which a press opens full
  * screen to zoom (`picture`, the words' own picture), and while it is drawn
  * the picture's well with the system's spinner. A fence Mermaid could not
- * draw stands as its code (`code`), as it did before the app drew diagrams.
+ * draw stands as its code (`codeView`).
  */
 export function DiagramBlock({
   code,

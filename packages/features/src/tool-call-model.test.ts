@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { test } from "vitest";
-import { cardTitle, plainWords } from "./plain-words.js";
+import { cardTitle, cutLine, plainWords } from "./plain-words.js";
 import { TOOL_BLOCK } from "./tool-call-block.js";
 import {
   calledAgent,
@@ -443,6 +443,23 @@ test("a card's title says each link by its name, as markdown reads the link, and
   assert.equal(cardTitle("outer [inner](https://example.com/b) end"), "outer inner end");
   assert.equal(cardTitle("Read [Docs](<https://example.com/the docs>)"), "Read Docs");
   assert.equal(cardTitle("Keep [a](b c d) as written"), "Keep [a](b c d) as written");
+});
+
+test("a title cut inside a link says the link by its name, never its half as Markdown", () => {
+  // A Manager's ask, named by its question cut at the title's bound, as TestFlight 106 drew it.
+  assert.equal(
+    cardTitle("Mira Ortiz ⌘K filter, [@#418](https://github.com/acme/relay/pull/41…"),
+    "Mira Ortiz ⌘K filter, #418…",
+  );
+  assert.equal(cardTitle("Ask [@Mira Or…"), "Ask Mira Or…");
+});
+
+test("words cut to a title's bound are never cut inside a link", () => {
+  const question =
+    "[@Mira Ortiz](https://vespin.dev/acme/person/u1) filter, [@#418](https://github.com/acme/relay/pull/418): approve?";
+
+  assert.equal(cutLine(question, 80), "[@Mira Ortiz](https://vespin.dev/acme/person/u1) filter,…");
+  assert.equal(cutLine(question, 200), question);
 });
 
 test("a card's title is plain words: the marks a markdown line opens on, strong emphasis, code spans, and a link's destination are left out, and an identifier keeps its underscores", () => {

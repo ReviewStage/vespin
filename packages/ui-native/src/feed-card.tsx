@@ -54,7 +54,6 @@ const CARD_GAP = SPACE.EDGE;
 /** How round a card's reply press stands, as the composer's field. */
 const FOOT_RADIUS = 18;
 
-/** How tall a card's reply press stands, the system's least target. */
 const FOOT_HEIGHT = 36;
 
 /** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */
@@ -235,8 +234,8 @@ export type FeedCardThread = {
  * once a message; and its `foot`, the one slot a card ends in, such as its
  * reply press (`FeedReplyPress`) or its thread's own box (`ComposerInCard`),
  * told whether the card stands on screen, so a box stands live only there
- * (`feedFootOf`). Plain on the ground, as the app's rows stand, parted from
- * the next by the list.
+ * (`feedFootOf`). Plain on the ground, as the app's rows stand, under a
+ * hairline that parts it from the one above.
  */
 export function FeedCard({
   place,
