@@ -503,6 +503,35 @@ export function inboxHoldersStatements(userId: string, items: SQL, taskless: boo
 }
 
 /**
+ * The tasks `named` selects (a select of task ids) that the account's live
+ * list holds not as of `since` (`liveTaskOf`), as the list answers them and
+ * on its rule of who reads them, and every agent of each, archived ones
+ * among them, as a read of one task outside the list answers it
+ * (`taskRowsRead`); no rows where not `carried`. Note that the live rule is
+ * negated through `coalesce`, because a pin of an agent on no task puts a
+ * null among the pinned agents' tasks, and `in` over a null answers null
+ * for every task it names not, which `not` keeps null.
+ */
+export function inboxOutsideStatements(userId: string, named: SQL, since: Date, carried: boolean) {
+  const outside = carried
+    ? sql`(${task.id} in (${named}) and not coalesce(${liveTaskOf(userId, since)}, false))`
+    : sql`false`;
+
+  const outsideTasks = queryBuilder
+    .select({ id: task.id })
+    .from(task)
+    .where(and(taskReachableBy(userId), outside));
+
+  return {
+    outsideTasks: tasksStatement(userId, outside),
+    outsideAgents: agentsStatement(
+      userId,
+      carried ? inArray(agentTable.taskId, outsideTasks) : sql`false`,
+    ),
+  };
+}
+
+/**
  * The vCPUs the agent's sandbox opens with: its workspace's size, or the
  * default where the workspace chose none. Note that a change of the size wakes the list on
  * the workspace's topic (`movedAgents`), and reaches the agent's sandbox at
