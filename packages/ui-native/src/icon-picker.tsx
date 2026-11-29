@@ -53,7 +53,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { GLYPH, type Glyph } from "./glyph.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
 import { Text } from "./text.js";
@@ -73,6 +73,9 @@ const RING_WIDTH = 2;
 
 /** How much of a choice's side a bare emoji fills, a little under it, since its line stands taller than its face. */
 const BARE_EMOJI_SCALE = 0.8;
+
+/** How much of a choice's side a glyph's symbol is set at, so its strokes stand as a row's glyph does rather than filling the cell edge to edge. */
+const GLYPH_SCALE = 0.75;
 
 /** A group's mark in the bar of groups, in points at the default text size, a step smaller than a choice's. */
 const BAR_MARK_SIDE = 22;
@@ -101,14 +104,21 @@ const GRID_ROW = {
   CHOICES: "choices",
 } as const;
 
-/** What a choice is drawn as: a picture of the asset catalog, or an emoji, on a disc of its color where it has one. */
+/** What a choice is drawn as: a picture of the asset catalog, a glyph in its ink, or an emoji, on a disc of its color where it has one. */
 export const ICON_PICKER_LOOK = {
   PICTURE: "picture",
+  GLYPH: "glyph",
   EMOJI: "emoji",
 } as const;
 
 type IconPickerLook =
   | { readonly kind: typeof ICON_PICKER_LOOK.PICTURE; readonly asset: string }
+  | {
+      readonly kind: typeof ICON_PICKER_LOOK.GLYPH;
+      readonly glyph: Glyph;
+      /** Its ink in the theme's shade, as a section's glyph wears its color. */
+      readonly ink: string;
+    }
   | {
       readonly kind: typeof ICON_PICKER_LOOK.EMOJI;
       readonly emoji: string;
@@ -182,13 +192,22 @@ type GridRow = { readonly group: string } & (
 /** What the grid hands a press: the choice's group and its key. */
 type PickChoice = (group: string, key: string) => void;
 
-/** A choice's face: its picture, or its emoji, on its disc where it has one. */
+/** A choice's face: its picture, its glyph in its ink, or its emoji, on its disc where it has one. */
 function ChoiceFace({ look, side }: { readonly look: IconPickerLook; readonly side: number }) {
   if (look.kind === ICON_PICKER_LOOK.PICTURE)
     return (
       <Image
         assetName={look.asset}
         modifiers={[resizable(), frame({ width: side, height: side })]}
+      />
+    );
+
+  if (look.kind === ICON_PICKER_LOOK.GLYPH)
+    return (
+      <Image
+        {...glyphImage(look.glyph)}
+        color={look.ink}
+        modifiers={[font({ size: side * GLYPH_SCALE }), frame({ width: side, height: side })]}
       />
     );
 
