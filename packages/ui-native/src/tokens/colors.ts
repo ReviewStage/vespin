@@ -1,4 +1,4 @@
-// colors.ts -- the brand's colors for the window's color scheme, and the six status tones in them.
+// colors.ts -- the brand's colors for the window's color scheme, and the seven status tones in them.
 
 import { createContext, createElement, type ReactNode, useContext } from "react";
 import { useColorScheme } from "react-native";
@@ -27,6 +27,7 @@ export type BrandColors = {
 const TONE_ROLE = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
   [STATUS_TONE.WORKING]: "WORKING",
+  [STATUS_TONE.STARTING]: "STARTING",
   [STATUS_TONE.ATTENTION]: "ATTENTION",
   [STATUS_TONE.COMPLETE]: "COMPLETE",
   [STATUS_TONE.MERGED]: "MERGED",
