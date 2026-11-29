@@ -45,7 +45,13 @@ export { keepIdentity } from "./keep-identity.js";
 
 export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
 
-export { literalsReadingUnknown } from "./literals-reading-unknown.js";
+export {
+  arrayReadingKnown,
+  literalsReadingUnknown,
+  type ReadSetPath,
+  readingUnknownAs,
+  strictReadSets,
+} from "./lenient-read.js";
 
 export {
   EXCESS_KEYS,
