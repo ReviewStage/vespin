@@ -43,14 +43,15 @@ env:
 - takeScreenshot: agent-usage-limit-paused
 # Use reset asks first, in red, since a credit spent is not given back.
 - tapOn: "Use 1 of 2 resets"
-- assertVisible: "Use 1 of 2 resets?"
+- assertVisible: "Use 1 of 2 resets\\?"
 - assertVisible: "Resets the 5-hour and weekly limits on ChatGPT Pro."
 - waitForAnimationToEnd
 - takeScreenshot: agent-usage-limit-reset-ask
 - runFlow:
     file: subflows/dismiss-ask.yaml
     env:
-      QUESTION: "Use 1 of 2 resets?"
+      # Note that the question is a regex, its ? escaped, since a bare one matched the press the question leaves standing.
+      QUESTION: "Use 1 of 2 resets\\?"
 # The worker the limit stopped: its card says the limit alone, in its
 # answer's place.
 - runFlow:
