@@ -100,9 +100,12 @@ env:
 # counts), and offers Change face… beside Rename, as the panel's Manager
 # menu offers Change face: the face picker over the list, a face's colors in
 # the system's menu, and a color chosen changing the face at once.
+# Note that the flow waits on the menu's Change face…, because the preview is
+# drawn natively from the row's tree and its words reach no accessibility
+# element Maestro reads (the preview stands as one element named "Preview").
 - longPressOn: "Release manager"
 - extendedWaitUntil:
-    visible: "Agents at work"
+    visible: "Change face…"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-preview
