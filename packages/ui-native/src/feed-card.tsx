@@ -1,6 +1,6 @@
 // feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's name with Remind me and Mark as read, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
 
-import { Button, Divider, HStack, LazyVStack, Spacer, VStack } from "@expo/ui/swift-ui";
+import { Button, Divider, HStack, LazyVStack, Overlay, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
@@ -18,6 +18,7 @@ import {
   onDisappear,
   padding,
   refreshable,
+  scrollTargetLayout,
 } from "@expo/ui/swift-ui/modifiers";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
@@ -27,6 +28,7 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage, menuActContent } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
+import { NewAbovePill, useNewAbove } from "./new-above.js";
 import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
@@ -76,7 +78,9 @@ const CARD_OVERSCAN = 4;
  * at once blocks the main thread for seconds; `card` keys what it draws by
  * its entry, so nothing one card held carries over to the next. Where it
  * holds no entry it stands `empty` in their place, so a pull still reads it
- * again. Its pictures are one set the viewer swipes through, every card's
+ * again. A card landing above a reader scrolled down leaves the card they
+ * read where it stood, and "↑ N new" stands over the list's top until they
+ * go up (`useNewAbove`); a reader at the top sees it land there. Its pictures are one set the viewer swipes through, every card's
  * together.
  */
 export function FeedList<Entry>({
@@ -98,37 +102,47 @@ export function FeedList<Entry>({
 }) {
   const keyExtractor = useCallback((entry: Entry) => keyOf(entry), [keyOf]);
   const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
+  const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
+  const { scroll, ...newAbove } = useNewAbove(keys);
 
   return (
     <PictureSetProvider>
-      {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
-      <Scroll
-        bar={SCROLL_BAR.FOLLOWS}
-        modifiers={onRefresh === undefined ? [] : [refreshable(onRefresh)]}
-      >
-        <LazyVStack
-          alignment="leading"
-          spacing={CARD_GAP}
-          modifiers={[
-            frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
-            frame({ maxWidth: Number.POSITIVE_INFINITY }),
-            padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
-          ]}
+      {/* Note that the pill stands over the scroll rather than in it, so it moves no card as it comes and goes. */}
+      <Overlay alignment="top">
+        {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
+        <Scroll
+          bar={SCROLL_BAR.FOLLOWS}
+          modifiers={onRefresh === undefined ? [scroll] : [scroll, refreshable(onRefresh)]}
         >
-          {empty !== undefined && empty !== null ? (
-            <InsidePageScroll>{empty}</InsidePageScroll>
-          ) : (
-            <LazyVStack.ForEach
-              data={entries}
-              keyExtractor={keyExtractor}
-              estimatedItemSize={CARD_ESTIMATE}
-              overscanCount={CARD_OVERSCAN}
-            >
-              {draw}
-            </LazyVStack.ForEach>
-          )}
-        </LazyVStack>
-      </Scroll>
+          <LazyVStack
+            alignment="leading"
+            spacing={CARD_GAP}
+            modifiers={[
+              // Note that the cards are the scroll's targets, so its position holds the card the reader reads by its key as cards land above it (`useNewAbove`).
+              scrollTargetLayout(),
+              frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+              frame({ maxWidth: Number.POSITIVE_INFINITY }),
+              padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
+            ]}
+          >
+            {empty !== undefined && empty !== null ? (
+              <InsidePageScroll>{empty}</InsidePageScroll>
+            ) : (
+              <LazyVStack.ForEach
+                data={entries}
+                keyExtractor={keyExtractor}
+                estimatedItemSize={CARD_ESTIMATE}
+                overscanCount={CARD_OVERSCAN}
+              >
+                {draw}
+              </LazyVStack.ForEach>
+            )}
+          </LazyVStack>
+        </Scroll>
+        <Overlay.Content>
+          <NewAbovePill {...newAbove} />
+        </Overlay.Content>
+      </Overlay>
     </PictureSetProvider>
   );
 }

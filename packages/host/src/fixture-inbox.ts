@@ -3702,6 +3702,47 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+/** The words a thread landed by a fixture run says, an ask of the digest's agent. */
+const LANDED_WORDS =
+  "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
+
+/** The `n`th thread a fixture run landed while it stood, `n + 1` minutes after the fixture did, so each stands newer than every staged thread and the one before it. */
+function landedThread(n: number): InboxItem {
+  return item(5000 + n, AGENT.DIGEST, `landed-${n}`, `Thread posted just now ${n + 1}`, [
+    agentSaid(9000 + n, -(n + 1) * MINUTE, LANDED_WORDS, { type: INBOX_ASK.ANSWER, ...OPEN }),
+  ]);
+}
+
+/**
+ * The document with `count` threads landed on the digest's task since the
+ * run began, newest first, as the service's next read carries a thread
+ * posted while a reader reads, so a flow sees cards land over the feed it
+ * scrolled down (`maestro/inbox-feed.yaml`). The very document where none
+ * landed or the feed holds no rows.
+ */
+export function landedThreadsAppState(state: AppStateSnapshot, count: number): AppStateSnapshot {
+  const read = state[LIVE_READ.INBOX_ITEMS];
+  const { rows } = read;
+
+  if (count === 0 || rows === undefined) return state;
+  const tasks = rows[INBOX_SCOPE_KIND.TASK];
+  const landed = Array.from({ length: count }, (_, n) => landedThread(count - 1 - n));
+
+  return {
+    ...state,
+    [LIVE_READ.INBOX_ITEMS]: {
+      ...read,
+      rows: {
+        ...rows,
+        [INBOX_SCOPE_KIND.TASK]: {
+          ...tasks,
+          [TASK.DIGEST]: [...landed, ...(tasks[TASK.DIGEST] ?? [])],
+        },
+      },
+    },
+  };
+}
+
 /**
  * The document with the reminders a fixture run set laid over the staged
  * feed's items, as the host draws one the moment it is asked, so a fixture
