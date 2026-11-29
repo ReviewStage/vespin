@@ -290,7 +290,7 @@ function chatPictureOf(
 }
 
 /** A picture a message's words draw, kept as a file of its message, by the destination its words draw it from. */
-interface ChatPicture {
+export interface ChatPicture {
   readonly path: string;
   readonly attachment: ManagerChatAttachment;
 }
@@ -302,9 +302,11 @@ interface ChatPicture {
  * id of its own rather than sharing the one it was read from, because a
  * row's delete removes the objects under its keys, its copy for a phone
  * with it; and that a transcript with no room for them leaves the message
- * with none, its words then standing as written.
+ * with none, its words then standing as written. The one-off backfill of
+ * messages sent before it reads its pictures through it too
+ * (`maintenance/chat-picture-backfill.ts`).
  */
-function chatAttachmentsOf(
+export function chatAttachmentsOf(
   target: ConversationTarget,
   text: string,
   files: readonly InboxBodyPicture[],
