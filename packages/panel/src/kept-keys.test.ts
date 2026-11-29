@@ -140,6 +140,23 @@ test("a fold this device keeps stands over the account's", async () => {
   expect(kept("app.sidebarPinnedFolded")).toBe("false");
 });
 
+test("a fold another window keeps is drawn here at once, so a press here acts on it", async () => {
+  keepViewChoices();
+  const folds = draw(() => useFoldedGroups(false));
+  await settleQueries();
+  expect(folds.now().pinnedFolded).toBe(false);
+
+  keep("app.sidebarPinnedFolded", "true");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.sidebarPinnedFolded" }));
+  });
+  expect(folds.now().pinnedFolded).toBe(true);
+
+  act(() => folds.now().togglePinned());
+  expect(folds.now().pinnedFolded).toBe(false);
+  expect(kept("app.sidebarPinnedFolded")).toBe("false");
+});
+
 test("a fixture run's folds keep nothing, on the account or the Mac", async () => {
   keep("app.sidebarPinnedFolded", "true");
   const written = keepViewChoices();

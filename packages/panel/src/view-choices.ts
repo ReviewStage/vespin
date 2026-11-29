@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
-import { isKept, type KeptKey, useKept } from "./use-kept.js";
+import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
 /**
  * view-choices.ts -- one of the account's view choices (a sort, a filter, a fold) as a surface reads and makes it, kept on the account so it follows the member to every device.
@@ -423,8 +423,10 @@ export interface DeviceFold<Value> {
  * and, once the account's read answers, keeps that (or `fallback`, where
  * the account keeps none) here, so nothing folded before stands open
  * again; from then on the account's is neither read nor written. A press
- * before the read answers is made over the account's fold as drawn. A
- * `staged` run (a fixture run's) keeps its folds in the surface alone.
+ * before the read answers is made over the account's fold as drawn. A fold
+ * another window of this device keeps is drawn here at once
+ * (`useKeptFollowed`). A `staged` run (a fixture run's) keeps its folds in
+ * the surface alone.
  */
 export function useDeviceFold<Key extends ViewChoiceKey>(
   key: Key,
@@ -432,7 +434,7 @@ export function useDeviceFold<Key extends ViewChoiceKey>(
   fallback: ViewChoiceValue<Key>,
   staged: boolean,
 ): DeviceFold<ViewChoiceValue<Key>> {
-  const [onDevice, keep, changeKept] = useKept(kept, fallback);
+  const [onDevice, keep, changeKept] = useKeptFollowed(kept, fallback);
   const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
   const [unseeded, setUnseeded] = useState(() => !isKept(kept));
   const account = useViewChoice(key, unseeded && !staged ? null : undefined);
