@@ -2,7 +2,11 @@
 
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentInboxMessageParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -1046,6 +1050,9 @@ function approval(revision: number): InboxItem {
   };
 }
 
+/** How the task's inbox sends a message on an item's thread. */
+type MessageInbox = Parameters<typeof useTaskInbox>[0]["agents"]["messageInbox"];
+
 /** A task of the window's, and the agent its items are posted by. */
 type InvitedTask = typeof INVITES;
 
@@ -1054,8 +1061,11 @@ function itemOn(held: InvitedTask, id: string, revision: number): InboxItem {
   return { ...approval(revision), id, agentId: held.agent.id };
 }
 
-/** The task's inbox as `useTaskInbox` holds it for the task, its agent among its own. */
-function useTaskInboxOf(held: InvitedTask): TaskInboxControl {
+/** The task's inbox as `useTaskInbox` holds it for the task, its agent among its own, its messages sent through `messageInbox`, which never answers where none is given. */
+function useTaskInboxOf(
+  held: InvitedTask,
+  messageInbox: MessageInbox = () => new Promise(() => undefined),
+): TaskInboxControl {
   return useTaskInbox({
     taskId: held.plan.id,
     shown: true,
@@ -1064,11 +1074,36 @@ function useTaskInboxOf(held: InvitedTask): TaskInboxControl {
     agents: {
       heldIds: [held.agent.id],
       answerInbox: () => new Promise(() => undefined),
-      messageInbox: () => new Promise(() => undefined),
+      messageInbox,
       readInboxImage: () => new Promise(() => undefined),
       onRetryList: () => undefined,
     },
   });
+}
+
+/** A task's own inbox, followed as the Inbox page follows it, pushed as `items`, as it stands at each draw (`now`). */
+async function liveTaskInbox(
+  held: InvitedTask,
+  items: readonly InboxItem[],
+  messageInbox?: MessageInbox,
+): Promise<{ readonly now: () => TaskInboxControl }> {
+  leaveWindow();
+  handInboxItems(feedOf({ [held.plan.id]: items }));
+  let control: TaskInboxControl | undefined;
+
+  function Probe(): null {
+    useDraftsOwner(undefined);
+    control = useTaskInboxOf(held, messageInbox);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  await act(async () => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+  await settle();
+
+  return { now: () => control ?? assert.fail("the inbox is held") };
 }
 
 /** A task's own inbox, followed as the Inbox page follows it, pushed as `items`. */
@@ -1114,6 +1149,35 @@ test("a task's inbox carries its own outdated answers' words to the item as it n
   assert.deepEqual(reread.draftOf(reposted).choices, [], "the outdated ask's pick is let go");
   const kept = await taskInbox(BILLING, [theirs]);
   assert.equal(kept.draftOf(theirs).note, "Weekly");
+});
+
+// Note that the regression this catches is Edit taking a refused reply that went to a Manager's chat too back into its box unticked, so sending it again would leave the chat out.
+test("a refused reply sent to the chat too goes with broadcast, and Edit takes it back into its box ticked", async () => {
+  const mine = itemOn(INVITES, "b1b2c3d4-0000-4000-8000-000000000001", 1);
+  const sent: AgentInboxMessageParams[] = [];
+
+  const inbox = await liveTaskInbox(INVITES, [mine], async (params) => {
+    sent.push(params);
+
+    return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  });
+
+  act(() =>
+    inbox.now().onDraft(mine, { choices: [], values: [], note: "Ship it", attachments: [] }),
+  );
+  act(() => inbox.now().onAlsoSend(mine, true));
+  act(() => inbox.now().onMessage(mine, inbox.now().draftOf(mine), { broadcast: true }));
+  act(() => inbox.now().onAlsoSend(mine, false));
+  await settle();
+
+  assert.equal(sent[0]?.broadcast, true);
+  const [refused] = inbox.now().undelivered;
+  assert.equal(inbox.now().alsoSends.has(mine.id), false);
+  act(() =>
+    inbox.now().onEditUndelivered(mine, refused?.key ?? assert.fail("the reply stands refused")),
+  );
+  assert.equal(inbox.now().draftOf(mine).note, "Ship it");
+  assert.equal(inbox.now().alsoSends.has(mine.id), true);
 });
 
 test("an entry storage holds in a shape no longer read is passed over, and the drafts beside it still stand", async () => {

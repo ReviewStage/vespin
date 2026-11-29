@@ -242,6 +242,10 @@ export interface TaskInboxControl {
   readonly onRetryUndelivered: (item: InboxItem, key: string) => void;
   /** Takes a reply that did not go back into the item's box, ahead of what the box holds, its answer's picks with it, so the same words sent again go under its key. */
   readonly onEditUndelivered: (item: InboxItem, key: string) => void;
+  /** The items whose box has Also send to chat ticked, a plain reply in a Manager's thread going to its chat's top too; one Edit took a reply sent so back into stands ticked again. */
+  readonly alsoSends: ReadonlySet<string>;
+  /** Ticks or clears an item's Also send to chat. */
+  readonly onAlsoSend: (item: InboxItem, ticked: boolean) => void;
   /** Keeps a new thread started from the item's box that did not go on the item's thread, marked Not delivered, saying `why`. */
   readonly onUndeliveredStart: (item: InboxItem, start: UndeliveredStart, why: string) => void;
   /** Lets go of a reply that did not go. */
@@ -601,6 +605,19 @@ export function useHeldTaskInbox(input: {
   );
 
   const [sending, setSending] = useState<ReadonlySet<string>>(NOT_SENDING);
+  const [alsoSends, setAlsoSends] = useState<ReadonlySet<string>>(NOT_SENDING);
+
+  const onAlsoSend = useCallback((item: InboxItem, ticked: boolean) => {
+    setAlsoSends((was) => {
+      if (was.has(item.id) === ticked) return was;
+      const next = new Set(was);
+
+      if (ticked) next.add(item.id);
+      else next.delete(item.id);
+
+      return next;
+    });
+  }, []);
 
   const [pendingReplies, setPendingReplies] = useState<
     ReadonlyMap<string, readonly PendingInboxReply[]>
@@ -926,8 +943,11 @@ export function useHeldTaskInbox(input: {
         attempts.current.set(item.id, { key, words: sentWords(reply) });
       const went = draftOfUndelivered(item, reply);
       writer.update(draftPlace(item, draftsOn), (now) => withTakenBack(now, went));
+
+      // Note that a reply sent to the chat too comes back with its box ticked, so sending it again goes as it first went.
+      if (reply.broadcast === true) onAlsoSend(item, true);
     },
-    [note, writer, draftsOn],
+    [note, writer, draftsOn, onAlsoSend],
   );
 
   const onUndeliveredStart = useCallback(
@@ -991,6 +1011,8 @@ export function useHeldTaskInbox(input: {
     undelivered,
     onRetryUndelivered,
     onEditUndelivered,
+    alsoSends,
+    onAlsoSend,
     onUndeliveredStart,
     onDropUndelivered,
     notes,

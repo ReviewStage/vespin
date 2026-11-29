@@ -290,7 +290,7 @@ function AnswerCard({
 
   const [wanting, setWanting] = useState(false);
   // Note that a plain reply in a Manager's thread may go to its chat's top too, as the thread's own box offers, and never an answer or a new thread.
-  const [alsoSend, setAlsoSend] = useState(false);
+  const alsoSend = control.alsoSends.has(item.id);
   const offersAlsoSend = threadReply === true && !starts && !nod && !answers;
 
   if (wanting && missing === undefined) setWanting(false);
@@ -349,13 +349,13 @@ function AnswerCard({
   const message = () => {
     setRefusal(undefined);
     control.onMessage(item, control.draftOf(item), { broadcast: offersAlsoSend && alsoSend });
-    setAlsoSend(false);
+    control.onAlsoSend(item, false);
   };
 
   /** What stands after the box's +: Also send to chat, where it offers it, else the chips its agent's box draws there. */
   const tools = offersAlsoSend
     ? () => (
-        <Checkbox checked={alsoSend} onChange={setAlsoSend}>
+        <Checkbox checked={alsoSend} onChange={(ticked) => control.onAlsoSend(item, ticked)}>
           <ReplayUnmask>{CHAT_THREAD_WORDS.ALSO_SEND}</ReplayUnmask>
         </Checkbox>
       )
