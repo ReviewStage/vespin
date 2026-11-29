@@ -61,6 +61,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { readingWords } from "@repo/features/words";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -116,6 +117,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import { ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
@@ -131,6 +133,7 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
@@ -584,6 +587,11 @@ function OwnAgentPage({
   const agents = useOwnAgents(tasks, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
+
+  // Note that the Inbox tab draws the Inbox feed narrowed to the Manager where the reader has it on.
+  const feedOn =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
+
   // Note that a phone's head has no row for views, so a phone's Manager stands on its chat alone, its threads pushed over it as the panel's Thread tab.
   const tabbed = manager && away === undefined;
   // Note that a Manager's page opens on its chat, what it is doing a tab away.
@@ -850,20 +858,32 @@ function OwnAgentPage({
                 </Fill>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
                 <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                  <AgentThreadsView
-                    agentId={agent.id}
-                    holder={holder}
-                    tasks={tasks}
-                    agentsOf={agents}
-                    inbox={inbox}
-                    chosen={chosenThread}
-                    shown={tasks.shown && !sidePanel.fullScreen}
-                    active={tasks.shown && !sideFocused}
-                    onChoose={setChosenThread}
-                    onOpenElsewhere={landInChatThread}
-                    onBack={() => setView(MANAGER_VIEW.MESSAGES)}
-                    tabbed
-                  />
+                  {feedOn ? (
+                    <ManagerInboxFeed
+                      tasks={tasks}
+                      agents={agents}
+                      inbox={inbox}
+                      holder={holder}
+                      managerId={agent.id}
+                      workspaceId={agent.workspaceId}
+                      shown={tasks.shown && !sidePanel.fullScreen}
+                    />
+                  ) : (
+                    <AgentThreadsView
+                      agentId={agent.id}
+                      holder={holder}
+                      tasks={tasks}
+                      agentsOf={agents}
+                      inbox={inbox}
+                      chosen={chosenThread}
+                      shown={tasks.shown && !sidePanel.fullScreen}
+                      active={tasks.shown && !sideFocused}
+                      onChoose={setChosenThread}
+                      onOpenElsewhere={landInChatThread}
+                      onBack={() => setView(MANAGER_VIEW.MESSAGES)}
+                      tabbed
+                    />
+                  )}
                 </Fill>
               ) : (
                 // Note that the chat and the thread beside it are the panel of the tab shown on a Manager's page, each finding in its own words.

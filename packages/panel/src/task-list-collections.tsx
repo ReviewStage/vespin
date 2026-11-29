@@ -6,7 +6,7 @@
  * is the panel's React over them, bound to the panel's own React.
  */
 
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -297,6 +297,39 @@ export function useNamedTasksAtRest(
 
     return [...pinned, ...rest];
   }, [data, collections.tasks, typedNames, order]);
+}
+
+/**
+ * Every agent the task list holds that failed, each as the collection holds
+ * it, which the Inbox feed lists those of the reader's among
+ * (`@repo/features/inbox-feed-model`). The query selects what the feed reads
+ * of one, so a delivery moving another agent's turn leaves the list as it was.
+ */
+export function useFailedAgents(): readonly ListedAgent[] {
+  const collections = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: collections.agents })
+      .where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED))
+      .select(({ agent }) => ({
+        id: agent.id,
+        settledAt: agent.settledAt,
+        archivedAt: agent.archivedAt,
+        readThrough: agent.readThrough,
+        markedUnread: agent.markedUnread,
+      })),
+  );
+
+  return useMemo(
+    () =>
+      data.flatMap((row): ListedAgent[] => {
+        const agent = collections.agents.get(row.id);
+
+        return agent === undefined ? [] : [agent];
+      }),
+    [data, collections.agents],
+  );
 }
 
 /**

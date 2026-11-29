@@ -400,6 +400,7 @@ const AGENT = {
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
+  ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1399,6 +1400,19 @@ const MANAGER_PINS = [
   { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
 ];
 
+/** When the usage alerts agent's failed turn ended. */
+const ALERTS_FAILED_AGO = 70 * MINUTE;
+
+/**
+ * The agent the account started on the usage alerts task, whose turn failed
+ * after the account last looked at it, so the Inbox feed lists it as an
+ * agent that failed, unread (`@repo/features/inbox-feed-model`).
+ */
+const FAILED_ALERTS_AGENT: AgentSummary = {
+  ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
+  readThrough: LANDED - 2 * HOUR,
+};
+
 /** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   const agent = AGENTS.get(taskId);
@@ -2152,6 +2166,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: agent.createdAt,
   }));
 
+  const failedAgent = {
+    ...FAILED_ALERTS_AGENT,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/ledger",
+    settledAt: LANDED - ALERTS_FAILED_AGO,
+  };
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   // Note that the staged list is the whole answer, so it stands read, because Search waits on a list still being read before it says nothing matched.
@@ -2164,12 +2185,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...(list.taskAgents ?? []).filter(
         (agent) =>
           agent.id !== manager.id &&
+          agent.id !== failedAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
       manager,
       ...placedManagers,
+      failedAgent,
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(

@@ -94,7 +94,15 @@ import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AgentActAnswer } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
@@ -1575,5 +1583,63 @@ export function ManagerThreadTab({
         </UndeliveredLines>
       </AgentPicturesProvider>
     </AgentTabFrame>
+  );
+}
+
+/**
+ * A Manager thread's box away from its chat, as the Inbox feed's card draws
+ * it under the thread's latest replies (`inbox-feed.tsx`): the thread's own
+ * box (`threadBoxOf`), the chat's composer replying in the thread, or the
+ * Inbox's box while an ask of the thread waits on the reader
+ * (`ChatThreadBox`), so a reply or an answer there is the thread tab's. Its
+ * replies on their way and refused are said as the tab says them. It reads
+ * no transcript while `shown` is off, since a card draws no turn's work.
+ */
+export function ManagerThreadBox({
+  agent,
+  control,
+  shown,
+  root,
+  messages,
+  replyScope,
+}: {
+  agent: AgentSummary;
+  control: AgentsControl;
+  shown: boolean;
+  /** The message the thread stands on, by its id. */
+  root: string;
+  /** The thread's messages the card holds by id, its root first, any of which may carry the ask its box holds. */
+  messages: readonly string[];
+  /** The card whose words the box stands Reply over, quoting them in. */
+  replyScope: RefObject<HTMLElement | null>;
+}): ReactNode {
+  const chatBox = useManagerChatBox({
+    agent,
+    control,
+    shown,
+    thread: root,
+    onOpenTarget: undefined,
+    cards: undefined,
+  });
+
+  return (
+    <AgentPicturesProvider value={chatBox.pictures}>
+      <UndeliveredLines value={chatBox.marks}>
+        <ChatThreadBox
+          messages={messages}
+          shown={false}
+          agent={agent}
+          replyScope={replyScope}
+          chatBox={chatBox.dock({
+            box: threadBoxOf(chatBox.box),
+            approvalsWaiting: chatBox.approvals.waiting,
+            transcript: THREAD_USAGE,
+            queue: undefined,
+            wording: THREAD_BOX_WORDS,
+            talks: false,
+          })}
+        />
+      </UndeliveredLines>
+    </AgentPicturesProvider>
   );
 }
