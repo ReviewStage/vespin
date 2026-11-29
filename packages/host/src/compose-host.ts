@@ -844,6 +844,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* settings.reconcileAccountPreferences();
         yield* account.refreshAccess;
         yield* openLocal;
+
+        // Note that where the platform keeps the Inbox on disk, as the iPhone does, its follow opens first, so its kept rows draw and its catch-up goes out behind no other concern, a step that never ends among them; a host keeping it whole opens it with the agents, after the tasks its kept holders are written from.
+        if (local?.keepsCollections === true) yield* agents.openInbox;
+
         yield* tasks.open;
         yield* workspaces.open;
         yield* agents.open;
