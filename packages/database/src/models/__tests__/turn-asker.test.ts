@@ -20,7 +20,7 @@ import {
 } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
 import { createAutomation } from "../automation-store.js";
-import { turnAsker } from "../turn-asker.js";
+import { startAsker, turnAsker } from "../turn-asker.js";
 
 /**
  * Who asked for an agent's turn under way, read through `turnAsker` over a
@@ -28,7 +28,8 @@ import { turnAsker } from "../turn-asker.js";
  * steered it after; the creator of the automation whose run opened it, and
  * the starter of the agent whose report did; the starter where an automation
  * no longer standing opened it or its opener has since left the workspace;
- * and nothing of the conversation for another account.
+ * and nothing of the conversation for another account. A Manager's start in
+ * a turn no member opened is for the member who last wrote to it.
  *
  * Synthetic accounts, workspaces, and agents throughout.
  */
@@ -67,9 +68,10 @@ const openManager = Effect.gen(function* () {
   const workspace = yield* openWorkspace(charles);
   yield* joinWorkspace(workspace, dean);
 
-  const { conversationId } = yield* openAgent(charles, workspace, AGENT_KIND.MANAGER);
+  const manager = yield* openAgent(charles, workspace, AGENT_KIND.MANAGER);
+  const target = { userId: charles, conversationId: manager.conversationId };
 
-  return { charles, dean, mallory, workspace, target: { userId: charles, conversationId } };
+  return { charles, dean, mallory, workspace, manager, target };
 });
 
 it.layer(getTestDB())("who asked for an agent's turn", (it) => {
@@ -118,6 +120,24 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
 
       assert.equal(yield* turnAsker(target), dean);
     }),
+  );
+
+  it.effect(
+    "a Manager's start in a wakeup's turn is for the member who last wrote to it, and its owner's where no member ever did",
+    () =>
+      Effect.gen(function* () {
+        const { charles, dean, manager, target } = yield* openManager;
+        // A wakeup's line is the Manager's own.
+        yield* openRunningTurn(target, [{ agent: manager.id }]);
+        const unasked = yield* startAsker(target);
+
+        yield* openRunningTurn(target, [{ member: dean }]);
+        yield* openRunningTurn(target, [{ agent: manager.id }]);
+
+        assert.equal(unasked, charles);
+        assert.equal(yield* startAsker(target), dean);
+        assert.equal(yield* turnAsker(target), charles, "the turn itself still has no asker");
+      }),
   );
 
   it.effect(

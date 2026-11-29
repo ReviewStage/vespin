@@ -36,7 +36,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -2660,9 +2660,10 @@ const runsOnOfStart = Effect.fnUntraced(function* (
 /**
  * The account a start makes its agent under. A Manager's fresh start is the
  * account of the member whose line opened the Manager's turn under way
- * (`turnAsker`), so their payer, machines, skills, and GitHub identity carry
- * the work and the agent is theirs; a turn no member opened has no asker, and the Manager's
- * owner stands in. Every other start is the caller's own: a coding agent on
+ * (`startAsker`), so their payer, machines, skills, and GitHub identity carry
+ * the work and the agent is theirs; in a turn no member opened, such as a
+ * wakeup's or a GitHub event's, it is the member who last wrote to the
+ * Manager, and its owner stands in only where no member ever did. Every other start is the caller's own: a coding agent on
  * a task acts for its starter, and a start from another agent lands where
  * that agent stands, which the caller reads as itself.
  */
@@ -2673,7 +2674,7 @@ const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =
 
     if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
 
-    return yield* turnAsker({ userId: calling.userId, conversationId: calling.conversationId });
+    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
   });
 
 /** Why a Manager's start for the member who asked was refused for want of a payer: none of theirs pays for the model, and the owner's never stands in for theirs. */
@@ -2681,7 +2682,7 @@ function askerCredentialWords(asker: string | undefined): string {
   const who = asker ?? "the member who asked";
 
   return (
-    `Not started: an agent you start is ${who}'s, who asked for this turn, and no subscription or API key of theirs ` +
+    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
     `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
     `they connected, or tell them to connect one in Settings › Agents.`
   );
