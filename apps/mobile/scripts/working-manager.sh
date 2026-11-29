@@ -12,7 +12,7 @@
 #      through maestro/rig/working-manager.yaml, which with --type also types
 #      a sentence into the composer key by key while the turn streams;
 #   2. with --trace, records Instruments' Time Profiler on every thread from
-#      the flow's end until the window's;
+#      the flow's end until the page writes its measure, as its window ends;
 #   3. waits for the page's measure, written once its window from the page's
 #      first draw ends, and copies it to the output directory.
 set -euo pipefail
@@ -59,7 +59,7 @@ recorder=
 if ((trace)); then
     pid=$(xcrun simctl spawn "$udid" launchctl list | awk -v id="$BUNDLE_ID" '$3 ~ id { print $1; exit }')
     xcrun xctrace record --template 'Time Profiler' --device "$udid" --attach "$pid" \
-        --time-limit 60s --output "$output/working.trace" >"$output/xctrace.log" 2>&1 &
+        --time-limit "${MEASURE_WAIT_SECONDS}s" --output "$output/working.trace" >"$output/xctrace.log" 2>&1 &
     recorder=$!
 fi
 
@@ -72,6 +72,10 @@ until [[ -f "$measure" ]]; do
     sleep 1
     waited=$((waited + 1))
 done
+# Note that the recording stops as the measure stands, so the trace holds no work past the page's window; its time limit stands only for a run that writes none.
+if [[ -n "$recorder" ]]; then
+    kill -INT "$recorder" 2>/dev/null || true
+fi
 if [[ -n "$recorder" ]] && ! wait "$recorder"; then
     echo "warning: the Time Profiler recording failed; see $output/xctrace.log" >&2
 fi

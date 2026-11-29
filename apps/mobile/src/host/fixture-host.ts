@@ -465,7 +465,9 @@ function streamTurn(
   if (!("agentId" in read) || read.agentId !== STREAMED_AGENT_ID) return;
   STREAMED_CHANGES.set(state, 0);
   const held = CHOICES.get(state) ?? NO_CHOICES;
-  CHOICES.set(state, new Map(held).set(STREAMED_AGENT_ID, STREAMED_AGENT_CHANGE));
+  // Note that the status is laid over what the run already chose of the Manager, as `keepChoice` lays a change, so its model or face stands.
+  const change = { ...held.get(STREAMED_AGENT_ID), ...STREAMED_AGENT_CHANGE };
+  CHOICES.set(state, new Map(held).set(STREAMED_AGENT_ID, change));
 
   setInterval(() => {
     STREAMED_CHANGES.set(state, (STREAMED_CHANGES.get(state) ?? 0) + 1);
