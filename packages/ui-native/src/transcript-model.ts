@@ -111,8 +111,8 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
-  type ChatRepliedTo,
   CHAT_THREAD_WORDS,
+  type ChatRepliedTo,
   type ChatRunPlace,
   chatWorkWords,
   type ManagerChatLine,
