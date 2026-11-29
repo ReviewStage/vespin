@@ -87,7 +87,6 @@
     "packages/panel/src/settings/mac-skills-model.ts": ["MAC_SKILL_SKIPPED"],
     "packages/panel/src/tasks/cloud-browser-pane.tsx": ["browserOf"],
     "packages/panel/src/tasks/inbox-feed.tsx": ["FEED_WORDS", "InboxFeedSkeleton"],
-    "packages/panel/src/tasks/manager-chat-ask.tsx": ["AskSends"],
     "packages/panel/src/tasks/use-inbox-listing.ts": ["choiceOf", "onTask"],
     "packages/service/src/agents/coder-host/agent-runtime-choice.ts": ["PAYER_KIND"],
     "packages/service/src/agents/coder-host/runner-lease.ts": ["RunnerLeaseBusy"],
@@ -199,6 +198,7 @@
     "packages/service/src/agents/terminal/agent-sandbox.ts": ["PreviewStanding"],
     "packages/service/src/events/server-events.ts": ["ProductAnalyticsValues"],
     "packages/service/src/inbox/inbox-store.ts": ["InboxImage"],
+    "packages/service/src/maintenance/chat-picture-backfill.ts": ["ChatPictureBackfill"],
     "packages/service/src/providers/posthog.ts": ["PosthogPerson"],
     "packages/service/src/slack/slack-bot.ts": ["SlackThreadedMessage"],
     "packages/service/src/storage/blob-store.ts": [
