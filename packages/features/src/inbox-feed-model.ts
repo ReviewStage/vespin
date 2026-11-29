@@ -103,7 +103,7 @@ export const FEED_NEED_WORDS = {
 } as const satisfies Record<FeedNeed, string>;
 
 /** Where the asks of one thread stand for the reader, as a Manager's chat marks the thread under its root (`threadAskStanding`). */
-export const THREAD_ASK = {
+const THREAD_ASK = {
   /** An ask of it waits on the reader: the feed's needs-you ask (`FEED_NEED.ASK`). */
   NEEDS_YOU: "needs-you",
   /** An ask of it stands open and waits on another member. */
@@ -118,7 +118,7 @@ export type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.ANSWERED };
 
 /** What a thread's mark says of where its asks stand, on every client. */
-export const THREAD_ASK_WORDS = {
+const THREAD_ASK_WORDS = {
   ANSWERED: "Answered",
 } as const;
 
@@ -422,7 +422,7 @@ function managerThreadNeeds(
  * feed agree. `thread` is the thread's row as the threads read holds it,
  * none where it holds none of it, which leaves its asks alone to read.
  */
-export function managerThreadNeed(
+function managerThreadNeed(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
   readerId: string | undefined,
