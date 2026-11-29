@@ -57,6 +57,8 @@ export const TOOL_GATE = {
   INBOX: "inbox",
   /** The agent is a Manager, whose page is a chat with the people who can open it. */
   MANAGER: "manager",
+  /** The agent is no Manager: a coding agent, whose asks are threads of its own; a Manager asks on its chat's messages instead (`chat_send`'s `ask`). */
+  CODER: "coder",
   /** No Manager started the agent: one a Manager started reaches people through that Manager alone, so it posts no threads of its own and sends no Slack message. */
   UNMANAGED: "unmanaged",
   /** The agent's workspace has connected the Slack bot, which every Slack tool acts as. */
@@ -137,6 +139,11 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.MANAGER]: {
     opens: (agent) => agent.kind === AGENT_KIND.MANAGER,
     refusal: "Not run: only a Manager has a chat to send to; reach people with your threads.",
+  },
+  [TOOL_GATE.CODER]: {
+    opens: (agent) => agent.kind !== AGENT_KIND.MANAGER,
+    refusal:
+      "Not run: a Manager asks on its chat's messages; add an ask to chat_send, and its thread is keyed by that message's id.",
   },
   [TOOL_GATE.UNMANAGED]: {
     opens: (_agent, { startedByManager }) => !startedByManager,

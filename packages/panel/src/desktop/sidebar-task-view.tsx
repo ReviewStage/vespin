@@ -4,8 +4,9 @@ import {
   type AssignedTo,
   memberTasksHead,
   TASK_GROUPING,
+  TASK_GROUPING_WORDS,
+  TASK_LIST_VIEW_WORDS,
   TASKS_HEAD_WORDS,
-  type TaskGrouping,
 } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { noMatchWords, TERM } from "@repo/features/words";
@@ -54,18 +55,6 @@ const VIEW_OPTIONS = "View options";
 
 /** What Assigned to's search field asks for. */
 const ASSIGNED_TO_PLACEHOLDER = "Search members";
-
-/** The submenu that chooses how the list groups its tasks. */
-const GROUP_BY = "Group by";
-
-/** What each grouping is called among Group by's choices, in the order they are offered. */
-const GROUPING_WORDS = {
-  [TASK_GROUPING.REPOSITORY]: "Repository",
-  [TASK_GROUPING.NONE]: "None",
-} as const satisfies Record<TaskGrouping, string>;
-
-/** The switch that stands each parent's completed sub-tasks under it, or leaves them out, in the words the Tasks page's Show completed uses for the same Done and Canceled tasks. */
-const SHOW_COMPLETED_SUB_TASKS = "Show completed sub-tasks";
 
 /** Who the list is filtered to, as the window draws them: a member as read, else as a listed task names them, else someone. */
 function filteredActor(
@@ -141,10 +130,10 @@ function viewEntries(
   const { view } = control;
 
   const grouping: MenuSubmenu = {
-    label: GROUP_BY,
+    label: TASK_LIST_VIEW_WORDS.GROUP_BY,
     icon: <Rows3Icon />,
     items: Object.values(TASK_GROUPING).map((choice) => ({
-      label: GROUPING_WORDS[choice],
+      label: TASK_GROUPING_WORDS[choice],
       checked: view.grouping === choice,
       stays: true,
       onSelect: () => control.onGrouping(choice),
@@ -152,7 +141,7 @@ function viewEntries(
   };
 
   const finished: MenuAction = {
-    label: SHOW_COMPLETED_SUB_TASKS,
+    label: TASK_LIST_VIEW_WORDS.SHOW_COMPLETED_SUB_TASKS,
     icon: <ListChecksIcon />,
     checked: view.finishedSubTasks,
     mark: MENU_ITEM_MARK.SWITCH,

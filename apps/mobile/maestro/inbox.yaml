@@ -58,8 +58,22 @@ env:
 # Mail's message stands; then each message: the agent's tile, name and time
 # over its words, its picture drawn where the words name it, and its recording
 # after the message that sent it, played in place from its MP4 copy.
+# Note that a thread opens at its end, its newest message in view, as a
+# transcript does (#11181), so the picture is scrolled back up to; on an
+# iPad, inside the page beside the list (`scroll-to.yaml`'s `BESIDE`). It is
+# scrolled to itself, clear of the bar, rather than until the message's words
+# show, because on an iPad the thread opens with the picture's top under the
+# detail column's floating bar, which Maestro counts as visible: the tap at
+# the picture's middle landed on the bar, which scrolls the page to its top,
+# so the first tap opened nothing and only a second one, on the picture now
+# in view, opened the viewer.
 - tapOn: "Recorded the invite flow"
-- assertVisible: ".*walked the invite flow.*"
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "The invite page"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
 - takeScreenshot: inbox-thread
 # The picture opens full screen in the app's viewer, grown out of its
@@ -154,7 +168,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Inbox
+      TAB: Activity
 # A swipe from the leading edge reveals Mark as read or unread, which a full
 # swipe would press at once, so the flow swipes partway across "Recorded the
 # invite flow", the second row, which a compact window stands at about a
@@ -272,6 +286,18 @@ env:
     direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: inbox-all
+# All reads the account's settled threads older than its feed holds as its
+# end comes on screen, a page at a time: the staged account holds two pages
+# past the feed, the second short, so scrolling to the last older thread
+# reads both, and the list ends there. Note that the row is scrolled to
+# through `to-row.yaml`, since an iPad's list is a column beside the page it
+# opens, which a scroll at the window's middle never moves.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Older thread 9.*"
+- waitForAnimationToEnd
+- takeScreenshot: inbox-all-older
 - tapOn: "More"
 - tapOn: "Open.*"
 # The search, a round glass button in the bar, narrows the list to
@@ -282,12 +308,12 @@ env:
 # holds the field itself.
 - runFlow:
     when:
-      notVisible: "Search inbox"
+      notVisible: "Search activity"
     commands:
       - tapOn:
           text: "Search"
           above: "Tab Bar"
-- tapOn: "Search inbox"
+- tapOn: "Search activity"
 - inputText: "digest"
 - assertVisible: "Verify the digest's sender domain"
 - assertNotVisible: "Invite limits"

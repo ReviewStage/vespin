@@ -1,0 +1,216 @@
+/**
+ * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, and an order that holds while the reader stays.
+ */
+
+import { describe, expect, it } from "vitest";
+import { AGENT_STATUS } from "./agent-wire.js";
+import type { InboxFields } from "./inbox-digest.js";
+import {
+  FEED_ENTRY,
+  type FeedAgent,
+  feedOrder,
+  feedUnreads,
+  inboxFeedEntries,
+} from "./inbox-feed-model.js";
+import type { InboxAgentHolder } from "./inbox-list-model.js";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "./inbox-wire.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
+
+const READER = "user-ada";
+const MANAGER = "agent-manager";
+const CODER = "agent-coder";
+const ROOT = "0a1b2c3d";
+const NOW = 100_000;
+
+const HOLDER: InboxAgentHolder = {
+  agent: {
+    id: CODER,
+    name: "Build invitations",
+    model: "claude-opus-5-5",
+    workspaceId: "workspace-1",
+    repository: null,
+  },
+};
+
+function item(id: string, fields: Partial<InboxFields> = {}): InboxFields {
+  return {
+    id,
+    agentId: CODER,
+    key: id,
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: id,
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+    ...fields,
+  };
+}
+
+function message(id: string, threadRoot: string | null, createdAt: number): ManagerThreadMessage {
+  return {
+    agentId: MANAGER,
+    id,
+    seq: createdAt,
+    clientKey: id,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text: id,
+    attachments: [],
+    threadRoot,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt,
+    editedAt: null,
+    reactions: [],
+  };
+}
+
+function thread(fields: Partial<ManagerThreadView> = {}): ManagerThreadView {
+  return {
+    agentId: MANAGER,
+    rootId: ROOT,
+    rootSeq: 7,
+    latestSeq: 9,
+    replyCount: 1,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: 5_000,
+    unread: false,
+    readThrough: 5_000,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root: message(ROOT, null, 4_000),
+    replies: [message("1a2b3c4d", ROOT, 5_000)],
+    ...fields,
+  };
+}
+
+function failedAgent(fields: Partial<FeedAgent> = {}): FeedAgent {
+  return {
+    id: "agent-failed",
+    taskId: "task-1",
+    title: "Wire usage alerts",
+    status: AGENT_STATUS.FAILED,
+    startedBy: { userId: READER, name: "Ada" },
+    settledAt: 3_000,
+    readThrough: 2_000,
+    ...fields,
+  };
+}
+
+describe("inboxFeedEntries", () => {
+  it("folds a Manager's ask keyed by one of its thread's messages into that thread, one entry, unread as the ask is", () => {
+    const ask = item("ask", { agentId: MANAGER, key: ROOT, unread: true, updatedAt: 6_000 });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+      threads: [thread()],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      kind: FEED_ENTRY.MANAGER_THREAD,
+      activityAt: 6_000,
+      unread: true,
+      asks: [{ item: { id: "ask" } }],
+    });
+  });
+
+  it("says the earliest reminder still ahead among a Manager's thread and the asks folded into it", () => {
+    const ask = item("ask", { agentId: MANAGER, key: ROOT, remindAt: NOW + 9_000 });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+      threads: [thread({ remindAt: NOW + 20_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entry).toMatchObject({ remindAt: NOW + 9_000, due: false });
+  });
+
+  it("lists an agent the reader started that failed, unread past their read mark, and none a teammate started", () => {
+    const entries = inboxFeedEntries({
+      groups: [],
+      threads: [],
+      agents: [
+        failedAgent(),
+        failedAgent({ id: "agent-teammate", startedBy: { userId: "user-grace", name: "Grace" } }),
+      ],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        kind: FEED_ENTRY.AGENT_FAILED,
+        key: "agent-failed",
+        activityAt: 3_000,
+        unread: true,
+      }),
+    ]);
+  });
+
+  it("reads a thread whose reminder came due as unread and active then, until the reader reads it after", () => {
+    const due = thread({ remindAt: 9_000, remindThrough: 5_000 });
+
+    const read = thread({ remindAt: 9_000, remindThrough: 5_000, readThrough: 9_500 });
+
+    const entryOf = (each: ManagerThreadView) =>
+      inboxFeedEntries({ groups: [], threads: [each], agents: [], readerId: READER, now: NOW })[0];
+
+    expect(entryOf(due)).toMatchObject({ activityAt: 9_000, unread: true, due: true });
+    expect(entryOf(read)).toMatchObject({ unread: false, due: false });
+  });
+});
+
+describe("feedOrder", () => {
+  const entry = (key: string, activityAt: number, due = false) => ({
+    key,
+    activityAt,
+    unread: false,
+    due,
+  });
+
+  it("lists the newest activity first as the reader comes, then holds every place, a reminder come due first and an arrival laid in by its activity", () => {
+    const first = feedOrder(undefined, [entry("a", 1), entry("b", 3), entry("c", 2)]);
+
+    expect(first.entries.map((each) => each.key)).toEqual(["b", "c", "a"]);
+
+    // Note that `a` was written on in place and stays put, `c`'s reminder came due, `d` was posted since, and `e` came in with a read that landed late.
+    const next = feedOrder(first.order, [
+      entry("a", 9),
+      entry("b", 3),
+      entry("c", 2, true),
+      entry("d", 10),
+      entry("e", 0),
+    ]);
+
+    expect(next.entries.map((each) => each.key)).toEqual(["c", "d", "b", "a", "e"]);
+
+    const after = feedOrder(next.order, [entry("a", 9), entry("b", 3), entry("c", 2, true)]);
+
+    expect(after.entries.map((each) => each.key)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("feedUnreads", () => {
+  it("keeps an entry read while Unreads stands", () => {
+    const unread = { key: "a", activityAt: 1, unread: true, due: false };
+    const shown = feedUnreads([unread, { key: "b", activityAt: 2, unread: false, due: false }], []);
+    expect(shown.entries.map((each) => each.key)).toEqual(["a"]);
+
+    const read = feedUnreads([{ ...unread, unread: false }], shown.held);
+    expect(read.entries.map((each) => each.key)).toEqual(["a"]);
+  });
+});

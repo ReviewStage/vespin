@@ -426,8 +426,8 @@ export interface TasksControl {
   messageReveal: MessageReveal | undefined;
   /** The agent's tab answered the ask, so a later visit to the agent does not answer it again. */
   onMessageRevealed: (ask: number) => void;
-  /** Asks the agent's transcript, wherever it is drawn, to bring one of its messages into view, going nowhere: what a link to it opened beside an Inbox item asks. */
-  onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>) => void;
+  /** Asks the agent's transcript, wherever it is drawn, to bring one of its messages into view, going nowhere: what a link to it opened beside an Inbox item asks; with `thread`, a Manager's page opens the message's thread beside its chat too. */
+  onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
   /** The last ask to bring one review thread of an agent's pull request into view, which a link to it makes; let go once its Pull request tab takes it (`thread-reveal.tsx`). */
   threadReveal: ThreadReveal | undefined;
   /** The pull request's tab took the ask, so a later visit to the tab does not answer it again. */
@@ -2534,12 +2534,13 @@ export function useTasksTab(input: {
     }));
 
   // A message's ask, which its agent's tab or page takes; each ask is its own, so the same message asked twice is brought into view twice.
-  const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>) => {
+  const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread = false) => {
     messageAsks.current += 1;
     setMessageReveal({
       agentId: place.agentId,
       messageId: place.messageId,
       ask: messageAsks.current,
+      ...(thread ? { thread } : undefined),
     });
   };
 

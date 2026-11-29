@@ -57,6 +57,7 @@ import {
   type AgentPictureFileView,
   type AgentPullRequestAnswerView,
   type AgentQueueAnswerView,
+  type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
   type AgentTurnChangesAnswerView,
@@ -81,6 +82,7 @@ import {
   type LiveActivityEndedParams,
   type LiveActivityTokenAnswerView,
   type LiveActivityTokenParams,
+  type MacAppIconAnswerView,
   type MachineAllowedAppsAnswerView,
   type MachineAskAnsweredView,
   type MachineChangeParams,
@@ -116,6 +118,8 @@ import {
   type SoundStateView,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
+  type ViewChoiceWriteParams,
+  type ViewChoiceWrittenView,
   type VoiceSessionAnswerView,
   type VoiceSessionParams,
 } from "./agent-view.js";
@@ -524,6 +528,11 @@ export class HostedAgentClient {
     return hostedCall(this.#hosted.hosts.allowedApps, undefined);
   }
 
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of one of them where the service keeps none fresh. */
+  macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.hosts.appIcon, { app });
+  }
+
   /** A declared live read sealed for following, or polled where `poll` asks (`askLiveRead`). */
   liveRead<Read extends AnyLiveRead>(read: Read, params: LiveReadAsked<Read>, poll?: HostedPoll) {
     return askLiveRead(this.#hosted.live, read, params, poll);
@@ -700,6 +709,13 @@ export class HostedAgentClient {
     params: SoundChoiceParams,
   ): Effect.Effect<SoundChoiceAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.chooseSound, params);
+  }
+
+  /** One of the account's view choices kept, or forgotten with a null value. */
+  writeViewChoice(
+    params: ViewChoiceWriteParams,
+  ): Effect.Effect<ViewChoiceWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.account.writeViewChoice, params);
   }
 
   /** The account's own provider keys, as hints and statuses. */
@@ -1432,14 +1448,21 @@ export class HostedAgentClient {
     );
   }
 
-  /** Moves the account's own read mark of a Manager's chat, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
+  /** Moves the account's own read mark of a Manager's chat, or of its one thread `thread` names by its root message's id where it names one, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
   markRead(
     agentId: string,
     readMark: ReadMark,
     key?: string,
-    unreadFrom?: string,
+    {
+      unreadFrom,
+      thread,
+    }: { readonly unreadFrom?: string | undefined; readonly thread?: string | undefined } = {},
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const body = unreadFrom === undefined ? { readMark } : { readMark, unreadFrom };
+    const body = {
+      readMark,
+      ...(unreadFrom === undefined ? undefined : { unreadFrom }),
+      ...(thread === undefined ? undefined : { thread }),
+    };
 
     return Effect.map(
       hostedCall(
@@ -1448,6 +1471,23 @@ export class HostedAgentClient {
         { as: AGENT_NOT_FOUND_RENAMES, ...keyed(key) },
       ),
       rowWritten,
+    );
+  }
+
+  /** The account's own reminder on one thread of a Manager's chat set for `until`, in epoch milliseconds, or cleared where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: the thread and when it comes due; not found where the account reaches no such thread. */
+  remindThread(
+    agentId: string,
+    thread: string,
+    until: number | null,
+    key?: string,
+  ): Effect.Effect<AgentRemindThreadView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.remindThread,
+        { params: { id: agentId, thread }, body: { until } },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
     );
   }
 

@@ -29,6 +29,8 @@ export interface MobileHostStartOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
+  /** Whether a fixture run's account stands with the Inbox feed experiment on; never in a live run. */
+  readonly fixtureInboxFeed?: boolean | undefined;
   /** Whether a fixture run refuses the writes a flow presses; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
   /** Where a fixture run's agent recording is served over HTTP on the rig; never in a live run. */
@@ -84,6 +86,7 @@ export async function startMobileHost(
         fixtureMachineAsk: options.fixtureMachineAsk,
         fixtureSetupOwed: options.fixtureSetupOwed,
         fixtureInboxOff: options.fixtureInboxOff,
+        fixtureInboxFeed: options.fixtureInboxFeed,
         fixtureRefusesWrites: options.fixtureRefusesWrites,
         fixtureMediaOrigin: options.fixtureMediaOrigin,
         appVersion: options.appVersion,
@@ -110,6 +113,7 @@ export async function startMobileHost(
       bridge: host.bridge,
       acts: host.acts,
       inboxRows: host.inboxRows,
+      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

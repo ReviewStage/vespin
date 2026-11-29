@@ -22,7 +22,6 @@ import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
-import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -33,18 +32,12 @@ import {
   memberSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import {
-  MANAGER_CHAT_PAGE,
-  MANAGER_CHAT_REACTION,
-  MANAGER_CHAT_READ,
-  type ManagerChatAttachment,
-  type ManagerChatReaction,
-} from "@repo/features/manager-chat-live";
-import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
+import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { and, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { managerChatMessageColumns } from "../manager-chat-rows.js";
 
 /** A `seq` as its query spells it: a whole number, which the chat's identity never passes the safe range of. */
 const SEQ = /^\d{1,15}$/u;
@@ -56,83 +49,13 @@ function beforeOf(before: string): SQL | undefined {
   return SEQ.test(before) ? lt(managerChatMessage.seq, Number(before)) : sql`false`;
 }
 
-/** The kinds of reaction in the order a message carries them, written into the statement as SQL, which an order takes no array parameter for. */
-const REACTION_ORDER = sql`array[${sql.join(
-  Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
-  sql`, `,
-)}]`;
-
-/** Each kind's emoji, written into the statement as SQL, a kind the service takes as `kind` reads. */
-const REACTION_EMOJI = sql`case ${managerChatReaction.kind} ${sql.join(
-  Object.values(MANAGER_CHAT_REACTION).map(
-    (kind) =>
-      sql`when ${sql.raw(`'${kind}'`)} then ${sql.raw(`'${MANAGER_CHAT_REACTION_FACES[kind].emoji}'`)}`,
-  ),
-  sql` `,
-)} else '' end`;
-
-/** The lists a message's reactions are delivered in, by the column of its grouped read each takes. */
-const REACTION_LIST = {
-  KINDS: "kind",
-  COUNTS: "count",
-  REACTED: "reacted",
-  EMOJI: "emoji",
-} as const;
-
-/**
- * One list of the message's reactions, a kind's `field` at each place:
- * the kinds given, how many gave each, whether the account did, or each
- * kind's emoji, each in `REACTION_ORDER`, so the lists line up; none given is an empty
- * list. Note that each is an `array(...)` of a grouped read rather than a
- * JSON aggregate, which Postgres marks only stable.
- */
-function reactionListOf<Value>(
-  userId: string,
-  field: (typeof REACTION_LIST)[keyof typeof REACTION_LIST],
-) {
-  return sql<Value[]>`array(
-    select ${sql.identifier(field)}
-    from (
-      select
-        ${managerChatReaction.kind} as kind,
-        count(*)::int as count,
-        coalesce(bool_or(${managerChatReaction.reactorUserId} = ${userId}), false) as reacted,
-        ${REACTION_EMOJI} as emoji
-      from ${managerChatReaction}
-      where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
-        and ${managerChatReaction.messageId} = ${managerChatMessage.id}
-      group by ${managerChatReaction.kind}
-    ) as given
-    order by array_position(${REACTION_ORDER}, given.kind)
-  )`;
-}
-
 /** The page's messages, one past the page, as `readManagerChatPage` reads them, each with its reactions. */
 function messagesStatement(userId: string, agentId: string, before: string) {
   return liveRowsStatement(
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: {
-        id: managerChatMessage.id,
-        // Note that `seq` is a `bigint`, which Postgres answers as text, so it is read as a number.
-        seq: sql<number>`(${managerChatMessage.seq})::float8`,
-        clientKey: managerChatMessage.clientKey,
-        authorKind: managerChatMessage.authorKind,
-        authorUserId: managerChatMessage.authorUserId,
-        authorName: managerChatMessage.authorName,
-        text: managerChatMessage.text,
-        attachments: sql<readonly ManagerChatAttachment[]>`${managerChatMessage.attachments}`,
-        threadRoot: managerChatMessage.threadRoot,
-        broadcast: managerChatMessage.broadcast,
-        turnId: sql<string | null>`${managerChatMessage.turnId}`,
-        lineId: sql<string | null>`${managerChatMessage.lineId}`,
-        reactionKinds: reactionListOf<ManagerChatReaction>(userId, REACTION_LIST.KINDS),
-        reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
-        reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),
-        reactionEmoji: reactionListOf<string>(userId, REACTION_LIST.EMOJI),
-      },
-      instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
+      ...managerChatMessageColumns(userId),
     },
     (selection) =>
       ownOrder(

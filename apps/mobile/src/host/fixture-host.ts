@@ -39,6 +39,7 @@ import {
 import type { AppStateStore } from "@repo/host/client";
 import type {
   ActPortClient,
+  PortActCall,
   PortActKind,
   PortActPayload,
   PortActResult,
@@ -50,6 +51,7 @@ import {
   automationSwitchOf,
   chosenTasksView,
   FIXTURE_RECORDING_ID,
+  fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -63,6 +65,7 @@ import {
   inboxSentReply,
   inboxTasksView,
   type KeptQueues,
+  type KeptViewChoices,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   NEW_MEMORY_ID,
@@ -77,9 +80,11 @@ import {
   savedMemoriesAppState,
   type ThreadResolves,
   threadResolveOf,
+  viewChoicesAppState,
+  viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate } from "effect";
 
@@ -184,6 +189,12 @@ const SETUP_OWED = new WeakSet<object>();
 /** The runs whose account stands with its Inbox turned off, as `-inboxOff true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_OFF = new WeakSet<object>();
 
+/** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const INBOX_FEED_ON = new WeakSet<object>();
+
+/** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const RESET_CREDITS = new WeakSet<object>();
+
 /** Where an account owed setup stands until it moves: its first step, set up for itself. */
 const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
 
@@ -216,6 +227,12 @@ const QUEUES = new WeakMap<object, KeptQueues>();
 
 /** No queue changed yet. */
 const NO_QUEUES: KeptQueues = new Map();
+
+/** The view choices each run's account kept, by the store the run stages, each list replaced whole as one is kept. */
+const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
+
+/** No view choice kept: the account's read, answered with none. */
+const NO_VIEW_CHOICES: KeptViewChoices = [];
 
 /** The read marks each run's screens set on the fixture's tasks, by the store the run stages. */
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
@@ -274,6 +291,22 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
 }
 
+/** The account's settings with the Inbox feed experiment on, where the run asks it, so the Inbox stands as the feed (`maestro/inbox-feed.yaml`). */
+function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!inboxFeed || settings === undefined || settings.experiments[EXPERIMENT.INBOX_FEED] === true)
+    return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
+    },
+  };
+}
+
 function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
   if (!updateNeeded || held.network.updateNeeded === true) return held.network;
 
@@ -281,17 +314,23 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
 }
 
 /**
- * The account's saved keys as the fixture holds them: read, with none saved,
- * so Talk in a new agent's sheet answers a press as an account with no
- * OpenAI key does; the slice held where no account is signed in.
+ * The account's saved keys as the fixture holds them: read, with no key
+ * saved, so Talk in a new agent's sheet answers a press as an account with
+ * no OpenAI key does, and no plan but, where `resetCredits`, the ChatGPT
+ * plan the usage-limit agent runs on, so its pause offers Use reset; the
+ * slice held where no account is signed in.
  */
-function stagedKeys(held: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
+function stagedKeys(
+  held: AppStateSnapshot,
+  resetCredits: boolean,
+): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined || keys[accountId]?.rows !== undefined) return keys;
+  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
 
-  return { ...keys, [accountId]: { rows: { keys: [], subscriptions: [] } } };
+  return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
 }
 
 /** The messages to an agent the run sent, by the agent, in the order sent: on their way where the run took them, and left unanswered where `-refuseWrites` refused them, kept as the host keeps a refused line. */
@@ -317,12 +356,10 @@ const NO_KEPT_CHAT: ReadonlyMap<string, readonly ManagerChatLiveMessage[]> = new
  */
 function keepChatSend(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.AGENTS_CHAT_SEND) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_CHAT_SEND>;
+  if (act.kind !== ACT_KIND.AGENTS_CHAT_SEND) return;
+  const sent = act.payload;
   const { account } = state.snapshot();
   const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
   const rows = (held.get(sent.agentId) ?? []).filter((row) => row.clientKey !== sent.clientKey);
@@ -402,15 +439,13 @@ function sendsAppState(
  */
 function keepSend(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
   refused: boolean,
 ): boolean {
   const held = KEPT_SENDS.get(state) ?? NO_KEPT_SENDS;
 
-  if (kind === ACT_KIND.AGENTS_UNSEND) {
-    // SAFETY: the payload is the kind's, which the guard above names.
-    const { agentId, lineId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_UNSEND>;
+  if (act.kind === ACT_KIND.AGENTS_UNSEND) {
+    const { agentId, lineId } = act.payload;
     const lines = (held.get(agentId) ?? []).filter((line) => line.id !== lineId);
     KEPT_SENDS.set(state, new Map(held).set(agentId, lines));
     stageFixture(state);
@@ -418,9 +453,8 @@ function keepSend(
     return true;
   }
 
-  if (kind !== ACT_KIND.AGENTS_MESSAGE) return false;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const sent = payload as PortActPayload<typeof ACT_KIND.AGENTS_MESSAGE>;
+  if (act.kind !== ACT_KIND.AGENTS_MESSAGE) return false;
+  const sent = act.payload;
   const id = sentLineId(sent.clientKey);
 
   const line: SendingMessage = {
@@ -447,7 +481,11 @@ function keepSend(
  * Where `machineAsk`, as `-machineAsk true` asks, the run holds an ask of
  * Ada's MacBook for an agent's command from then on (`maestro/machine-ask.yaml`).
  * Where `inboxOff`, as `-inboxOff true` asks, the account reads its Inbox
- * turned off until the run turns it on (`maestro/inbox-off.yaml`).
+ * turned off until the run turns it on (`maestro/inbox-off.yaml`). Where
+ * `resetCredits`, as `-resetCredits true` asks, the account holds the
+ * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
+ * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
+ * feed experiment on (`maestro/inbox-feed.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -455,12 +493,18 @@ export function stageFixture(
   machineAsk = false,
   setupOwed = false,
   inboxOff = false,
+  resetCredits = false,
+  inboxFeed = false,
 ): void {
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
 
   if (inboxOff) INBOX_OFF.add(state);
+
+  if (resetCredits) RESET_CREDITS.add(state);
+
+  if (inboxFeed) INBOX_FEED_ON.add(state);
 
   const snapshot = state.snapshot();
 
@@ -511,11 +555,16 @@ export function stageFixture(
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
 
+  const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
+
   const staged = {
-    ...withInboxOff(withSetupOwed(reminded, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+    ...withInboxFeed(
+      withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+      INBOX_FEED_ON.has(state),
+    ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
   state.update(stagedPatch(held, staged), listed.lists);
@@ -529,19 +578,14 @@ export function stageFixture(
  */
 function keepSentReply(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
   answer: PortActResult<PortActKind>,
 ): void {
-  if (kind !== ACT_KIND.AGENTS_INBOX_MESSAGE) return;
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_MESSAGE) return;
 
   if (Predicate.isObject(answer) && "failure" in answer) return;
 
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const reply = inboxSentReply(
-    payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_MESSAGE>,
-    Date.now(),
-  );
+  const reply = inboxSentReply(act.payload, Date.now());
 
   if (reply === undefined) return;
   const sent = SENT_REPLIES.get(state) ?? NO_SENT_REPLIES;
@@ -579,12 +623,10 @@ const REMOTE_RECORDING_PATH = "/fixture-recording.mp4";
  */
 function remoteRecording(
   mediaOrigin: string | undefined,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): PortActResult<typeof ACT_KIND.ACCOUNT_PICTURE_SOURCE> | undefined {
-  if (mediaOrigin === undefined || kind !== ACT_KIND.ACCOUNT_PICTURE_SOURCE) return undefined;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const picture = payload as PortActPayload<typeof ACT_KIND.ACCOUNT_PICTURE_SOURCE>;
+  if (mediaOrigin === undefined || act.kind !== ACT_KIND.ACCOUNT_PICTURE_SOURCE) return undefined;
+  const picture = act.payload;
 
   if (picture.owner !== PICTURE_OWNER.AGENT || picture.pictureId !== FIXTURE_RECORDING_ID) {
     return undefined;
@@ -599,12 +641,10 @@ function remoteRecording(
 /** A picture a reply of this run carried, read back as the service answers one; none for any other act or attachment. */
 function sentFileRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): PortActResult<typeof ACT_KIND.AGENTS_INBOX_ATTACHMENT> | undefined {
-  if (kind !== ACT_KIND.AGENTS_INBOX_ATTACHMENT) return undefined;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { attachmentId } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_ATTACHMENT>;
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_ATTACHMENT) return undefined;
+  const { attachmentId } = act.payload;
 
   return inboxSentFile(SENT_REPLIES.get(state) ?? NO_SENT_REPLIES, attachmentId);
 }
@@ -612,12 +652,10 @@ function sentFileRead(
 /** Keeps a reminder the fixture took, set or cleared, and lays it over the document at once, as the host draws one; nothing for any other act. */
 function keepReminder(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.AGENTS_INBOX_REMIND) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { itemId, until } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_REMIND>;
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_REMIND) return;
+  const { itemId, until } = act.payload;
   REMINDERS.set(state, new Map(REMINDERS.get(state) ?? NO_REMINDERS).set(itemId, until));
   stageFixture(state);
 }
@@ -632,14 +670,31 @@ function keepReminder(
  */
 function keepReadMark(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): boolean {
-  if (kind !== ACT_KIND.TASKS_MARK_READ) return false;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { taskId, readMark } = payload as PortActPayload<typeof ACT_KIND.TASKS_MARK_READ>;
+  if (act.kind !== ACT_KIND.TASKS_MARK_READ) return false;
+  const { taskId, readMark } = act.payload;
   const kept: KeptReadMark = { mark: readMark, at: Date.now() };
   READ_MARKS.set(state, new Map(READ_MARKS.get(state) ?? NO_READ_MARKS).set(taskId, kept));
+  stageFixture(state);
+
+  return true;
+}
+
+/**
+ * Keeps a view choice the fixture took, kept or forgotten, and lays the
+ * account's choices over the document at once, as the host draws a live
+ * one; nothing for any other act. Note that the fixture answers the write
+ * itself, since a run with no service never reads the account's choices,
+ * so the host's own drawing of it never reached the document and the
+ * Inbox's scope never moved.
+ */
+function keepViewChoice(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): boolean {
+  if (act.kind !== ACT_KIND.VIEW_CHOICE_WRITE) return false;
+  VIEW_CHOICES.set(state, viewChoicesKept(VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES, act.payload));
   stageFixture(state);
 
   return true;
@@ -648,12 +703,10 @@ function keepReadMark(
 /** Keeps an Inbox read mark the fixture took and lays it over the document at once, as the host draws one; nothing for any other act. */
 function keepInboxReadMark(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.AGENTS_INBOX_READ_STATE) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { itemId, unread } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_READ_STATE>;
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_READ_STATE) return;
+  const { itemId, unread } = act.payload;
   INBOX_READ_MARKS.set(
     state,
     new Map(INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS).set(itemId, unread),
@@ -664,12 +717,10 @@ function keepInboxReadMark(
 /** Keeps a machine's ask the fixture answered and takes it off the document at once, as the service's read drops it (`machineAskAppState`); nothing for any other act. */
 function keepMachineAnswer(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { id } = payload as PortActPayload<typeof ACT_KIND.MACHINE_ASK_ANSWER>;
+  if (act.kind !== ACT_KIND.MACHINE_ASK_ANSWER) return;
+  const { id } = act.payload;
   ANSWERED_ASKS.set(state, new Set(ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS).add(id));
   stageFixture(state);
 }
@@ -677,12 +728,10 @@ function keepMachineAnswer(
 /** Keeps the words of a memory the fixture saved, over one of its own or as a new one, and lays them over the document at once (`savedMemoriesAppState`); nothing for any other act. */
 function keepMemory(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.MEMORIES_SAVE) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { text, replaces } = payload as PortActPayload<typeof ACT_KIND.MEMORIES_SAVE>;
+  if (act.kind !== ACT_KIND.MEMORIES_SAVE) return;
+  const { text, replaces } = act.payload;
 
   const id = replaces ?? NEW_MEMORY_ID;
   MEMORY_WORDS.set(state, new Map(MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS).set(id, text));
@@ -692,10 +741,9 @@ function keepMemory(
 /** Keeps an automation's switch the fixture turned, and lays it over the list at once, as the host draws a switch turned (`inboxAutomationsAppState`); nothing for any other act. */
 function keepAutomationSwitch(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  const turned = automationSwitchOf(kind, payload);
+  const turned = automationSwitchOf(act);
 
   if (turned === undefined) return;
   const switches = new Map(SWITCHES.get(state) ?? NO_SWITCHES);
@@ -706,10 +754,9 @@ function keepAutomationSwitch(
 /** Keeps a change of one of its agents the fixture took, its model, mode, servers, name, pin, or archive, and lays it over the document at once, as the host draws one; nothing for any other act. */
 function keepChoice(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  const changed = agentChangeOf(kind, payload);
+  const changed = agentChangeOf(act);
 
   if (changed === undefined) return;
   const held = CHOICES.get(state) ?? NO_CHOICES;
@@ -721,11 +768,10 @@ function keepChoice(
 /** Keeps the queue a change to it or a Stop the fixture took leaves its agent, and lays it over the document at once, as the host draws one; nothing for any other act. */
 function keepQueue(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
   const held = QUEUES.get(state) ?? NO_QUEUES;
-  const after = queueAfter(held, kind, payload);
+  const after = queueAfter(held, act);
 
   if (after === undefined) return;
   QUEUES.set(state, new Map(held).set(after.agentId, after.queue));
@@ -735,12 +781,10 @@ function keepQueue(
 /** Keeps how a change the fixture took moved its pull request, or a review thread it resolved or opened again, and lays it over the document at once; nothing for any other act. */
 function keepMove(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): void {
-  if (kind !== ACT_KIND.PULL_REQUESTS_ACTION) return;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { number, request } = payload as PortActPayload<typeof ACT_KIND.PULL_REQUESTS_ACTION>;
+  if (act.kind !== ACT_KIND.PULL_REQUESTS_ACTION) return;
+  const { number, request } = act.payload;
   const moves = MOVES.get(state) ?? NO_MOVES;
   const moved = pullRequestMovedBy(moves.get(number), request);
   const resolve = threadResolveOf(request);
@@ -761,13 +805,11 @@ function keepMove(
 function olderRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   profile: RunProfile,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): PortActResult<typeof ACT_KIND.AGENTS_TRANSCRIPT_OLDER> | undefined {
-  if (kind !== ACT_KIND.AGENTS_TRANSCRIPT_OLDER) return undefined;
+  if (act.kind !== ACT_KIND.AGENTS_TRANSCRIPT_OLDER) return undefined;
   const asks = (OLDER_ASKS.get(state) ?? 0) + 1;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const params = payload as PortActPayload<typeof ACT_KIND.AGENTS_TRANSCRIPT_OLDER>;
+  const params = act.payload;
   const answer = olderPageAnswer(profile, params, asks);
 
   if (answer === undefined) return undefined;
@@ -775,6 +817,14 @@ function olderRead(
   stageFixture(state);
 
   return answer;
+}
+
+/** Stages the document again once the run answered a page of the account's older Inbox items, which the staged Inbox then holds past its feed (`inboxAppState`), as the panel's run stages its own again (`tasks-fixture-loader.ts`); nothing for any other act. */
+function keepOlderInboxPage(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  kind: PortActKind,
+): void {
+  if (kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE) stageFixture(state);
 }
 
 /** What GitHub says of a pull request change the fixture refuses, as it words a merge it will not make. */
@@ -791,12 +841,10 @@ const EDIT_CONFLICT_AGENT = "Build the invite flow";
  */
 function startRefusedOnce(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
-  kind: PortActKind,
-  payload: PortActPayload<PortActKind>,
+  act: PortActCall,
 ): PortActResult<typeof ACT_KIND.TASKS_START> | undefined {
-  if (kind !== ACT_KIND.TASKS_START) return undefined;
-  // SAFETY: the payload is the kind's, which the guard above names.
-  const { id } = payload as PortActPayload<typeof ACT_KIND.TASKS_START>;
+  if (act.kind !== ACT_KIND.TASKS_START) return undefined;
+  const { id } = act.payload;
   const refused = STARTS_REFUSED.get(state) ?? new Set<string>();
 
   if (id === undefined || refused.has(id)) return undefined;
@@ -885,7 +933,9 @@ function memberAt<Member>(
  * window's side, and every other act sent to the host. The invitations
  * agent's older page is read as the service would read it, though its first
  * read is not heard back, so a flow sees Try again, and the next lays the
- * page before the transcript's first message. Note that a thread's read
+ * page before the transcript's first message. A page of the account's
+ * older Inbox items stages the document again, so the Inbox's All lists it
+ * past the feed. Note that a thread's read
  * mark and a task's each move their row's dot (`keepInboxReadMark`,
  * `keepReadMark`), and a change to one of the
  * fixture's pull requests moves it on the document of `state`, as GitHub
@@ -897,7 +947,9 @@ function memberAt<Member>(
  * and a change to its queue moves the queue there, a Stop pausing it, so a
  * flow may move a queued message and Resume, and a description comment
  * thread started, replied to, resolved, or reopened stands so on its task's
- * comments there (`keepCommentThread`).
+ * comments there (`keepCommentThread`), and a view choice kept or forgotten,
+ * such as the Inbox's scope, stands so on the account's choices there
+ * (`keepViewChoice`).
  * Where `refusesWrites`, the writes `REFUSED_WRITES` names are refused
  * before anything else answers them, so a flow sees the failure notice.
  */
@@ -916,14 +968,14 @@ export function fixtureActs(
 
       // Note that each function under a kind takes that kind's payload.
       return (payload: PortActPayload<PortActKind>, ...rest: unknown[]) => {
-        // SAFETY: the port is keyed by act kind.
-        const refused = refusesWrites ? REFUSED_WRITES.get(kind as PortActKind) : undefined;
+        // SAFETY: the port is keyed by act kind, and each function under a kind takes that kind's payload.
+        const act = { kind, payload } as PortActCall;
+        const refused = refusesWrites ? REFUSED_WRITES.get(act.kind) : undefined;
 
         if (refused !== undefined) return Promise.resolve(refused(payload));
 
         // Note that a message to an agent is left unanswered too, and kept as the host keeps a refused line, so a flow sees it stand Not delivered.
-        // SAFETY: the port is keyed by act kind.
-        if (refusesWrites && keepSend(state, kind as PortActKind, payload, true)) {
+        if (refusesWrites && keepSend(state, act, true)) {
           return Promise.resolve(
             kind === ACT_KIND.AGENTS_UNSEND
               ? undefined
@@ -931,60 +983,43 @@ export function fixtureActs(
           );
         }
 
-        // SAFETY: the port is keyed by act kind.
-        const startRefused = refusesWrites
-          ? startRefusedOnce(state, kind as PortActKind, payload)
-          : undefined;
+        const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
-        // SAFETY: the port is keyed by act kind.
-        const older = olderRead(state, profile, kind as PortActKind, payload);
+        const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
 
-        // SAFETY: the port is keyed by act kind, and each function under a kind takes that kind's payload.
-        if (keepReadMark(state, kind as PortActKind, payload)) return Promise.resolve(true);
+        if (keepReadMark(state, act)) return Promise.resolve(true);
 
-        // SAFETY: as above.
-        const remote = remoteRecording(mediaOrigin, kind as PortActKind, payload);
+        if (keepViewChoice(state, act)) return Promise.resolve({});
+
+        const remote = remoteRecording(mediaOrigin, act);
 
         if (remote !== undefined) return Promise.resolve(remote);
 
-        // SAFETY: as above.
-        const sentFile = sentFileRead(state, kind as PortActKind, payload);
+        const sentFile = sentFileRead(state, act);
 
         if (sentFile !== undefined) return Promise.resolve(sentFile);
 
-        // SAFETY: the port is keyed by act kind, and each function under a kind takes that kind's payload.
-        const staged = inboxActAnswer(profile, kind as PortActKind, payload);
+        const staged = inboxActAnswer(profile, act.kind, act.payload);
 
         if (staged === undefined) return sent.call(target, payload, ...rest);
-        // SAFETY: as above.
-        keepMove(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepReminder(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepInboxReadMark(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepChoice(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepQueue(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepMemory(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepAutomationSwitch(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepMachineAnswer(state, kind as PortActKind, payload);
-        // SAFETY: as above.
-        keepSentReply(state, kind as PortActKind, payload, staged.answer);
-        // SAFETY: as above.
-        keepCommentThread(state, kind as PortActKind, staged.answer);
+        keepMove(state, act);
+        keepReminder(state, act);
+        keepInboxReadMark(state, act);
+        keepChoice(state, act);
+        keepQueue(state, act);
+        keepMemory(state, act);
+        keepAutomationSwitch(state, act);
+        keepMachineAnswer(state, act);
+        keepSentReply(state, act, staged.answer);
+        keepCommentThread(state, act.kind, staged.answer);
+        keepOlderInboxPage(state, act.kind);
         // Note that a message the run took stands in its agent's transcript on its way, as a sent line does until its row lands, since nothing the run stages moves.
-        // SAFETY: as above.
-        keepSend(state, kind as PortActKind, payload, false);
+        keepSend(state, act, false);
         // Note that a message the run took for a Manager's chat lands as its row at once, a reply in its thread's, as the chat's next read carries it.
-        // SAFETY: as above.
-        keepChatSend(state, kind as PortActKind, payload);
+        keepChatSend(state, act);
 
         return Promise.resolve(staged.answer);
       };

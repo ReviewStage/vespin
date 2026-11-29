@@ -4,7 +4,6 @@ import {
   HStack,
   Image,
   Rectangle,
-  RNHostView,
   Spacer,
   Button as SwiftUIButton,
   VStack,
@@ -48,12 +47,13 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
-import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
 import {
@@ -75,11 +75,13 @@ import {
   StatusRing,
   useNestColumn,
 } from "./list-row.js";
-import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
+import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
+import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
+import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
@@ -241,8 +243,8 @@ type AgentRowProps = {
   /** A Manager's face, which leads the row in its tile's place, livelier while it works, as the panel's sidebar row wears it (`ManagerGlyph`); none for any other agent. */
   readonly face?: ManagerFace | undefined;
   readonly state: AgentRowState;
-  /** Where it runs: "Cloud", or the device's name. */
-  readonly runsOn: string;
+  /** Where it runs: "Cloud", or the device's name; none where the list does not know it, such as the share page's, read from a snapshot. */
+  readonly runsOn?: string | undefined;
   /** The glyph that leads where it runs, as the panel's row draws it: the cloud's, or its device's. */
   readonly runsOnGlyph?: Glyph | undefined;
   /** How many of its threads wait on the reader; none said at none. */
@@ -261,6 +263,8 @@ type AgentRowProps = {
     | undefined;
   /** What a swipe from the trailing edge reveals, such as Stop or Archive, the first of it on a full swipe. */
   readonly trailingActions?: readonly RowSwipe[] | undefined;
+  /** What a swipe from the leading edge reveals, such as a Manager's Pin, the first of it on a full swipe. */
+  readonly leadingActions?: readonly RowSwipe[] | undefined;
   /** Its long press menu past its fold and its pull request, in the panel's agent menu's groups (`agentMenuGroups`): its links, Rename, Stop and Archive, and last and alone, Permanently delete. Its swipes stand behind the swipe alone. */
   readonly menu?: readonly LongPressGroup[] | undefined;
   /** What its long press lifts over its menu (`agentPreview`). */
@@ -432,7 +436,7 @@ export function AgentRow(props: AgentRowProps) {
             {props.runsOnGlyph === undefined ? null : (
               <ToneGlyph glyph={props.runsOnGlyph} tone={STATUS_TONE.NEUTRAL} hidden />
             )}
-            <EndWords words={runsOn} />
+            {runsOn === undefined ? null : <EndWords words={runsOn} />}
           </HStack>
         }
       />
@@ -503,6 +507,7 @@ export function AgentRow(props: AgentRowProps) {
       row={row}
       indent={(depth + (fold === undefined ? 0 : 1)) * column}
       trailingActions={props.trailingActions}
+      leadingActions={props.leadingActions}
       menu={[
         [...foldActions(fold, folding), ...pullRequestActions(pullRequest)],
         ...(props.menu ?? []),
@@ -690,6 +695,8 @@ type PlaceRowProps = {
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
+  // Note that a selected place's count stands in the accent fill's own ink, as iOS's sidebar draws a count white on its accent, since the attention ink is copper and vanishes on the copper fill.
+  const selected = useContext(RowSidebarPickedContext) === id;
 
   return (
     <RowFrame
@@ -707,7 +714,14 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           }
           title={label}
           ink={colors.TEXT_BODY}
-          end={counted ? <EndWords words={String(count)} ink={colors.ATTENTION} /> : null}
+          end={
+            counted ? (
+              <EndWords
+                words={String(count)}
+                ink={selected ? colors.ON_ACCENT : colors.ATTENTION}
+              />
+            ) : null
+          }
         />
       }
     />
@@ -852,10 +866,16 @@ type FailedReadRowProps = {
  * the row's end as the system's small bordered capsule in the ink, as Mail
  * says a message could not be loaded. Note that only the capsule takes a
  * press, so the row reads as a line that says, with the act beside it.
+ * While the phone does not reach the service (`ServiceReached`), it draws
+ * nothing, so the page keeps what it holds and the app's one offline
+ * notice says why, as the panel's line among rows says nothing offline.
  */
 export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   const colors = useColors();
   const inset = useRowInset();
+  const reached = useServiceReached();
+
+  if (!reached) return null;
 
   return (
     <HStack spacing={SPACE.ROW} modifiers={rowPlacement(colors, inset)}>
@@ -897,18 +917,20 @@ type WordsRowProps = {
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
   /** What GitHub holds of a pull request or issue a chip in the words names, by its page, which the chip says where it stands. */
   readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
-  /** Whether raw HTML in the words stays unseen, as GitHub's page hides a pull request body's comments and tags. */
-  readonly hidesHtml?: boolean | undefined;
+  /** Whether the words are GitHub's, whose raw HTML is read as GitHub's page draws it, every other tag unseen. */
+  readonly githubWords?: boolean | undefined;
   /** How the words stand against the version before them, where they are a version's section, which a bar at their leading edge marks; none where they are read alone. */
   readonly change?: VersionUnit["change"] | undefined;
   /** Takes a press on the words, by how far in from their start it landed, as a description edited in place puts the caret there; none where the words are read alone. A link or a chip pressed still opens. */
   readonly onPressAt?: ((x: number, y: number) => void) | undefined;
+  /** Muted words standing in the words' place while they are blank, as a field's placeholder stands, so a press on them starts writing them, as an empty Notion page's prompt does; none leaves blank words blank. */
+  readonly placeholder?: string | undefined;
   /** Where its words start: the screen's edge, or the rows' leading marks'; the screen's edge where none is given. */
   readonly edge?: WordsEdge | undefined;
   /** Groups its long press menu holds after its acts, such as a pull request description's Add reaction; none where it offers nothing more. */
   readonly menuGroups?: readonly LongPressGroup[] | undefined;
-  /** The reactions the words wear as one line, such as "👍 2  ❤️ 1", under them; none where they wear none. */
-  readonly reactions?: string | undefined;
+  /** The reactions the words wear, drawn as pills under them (`ReactionPills`); none where they wear none. */
+  readonly reactions?: readonly ReactionPill[] | undefined;
   /** Whether the words stand cut to their first dozen lines or so, fading into the ground at their foot, as a long pull request description stands until Show more. */
   readonly folded?: boolean | undefined;
 };
@@ -934,9 +956,9 @@ export function FieldRow({ children }: { readonly children: ReactNode }) {
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
-      <RNHostView matchContents={{ vertical: true }}>
+      <HostedViews matchContents={{ vertical: true }}>
         <View>{children}</View>
-      </RNHostView>
+      </HostedViews>
     </VStack>
   );
 }
@@ -1089,9 +1111,10 @@ export function WordsRow({
   videoAt,
   fileAt,
   linkStanding,
-  hidesHtml,
+  githubWords,
   change = VERSION_CHANGE.SAME,
   onPressAt,
+  placeholder,
   folded = false,
   menuGroups = [],
   reactions,
@@ -1101,30 +1124,36 @@ export function WordsRow({
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
 
-  // Note that the press is the words' own, not VoiceOver's: the words stay read as words, and the section's Edit edits them.
+  // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
+  const blank = placeholder !== undefined && words.trim() === "";
+
+  // Note that the press on written words is theirs, not VoiceOver's: the words stay read as words, each chip its own action, and the page's ⋯ edits them.
   const host = (
-    <RNHostView matchContents={{ vertical: true }}>
+    <HostedViews matchContents={{ vertical: true }}>
       <Pressable
-        accessible={false}
+        accessible={blank}
+        accessibilityRole={blank ? "button" : undefined}
+        accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
         onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
       >
         <ChangedWords change={change}>
           <Markdown
-            words={words}
+            words={blank ? placeholder : words}
+            look={blank ? MARKDOWN_LOOK.STEPPED_BACK : undefined}
             repository={repository}
             onOpenLink={onOpenLink}
             pictureSource={pictureSource}
             videoAt={videoAt}
             fileAt={fileAt}
             linkStanding={linkStanding}
-            hidesHtml={hidesHtml}
+            githubWords={githubWords}
             headings
             diagrams
           />
         </ChangedWords>
       </Pressable>
-    </RNHostView>
+    </HostedViews>
   );
 
   const held = <LongPressMenu groups={[menuActions, ...menuGroups]}>{host}</LongPressMenu>;
@@ -1182,12 +1211,8 @@ export function WordsRow({
             />
           </ZStack>
         )}
-        {reactions === undefined ? null : (
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {reactions}
-          </Text>
+        {reactions === undefined || reactions.length === 0 ? null : (
+          <ReactionPills pills={reactions} />
         )}
       </VStack>
       {comments === undefined || comments.count === 0 ? null : <CommentCount comments={comments} />}

@@ -50,6 +50,7 @@ import {
   agentInboxPast,
   taskInboxPast,
 } from "../agents/coder-host/inbox-page.js";
+import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { deploymentTitleModel } from "../agents/coder-host/model.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
@@ -79,7 +80,6 @@ import {
   type InboxItemWritten,
   markInboxItemRead,
   markInboxItemUnread,
-  markInboxRead,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
@@ -92,6 +92,7 @@ import {
   withdrawInboxMessage,
   withdrawInboxThread,
 } from "./inbox-store.js";
+import { markInboxAndThreadsRead } from "./manager-threads.js";
 
 /** How a thread started with no subject finds the model its title is generated on: our own key, as every title's; none where the deployment holds none. */
 export type InboxTitleModelOf = () => Effect.Effect<
@@ -213,8 +214,7 @@ function agentHearing(userId: string, agentId: string) {
 const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
-  itemId: string,
-  agentId: string,
+  item: Pick<InboxItem, "id" | "agentId" | "key">,
   message: {
     readonly text: string;
     readonly clientKey: string;
@@ -223,14 +223,16 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   counted: Effect.Effect<void, never, DatabaseServices>,
 ) {
   const { text, clientKey, attachments } = message;
+  const { id: itemId, agentId } = item;
 
   const handedOver = Effect.gen(function* () {
     const agent = yield* agentHearing(userId, agentId);
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
+    const note = yield* chatThreadNote(agent.value, item.key);
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text,
+      text: `${text}${note}`,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
@@ -313,8 +315,7 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* handedAnswer(
     writer,
     userId,
-    itemId,
-    taken.agentId,
+    taken,
     { text: inboxAnswerMessage(taken, NOD), clientKey, attachments: [] },
     counted,
   );
@@ -411,14 +412,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     inboxTodoTicks(item, answers, answered.value.ask),
   );
 
-  yield* handedAnswer(
-    writer,
-    userId,
-    itemId,
-    item.agentId,
-    { text: message, clientKey, attachments },
-    counted,
-  );
+  yield* handedAnswer(writer, userId, item, { text: message, clientKey, attachments }, counted);
 
   return { item, outcome, ...writtenIn };
 });
@@ -694,8 +688,9 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
+    const note = yield* chatThreadNote(agent.value, item.key);
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text: inboxThreadMessage(item, text),
+      text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
@@ -998,7 +993,9 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       input,
       context,
     }) {
-      return yield* hostedStoreOrUnavailable(markInboxRead(context.userId, input.workspaceId));
+      return yield* hostedStoreOrUnavailable(
+        markInboxAndThreadsRead(context.userId, input.workspaceId),
+      );
     }),
   };
 }

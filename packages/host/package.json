@@ -39,12 +39,15 @@
     "./task-code-worker": "./src/task-code-worker.js",
     "./mirror-match-remote": "./src/mirror-match-remote.js",
     "./mirror-match-worker": "./src/mirror-match-worker.js",
+    "./process-asking": "./src/process-asking.js",
     "./follow-stream": "./src/follow-stream.js",
     "./local-database": "./src/local-database.js",
     "./local-queues": "./src/local-queues.js",
     "./local-rows": "./src/local-rows.js",
     "./task-list-following": "./src/task-list-following.js",
-    "./task-list-row-readers": "./src/task-list-row-readers.js"
+    "./task-list-kept-rows": "./src/task-list-kept-rows.js",
+    "./task-list-row-readers": "./src/task-list-row-readers.js",
+    "./task-list-windows": "./src/task-list-windows.js"
   },
   "types": "./src/index.ts",
   "scripts": {

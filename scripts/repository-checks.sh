@@ -45,7 +45,7 @@ fi
 # `/effect`, `/client`, `/act-port`, `/service-layer`, `/agent-notices` and
 # `/task-code`, which the web app runs the host in a tab through, `/acts`,
 # `/app-state`, `/bridge` and `/contract`, which the panel reads, and
-# `/app-state-reads`, `/inbox-rows`, `/fixture-stage`, `/fixture-inbox`,
+# `/app-state-reads`, `/inbox-rows`, `/task-list-windows`, `/task-list-kept-rows`, `/fixture-stage`, `/fixture-inbox`,
 # `/follow-stream` and `/task-code-remote`, which the Expo app runs the host on Hermes through
 # beside them (`packages/host/AGENTS.md`). Their graphs name no `node:` module, no `ws`, no
 # `electron`, no `@repo/host/node` or `@repo/features/node`, and no `Buffer` or `process` global, and
@@ -89,6 +89,8 @@ node --input-type=module -e '
         "task-code.ts",
         "app-state-reads.ts",
         "inbox-rows.ts",
+        "task-list-windows.ts",
+        "task-list-kept-rows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",
         "follow-stream.ts",
@@ -174,6 +176,11 @@ node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 # The iOS app's integration marks are the desktop's, rendered from @repo/ui's
 # ProviderMark into @repo/ui-native's assets; --check fails if one drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
+
+# The working mark's lap and a Manager's typing dots play on frames written
+# from their geometry into @repo/ui's loop-frames.css; --check fails if they
+# drifted.
+pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
 # The iOS app's Manager faces are the desktop's, each character at rest and
 # at work rendered from @repo/ui's ManagerFace into @repo/ui-native's assets;

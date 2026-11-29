@@ -25,9 +25,13 @@ builds a control of its own.
   `BarMenu` such as the ⋯ menu, an
   act, a search, and the acts at its foot, the list shown or hidden as its
   caller says), `EmptyState`, `PageHeader`, `ThreadPage`, `Button`, `Chip` and
-  `ScopePicker` (a list's scopes as the system's segmented control, or its menu picker in a split view's narrow list column), `FieldChip` and `StatusChip`, the ask's cards (`ChoiceList`
+  `ScopePicker` (a list's scopes as the system's segmented control, or its menu picker in a split view's narrow list column), `FieldChip` and `StatusChip`, the ask's rows (`ChoiceList`
   for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
-  answer's fields, and `AskNote` for what a send that did not go said),
+  answer's fields, each with no press handed it standing as an answer left
+  it, its picks checked, at the head of the reply that answered it, as the
+  panel's answered card, `ResolvableAsk` standing an open ask's × Resolve at
+  its top end, as the panel's question stands it, and `AskNote` for what a
+  send that did not go said),
   `PullRequestCard`, a pull request's page (`PullRequestHead`, `MarkRow`
   for its checks and reviewers, `WriteNoteRow`, `MergeActRow` for its
   merge under its heading), `ConfirmAsk` (the question
@@ -43,7 +47,9 @@ builds a control of its own.
   the agent page's own `Composer`, docked on the keyboard, with the + and
   the `MenuChip` capsule menus in a row under its field inside the same
   glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph or a model's harness mark),
+  panel's glyph or a model's harness mark, and over the glass, on the
+  page, what the desktop stands over its box, such as New task's
+  repository capsule (`over`)),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -60,9 +66,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -80,28 +85,34 @@ builds a control of its own.
   holds the model, effort, Fast and the permission mode, each once, a
   popover from the chip in a regular window, `ModelChoicePopover`),
   Dictate, and Send, a dictation under way standing its strip in the row's
-  place (✕, how long it has run, ✓, then Transcribing), as the desktop's;
+  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
+  Transcribing), as the desktop's;
   and over it stands one row of capsules (`DockChips`, the
   developer's pick, Nov 21, 2026), each the system's glass button with a
   count and a noun, copper only on a count that waits on the reader: an
   agent's calls waiting ("Approval 1", which scrolls to the call's row, or
-  opens the `HeldCallBanner` of a call no row draws, such as a subagent's,
-  in a `DockPanel` under the row, VoiceOver hearing that a message sent now
-  denies them), its Inbox threads ("Inbox 7", the panel's threads dock,
+  folds away and back the `HeldCallBanner` of a call no row draws, such as
+  a subagent's, which stands in the composer's head, VoiceOver hearing that
+  a message sent now denies them), its Inbox threads ("Inbox 7", the panel's threads dock,
   opening the thread it names), its pull request ("#128", opening its
   page), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
   scrolling sideways where it outruns the column and stepping aside while
   a `/` or an `@` offers its list; and its head, inside the same glass,
-  holds the `SkillSuggestions` a `/` offers, the `MentionSuggestions` an `@`
+  holds a thread's open ask (its `ChoiceList`, `StepList`, or
+  `AnswerFields`), as the panel's box holds an ask's controls as its body
+  over the field, stepping aside while an `@` offers its list, an agent's
+  `HeldCallBanner` of a call no row draws, standing while it waits until its
+  capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
+  approval.", as the panel's box says it over its field while a call waits),
+  each stepping aside while a `/` or an `@` offers its list, the
+  `SkillSuggestions` a `/` offers, the `MentionSuggestions` an `@`
   offers (the panel's groups and words, each row led by the mark its pill
   wears, a bare `@` listing Suggested then Browse, a row per kind with
   iOS's chevron, and a list narrowed to one kind, `@people:`, standing
   under its crumb, whose ‹ widens it), its `AttachedPictures`, an `EditingLine` with Cancel while the field
   holds a sent message's words to send in its place (the panel's Edit, the field
-  taking the keyboard through `focusAsk`), an `AskNote`, and an agent's
-  `ContinueLine` (why its turn failed and Continue in new agent, where only a
-  new agent goes on, as the panel's failed end line offers it). While the
+  taking the keyboard through `focusAsk`), and an `AskNote`. While the
   agent is archived, `ArchivedBar` stands in the composer's place, in the
   same glass, saying so beside Unarchive, as the panel's note stands in its
   box's.
@@ -147,13 +158,21 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
-  Deny, Always allow and Allow; its rows
+  Deny, Always allow and Allow, Deny asking why first in the system's alert
+  with a field, which goes to the agent with the denial or is left empty, as
+  the panel's Deny opens its note; once its turn was stopped or failed it
+  ends on `TurnEndLine`, the panel's end line (`@repo/features/agent-end-line`):
+  Stopped, or the failure led by the failed mark, and the one press that goes
+  on from it, Continue in new agent, the API keys, or Try again; its rows
   are read by `transcript-model.ts` from the panel's own parts, folds, and
   call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
-  the agent's thinking left out, and each call leads with the glyph for its
+  the agent's thinking folded under one line previewing it, as the panel's
+  thought stands, a cut one read whole as it opens, and each call leads with the glyph for its
   kind, as the rows' glyphs are chosen (`transcript-look.ts`). A pull
   request an agent opened stands in its call's place as `PullRequestCard`, as the
   task list holds it now. A page an agent showed is `SealedPage`, the app's
@@ -216,23 +235,36 @@ builds a control of its own.
   the line's trailing edge folds its sub-tasks, as Files and Notes fold a
   folder), and `AgentRow` an agent
   on a task's page; an avatar stands only where the panel's row has one.
-- **Every glyph is the panel's own Lucide glyph for the same place** (the
-  developer, Nov 12, 2026), named once in `glyph.ts`'s `GLYPH`, by what it
-  marks: a tab, a row's and a status's mark, a menu's item, a toolbar's
-  button, and a composer's button alike. `@repo/brand`'s generator outlines
-  each, at the `lucide-react` `@repo/ui` pins, into a custom symbol template
-  the app's config writes into the asset catalog as a symbol set, so it
-  sizes with Dynamic Type and weighs with its words as an SF Symbol does. A
-  glyph is a branded `Glyph`, minted only in that table, so no component
-  takes a bare SF Symbol's name; `apps/mobile`'s tab icons and toolbar
-  items, which expo-router types as plain names, take `GLYPH.X` too
-  (`glyphSymbol` where a symbol's name is asked for). SF Symbols stay only
-  where iOS draws the thing its own way (Share, a sheet's close, the chevron
-  at the end of a Settings row that goes on, the small arrow out at the end
-  of one that leaves the app, and the up-and-down chevron at the end of one
-  whose press opens a menu) or where the panel draws a
-  mark of its own rather than a Lucide glyph (a check box, a face, an MCP
-  server, the panel's product mark). A task's status ring is the panel's own
+- **A standard act is the system's symbol; our own things are the panel's glyph**
+  (the developer, Nov 27, 2026, refining the Nov 12 rule that every glyph
+  is the panel's). Every glyph is named once in `glyph.ts`'s `GLYPH`, by
+  what it marks: a tab, a row's and a status's mark, a menu's item, a
+  toolbar's button, and a composer's button alike. A standard act iOS has
+  its own symbol for (⋯ `ellipsis`, compose `square.and.pencil`, search,
+  +, copy, delete, rename, pin, mark read or unread, archive, move, a
+  reminder's time, the composer's and a call's buttons) is the SF Symbol
+  Apple's own apps draw for the same job, as Mail, Files, Notes and
+  Reminders draw it, so a bar, a menu, and a swipe read as theirs do; so
+  are Share, a sheet's close, the chevron at the end of a Settings row that
+  goes on, the small arrow out at the end of one that leaves the app, and
+  the up-and-down chevron at the end of one whose press opens a menu. Our
+  own places and things, which the brand draws the same on every client
+  (the Inbox, Tasks and Automations, the tab bar's included, an
+  automation's runs and triggers, an agent, a Manager, a task, a pull
+  request, a branch, an ask's kind, a skill, a memory), and an act SF
+  Symbols has no symbol for (Unlink), is the panel's own Lucide glyph for
+  the same place:
+  `@repo/brand`'s generator outlines each, at the `lucide-react` `@repo/ui`
+  pins, into a custom symbol template the app's config writes into the
+  asset catalog as a symbol set, so it sizes with Dynamic Type and weighs
+  with its words as an SF Symbol does. Where the panel draws a mark of its
+  own rather than a Lucide glyph (a check box, a face, an MCP server, the
+  panel's product mark), its drawing is SF Symbols' nearest. A glyph is a
+  branded `Glyph`, minted only in that table, so no component takes a bare
+  SF Symbol's name; `apps/mobile`'s tab icons and toolbar items, which
+  expo-router types as plain names, take `GLYPH.X` too (`glyphSymbol` where
+  a symbol's name is asked for, `glyphIcon` where the bottom bar or the tab
+  bar asks for `sf` or `xcasset`). A task's status ring is the panel's own
   mark, cut into the asset catalog from `@repo/brand`'s table
   (`task-status-marks.mjs`) that `@repo/ui`'s `TaskStatusMark` draws too. A SwiftUI button or menu
   holding a glyph takes it as its label's icon (`glyph-label.tsx`), since
@@ -285,13 +317,17 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   stack's title holds no menu, they lead its ⋯ menu, headed by the path. A
   compact window's thread names itself in the stack's bar in the ink, as
   Messages names a conversation, since it opens at its newest message with
-  its heading out of sight; a split view's detail keeps the path and title
-  heading the page, as Mail's message stands. An
+  its heading out of sight, its task (or, on no task, its agent) muted under
+  it as UIKit's own subtitle, and no face, being no one's conversation; a
+  split view's detail keeps the path and title heading the page, as Mail's
+  message stands. An
   agent's page names the agent in the bar in the ink instead, as Messages
-  names a conversation, since its transcript opens at its newest row, with
-  where it stands and its model muted under the name ("Working · Opus 5.5"):
-  the stack's own title over UIKit's own subtitle (`StackSubtitle`), a
-  press on it opening the model sheet. A page opened from a split view's detail, such as a
+  names a conversation, since its transcript opens at its newest row, led by
+  who it is (a Manager's face, or an agent's harness mark, as `AgentTile`
+  wears them) and with no line under it (Dean, Nov 28, 2026): the stack's own
+  title (`StackSubtitle`), standing at the bar's leading edge in a regular
+  window, where it stands told by its working line and its model by the
+  composer's model chip. A page opened from a split view's detail, such as a
   task's agent, its pull request, or a thread's task, is pushed on the
   tab's own stack over the whole window, as a compact window pushes it,
   never inside the detail's column.
@@ -313,7 +349,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style, as the composer's `DockChips` stand, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button
@@ -347,14 +383,30 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Mail's Select: a round check leads each row, a tap ticks it, two fingers
   dragged down tick a run, and the swipes step aside. Its screen names the
   count in the title's place with Done, and stands the acts in the bar at the
-  foot, a compact window's tab bar stepping aside for it.
+  foot, a compact window's tab bar stepping aside for it. A list a tap picks
+  places in, such as the share page's, is a pick list instead (`RowList`'s
+  `picking`, the developer's pick, Nov 28, 2026): a tap picks a row or takes
+  its pick back, and each picked row stands `PickedCheck`, the copper check
+  at its end, every other row keeping its room, so the rows keep their own
+  columns and their headers' `leadColumn` lines up with them, which edit
+  mode's indent would not. A thread among places of other kinds stands in
+  `ListRow`'s `THREAD_ROW_LOOK.PLACE`, its holder's mark leading its title
+  and the holder named under it on the title's edge.
 - **Group headers** (`ListSection`) are small and muted with a count, or
-  finished of all as `2/5` (`progress`), and in a plain list pin under the
+  finished of all as `2/5` (`progress`); over rows on a row's lead column,
+  as the Tasks list's groups and Managers (and an iPad's sidebar, which
+  draws them), a group's head instead (`SECTION_LOOK.GROUP`, round 4 of the
+  redesign, Nov 28, 2026): its glyph centered in the rows' lead column, its
+  title in the body style in bold where their titles start, its count muted
+  after it, as tall as a row; the list stands its groups in
+  `PartedSections`, which parts each from the one above by a full-width
+  hairline with `SPACE.SECTION` over it, so the first stands under the
+  title with no rule. In a plain list they pin under the
   bar as the system's do, standing in the list's automatic top scroll edge
   effect (the opaque edge iOS draws under a pinned header, attached to the
   bar) on no ground of ours; a `foldable` one folds in place on
   a press, its chevron at the header's trailing end (before its +) as Mail's mailboxes and
-  Reminders' groups fold, its rows easing away and back; one given a `glyph` leads its title
+  Reminders' groups fold, one glyph turned a quarter as it folds rather than two swapped, its rows easing away and back; one given a `glyph` leads its title
   with what the group is, as the panel's sidebar leads a section with its icon and a repository with its
   owner's picture (`RepositoryPicture`, its glyph standing in until it draws); and one given `add` ends in a muted +,
   one act or the system's menu of several, as Reminders' groups add, so an
@@ -435,31 +487,52 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   red row never shares a group with the page's other rows: it stands alone
   at the page's foot, centered, as Leave does, or behind a menu, as a
   photo's Delete stands under Change photo.
-- **Cards** are kept for what a person acts on: the ask (`ChoiceList`, a
+- **An ask's rows** stand in the composer's head over its field, on its
+  glass with no card of their own, as the panel's box holds them, each
+  pick or press attaching its answer to the reply and taking it off pressed
+  again, the box's Send sending it, as the panel's controls clear, and an
+  × at their top end, muted, which resolves the thread without an answer,
+  as the panel's question wears it (`ResolvableAsk`) (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, a "Recommended" tag and a detail line; `StepList`, a round check per step, as Reminders draws one,
-  with Mark done and Couldn't do it under it, at the system's regular size,
-  Mark done filled as the card's one act and Couldn't do it its words
-  alone, the two stacked past the accessibility sizes; `AnswerFields`, a row per
+  checks one, a "Recommended" tag before the check, and a detail line, its
+  label and detail drawn as Markdown so a link of ours stands as its chip,
+  whose press opens it and picks nothing; `AskActs`, an ask's
+  presses at the system's regular size, outlined in the ink, or their
+  words alone where quiet, filled in copper once pressed, VoiceOver hearing
+  them selected, one recommended wearing the tag after it, stacked past the
+  accessibility sizes: a yes or no's two, as the panel draws a decide of
+  two short options, and a do's Mark done and Couldn't do it; `StepList`, a
+  round check per step, as Reminders draws one, its fences' code under it
+  in the monospaced face, selectable, with its `AskActs` under the steps;
+  `AnswerFields`, a row per
   field: a text or number field under its label, the field plain inside the
-  card and prompting "Required" or "Optional" while empty, a number field's
-  pad standing one Done over it for the card, a select's menu picker
-  under its label, reading "None" until a pick, a
-  boolean's toggle, the rows a SwiftUI `Form` holds, drawn in a card because
-  a `Form` scrolls on its own inside the thread's scroll; a card's hairlines
-  start where its rows' words do, as iOS insets a list's separator) and the pull request
+  rows and prompting "Required" or "Optional" while empty, a text field
+  stopping at the panel's most (`maxLength`), a number field's
+  pad standing one Done over it for the rows, a select's options as rows
+  under its label, the recommended one tagged as a decide's is and none
+  picked until the reader picks, as the panel's pills stand, and a yes or
+  no's round check beside its name, as a step's, never the system's switch,
+  since the panel's form draws a checkbox (the developer, Nov 27, 2026), the
+  rows a SwiftUI `Form` holds, drawn as rows because a `Form` scrolls on its
+  own inside the head's scroll; the rows' words line up with the field's,
+  and their hairlines start where the words do, as iOS insets a list's
+  separator); an answered or held ask's rows, which take no press, stand in a
+  thread's message in the bordered card on `CARD` instead (`AskRows`'
+  `carded`), as the panel's answered card and held ask stand there (the
+  developer, Nov 27, 2026). **Cards** are kept for those and the pull request
   (`PullRequestCard`: its state's glyph, its title, its lines in green and
-  red, and its acts as pills; a press on it opens its own page). An ask's
-  card and a file's chip stand on `CARD`, the soft gray in light, so they
-  read off the page's white as iOS's own cards do rather than by a faint
-  hairline alone; the pull request card stands on `SURFACE`; each inside a
-  hairline.
+  red, and its acts as pills; a press on it opens its own page). A file's
+  chip stands on `CARD`, the soft gray in light, so it reads off the page's
+  white as iOS's own cards do rather than by a faint hairline alone; the
+  pull request card stands on `SURFACE`; each inside a hairline.
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place
   ("Queued #2"), its branches, and GitHub's sentence of whether it merges;
-  its checks and files changed as rows counting them as the panel's tabs
-  do ("✓ 5", "4"), each glyph the panel's own (`pull-request-look.ts`), the
+  its checks, chapters, and files changed as rows counting them as the
+  panel's tabs do ("✓ 5", "3", "4"), each pushing a page of its own, the
+  chapters' told from `@repo/features/pull-request-chapters-shown` as the
+  panel's Chapters view tells them, each glyph the panel's own (`pull-request-look.ts`), the
   lines it changes after its branches; its reviewers as faces in its heading after who
   opened it, each wearing where they stand at its corner, as the panel's
   people line draws them; its Description and Conversation folding under

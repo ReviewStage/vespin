@@ -98,6 +98,7 @@ import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -130,6 +131,8 @@ export interface MobileHost {
   readonly acts: ActPortClient;
   /** The pool's Inbox kind, which the screens read through live queries where its items are kept on disk (`@repo/host/inbox-rows`). */
   readonly inboxRows: InboxRowsSource;
+  /** The task list's plans and agents, which the screens read through live queries where they are kept on disk (`@repo/host/task-list-kept-rows`). */
+  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -188,6 +191,10 @@ export interface MobileHostOptions {
   readonly fixtureSetupOwed?: boolean | undefined;
   /** Whether a fixture run's account stands with its Inbox turned off, which `-inboxOff true` asks; never in a live run. */
   readonly fixtureInboxOff?: boolean | undefined;
+  /** Whether a fixture run's account stands with the Inbox feed experiment on, which `-inboxFeed true` asks; never in a live run. */
+  readonly fixtureInboxFeed?: boolean | undefined;
+  /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
+  readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
   /** Where a fixture run's agent recording is served over HTTP on the rig (`-mediaOrigin`), so its player takes the remote path a device's does; never in a live run. */
@@ -416,10 +423,12 @@ const stagedFixture = (
   machineAsk: boolean,
   setupOwed: boolean,
   inboxOff: boolean,
+  resetCredits: boolean,
+  inboxFeed: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff);
+      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff, resetCredits, inboxFeed);
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
@@ -513,7 +522,14 @@ const composedMobile = (options: MobileHostOptions) =>
         yield* HttpClient.HttpClient,
       );
 
-      return { bridge: made.bridge, acts, operator, state, inboxRows: assembly.inboxRows };
+      return {
+        bridge: made.bridge,
+        acts,
+        operator,
+        state,
+        inboxRows: assembly.inboxRows,
+        taskListRows: assembly.taskListRows,
+      };
     }),
   );
 
@@ -564,6 +580,7 @@ export function composeMobile(
         Layer.succeed(MobileHostTag, {
           bridge: mobile.bridge,
           inboxRows: mobile.inboxRows,
+          taskListRows: mobile.taskListRows,
           acts:
             fixture === undefined || fixtureHost === undefined
               ? mobile.acts
@@ -588,6 +605,8 @@ export function composeMobile(
               options.fixtureMachineAsk === true,
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
+              options.fixtureResetCredits === true,
+              options.fixtureInboxFeed === true,
             );
 
       return Layer.provideMerge(staged, standing);

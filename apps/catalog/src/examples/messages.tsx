@@ -288,6 +288,35 @@ function Messages(): React.JSX.Element {
           </ChannelMessage>
         </div>
       </CatalogSection>
+      <CatalogSection
+        id="message-thread-labels"
+        title="A thread's summary and rule in words of their own, at the message's words: a fold of earlier replies, its Show fewer, and New"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Wanna do standup now?</Text>
+          </ChannelMessage>
+          <div className="ps-channel-text">
+            <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+          </div>
+          <div className="ps-channel-text">
+            <ThreadReplies
+              count={12}
+              faces={[]}
+              label="Show fewer replies"
+              open
+              onOpen={() => {}}
+            />
+          </div>
+          <div className="ps-channel-text">
+            <ThreadRule count={1} label="New" />
+          </div>
+        </div>
+      </CatalogSection>
     </>
   );
 }

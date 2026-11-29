@@ -764,7 +764,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
         ) : unread !== undefined ? (
-          <EmptyState title={unread.title} symbol={GLYPH.FAILED} retry={unread.retry} />
+          <EmptyState title={unread.title} symbol={GLYPH.FAILED} readFailed retry={unread.retry} />
         ) : (
           <EmptyState
             title={noResultsForWords(found.answered)}
