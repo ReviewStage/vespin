@@ -91,6 +91,11 @@ const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
 /** Hands a Manager's chat its asks. */
 export const ManagerAsksProvider = ManagerAsksContext.Provider;
 
+/** The Manager's asks as the chat around reads them (`ManagerAsksProvider`); none outside one. */
+export function useChatAsks(): ManagerAsks | undefined {
+  return useContext(ManagerAsksContext);
+}
+
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
   asks: ManagerAsks,
@@ -176,14 +181,24 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 
 /**
  * The ask a Manager's message carries, under its words: the answer it was
- * given, or, while it waits on another member, its controls held still and
- * whom it waits on; nothing while it waits on the reader, whose thread's
- * box holds it, nor for a message that asks nothing.
+ * given, where `answered` asks for it, or, while it waits on another
+ * member, its controls held still and whom it waits on; nothing while it
+ * waits on the reader, whose thread's box holds it, nor for a message that
+ * asks nothing.
  */
-export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+export function ChatMessageAsk({
+  messageId,
+  answered = true,
+}: {
+  messageId: string;
+  /** Whether its answer stands under it; a card that lays the answer among its thread's lines, at the head of the reply that answered it (`chatThreadLines`), draws none here. */
+  answered?: boolean | undefined;
+}): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
   if (found === undefined || found.ask.kind === CHAT_ASK.READER) return null;
+
+  if (!answered && found.ask.kind === CHAT_ASK.ANSWERED) return null;
   const { asks, ask } = found;
 
   // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.

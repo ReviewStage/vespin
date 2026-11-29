@@ -88,7 +88,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
-  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
@@ -97,12 +96,13 @@ import {
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_THREAD_LINE,
   chatAskOf,
   chatAsksByMessage,
+  chatThreadLines,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
@@ -182,9 +182,14 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
-import { FEED_WRITER, FeedMessage, type FeedWriter } from "./feed-message.js";
+import {
+  FEED_WRITER,
+  FeedMessage,
+  type FeedWriter,
+  ItemMessage,
+  type ItemWriter,
+} from "./feed-message.js";
 import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
-import { filesByName } from "./file-chips.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -192,8 +197,8 @@ import {
   useReaderAuthor,
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
-import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
-import { MessageWords, useMessageFiles } from "./inbox-message.js";
+import { HeldControls } from "./inbox-ask-controls.js";
+import type { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import {
   ChatMessageAsk,
@@ -397,7 +402,7 @@ function readEntry(
 }
 
 /** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
-function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
+function _Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
   return clamp ? <LineClamp>{children}</LineClamp> : children;
 }
 
@@ -479,69 +484,6 @@ function listedSubject(
   return { ...lineSubject(agent, models, readerId), agent };
 }
 
-/** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
-interface ItemWriter {
-  readonly subject: AgentSubject | undefined;
-  readonly name: string;
-  /** A Manager's face, for a Manager's own item on no task. */
-  readonly face: ManagerFaceValue | undefined;
-  readonly models: AgentsControl["models"];
-  readonly onOpen: () => void;
-}
-
-/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, and Mark as unread, which marks the whole item. */
-function HeldItemMessage({
-  item,
-  message,
-  agent,
-  clamp,
-  images,
-  under,
-  onView,
-  onMarkUnread,
-}: {
-  item: InboxItem;
-  message: InboxMessage;
-  agent: ItemWriter;
-  clamp: boolean;
-  images: Parameters<typeof MessageWords>[0]["images"];
-  under?: ReactNode;
-  onView: (() => void) | undefined;
-  onMarkUnread: () => void;
-}): React.JSX.Element {
-  const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-
-  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
-  const { chips } = useMessageFiles(item.id, message, images);
-
-  // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
-  const actions = useMessageActions({
-    words: message.text,
-    files: filesByName(chips),
-    onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
-    onMarkUnread,
-  });
-
-  const writer: FeedWriter = byAgent
-    ? { kind: FEED_WRITER.AGENT, ...agent }
-    : { kind: FEED_WRITER.PERSON, who: message.member };
-
-  return (
-    <FeedMessage
-      messageId={message.id}
-      writer={writer}
-      at={message.createdAt}
-      actions={actions}
-      under={under}
-    >
-      <Clamped clamp={clamp}>
-        <MessageWords itemId={item.id} message={message} images={images} />
-      </Clamped>
-    </FeedMessage>
-  );
-}
-
 /** What a line of an item's thread in its card is: a message the item holds, or one of the reader's replies the window holds until the item does, on its way or not delivered. */
 const ITEM_LINE = {
   HELD: "held",
@@ -561,7 +503,7 @@ type ItemLine =
  * "Sending" or "Not delivered" where its time will stand, so nothing moves
  * as it lands.
  */
-function ItemMessage({
+function ItemLineMessage({
   item,
   line,
   reader,
@@ -599,7 +541,7 @@ function ItemMessage({
   }
 
   return (
-    <HeldItemMessage
+    <ItemMessage
       item={item}
       message={line.message}
       agent={agent}
@@ -1019,28 +961,21 @@ function TaskThreadBody({
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
   const asking = openAskOf(thread);
 
-  // Note that the ask stands under the message carrying it while it waits on someone else, and as answered once it is.
-  const askedAt =
-    ask?.kind === CHAT_ASK.OTHER
-      ? asking?.message.id
-      : ask?.kind === CHAT_ASK.ANSWERED
-        ? thread.findLast((message) => message.ask?.status === INBOX_ASK_STATUS.ANSWERED)?.id
-        : undefined;
+  // Note that the ask stands held still under the message carrying it while it waits on someone else; once answered, its card heads the reply that answered it (`AnswerHead`), as the Inbox's thread stands it.
+  const askedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
 
   const askUnder =
-    ask === undefined || ask.kind === CHAT_ASK.READER ? null : ask.kind === CHAT_ASK.ANSWERED ? (
-      <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
-    ) : (
+    ask?.kind === CHAT_ASK.OTHER ? (
       <HeldControls
         ask={ask.ask}
         title={ask.item.title}
         draft={inbox?.draftOf(ask.item) ?? EMPTY_INBOX_DRAFT}
       />
-    );
+    ) : null;
 
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
-      <ItemMessage
+      <ItemLineMessage
         key={key}
         item={item}
         line={line}
@@ -1311,7 +1246,8 @@ function ThreadMessageLine({
       under={
         <>
           <ChatMessageFiles message={message} />
-          <ChatMessageAsk messageId={message.id} />
+          {/* Note that the ask's answer stands among the thread's lines, at the head of the reply that answered it, so the ask stands here only while it waits. */}
+          <ChatMessageAsk messageId={message.id} answered={false} />
           <ChatReactions message={message} react={react} />
         </>
       }
@@ -1472,12 +1408,48 @@ function ManagerThreadCard({
     });
 
   const newAt = threadNewAt(thread, readerId);
+  const newId = newAt === undefined ? undefined : thread.replies[newAt]?.id;
   const earlier = thread.replyCount - thread.replies.length;
 
   // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
     (message) => message.id,
   );
+
+  // Note that each ask's Inbox replies, its answer among them, are laid among the thread's own messages by when each was written (`chatThreadLines`), read off the Manager's own items as its chat reads them, answered ones included, which the feed's own entries leave out.
+  const threadAsks = [thread.root, ...thread.replies].flatMap((message) => {
+    const whole = asks?.byMessage.get(message.id);
+
+    return whole === undefined ? [] : [{ item: whole, thread: whole.thread ?? NO_MESSAGES }];
+  });
+
+  // Note that the root stands first whatever was written before it, so a line laid ahead of the replies shown stands after it.
+  const laid = chatThreadLines([thread.root, ...thread.replies], threadAsks).filter(
+    (each) => each.kind === CHAT_THREAD_LINE.INBOX || each.message.id !== thread.root.id,
+  );
+
+  const managerWriter: ItemWriter = {
+    subject: manager === undefined ? undefined : listedSubject(manager, agents.models, readerId),
+    name: thread.managerTitle ?? "",
+    face: thread.managerFace ?? undefined,
+    models: agents.models,
+    onOpen: openManager,
+  };
+
+  const inboxLine = (item: InboxItem, message: InboxMessage) =>
+    asks === undefined ? null : (
+      <InboxPictures key={message.id} itemId={item.id} control={asks.inbox.images}>
+        <ItemMessage
+          item={item}
+          message={message}
+          agent={managerWriter}
+          clamp
+          images={asks.inbox.images}
+          onView={viewThread}
+          onMarkUnread={() => void acts.marks.onMark(inboxRowOf(item), true)}
+        />
+      </InboxPictures>
+    );
 
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine
@@ -1501,12 +1473,16 @@ function ManagerThreadCard({
         <div ref={scope} className="contents">
           {line(thread.root)}
           <EarlierFold count={earlier} onOpen={viewThread} />
-          {thread.replies.map((reply, at) => (
-            <div key={reply.id} className="contents">
-              {at === newAt ? <NewRule /> : null}
-              {line(reply)}
-            </div>
-          ))}
+          {laid.map((each) =>
+            each.kind === CHAT_THREAD_LINE.INBOX ? (
+              inboxLine(each.item, each.message)
+            ) : (
+              <div key={each.message.id} className="contents">
+                {each.message.id === newId ? <NewRule /> : null}
+                {line(each.message)}
+              </div>
+            ),
+          )}
         </div>
       </AgentPicturesProvider>
       {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}

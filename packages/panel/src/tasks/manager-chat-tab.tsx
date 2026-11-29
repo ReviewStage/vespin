@@ -52,7 +52,14 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { inboxRowOf } from "@repo/features/inbox-digest";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import {
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatThreadLines,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_LANDING,
@@ -148,7 +155,14 @@ import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton
 import { useChatMessageActions } from "./chat-message-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
+import { ItemMessage, type ItemWriter } from "./feed-message.js";
+import { InboxPictures } from "./inbox-pictures.js";
+import {
+  ChatMessageAsk,
+  ChatThreadBox,
+  type ManagerAsks,
+  useChatAsks,
+} from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -176,6 +190,7 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useInboxReadMarks } from "./use-inbox-read-marks.js";
 
 /** A Manager as its chat draws it: its name over each run of its messages, and its face beside the run, none where a service older than faces answers. */
 interface ChatManagerLook {
@@ -196,6 +211,8 @@ interface ChatDoors {
   readonly react: ChatReact;
   /** The reader's edit of their own messages: which stands open, and its presses. */
   readonly edit: ChatEdit;
+  /** Whether the log lays each ask's answer among its lines, at the head of the reply that answered it, as a thread's tab does (`chatThreadLines`), so a message's ask stands under it only while it waits. */
+  readonly answersLaid: boolean;
   /** Moves the reader's mark of the chat back to just before one of its messages, which its menu's Mark as unread presses; none in a thread's tab. */
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
 }
@@ -420,7 +437,7 @@ function ManagerMessage({
                 {files.length === 0 ? null : <KeptFileChips files={files} />}
               </div>
             )}
-            <ChatMessageAsk messageId={message.id} />
+            <ChatMessageAsk messageId={message.id} answered={!doors.answersLaid} />
             <ChatReactions message={message} react={doors.react} />
             {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
             {workDrawn ? (
@@ -666,6 +683,8 @@ function sendingLinesOf(
 const CHAT_ROW = {
   GREETING: "greeting",
   MESSAGE: "message",
+  /** A member's message on the Inbox thread of an ask the thread's messages carry, its answer among them (`chatThreadLines`). */
+  INBOX: "inbox",
   RULE: "rule",
   SENDING: "sending",
 } as const;
@@ -674,6 +693,12 @@ const CHAT_ROW = {
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.GREETING; readonly key: string; readonly words: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
+  | {
+      readonly kind: typeof CHAT_ROW.INBOX;
+      readonly key: string;
+      readonly item: InboxItem;
+      readonly message: InboxMessage;
+    }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | {
       readonly kind: typeof CHAT_ROW.SENDING;
@@ -735,16 +760,65 @@ function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string
   );
 }
 
-/** A thread's log as rows: the message it stands on, the rule counting its replies, its replies oldest first, and the reader's on their way after them. */
+/** The thread's asks as `chatThreadLines` reads them: each item one of its messages carries, with its Inbox thread. */
+function threadAsksOf(
+  messages: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
+): readonly ChatThreadAsk<InboxItem>[] {
+  return messages.flatMap((line) => {
+    const item = asks?.byMessage.get(line.message.id);
+
+    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_INBOX_MESSAGES }];
+  });
+}
+
+/**
+ * A thread's log as rows: the message it stands on, the rule counting its
+ * replies, its replies oldest first with each ask's Inbox replies, its
+ * answer among them, laid in by when each was written (`chatThreadLines`),
+ * and the reader's on their way after them. Note that the root stands
+ * first whatever was written before it, so a line laid ahead of it stands
+ * first among the replies.
+ */
 function threadRowsOf(
   root: ManagerChatLine,
   replies: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
+  const lines = [root, ...replies];
+  const byId = new Map(lines.map((line) => [line.message.id, line] as const));
+
+  const threadLines = chatThreadLines(
+    lines.map((line) => line.message),
+    threadAsksOf(lines, asks),
+  );
+
+  const laid = threadLines.flatMap((line, at): ChatRow[] => {
+    if (line.kind === CHAT_THREAD_LINE.INBOX) {
+      const { item, message } = line;
+
+      return [{ kind: CHAT_ROW.INBOX, key: message.id, item, message }];
+    }
+
+    const chatLine = byId.get(line.message.id);
+
+    if (chatLine === undefined || chatLine === root) return [];
+
+    // Note that a message laid after an Inbox reply opens a run of its own, under its sender's name, since the chat ran its sender's run past that reply unseen.
+    const afterInbox = threadLines[at - 1]?.kind === CHAT_THREAD_LINE.INBOX;
+
+    return [
+      messageRowOf(
+        afterInbox ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine,
+      ),
+    ];
+  });
+
   return [
     messageRowOf(root),
-    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: replies.length },
-    ...replies.map(messageRowOf),
+    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
+    ...laid,
     ...sent,
   ];
 }
@@ -781,6 +855,8 @@ function findRowOf(row: ChatRow): FindRow {
 
   if (row.kind === CHAT_ROW.RULE) return { key: row.key, words: "" };
 
+  if (row.kind === CHAT_ROW.INBOX) return { key: row.key, words: row.message.text };
+
   return {
     key: row.key,
     words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
@@ -794,7 +870,10 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
       row.kind === CHAT_ROW.SENDING ||
       (row.kind === CHAT_ROW.MESSAGE &&
         readerId !== undefined &&
-        row.line.message.authorUserId === readerId),
+        row.line.message.authorUserId === readerId) ||
+      (row.kind === CHAT_ROW.INBOX &&
+        readerId !== undefined &&
+        row.message.member?.userId === readerId),
   )?.key;
 }
 
@@ -831,6 +910,9 @@ const NOTHING = (): void => {};
 
 /** No reply in a thread. */
 const NO_LINES: readonly ManagerChatLine[] = [];
+
+/** No message of an ask's Inbox thread, for an item read without its thread. */
+const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
 
 /** What a Manager's chat tab is handed beside the agent, as an agent's tab is. */
 interface ManagerChatTabDoors {
@@ -1037,8 +1119,16 @@ function useManagerChatBox({
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, react, edit }),
-    [agent.id, manager, control.me, delegation, react, edit],
+    () => ({
+      agentId: agent.id,
+      manager,
+      readerId: control.me,
+      delegation,
+      react,
+      edit,
+      answersLaid: thread !== undefined,
+    }),
+    [agent.id, manager, control.me, delegation, react, edit, thread],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */
@@ -1355,6 +1445,9 @@ export function ManagerChatTab({
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
+    // Note that the chat's own log lays no Inbox line, which a thread's alone lays (`threadRowsOf`).
+    if (row.kind === CHAT_ROW.INBOX) return null;
+
     // Note that the message under New opens a run of its own, under its sender's name, as a channel heads the first message past its New line.
     return row.key === newKey ? (
       <>
@@ -1481,6 +1574,9 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
+  // The Manager's asks, whose Inbox replies, answers among them, stand among the thread's lines.
+  const asks = useChatAsks();
+  const askMarks = useInboxReadMarks({ workspaceId: asks?.workspaceId, readerId: control.me });
 
   // The message the thread stands on, among the chat's messages read: a reply's root never stands among its replies.
   const rootLine = view.top.find(
@@ -1505,9 +1601,10 @@ export function ManagerThreadTab({
             // Note that the root stands alone in the tab, under its sender's name.
             { ...rootLine, place: CHAT_RUN_ALONE },
             view.threads.get(root) ?? NO_LINES,
+            asks,
             sendingRowsOf(composer.sent, view.sending.channel),
           ),
-    [rootLine, view.threads, root, composer.sent, view.sending],
+    [rootLine, view.threads, root, asks, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1546,6 +1643,15 @@ export function ManagerThreadTab({
     gone: NOTHING,
   });
 
+  // Note that an Inbox reply is a member's, so its agent is named only where the item's own message stands, which the chat's message stands for.
+  const inboxWriter: ItemWriter = {
+    subject: undefined,
+    name: doors.manager.name,
+    face: doors.manager.face,
+    models: control.models,
+    onOpen: NOTHING,
+  };
+
   /** One row of the thread, as its kind draws it. */
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === CHAT_ROW.SENDING) {
@@ -1556,6 +1662,22 @@ export function ManagerThreadTab({
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
     if (row.kind === CHAT_ROW.GREETING) return null;
+
+    if (row.kind === CHAT_ROW.INBOX) {
+      return asks === undefined ? null : (
+        <InboxPictures itemId={row.item.id} control={asks.inbox.images}>
+          <ItemMessage
+            item={row.item}
+            message={row.message}
+            agent={inboxWriter}
+            clamp={false}
+            images={asks.inbox.images}
+            onView={undefined}
+            onMarkUnread={() => void askMarks.onMark(inboxRowOf(row.item), true)}
+          />
+        </InboxPictures>
+      );
+    }
 
     return drawLine(row.line, doors);
   };
