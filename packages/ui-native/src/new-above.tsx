@@ -239,10 +239,12 @@ export function useListNewAbove(
   narrowing: ListNarrowing,
 ): ListNewAbove {
   // The least offset the list stood at, its top, and whether the reader stands further from it than `LIST_AWAY`.
-  const [place, setPlace] = useState<{ readonly top: number | undefined; readonly away: boolean }>({
-    top: undefined,
-    away: false,
-  });
+  // How many drags started, too, so the rows held as each starts are taken then, before its glide ends.
+  const [place, setPlace] = useState<{
+    readonly top: number | undefined;
+    readonly away: boolean;
+    readonly drags: number;
+  }>({ top: undefined, away: false, drags: 0 });
 
   const { away } = place;
   const [counted, setCounted] = useState(NONE);
@@ -258,8 +260,11 @@ export function useListNewAbove(
         setPlace((was) => {
           const top = Math.min(was.top ?? at.contentOffsetY, at.contentOffsetY);
           const far = phase === RESTING.IDLE ? at.contentOffsetY - top > LIST_AWAY : was.away;
+          const drags = phase === RESTING.INTERACTING ? was.drags + 1 : was.drags;
 
-          return was.top === top && was.away === far ? was : { top, away: far };
+          return was.top === top && was.away === far && was.drags === drags
+            ? was
+            : { top, away: far, drags };
         });
       }),
     [],
@@ -273,8 +278,16 @@ export function useListNewAbove(
     latest.current = { keys, narrowing };
   }, [keys, narrowing]);
 
+  // Note that the rows held are taken as each drag starts from the top rather than once its glide settles, so a row landing during the glide away counts.
+  const { drags } = place;
+  const leaving = useRef<ReadonlySet<string> | undefined>(undefined);
+
   useEffect(() => {
-    setSeen(away ? new Set(latest.current.keys) : undefined);
+    if (drags > 0 && !away) leaving.current = new Set(latest.current.keys);
+  }, [drags, away]);
+
+  useEffect(() => {
+    setSeen(away ? (leaving.current ?? new Set(latest.current.keys)) : undefined);
     setCounted(NONE);
   }, [away]);
 
