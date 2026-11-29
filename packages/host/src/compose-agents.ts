@@ -461,6 +461,8 @@ export interface AgentsComposer extends Composer {
   readonly modelsMoved: Effect.Effect<void>;
   /** The session's account reads opened for the account signed in, as the gate opening opens them. */
   readonly open: Effect.Effect<void>;
+  /** The account's Inbox follow alone, which the gate opening opens first where the platform keeps the Inbox on disk; `open` opens it too, which does nothing where it stands. */
+  readonly openInbox: Effect.Effect<void>;
   /** Every transcript's, every plan's inbox's, the account inbox's, and the account's items' subscription let go, as a sign-out lets them go. */
   readonly reset: Effect.Effect<void>;
   /** The row writes this composer declares that may wait for the service, which a queue kept on disk is laid back by. */
@@ -2062,9 +2064,11 @@ function composed(
     yield* repositoryParts.end;
   });
 
+  const openInbox = sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+
   // Note that the models are held anew under whoever signed in, in place of the hold before, rather than followed again under the account they were held for.
   const open = Effect.gen(function* () {
-    yield* sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+    yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
     yield* transcriptSlice.open;
     yield* holders.open;
@@ -2088,6 +2092,7 @@ function composed(
     modelsMoved: models.wake(() => true),
     lifetime: Effect.void,
     open,
+    openInbox,
     reset,
     // Note that the messages on their way to a Manager's chat are kept beside the refused agent messages, each under a shape the other never reads, so one table keeps both.
     refused: {
