@@ -5,6 +5,7 @@ import {
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
+  PRODUCT_HEADING_FROM,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -440,6 +441,36 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.STAND_MS]: 800,
         [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: PRODUCT_OPEN_ORDER.LATER,
       },
+    }),
+    undefined,
+  );
+  // A pull request's page travels each part's first draw on the same rungs, and where its heading came from, never which pull request.
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+        number: 128,
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: { [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: 3000 },
     }),
     undefined,
   );
