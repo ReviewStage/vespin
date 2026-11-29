@@ -10,7 +10,8 @@ import {
   Button,
   ChannelMessage,
   FeedCard,
-  NewAbovePill,
+  NEW_ITEMS_TOWARD,
+  NewItemsPill,
   Text,
   useNewAbove,
 } from "@repo/ui";
@@ -58,7 +59,7 @@ function Feed(): React.JSX.Element {
         </Button>
       </div>
       <div className="catalog-new-above-frame">
-        <NewAbovePill {...newAbove} />
+        <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
         <div ref={scroller} className="catalog-new-above-scroller">
           <div className="catalog-new-above-cards">
             {places.map((place) => (
@@ -85,7 +86,7 @@ function NewAbove(): React.JSX.Element {
       <CatalogSection id="new-above-pill" title="The pill, three cards landed above">
         <div className="catalog-frame">
           <div className="catalog-new-above-frame catalog-new-above-frame-short">
-            <NewAbovePill count={3} onShow={() => {}} onDismiss={() => {}} />
+            <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={3} onShow={() => {}} />
           </div>
         </div>
       </CatalogSection>

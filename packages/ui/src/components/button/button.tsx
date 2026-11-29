@@ -155,6 +155,7 @@ export const BUTTON_VARIANT = {
   SUBTLE: "subtle",
   OUTLINE: "outline",
   PRIMARY: "primary",
+  ATTENTION: "attention",
   DANGER: "danger",
   DANGER_OUTLINE: "danger-outline",
   INK: "ink",
