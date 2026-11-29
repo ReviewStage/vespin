@@ -18,12 +18,6 @@ const STRAY_MARKS = /\*\*|`/gu;
 /** A markdown fence's opening or closing line, which plain words leave out. */
 const FENCE_LINE = /^\s*(?:```|~~~)/u;
 
-/** A link left open at the end of words: its `[`, its mention's `@`, its label so far, and perhaps its `](` and its address so far. */
-const OPEN_LINK = /!?\[@?([^\]\n]*)(?:\]\([^)\n]*)?$/u;
-
-/** A link a cut left open, marked by the cut's "…", as a thread's title cut before it was cut whole (`cutLine`) still holds one. */
-const CUT_LINK = /!?\[@?([^\]\n]*)(?:\]\([^)\n]*)?…$/u;
-
 /** What marks words cut short. */
 const CUT_MARK = "…";
 
@@ -45,14 +39,40 @@ export function cardTitle(text: string, links?: PlainLinkNames): string {
   return links === undefined ? said : namedPlainLinks(said, links);
 }
 
+/**
+ * The link left open at the end of `words`, as a cut leaves one: where it
+ * starts, its picture's `!` or its `[`, and its label so far without a
+ * mention's `@`; none where the words end on no open link. Note that it is
+ * read from the last `[` alone, once, so a run of brackets costs one pass.
+ */
+function openLink(words: string): { readonly at: number; readonly label: string } | undefined {
+  const open = words.lastIndexOf("[");
+
+  if (open < 0) return undefined;
+  const tail = words.slice(open + 1);
+  const close = tail.indexOf("]");
+
+  // An open link's label runs to the end, or closes on `](` with no `)` after it; a line break ends any link.
+  if (tail.includes("\n")) return undefined;
+
+  if (close >= 0 && (tail[close + 1] !== "(" || tail.includes(")", close))) return undefined;
+  const label = (close < 0 ? tail : tail.slice(0, close)).replace(/^@/u, "");
+
+  return { at: open > 0 && words[open - 1] === "!" ? open - 1 : open, label };
+}
+
+/** A line whose cut left a link open, as a thread's title cut before cuts fell on a link's edge (`cutLine`), with that link said by its label so far; any other line as it is. */
+function cutLinkNamed(line: string): string {
+  if (!line.endsWith(CUT_MARK)) return line;
+  const cut = line.slice(0, -CUT_MARK.length);
+  const link = openLink(cut);
+
+  return link === undefined ? line : `${cut.slice(0, link.at)}${link.label}${CUT_MARK}`;
+}
+
 function plainLine(line: string): string {
   // A link is said by its name, as its chip names it, never its destination, and a picture by its alt words (`linkLabels`); one a cut left open, by its label so far.
-  const words = linkLabels(
-    line
-      .trim()
-      .replace(LINE_MARKS, "")
-      .replace(CUT_LINK, (_, label: string) => `${label}${CUT_MARK}`),
-  );
+  const words = linkLabels(cutLinkNamed(line.trim().replace(LINE_MARKS, "")));
 
   // Note that the marks are read as a message box reads them (`composer-markdown.ts`), so a preview says what the box showed: each mark's words without its delimiters or the escapes in them, a code span's words as they are, and words wearing none as typed but for a stray mark.
   return readInline(words, [])
@@ -88,8 +108,8 @@ export function plainWords(text: string): string {
 export function cutLine(words: string, max: number): string {
   if (words.length <= max) return words;
 
-  return `${words
-    .slice(0, max - CUT_MARK.length)
-    .replace(OPEN_LINK, "")
-    .trimEnd()}${CUT_MARK}`;
+  const cut = words.slice(0, max - CUT_MARK.length);
+  const link = openLink(cut);
+
+  return `${(link === undefined ? cut : cut.slice(0, link.at)).trimEnd()}${CUT_MARK}`;
 }
