@@ -1,0 +1,94 @@
+11070 pinned to b5d3b78c9e (wanted b5d3b78c9e209ca93b57d4188c20be81fa720002)
+11331 pinned to 3f2ba5df2a
+Auto-merging apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift
+Auto-merging apps/mobile/modules/native-interactions/ios/RowMenu.swift
+Auto-merging packages/ui-native/src/interactions.ts
+built main 1c69f17c12 + #11070 b5d3b78c9e #11331 3f2ba5df2a as a3c5217484
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 02:24:49 34170 MB
+curve 02:25:19 34136 MB
+curve 02:25:49 33121 MB
+curve 02:26:19 31784 MB
+curve 02:26:49 31662 MB
+curve 02:27:19 31652 MB
+curve 02:27:50 31648 MB
+curve 02:28:20 31579 MB
+curve 02:28:50 31569 MB
+curve 02:29:20 31230 MB
+curve 02:29:50 31681 MB
+curve 02:30:21 31620 MB
+curve 02:30:51 31596 MB
+curve 02:31:21 31518 MB
+curve 02:31:51 31396 MB
+curve 02:32:21 31272 MB
+curve 02:32:51 31246 MB
+curve 02:33:22 31208 MB
+curve 02:33:52 31169 MB
+curve 02:34:22 31162 MB
+curve 02:34:52 31129 MB
+curve 02:35:23 31112 MB
+curve 02:35:53 31099 MB
+curve 02:36:23 31078 MB
+curve 02:36:53 31060 MB
+curve 02:37:23 31045 MB
+curve 02:37:54 31019 MB
+curve 02:38:24 31009 MB
+curve 02:38:54 30845 MB
+curve 02:39:24 30827 MB
+curve 02:39:55 30784 MB
+curve 02:40:25 30721 MB
+curve 02:40:55 30709 MB
+curve 02:41:25 30679 MB
+curve 02:41:55 30661 MB
+curve 02:42:25 30630 MB
+curve 02:42:56 30617 MB
+curve 02:43:26 30595 MB
+curve 02:43:56 30563 MB
+curve 02:44:26 30536 MB
+curve 02:44:56 30355 MB
+curve 02:45:27 30350 MB
+curve 02:45:57 29839 MB
+curve 02:46:27 29766 MB
+curve 02:46:57 29712 MB
+curve 02:47:28 29674 MB
+curve 02:47:58 29558 MB
+curve 02:48:28 29434 MB
+curve 02:48:58 29362 MB
+curve 02:49:28 29308 MB
+curve 02:49:59 29239 MB
+curve 02:50:29 29170 MB
+curve 02:50:59 29079 MB
+curve 02:51:29 29076 MB
+curve 02:51:59 29045 MB
+curve 02:52:30 28969 MB
+curve 02:53:00 28943 MB
+curve 02:53:30 28862 MB
+curve 02:54:00 28820 MB
+curve 02:54:31 28776 MB
+curve 02:55:01 28774 MB
+curve 02:55:31 28740 MB
+curve 02:56:01 28754 MB
+curve 02:56:31 28737 MB
+curve 02:57:02 28715 MB
+curve 02:57:32 28691 MB
+curve 02:58:02 28669 MB
+curve 02:58:32 28562 MB
+curve 02:59:02 28565 MB
+curve 02:59:32 28564 MB
+curve 03:00:03 28563 MB
+curve 03:00:33 28524 MB
+curve 03:01:03 28501 MB
+BUILD EXIT 0 03:01:33
+sizes: Assets.car 25485720 bytes (main Vmain21.app 25460232), .app 129356 KB (main 128364 KB), zipped .app 48984391 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11070s.app: replacing existing signature
+zmanagers11070: 28 shots
+p11070-iphone18pro-light-managers: fails 1 shots 7 Assert that "Agents at work" is visible... FAILED
+p11070-iphone18pro-dark-managers: fails 1 shots 7 Assert that "Agents at work" is visible... FAILED
+p11331-after nav: fails 0 shots 3 
+p11331-after gest: fails 0 shots 15 
+p11331-after recording 12125618 bytes, log     6168 lines
