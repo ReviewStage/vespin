@@ -1,3 +1,4 @@
+import { itemKind, literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { AUDIO_TYPE, type AudioType, sniffAudioType } from "./audio-signature.js";
@@ -145,18 +146,23 @@ export const soundChoiceRequestSchema = EffectSchema.Struct({
 
 /** A choice as the service answers it: the sound the slot now plays, or null where none, a sound the account keeps no longer among it; and the transaction it committed in, where it changed a row, which the account's live read carries. */
 export const soundChoiceAnswerSchema = EffectSchema.Struct({
-  slot: soundClipSlotSchema,
+  /** The slot the request named, echoed, so a word this build does not know never comes back to it. */
+  slot: literalsReadingUnknown(Object.values(SOUND_CLIP_SLOT), SOUND_CLIP_SLOT.FINISH),
   id: EffectSchema.NullOr(EffectSchema.String),
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 /** A sound's clip as its read answers it (GET): its bytes in base64 under its type, with their SHA-256, or null where the account keeps no such sound. */
 export const soundClipAnswerSchema = EffectSchema.Struct({
-  clip: EffectSchema.NullOr(
-    EffectSchema.Struct({
-      contentType: soundClipTypeSchema,
-      base64: EffectSchema.String,
-      sha256: EffectSchema.String,
-    }),
+  /** A clip of a type this build does not know reads as none, since it could not play it. */
+  clip: readingUnknownAs(
+    EffectSchema.NullOr(
+      EffectSchema.Struct({
+        contentType: itemKind(soundClipTypeSchema),
+        base64: EffectSchema.String,
+        sha256: EffectSchema.String,
+      }),
+    ),
+    null,
   ),
 });
