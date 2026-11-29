@@ -389,31 +389,53 @@ export function useManagerChat(
   return manager ? held : undefined;
 }
 
+/** What an agent's page held of its body as it first rendered (`useAgentBodyHeldAtFirst`). */
+export interface AgentBodyAtFirst {
+  /** Whether it held what it draws as its body, a Manager's chat or a coding agent's transcript. */
+  readonly held: boolean;
+  /** How many of a Manager's chat messages it held; none where it held no chat. */
+  readonly chatMessages: number | undefined;
+  /** How many messages of the agent's own transcript it held; none where it held none. */
+  readonly transcriptMessages: number | undefined;
+}
+
 /**
  * Whether the agent's page already held what it draws as its body when it
  * first rendered: a Manager's chat, a coding agent's transcript, or either
- * where `manager` is none because nothing yet says which the agent is. Read
- * once from the document, with nothing heard, so the page draws again for
- * none of it; `open:drawn` counts it as whether the open waited on the
- * service for its body.
+ * where `manager` is none because nothing yet says which the agent is; and
+ * how many of the chat's messages and of the transcript's it held, which a
+ * Manager's page derives its rows from. Read once from the document, with
+ * nothing heard, so the page draws again for none of it; `open:drawn`
+ * counts whether the open waited on the service for its body, and how much
+ * it held, each count on a rung and never what any message says.
  */
-export function useAgentBodyHeldAtFirst(agentId: string, manager: boolean | undefined): boolean {
+export function useAgentBodyHeldAtFirst(
+  agentId: string,
+  manager: boolean | undefined,
+): AgentBodyAtFirst {
   const queryClient = useQueryClient();
 
-  const [held] = useState(() => {
+  const [body] = useState((): AgentBodyAtFirst => {
     const state = queryClient.getQueryData(appStateQuery.queryKey);
 
-    if (state === undefined) return false;
-    const chat = selectManagerChat(agentId)(state)?.rows !== undefined;
+    if (state === undefined)
+      return { held: false, chatMessages: undefined, transcriptMessages: undefined };
+
+    const chatRows = selectManagerChat(agentId)(state)?.rows;
+    const transcriptRows = selectTranscript(transcriptKey(agentId, undefined))(state)?.rows;
+    const chat = chatRows !== undefined;
 
     // Note that a transcript is held once a page of it was read, which its word says, since a first read that failed leaves rows with no word and the next open still asks the service.
-    const transcript =
-      selectTranscript(transcriptKey(agentId, undefined))(state)?.rows?.word !== undefined;
+    const transcript = transcriptRows?.word !== undefined;
 
-    return manager === undefined ? chat || transcript : manager ? chat : transcript;
+    return {
+      held: manager === undefined ? chat || transcript : manager ? chat : transcript,
+      chatMessages: chatRows?.messages.length,
+      transcriptMessages: transcript ? transcriptRows?.messages.length : undefined,
+    };
   });
 
-  return held;
+  return body;
 }
 
 /**
