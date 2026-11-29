@@ -86,12 +86,7 @@ function NewAbove(): React.JSX.Element {
       <CatalogSection id="new-above-pill" title="The pill, three cards landed above">
         <div className="catalog-frame">
           <div className="catalog-new-above-frame catalog-new-above-frame-short">
-            <NewItemsPill
-              toward={NEW_ITEMS_TOWARD.UP}
-              count={3}
-              onShow={() => {}}
-              onDismiss={() => {}}
-            />
+            <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={3} onShow={() => {}} />
           </div>
         </div>
       </CatalogSection>

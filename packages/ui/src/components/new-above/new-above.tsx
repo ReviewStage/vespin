@@ -21,13 +21,13 @@
  * own. An entry counts as new where it stands above the held entry and did
  * not on the entries' last change, whether it is new to the feed or moved up
  * past the reader, and the count is kept until the reader reaches the top,
- * goes there through the pill (`NewItemsPill`), or dismisses it. A change of
+ * or goes there through the pill (`NewItemsPill`). A change of
  * what narrows the entries (`narrowing`, a filter turned on) counts nothing
  * and starts the count over.
  */
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "../../icons/lucide-glyphs.js";
+import { ArrowDownIcon, ArrowUpIcon } from "../../icons/lucide-glyphs.js";
 import {
   BUTTON_CORNERS,
   BUTTON_SIZE,
@@ -56,19 +56,16 @@ function showLabel(count: number): string {
   return `Scroll up to ${count} new`;
 }
 
-const DISMISS_LABEL = "Dismiss";
-
 /** The entry the feed holds on: its key, and how far its top stands below the scroller's. */
 interface Held {
   readonly key: string;
   readonly offset: number;
 }
 
-/** What a feed's place keeping answers: how many entries landed above the reader, the way up to them, and the way to let the count go. */
+/** What a feed's place keeping answers: how many entries landed above the reader, and the way up to them. */
 export interface NewAbove {
   readonly count: number;
   readonly onShow: () => void;
-  readonly onDismiss: () => void;
 }
 
 /** The entries' boxes inside `box`, first to last. */
@@ -232,9 +229,7 @@ export function useNewAbove({
     if (box !== null) box.scrollTop = 0;
   }, [scroller]);
 
-  const onDismiss = useCallback(() => setCounted(new Set()), []);
-
-  return { count: counted.size, onShow, onDismiss };
+  return { count: counted.size, onShow };
 }
 
 /** Which way the pill points: up to entries landed above the reader, as a feed's newest are, or down to lines landed below them, as a log's newest are. */
@@ -245,17 +240,6 @@ export const NEW_ITEMS_TOWARD = {
 
 export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
 
-/** What the pill draws: which way it points, and what landed there. */
-export type NewItemsPillProps =
-  | ({ readonly toward: typeof NEW_ITEMS_TOWARD.UP } & NewAbove)
-  | {
-      readonly toward: typeof NEW_ITEMS_TOWARD.DOWN;
-      /** How many lines landed below the reader since they scrolled away from the log's end. */
-      readonly count: number;
-      /** Takes the log to its end and keeps it there. */
-      readonly onShow: () => void;
-    };
-
 /** What the way down to a log's newest line is called, as its hint and its name, while nothing new landed. */
 const NEWEST_LABEL = "Scroll to the newest line";
 
@@ -264,84 +248,78 @@ function downLabel(count: number): string {
   return `Scroll down to ${count} new`;
 }
 
+/** Where the pill floats, by the way it points: centered over the top of a feed, or over the foot of a log, above what floats over its end. */
+const PILL_PLACE: Record<NewItemsToward, string> = {
+  [NEW_ITEMS_TOWARD.UP]: "top-ui-8",
+  [NEW_ITEMS_TOWARD.DOWN]: "bottom-conversation-scroll",
+};
+
 /**
  * The pill saying how many entries landed past the reader, with the way to
- * them: one pill, pointing either way.
+ * them: one pill, pointing either way, one button and nothing around it but
+ * its place.
  *
- * Up (`NEW_ITEMS_TOWARD.UP`), as a feed's newest land above the reader:
- * "↑ 3 new", which goes up to them, with × beside it letting the count go;
- * nothing while none did. It floats over the top of the feed, centered
- * across it, so it moves no card as it comes and goes; its holder is the
- * feed's positioned frame around its scroller.
+ * Once entries landed it is "↑ 3 new" over the top of a feed, whose newest
+ * land above the reader (`NEW_ITEMS_TOWARD.UP`), or "↓ 3 new" over the foot
+ * of a log, whose newest land below a reader scrolled up it
+ * (`NEW_ITEMS_TOWARD.DOWN`), centered across either and above a log's reply
+ * box, never over it, in the attention ink, so what came for the reader
+ * stands out of what it floats over; a press goes to them, and the count
+ * lets go once the reader reaches them. It floats out of the rows' flow, so
+ * it moves none as it comes and goes; its holder is the positioned frame
+ * around the scroller.
  *
- * Down (`NEW_ITEMS_TOWARD.DOWN`), as a log's newest land below a reader
- * scrolled up it: the way back to the newest line, "↓", which reads "↓ 3
- * new" once lines landed there. It is drawn while its holder says the reader
- * is away from the end (`ConversationScrollButton`), and has no ×, since the
- * count lets go once the reader reaches the end. It floats in the log's
- * bottom right corner, as phone chat apps stand theirs, so it covers at most
- * a line's end rather than the middle of the words, or a reply box being
- * typed in, its center over the composer's send button below it.
- *
- * Either stands on a ground of its own lifted off what it floats over, the
- * buttons' own (`--ui-button-ground`), which their lit fills are laid over as
- * a title bar's are.
+ * While nothing landed, a feed's says nothing, and a log's, drawn while its
+ * holder says the reader stands away from the end (`ConversationScrollButton`),
+ * is the quiet way back to the newest line, "↓", round, in the log's bottom
+ * right corner, as phone chat apps stand theirs, so it covers at most a
+ * line's end rather than the middle of the words, its center over the
+ * composer's send button below it, on a ground of its own, the buttons' own
+ * (`--ui-button-ground`), which their lit fills are laid over as a title
+ * bar's are.
  */
-export function NewItemsPill(props: NewItemsPillProps): React.JSX.Element | null {
-  if (props.toward === NEW_ITEMS_TOWARD.DOWN) {
-    const { count, onShow } = props;
+export function NewItemsPill({
+  toward,
+  count,
+  onShow,
+}: {
+  readonly toward: NewItemsToward;
+  /** How many entries landed past the reader. */
+  readonly count: number;
+  /** Goes to them: up to a feed's top, or down to a log's end, kept there. */
+  readonly onShow: () => void;
+}): React.JSX.Element | null {
+  const up = toward === NEW_ITEMS_TOWARD.UP;
 
+  if (count > 0) {
     return (
-      <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-floating-edge [--ui-button-ground:var(--ui-color-well)]">
-        {count === 0 ? (
-          <Tooltip label={NEWEST_LABEL}>
-            <IconButton
-              label={NEWEST_LABEL}
-              corners={BUTTON_CORNERS.ROUND}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<ArrowDownIcon aria-hidden="true" />}
-              onClick={onShow}
-            />
-          </Tooltip>
-        ) : (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            corners={BUTTON_CORNERS.ROUND}
-            icon={<ArrowDownIcon aria-hidden="true" />}
-            label={downLabel(count)}
-            onClick={onShow}
-          >
-            {newWords(count)}
-          </Button>
-        )}
+      <div
+        className={`ui-new-items absolute left-1/2 z-1 flex -translate-x-1/2 ${PILL_PLACE[toward]}`}
+      >
+        <Button
+          variant={BUTTON_VARIANT.ATTENTION}
+          size={BUTTON_SIZE.COMPACT}
+          icon={up ? <ArrowUpIcon /> : <ArrowDownIcon />}
+          label={up ? showLabel(count) : downLabel(count)}
+          onClick={onShow}
+        >
+          {newWords(count)}
+        </Button>
       </div>
     );
   }
 
-  const { count, onShow, onDismiss } = props;
-
-  if (count === 0) return null;
+  if (up) return null;
 
   return (
-    <div className="ui-new-above absolute top-ui-8 left-1/2 z-1 flex -translate-x-1/2 items-center rounded-disc bg-button-ground shadow-floating-edge [--ui-button-ground:var(--ui-color-well)]">
-      <Button
-        variant={BUTTON_VARIANT.QUIET}
-        corners={BUTTON_CORNERS.ROUND}
-        size={BUTTON_SIZE.COMPACT}
-        icon={<ArrowUpIcon />}
-        label={showLabel(count)}
-        onClick={onShow}
-      >
-        {newWords(count)}
-      </Button>
-      <Tooltip label={DISMISS_LABEL}>
+    <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-menu [--ui-button-ground:var(--ui-color-well)]">
+      <Tooltip label={NEWEST_LABEL}>
         <IconButton
-          variant={BUTTON_VARIANT.QUIET}
+          label={NEWEST_LABEL}
           corners={BUTTON_CORNERS.ROUND}
-          size={BUTTON_SIZE.COMPACT}
-          icon={<CloseIcon />}
-          label={DISMISS_LABEL}
-          onClick={onDismiss}
+          variant={BUTTON_VARIANT.OUTLINE}
+          icon={<ArrowDownIcon aria-hidden="true" />}
+          onClick={onShow}
         />
       </Tooltip>
     </div>

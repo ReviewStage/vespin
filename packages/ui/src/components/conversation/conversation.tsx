@@ -542,7 +542,8 @@ export const FLOATING_OVER_LOG_CLASS =
 /**
  * The way back to the newest line, shown while the reader has scrolled away
  * from it, counting the lines landed below them since: `@repo/ui`'s one
- * pill, pointing down (`NewItemsPill`), in the log's bottom right corner.
+ * pill, pointing down (`NewItemsPill`), "↓ 3 new" over the log's foot once
+ * lines landed, the quiet "↓" in its bottom right corner while none did.
  */
 export function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();

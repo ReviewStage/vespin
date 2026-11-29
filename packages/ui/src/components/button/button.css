@@ -90,6 +90,14 @@
     --ui-button-ink: var(--ui-color-on-accent);
   }
 
+  /* Attention, what came for the reader while they read elsewhere, such as
+     "3 new": the attention mark's fill, so it stands out of what it floats
+     over. */
+  .ui-button[data-variant="attention"] {
+    --ui-button-fill: var(--ui-color-attention-fill);
+    --ui-button-ink: var(--ui-color-on-attention);
+  }
+
   .ui-button[data-variant="danger"] {
     --ui-button-fill: var(--ui-color-danger-fill);
     --ui-button-ink: var(--ui-color-on-danger);
@@ -295,18 +303,20 @@
   }
 
   @media (hover: hover) {
-    .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):hover:not(
-        :disabled,
-        [aria-disabled="true"]
-      ) {
+    .ui-button:is(
+        [data-variant="primary"],
+        [data-variant="attention"],
+        [data-variant="danger"]:not([aria-pressed])
+      ):hover:not(:disabled, [aria-disabled="true"]) {
       filter: brightness(1.1);
     }
   }
 
-  .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):active:not(
-    :disabled,
-    [aria-disabled="true"]
-  ) {
+  .ui-button:is(
+    [data-variant="primary"],
+    [data-variant="attention"],
+    [data-variant="danger"]:not([aria-pressed])
+  ):active:not(:disabled, [aria-disabled="true"]) {
     filter: brightness(0.92);
   }
 
