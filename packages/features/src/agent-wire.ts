@@ -1366,9 +1366,9 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: EffectSchema.optionalKey(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   /** A Manager's face (`@repo/features/manager-face`), which the service picked as it was made; absent for a coder, and from a service older than it. */
   face: EffectSchema.optionalKey(managerFaceSchema),
-  /** How far the reader read a Manager's chat (`read-mark.ts`), the service's instant; absent for a coder, and from a service older than it. */
+  /** How far the reader read the agent (`read-mark.ts`), the service's instant: a Manager's chat, else its start; for a coder, carried by the task list's row alone (`listedAgentOf`), which the Inbox feed reads an agent that failed by; absent from a service older than it. */
   readThrough: EffectSchema.optionalKey(countedNumber),
-  /** That the reader marked a Manager's chat unread (Mark as unread) and has not opened it since, which reads it unread whoever wrote after `readThrough`; absent otherwise, and from a service older than it. */
+  /** That the reader marked the agent unread (Mark as unread) and has not read it since, which reads it unread whoever wrote after `readThrough`; for a coder, carried by the task list's row alone; absent otherwise, and from a service older than it. */
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /** When a Manager last sent its chat a message (`send_to_user`), which reads unread past `readThrough`; absent before its first, for a coder, and from a service older than it. */
   saidAt: EffectSchema.optionalKey(countedNumber),
