@@ -3,6 +3,7 @@ import { cn } from "../../cn.js";
 import { IconButton } from "../button/button.js";
 import { ROVING_ORIENTATION, useRovingKeys } from "../roving-keys/roving-keys.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { standGridStop } from "./icon-picker-frame.js";
 
 /**
  * icon-picker-categories.tsx -- an icon picker's category bar, as Slack's emoji picker draws one: a glyph for each group of its grid across the band under its head, a press jumping the grid to the group, the group in view underlined as the grid scrolls.
@@ -14,7 +15,9 @@ import { Tooltip } from "../tooltip/hint.js";
  * view from the moment its top reaches the grid's top, where its name then
  * stands (`IconPickerGroup`), and the last is once the grid is scrolled to
  * its end, short as it may be; a press marks the group pressed in view at
- * once. Each glyph says its group's name in the hint over it.
+ * once and makes its first choice the grid's tab stop, so Tab from the bar
+ * enters the group pressed, as ↓ does from any of its glyphs. Each glyph
+ * says its group's name in the hint over it.
  */
 
 /** What the bar is called for a reader. */
@@ -46,11 +49,14 @@ function groupInView(scroller: HTMLElement, groups: readonly (HTMLElement | null
   );
 }
 
-/** Scrolls `scroller` at once so `group`'s top stands at its top. */
+/** Scrolls `scroller` at once so `group`'s top stands at its top, and makes the group's first choice the grid's tab stop. */
 function jumpTo(scroller: HTMLElement, group: HTMLElement): void {
   const by = group.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  const first = group.querySelector("button");
 
-  scroller.scrollTo({ top: scroller.scrollTop + by });
+  scroller.scrollTop += by;
+
+  if (first !== null) standGridStop(scroller, first);
 }
 
 /**
@@ -110,7 +116,17 @@ export function IconPickerCategories({
       role="toolbar"
       aria-label={BAR_LABEL}
       className="ui-icon-picker-categories flex justify-between border-b border-border px-card-inset-snug pt-control-gap"
-      onKeyDown={roving.onKeyDown}
+      onKeyDown={(event) => {
+        // ↓ enters the grid at the group in view's first choice.
+        if (event.key !== "ArrowDown") {
+          roving.onKeyDown(event);
+
+          return;
+        }
+
+        event.preventDefault();
+        groups.current[inView]?.querySelector("button")?.focus();
+      }}
       onFocus={roving.onFocus}
     >
       {categories.map((category, at) => {

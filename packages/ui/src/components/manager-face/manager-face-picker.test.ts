@@ -257,3 +257,26 @@ test("the Emoji tab offers Slack's categories in a bar beside the grid, and Ente
     "grinning face color",
   );
 });
+
+test("a category pressed in the Emoji tab's bar makes its first emoji the grid's tab stop, and ↓ from the bar enters it", async () => {
+  mount({ character: "ghost", color: "blue" }, memoryRecent([]));
+
+  const emojiTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Emoji",
+  );
+
+  await act(async () => emojiTab?.click());
+  await vi.waitFor(() => expect(groups()).toContain("Food & Drink"));
+
+  const food = button("Food & Drink");
+
+  await act(async () => food.click());
+  expect(document.querySelector('fieldset button[tabindex="0"]')?.getAttribute("aria-label")).toBe(
+    "grapes",
+  );
+
+  await act(async () => {
+    food.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("grapes");
+});

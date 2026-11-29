@@ -16,7 +16,7 @@ import { ScrollArea } from "../scroll-area/scroll-area.js";
 import { SearchField } from "../search-field/search-field.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
-import { IconPickerFrameContext } from "./icon-picker-frame.js";
+import { IconPickerFrameContext, standGridStop } from "./icon-picker-frame.js";
 
 /**
  * icon-picker.tsx -- the app's one icon picker: a search over named groups of choices, each a square button in a grid ten wide, walked with the arrows, which a section's icon and a Manager's face are both picked in.
@@ -72,22 +72,42 @@ function stepGrid(event: React.KeyboardEvent<HTMLFieldSetElement>): void {
 }
 
 /**
- * Makes the choice that took focus the grid's one tab stop. Note that this
- * is written on the buttons themselves rather than drawn, because drawing
- * it would draw every one of some two thousand buttons again on each arrow
- * press; the next choice made draws the stop again as the one chosen.
+ * Scrolls `scroller` so `choice` stands clear of its group's name, which
+ * stands over the grid's top while the group scrolls under it. Note that it
+ * waits a frame, because the browser scrolls a choice it focuses into view
+ * only once the focus has landed, and counts a choice the name covers as in
+ * view already.
  */
-function standTabStop(event: React.FocusEvent<HTMLFieldSetElement>): void {
+function clearOfGroupName(choice: HTMLElement, scroller: HTMLElement): void {
+  requestAnimationFrame(() => {
+    const name = choice
+      .closest(".ui-icon-picker-group")
+      ?.querySelector(".ui-icon-picker-group-name");
+
+    if (name == null) return;
+
+    const covered = name.getBoundingClientRect().bottom - choice.getBoundingClientRect().top;
+
+    if (covered > 0) scroller.scrollTop -= covered;
+  });
+}
+
+/**
+ * Makes the choice that took focus the grid's one tab stop, and scrolls it
+ * clear of the group name standing over it, however the focus came: an
+ * arrow, Tab, or the category bar's ↓.
+ */
+function focusChoice(
+  event: React.FocusEvent<HTMLFieldSetElement>,
+  scroller: HTMLElement | null,
+): void {
   const focused = event.target;
 
   // Note that a flyout's choices are heard here too, since React carries a portal's events up the tree that drew it, but they stand outside the grid.
   if (!(focused instanceof HTMLButtonElement) || !event.currentTarget.contains(focused)) return;
+  standGridStop(event.currentTarget, focused);
 
-  for (const stop of gridChoices(event.currentTarget, 'button:not([tabindex="-1"])')) {
-    stop.tabIndex = -1;
-  }
-
-  focused.tabIndex = 0;
+  if (scroller !== null) clearOfGroupName(focused, scroller);
 }
 
 /** What a choice floats while it stands open: its name for a reader, its choices, and where Escape or a press away puts it. */
@@ -446,7 +466,7 @@ export function IconPicker({
           id={panel?.id}
           aria-labelledby={panel?.labelledBy}
           onKeyDown={stepGrid}
-          onFocus={standTabStop}
+          onFocus={(event) => focusChoice(event, grid.current)}
         >
           <VisuallyHidden as="legend">{legend}</VisuallyHidden>
           <div className="ui-icon-picker-scroll flex h-section-icon-scroll flex-col">
