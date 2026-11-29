@@ -74,6 +74,7 @@ import { GLYPH_SLOTS_EXAMPLE } from "./examples/glyph-slots";
 import { GROUP_HEADERS_EXAMPLE } from "./examples/group-headers";
 import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
+import { ICON_PICKER_GLYPHS_EXAMPLE } from "./examples/icon-picker-glyphs";
 import { ICONS_EXAMPLE } from "./examples/icons";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
@@ -287,6 +288,7 @@ export const EXAMPLES: readonly Example[] = [
   ROW_MARKS_EXAMPLE,
   MANAGER_FACES_EXAMPLE,
   ICON_PICKER_EXAMPLE,
+  ICON_PICKER_GLYPHS_EXAMPLE,
   MANAGER_FACE_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
