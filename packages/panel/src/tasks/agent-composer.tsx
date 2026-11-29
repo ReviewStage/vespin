@@ -48,6 +48,7 @@ import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
 import {
+  ARCHIVED_AGENT_WORDS,
   noteWhileOffline,
   paidByOf,
   planNameOf,
@@ -375,6 +376,7 @@ export function AgentComposer({
   listSide = MENTION_MENU_SIDE.ABOVE,
   queueing,
   answer,
+  onUnarchive,
   mode,
   approvalsWaiting = 0,
   onClear,
@@ -460,6 +462,8 @@ export function AgentComposer({
   queueing?: ComposerQueueing | undefined;
   /** What an Inbox thread's answer lays over the agent's box; none for a message to the agent. */
   answer?: ComposerAnswer | undefined;
+  /** Brings an archived agent back, which the box's note offers beside its field while the agent stands archived, as a Manager thread's box does; none while it stands, or where the box gives way to the archive's note (`ArchivedComposerNote`). */
+  onUnarchive?: (() => void | Promise<void>) | undefined;
   /** The agent's permission mode and its change, offered in the model chip's menu; none for an agent that never asks. */
   mode?: AgentModeControl | undefined;
   /** How many of the agent's tool calls wait on an answer, which a message sent now denies. */
@@ -633,8 +637,8 @@ export function AgentComposer({
   // Note that a send's failure keeps its words and its Retry over the cut paste's, since a paste into a full box changes nothing a send's failure could be taken down by.
   const own = box.note?.cut === true && sendNote !== undefined ? undefined : box.note?.note;
 
-  const note: ComposerNote | undefined =
-    answer?.note ??
+  // Note that an answer's own note stands beside what the rest of the box says, a file it refused or a dictation's word, never over it.
+  const boxNote: ComposerNote | undefined =
     (composer.closed === undefined
       ? undefined
       : { ...refusedNote(composer.closed), mends: closedRemedy }) ??
@@ -965,7 +969,19 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
-        note={note}
+        notes={[
+          answer?.note,
+          onUnarchive === undefined
+            ? undefined
+            : {
+                ...refusedNote(ARCHIVED_AGENT_WORDS.NOTE),
+                remedy: {
+                  label: ARCHIVED_AGENT_WORDS.UNARCHIVE,
+                  onClick: () => void onUnarchive(),
+                },
+              },
+          boxNote,
+        ]}
       />
       {answer?.under}
     </ComposerCard>

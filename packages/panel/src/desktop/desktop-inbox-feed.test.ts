@@ -5,11 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentChatSendParams,
-  INBOX_SCOPE_KIND,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -24,7 +20,12 @@ import { appBridge } from "../app-bridge.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { type AnyAct, fakeActs, fakeActsAnswer } from "../testing/app-bridge.js";
 import { handState, readExperiments } from "../testing/app-state.js";
-import { composerEditor, pressInComposer, typeInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  composerWords,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import {
   AGENT,
   BILLING,
@@ -32,7 +33,9 @@ import {
   item,
   mount,
   openOptions,
+  pushAgain,
   READER,
+  repliedOn,
   SHARED_MEMBERS,
   SHARED_WORKSPACE,
   settle,
@@ -92,6 +95,7 @@ const THREAD: ManagerThreadView = {
   remindThrough: null,
   root: chatMessage(ROOT, null, 4_000),
   replies: [chatMessage("1a2b3c4d", ROOT, 5_000)],
+  askedEarlier: [],
 };
 
 /** The places the feed's cards name, first to last. */
@@ -313,30 +317,146 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   assert.ok(undeliveredIn(card).includes("Second"), "the reply stands Not delivered");
 });
 
-/** The words of each reply in `within` marked Not delivered over its box, in the order they stand. */
-function undeliveredIn(within: HTMLElement): (string | null)[] {
-  return [...within.querySelectorAll<HTMLElement>('button[aria-label="Not delivered"]')].map(
-    (mark) => mark.parentElement?.textContent?.replace("Not delivered", "") ?? null,
-  );
+/** Each message of the threads in `within` as its row heads it and says it, first to last: who it is by, and its words. */
+function messagesIn(within: HTMLElement): { by: string; words: string }[] {
+  return [...within.querySelectorAll(".ui-channel-message")].map((row) => ({
+    by: row.querySelector(".ui-channel-message-head")?.firstElementChild?.textContent ?? "",
+    words: row.querySelector(".ui-channel-message-words")?.textContent ?? "",
+  }));
 }
 
-test("a Manager thread's box in the feed offers the workspace's people at an @, and a person chosen is sent to the thread as their page's link", async () => {
+test("a reply from a card stands at once as its thread's last message, under the reader's name as it does once it lands, and lands there once", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   world.listedWorkspace = SHARED_WORKSPACE;
   world.members = SHARED_MEMBERS;
-  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
-  const sent: AgentChatSendParams[] = [];
-  const previous = fakeActsAnswer();
-  fakeActs({
-    ...appBridge(),
-    act: (request: AnyAct) => {
-      if (request.kind !== ACT_KIND.AGENTS_CHAT_SEND) return previous(request);
-      sent.push(request.payload);
+  await settle();
+  const { sent, answer } = gatedAnswers();
+  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card");
 
-      return Promise.withResolvers<never>().promise;
-    },
-  });
+  await reply(card, "Raise it to 90%");
+  await settle();
+  assert.deepEqual(
+    messagesIn(card).at(-1),
+    { by: READER.name, words: "Raise it to 90%" },
+    "the reply on its way is the thread's last message, under the reader's name",
+  );
+
+  const asked = sent[0] ?? assert.fail("the reply is sent");
+  await act(async () =>
+    answer(repliedOn(THRESHOLD, "e1b2c3d4-0000-4000-8000-000000000031")(asked)),
+  );
+  await settle();
+  assert.deepEqual(
+    messagesIn(card).filter((message) => message.words === "Raise it to 90%"),
+    [{ by: READER.name, words: "Raise it to 90%" }],
+    "landed, it stands once, as it stood",
+  );
+});
+
+/** The words of each reply in `within` marked Not delivered on its thread, in the order they stand. */
+function undeliveredIn(within: HTMLElement): (string | null)[] {
+  return [...within.querySelectorAll<HTMLElement>('button[aria-label="Not delivered"]')].map(
+    (mark) =>
+      mark.closest(".ui-channel-message")?.querySelector(".ui-channel-message-words")
+        ?.textContent ?? null,
+  );
+}
+
+/** A card of the feed whose box offers people at an @: a Manager's thread's, or a task's Inbox item's. */
+const MENTION_CARDS = [
+  { card: "a Manager thread's", place: "Release manager", threadRoot: ROOT },
+  { card: "a task Inbox item's", place: BILLING.name, threadRoot: undefined },
+] as const;
+
+test.each(MENTION_CARDS)(
+  "$card box in the feed offers the workspace's people at an @ though the card read nothing of its own, and a person chosen is sent as their page's link",
+  async ({ place, threadRoot }) => {
+    world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+    world.listedWorkspace = SHARED_WORKSPACE;
+    world.members = SHARED_MEMBERS;
+    world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+    const { page } = mount({ drawnWhileOpen: true });
+    const asked: string[] = [];
+    const sent: { text: string; threadRoot: string | null | undefined }[] = [];
+    const previous = fakeActsAnswer();
+    fakeActs({
+      ...appBridge(),
+      act: (request: AnyAct) => {
+        asked.push(request.kind);
+
+        if (request.kind === ACT_KIND.AGENTS_CHAT_SEND) {
+          sent.push({ text: request.payload.text, threadRoot: request.payload.threadRoot });
+        } else if (request.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+          sent.push({ text: request.payload.text, threadRoot: undefined });
+        } else {
+          return previous(request);
+        }
+
+        return Promise.withResolvers<never>().promise;
+      },
+    });
+
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+      }),
+    );
+    await settle();
+
+    const card =
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === place,
+      ) ?? assert.fail(`the card of ${place}`);
+
+    await vi.waitFor(() => composerEditor(card));
+    assert.equal(
+      card.contains(document.activeElement),
+      false,
+      "the card's box took no caret as it mounted",
+    );
+    // Note that a task's description is read only once its @ list opens, so a feed of many cards reads none as it mounts.
+    assert.deepEqual(
+      asked.filter((kind) => kind === ACT_KIND.TASKS_REVISIONS),
+      [],
+      "the card read no description as it mounted",
+    );
+    typeInComposer(card, "Ask @charles");
+    await vi.waitFor(() =>
+      assert.ok(
+        [...card.querySelectorAll('.mention-menu [aria-label="People"] [role="option"]')].some(
+          (row) => row.textContent?.includes("Charles Pan"),
+        ),
+      ),
+    );
+    pressInComposer(card, "Enter");
+    await settle();
+    pressInComposer(card, "Enter");
+    await settle();
+
+    assert.deepEqual(sent, [
+      { text: "Ask [@Charles Pan](https://vespin.dev/acme/person/user-teammate)", threadRoot },
+    ]);
+  },
+);
+
+/** The model chip of the fixture's agents, `AGENT`'s Opus 5.5 at high effort, by the name a reader hears for it. */
+const MODEL_CHIP = "Opus 5.5 High";
+
+/** The model chip's button in `within`, found by its role and name; none where the box offers no model. */
+function modelChip(within: HTMLElement): HTMLButtonElement | undefined {
+  return [...within.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.getAttribute("aria-label") === MODEL_CHIP,
+  );
+}
+
+test("a Manager thread card's box keeps the words typed in it as an ask lands on its thread, and offers no model chip either side of it", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+  const { page } = mount({ drawnWhileOpen: true });
 
   act(() =>
     world.deliverParts({
@@ -346,30 +466,163 @@ test("a Manager thread's box in the feed offers the workspace's people at an @, 
   await settle();
 
   const card =
-    cardsOf(page).find((each) => each.querySelector('button[aria-label="Send"]') !== null) ??
-    assert.fail("the Manager's card with its box");
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  const task =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === BILLING.name,
+    ) ?? assert.fail("the task's card");
 
   await vi.waitFor(() => composerEditor(card));
-  typeInComposer(card, "Ask @charles");
-  await vi.waitFor(() =>
-    assert.ok(
-      [...card.querySelectorAll('.mention-menu [aria-label="People"] [role="option"]')].some(
-        (row) => row.textContent?.includes("Charles Pan"),
-      ),
-    ),
-  );
-  pressInComposer(card, "Enter");
-  await settle();
-  pressInComposer(card, "Enter");
+  await vi.waitFor(() => assert.ok(modelChip(task), "a task's box offers its agent's model"));
+  assert.equal(modelChip(card), undefined, "the thread's box offers no model");
+  typeInComposer(card, "Half a thought");
   await settle();
 
-  assert.deepEqual(
-    sent.map(({ text, threadRoot }) => ({ text, threadRoot })),
-    [
-      {
-        text: "Ask [@Charles Pan](https://vespin.dev/acme/person/user-teammate)",
-        threadRoot: ROOT,
-      },
-    ],
+  // The Manager asks on the thread's root, which the thread's box then holds.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000001", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  act(() => pushAgain());
+  await settle();
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  assert.equal(modelChip(card), undefined, "the ask's box offers no model");
+  assert.equal(composerWords(card), "Half a thought");
+});
+
+test("a Manager's Inbox item that stands on no chat message draws its card's box with no model chip, as its thread's box does", async () => {
+  // The Manager's older ask, posted to the Inbox rather than on a message of its chat.
+  const posted = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000003", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+  };
+
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  world.inboxes.set(MANAGER_ID, [posted]);
+  world.tasklessInboxes.set(MANAGER_ID, [posted]);
+  act(() => pushAgain());
+  await settle();
+
+  const card = await vi.waitFor(
+    () =>
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === AGENT.title,
+      ) ?? assert.fail("the Manager's item's card"),
   );
+
+  const task =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === BILLING.name,
+    ) ?? assert.fail("the task's card");
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  await vi.waitFor(() => assert.ok(modelChip(task), "a task's box offers its agent's model"));
+  assert.ok(modelChip(card) === undefined, "the Manager's box offers no model");
+});
+
+test("an archived Manager's thread card keeps its box's field, its note saying so beside Unarchive", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER, archivedAt: 2_000 },
+  ];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  const notes = [...card.querySelectorAll(".ui-composer-foot-note")];
+  assert.deepEqual(
+    notes.map((note) => note.querySelector("button")?.textContent),
+    ["Unarchive"],
+    "the box's one note offers Unarchive",
+  );
+  assert.ok(notes[0]?.textContent?.startsWith("This agent is archived."));
+
+  // An ask landing on the thread swaps in the Inbox's box, which says the same before any send.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000002", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  act(() => pushAgain());
+  await settle();
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  assert.deepEqual(
+    [...card.querySelectorAll(".ui-composer-foot-note")].map(
+      (note) => note.querySelector("button")?.textContent,
+    ),
+    ["Unarchive"],
+    "the ask's box offers Unarchive too",
+  );
+});
+
+test("words selected in a Manager thread's card stand Reply over them, which quotes them into the card's box", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  let text: Node | null = walker.nextNode();
+
+  while (text !== null && !(text.textContent ?? "").includes("ready to cut")) {
+    text = walker.nextNode();
+  }
+
+  assert.ok(text instanceof Text, "the Manager's words are drawn");
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  act(() => {
+    text.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+  });
+
+  const reply =
+    [...document.body.querySelectorAll<HTMLButtonElement>(".reply-to-selection button")].find(
+      (each) => each.textContent === "Reply",
+    ) ?? assert.fail("Reply stands over the Manager's words");
+
+  act(() => reply.click());
+  await settle();
+  assert.equal(composerWords(card).trim(), "The release is ready to cut.", "the quote laid in");
 });

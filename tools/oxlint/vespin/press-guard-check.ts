@@ -6,6 +6,12 @@ import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-wr
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
 import { BUSY_GUARD_RULE } from "./shared/busy-guard.ts";
+import {
+  CYCLE_BASELINE,
+  CYCLE_GUARD_PLUGIN,
+  CYCLE_GUARD_RULE,
+  cycleSuppressionProblems,
+} from "./shared/cycle-guard.ts";
 import { ENTITY_CHOICE_GUARD_RULE, isMobileSource } from "./shared/entity-choice-guard.ts";
 import { GITHUB_MODULE_GUARD_RULE, namesGitHubBypass } from "./shared/github-module-guard.ts";
 import { HEADING_GUARD_RULE } from "./shared/heading-guard.ts";
@@ -94,7 +100,10 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * `no-source-read-in-test`, which hold rules
  * root AGENTS.md's "Testing" says never bend, and on an `.oxlintrc.json` that
  * leaves any of them short of an error anywhere or whose `ignorePatterns`
- * hide a file one of them watches.
+ * hide a file one of them watches. It holds `import/no-cycle` the same way,
+ * but that the cycles `cycle-baseline.json` names each keep the one
+ * directive over their import that the baseline allows
+ * (`shared/cycle-guard.ts`), and the configuration must enable its plugin.
  */
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -407,6 +416,45 @@ for (const guard of GUARDS) {
   if (problems.length === 0) continue;
   process.stderr.write(
     `error: ${guard.rule} takes no suppression. ${guard.remedy}:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
+  );
+  process.exitCode = 1;
+}
+
+/** Every source oxlint reads, which a new import cycle may run through. */
+const MODULE_SOURCE = /\.(?:[cm]?[jt]sx?)$/u;
+
+function cycleGuardProblems(): readonly string[] {
+  const problems: string[] = [];
+  const weakened = configWeakensGuard(config, CYCLE_GUARD_RULE);
+  if (weakened !== undefined) problems.push(`.oxlintrc.json: ${weakened}`);
+  const plugins: unknown =
+    config !== null && typeof config === "object" ? Reflect.get(config, "plugins") : undefined;
+  if (!Array.isArray(plugins) || !plugins.includes(CYCLE_GUARD_PLUGIN)) {
+    problems.push(`.oxlintrc.json: "plugins" must enable "${CYCLE_GUARD_PLUGIN}"`);
+  }
+  // The guards' own tests spell bare directives as fixtures, and oxlint ignores that tree anyway.
+  const watched = files.filter(
+    (file) =>
+      MODULE_SOURCE.test(file) &&
+      !file.startsWith("tools/oxlint/vespin/") &&
+      existsSync(path.join(REPOSITORY_ROOT, file)),
+  );
+  const listed = new Set(watched);
+  for (const file of Object.keys(CYCLE_BASELINE)) {
+    if (!listed.has(file))
+      problems.push(`cycle-baseline.json: ${file} does not exist; delete its row`);
+  }
+  for (const file of watched) {
+    const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
+    problems.push(...cycleSuppressionProblems(file, text, CYCLE_BASELINE));
+  }
+  return problems;
+}
+
+const cycleProblems = cycleGuardProblems();
+if (cycleProblems.length > 0) {
+  process.stderr.write(
+    `error: ${CYCLE_GUARD_RULE} takes no suppression but cycle-baseline.json's. Break the cycle by moving what both modules share into a module of its own:\n${cycleProblems.map((problem) => `  ${problem}`).join("\n")}\n`,
   );
   process.exitCode = 1;
 }

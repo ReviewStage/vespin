@@ -17,6 +17,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { type PlanStanding, TAB_KIND, type TabSubject } from "./tab-look.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB, SIDE_PANEL_TABS } from "./task-tab-model.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { isOverviewTab, type MainTab } from "./use-main-tabs.js";
 import {
   DRAWN_KINDS,
@@ -25,6 +26,7 @@ import {
   drawsSubagent,
   SIDE_PANEL_TAB_KIND,
   type SidePanelTab,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "./use-side-panel.js";
 import type { ShellTab } from "./use-terminal-session.js";
 

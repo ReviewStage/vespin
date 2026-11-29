@@ -288,6 +288,17 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 const NOT_DELIVERED_TOAST = "Message not delivered";
 const OPEN_WORD = "Open";
 
+/** Where an agent's box keeps its draft: the agent's own, or one of its Manager's threads' (`thread`, by the message it stands on). */
+export function agentDraftPlace(
+  taskId: string | null,
+  agentId: string,
+  thread: string | undefined,
+): DraftPlace {
+  return thread === undefined
+    ? { kind: DRAFT_PLACE.AGENT, taskId, agentId }
+    : { kind: DRAFT_PLACE.AGENT, taskId, agentId, thread };
+}
+
 /**
  * The composer as an agent's tab holds it: what it draws, its words as their
  * source, the words and files Continue carries, and the presses a refused
@@ -388,10 +399,7 @@ export function useAgentComposer(input: {
   const { agentId, messages, sending } = input;
   const { thread } = input;
 
-  const place: DraftPlace =
-    thread === undefined
-      ? { kind: DRAFT_PLACE.AGENT, taskId: input.taskId, agentId }
-      : { kind: DRAFT_PLACE.AGENT, taskId: input.taskId, agentId, thread };
+  const place = agentDraftPlace(input.taskId, agentId, thread);
 
   const kept = useDraftBeside(place);
 

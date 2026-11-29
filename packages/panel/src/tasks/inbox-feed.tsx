@@ -70,17 +70,15 @@ import {
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
-  holderRepository,
   holderTask,
-  holderWorkspaceId,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
   MARK_ALL_READ,
 } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
+import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
-  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
@@ -88,7 +86,12 @@ import {
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK, chatAskOf, chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  chatAsksByMessage,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -127,6 +130,7 @@ import {
   useNearView,
   useNewAbove,
 } from "@repo/ui";
+import { ACTOR_KIND } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -185,33 +189,39 @@ import {
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { InboxAnswerBox } from "./inbox-answer-box.js";
-import {
-  AnsweredCard,
-  AskControls,
-  DraftQuestion,
-  HeldControls,
-  sendFromPane,
-} from "./inbox-ask-controls.js";
-import { MessageWords } from "./inbox-message.js";
+import { useChatMessageActions } from "./chat-message-actions.js";
+import { answerKeywords } from "./inbox-answer-box.js";
+import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
+import { MessageWords, SendingReplyWords, useReader } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
 import {
-  AskSends,
   ChatMessageAsk,
+  ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  SENDING,
+  UndeliveredMark,
 } from "./manager-chat-ask.js";
+import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
-import { AgentPlaceMentions, SharedTasklessMentionsProvider } from "./task-mentions.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
+import {
+  AgentPlaceMentions,
+  HolderPlaceMentions,
+  SharedMentionsProvider,
+} from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
+  type PendingInboxReply,
+  pendingRepliesOn,
   type TaskInboxControl,
+  undeliveredRepliesOn,
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -541,10 +551,30 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   return task?.name ?? holderName(holder);
 }
 
-/** One message of an item's thread in its card. */
+/** What a line of an item's thread in its card is: a message the item holds, or one of the reader's replies the window holds until the item does, on its way or not delivered. */
+const ITEM_LINE = {
+  HELD: "held",
+  SENDING: "sending",
+  UNDELIVERED: "undelivered",
+} as const;
+
+type ItemLine =
+  | { readonly kind: typeof ITEM_LINE.HELD; readonly message: InboxMessage }
+  | { readonly kind: typeof ITEM_LINE.SENDING; readonly reply: PendingInboxReply }
+  | { readonly kind: typeof ITEM_LINE.UNDELIVERED; readonly reply: UndeliveredReply };
+
+/**
+ * One line of an item's thread in its card: a message the item holds, or a
+ * reply of the reader's on its way or not delivered, drawn as the message
+ * it becomes is, under the reader's face and name at the same indent, with
+ * "Sending" or "Not delivered" where its time will stand, so nothing moves
+ * as it lands.
+ */
 function ItemMessage({
   item,
-  message,
+  line,
+  reader,
+  inbox,
   agentLabel,
   agentAvatar,
   clamp,
@@ -554,7 +584,11 @@ function ItemMessage({
   onMarkUnread,
 }: {
   item: InboxItem;
-  message: InboxMessage;
+  line: ItemLine;
+  /** The reader as their own replies name them; none where nothing names them. */
+  reader: { userId: string; name: string } | undefined;
+  /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
+  inbox: TaskInboxControl | undefined;
   agentLabel: string;
   /** The item's agent's picture on its messages: a Manager's face, else the agent's glyph. */
   agentAvatar: ReactNode;
@@ -564,6 +598,35 @@ function ItemMessage({
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
 }): React.JSX.Element {
+  if (line.kind !== ITEM_LINE.HELD) {
+    const { reply } = line;
+    const sending = line.kind === ITEM_LINE.SENDING;
+
+    return (
+      <ChannelMessage
+        avatar={<PersonAvatar who={reader} />}
+        name={reader?.name ?? ""}
+        at={
+          sending || inbox === undefined ? (
+            SENDING
+          ) : (
+            <UndeliveredMark inbox={inbox} item={item} reply={line.reply} />
+          )
+        }
+        faded={!sending}
+      >
+        <Clamped clamp={clamp}>
+          <SendingReplyWords
+            text={reply.text}
+            attachments={reply.attachments}
+            uploading={sending}
+          />
+        </Clamped>
+      </ChannelMessage>
+    );
+  }
+
+  const { message } = line;
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
   return (
@@ -773,7 +836,7 @@ export function FeedThreadsProvider({
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
-  /** The window's tasks, whose workspace's people and agents every Manager thread's `@` offers, read through one source (`SharedTasklessMentionsProvider`). */
+  /** The window's tasks, whose workspace's people and agents every card's and thread's `@` offers, read through one source (`SharedMentionsProvider`). */
   tasks: TasksControl;
   children: ReactNode;
 }): React.JSX.Element {
@@ -787,10 +850,11 @@ export function FeedThreadsProvider({
   );
 
   return (
-    <SharedTasklessMentionsProvider
+    <SharedMentionsProvider
       workspace={tasks.workspace}
       workspaces={tasks.workspaces}
       naming={naming}
+      me={readerId}
       onOpenTask={tasks.onShowMention}
     >
       <ItemInboxesContext value={inboxes}>
@@ -806,7 +870,7 @@ export function FeedThreadsProvider({
         ))}
         {children}
       </ItemInboxesContext>
-    </SharedTasklessMentionsProvider>
+    </SharedMentionsProvider>
   );
 }
 
@@ -877,22 +941,15 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
   const { holder } = props;
 
-  const thread =
-    inboxes === undefined ? (
-      <OwnTaskThread {...props} />
-    ) : (
-      <HeldTaskThread {...props} inboxes={inboxes} />
-    );
-
-  // Note that a thread of an agent on no task, a Manager's, offers at an @ what the agent's page does, through the feed's shared source; a task's would read its description per card, so it offers none here.
-  if (holderTask(holder) !== undefined) return thread;
-
+  // Note that every thread offers at an @ what its holder's page does, through the feed's shared source, so no card reads anything of its own for it as it mounts.
   return (
-    <AgentPlaceMentions
-      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
-    >
-      {thread}
-    </AgentPlaceMentions>
+    <HolderPlaceMentions holder={holder}>
+      {inboxes === undefined ? (
+        <OwnTaskThread {...props} />
+      ) : (
+        <HeldTaskThread {...props} inboxes={inboxes} />
+      )}
+    </HolderPlaceMentions>
   );
 }
 
@@ -925,8 +982,15 @@ function TaskThreadBody({
   inbox: TaskInboxControl | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
+  const readerActor = useReader(readerId);
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
+
+  // Note that the reader's own replies are headed by the name their messages carry, never the You a sentence names them by.
+  const reader =
+    readerId === undefined || readerActor.kind !== ACTOR_KIND.PERSON
+      ? undefined
+      : { userId: readerId, name: readerActor.name };
 
   const agentLabel =
     agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models);
@@ -959,9 +1023,15 @@ function TaskThreadBody({
   const item = newerItem(held, whole);
   const [earlierOpen, setEarlierOpen] = useState(allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const thread = item?.thread ?? NO_MESSAGES;
+
+  const pending =
+    inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
+
+  const undelivered =
+    inbox === undefined || item === undefined ? [] : undeliveredRepliesOn(inbox, item);
+
   const [root, ...replies] = thread;
   const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
   const shown = replies.slice(earlier.length);
@@ -997,51 +1067,25 @@ function TaskThreadBody({
       />
     );
 
-  const wordsAlone =
-    ask?.kind === CHAT_ASK.READER &&
-    ask.ask.type === INBOX_ASK.ANSWER &&
-    ask.ask.fields === undefined;
-
-  const question =
-    item === undefined ||
-    inbox === undefined ||
-    ask?.kind !== CHAT_ASK.READER ||
-    wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask.ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent: agentRow,
-              skills: agents.readSkills,
-              keywords: agents.keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft: (next) => inbox.onPicks(item, next),
-          }}
-        />
-      </DraftQuestion>
-    );
-
-  const message = (each: InboxMessage) =>
+  const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
       <ItemMessage
-        key={each.id}
+        key={key}
         item={item}
-        message={each}
+        line={line}
+        reader={reader}
+        inbox={inbox}
         agentLabel={agentLabel}
         agentAvatar={agentAvatar}
         clamp={!allReplies}
         images={images}
-        under={each.id === askedAt ? askUnder : undefined}
+        under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
       />
     );
+
+  const message = (each: InboxMessage) => lineOf(each.id, { kind: ITEM_LINE.HELD, message: each });
 
   if (item === undefined) return <>{frame(null, null)}</>;
 
@@ -1057,25 +1101,24 @@ function TaskThreadBody({
               {message(each)}
             </div>
           ))}
+          {/* Note that the reader's replies the item does not hold yet stand as its thread's last messages, where each lands, the ones that did not go first, as the Inbox's thread stands them, each under its key, which no other reply shares. */}
+          {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
+          {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
         </div>,
         // Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card.
         !boxed || inbox === undefined ? null : (
-          <div ref={pane} className="min-w-0">
-            <AskSends inbox={inbox} item={item} />
-            <InboxAnswerBox
-              item={item}
-              readerId={readerId}
-              control={inbox}
-              agent={agentRow}
-              agents={agents}
-              thread={thread}
-              controls={question}
-              skills={agents.readSkills}
-              keywords={agents.keywords}
-              replyScope={scope}
-              onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-            />
-          </div>
+          <ItemReplyBox
+            inbox={inbox}
+            agents={agents}
+            readerId={readerId}
+            item={item}
+            ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
+            agent={agentRow}
+            keywords={answerKeywords(holder, item)}
+            replyScope={scope}
+            // Note that a Manager's ask on a message of its chat is answered in that message's thread, so its box is the thread's, as the thread's own card draws it.
+            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
+          />
         ),
       )}
     </InboxPictures>
@@ -1233,20 +1276,30 @@ export function InboxThreadTab({
   );
 }
 
-/** One message of a Manager's thread in its card, its ask under it as the chat stands one. */
+/** One message of a Manager's thread in its card, its ask under it and its reactions as the chat stands them, offering what the chat's messages offer (`useChatMessageActions`), its Reply in thread opening the thread. */
 function ThreadMessageLine({
   thread,
   message,
+  react,
   onView,
   onMarkUnread,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
+  react: ChatReact;
   onView: () => void;
   onMarkUnread: () => void;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const face = thread.managerFace;
+
+  const actions = useChatMessageActions({
+    message,
+    react,
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
+    onMarkUnread,
+  });
 
   const avatar = byManager ? (
     face === null ? (
@@ -1265,26 +1318,35 @@ function ThreadMessageLine({
   );
 
   return (
-    <ChannelMessage
-      messageId={message.id}
-      avatar={avatar}
-      name={message.authorName}
-      at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
-      actions={<MessageActs onView={onView} onMarkUnread={onMarkUnread} />}
-      under={
-        <>
-          <ChatMessageFiles message={message} />
-          <ChatMessageAsk messageId={message.id} />
-        </>
-      }
-      edited={message.editedAt !== null}
-    >
-      {message.text === "" ? null : (
-        <LineClamp>
-          <TranscriptWords text={message.text} />
-        </LineClamp>
-      )}
-    </ChannelMessage>
+    <>
+      <ChannelMessage
+        messageId={message.id}
+        avatar={avatar}
+        name={message.authorName}
+        at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
+        actions={actions.bar}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        under={
+          <>
+            <ChatMessageFiles message={message} />
+            <ChatMessageAsk messageId={message.id} />
+            <ChatReactions message={message} react={react} />
+          </>
+        }
+        edited={message.editedAt !== null}
+      >
+        {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
+        {message.text === "" ? null : (
+          <LineClamp>
+            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+              <TranscriptWords text={message.text} />
+            </div>
+          </LineClamp>
+        )}
+      </ChannelMessage>
+      {actions.menu}
+    </>
   );
 }
 
@@ -1391,6 +1453,7 @@ function ManagerThreadCard({
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
+  const react = useChatReact(thread.agentId);
 
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
@@ -1424,18 +1487,53 @@ function ManagerThreadCard({
 
   const newAt = threadNewAt(thread, readerId);
   const earlier = thread.replyCount - thread.replies.length;
-  const messages = [thread.root.id, ...thread.replies.map((reply) => reply.id)];
+
+  // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
+  const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
+    (message) => message.id,
+  );
 
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine
       key={message.id}
       thread={thread}
       message={message}
+      react={react}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
     />
   );
 
+  const body = (
+    <ManagerAsksProvider value={asks}>
+      {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
+      <AgentPicturesProvider value={pictures}>
+        <div ref={scope} className="contents">
+          {line(thread.root)}
+          <EarlierFold count={earlier} onOpen={viewThread} />
+          {thread.replies.map((reply, at) => (
+            <div key={reply.id} className="contents">
+              {at === newAt ? <NewRule /> : null}
+              {line(reply)}
+            </div>
+          ))}
+        </div>
+      </AgentPicturesProvider>
+      {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
+      {manager === undefined || !near ? null : (
+        <ManagerThreadBox
+          agent={manager}
+          control={agents}
+          shown={false}
+          root={thread.rootId}
+          messages={messages}
+          replyScope={scope}
+        />
+      )}
+    </ManagerAsksProvider>
+  );
+
+  // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
       place={
@@ -1452,34 +1550,11 @@ function ManagerThreadCard({
         />
       }
     >
-      <ManagerAsksProvider value={asks}>
-        {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
-        <AgentPicturesProvider value={pictures}>
-          <div ref={scope} className="contents">
-            {line(thread.root)}
-            <EarlierFold count={earlier} onOpen={viewThread} />
-            {thread.replies.map((reply, at) => (
-              <div key={reply.id} className="contents">
-                {at === newAt ? <NewRule /> : null}
-                {line(reply)}
-              </div>
-            ))}
-          </div>
-        </AgentPicturesProvider>
-        {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
-        {manager === undefined || !near ? null : (
-          <AgentPlaceMentions agent={manager}>
-            <ManagerThreadBox
-              agent={manager}
-              control={agents}
-              shown={false}
-              root={thread.rootId}
-              messages={messages}
-              replyScope={scope}
-            />
-          </AgentPlaceMentions>
-        )}
-      </ManagerAsksProvider>
+      {manager === undefined ? (
+        body
+      ) : (
+        <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
+      )}
     </FeedCard>
   );
 }

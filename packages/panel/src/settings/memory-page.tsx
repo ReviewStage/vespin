@@ -749,7 +749,7 @@ function MemoryCard({
               empty: editing.text.trim() === "",
               held: busy,
             }}
-            note={editing.refusal}
+            notes={[editing.refusal]}
           />
         </ReplayMask>
       </div>

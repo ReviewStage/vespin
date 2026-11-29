@@ -175,6 +175,10 @@
     "dest": "/api/default.js?route=ios/app-site-association"
   },
   {
+    "src": "/api/maintenance/chat-picture-backfill",
+    "dest": "/api/default.js?route=maintenance/chat-picture-backfill"
+  },
+  {
     "src": "/api/maintenance/provider-keys-rewrap",
     "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
   },
