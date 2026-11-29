@@ -14,6 +14,9 @@ const KNIP_FOUND_NOTHING = 0;
 const KNIP_FOUND_ISSUES = 1;
 const KNIP_OUTPUT_BYTES = 64 * 1024 * 1024;
 
+/** A report row's array that is metadata, not an issue type: its CODEOWNERS owners, where the repository has any. */
+const ROW_METADATA = new Set(["owners"]);
+
 function runKnip() {
   const knip = spawnSync(
     "pnpm",
@@ -40,7 +43,7 @@ function findingsOf(issues) {
 
   for (const issue of issues) {
     for (const [type, items] of Object.entries(issue)) {
-      if (!Array.isArray(items) || items.length === 0) continue;
+      if (ROW_METADATA.has(type) || !Array.isArray(items) || items.length === 0) continue;
       findings[type] ??= {};
       findings[type][issue.file] = items.map((item) => item.name);
     }
