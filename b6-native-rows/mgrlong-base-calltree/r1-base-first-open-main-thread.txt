@@ -1,0 +1,338 @@
+first open (agent): render 22.74s .. transitionStart 23.52s after the trace start (787 ms); main-thread running samples with a stack: 508 (1 sample = 1 ms)
+
+== inverted: heaviest leaves (self), top 60
+  222  43.7%  swift_conformsToProtocolMaybeInstantiateSuperclasses(swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescriptor<swift::InProcess> const*, b
+   11   2.2%  pthread_setspecific
+    7   1.4%  objc_msgSend
+    6   1.2%  <deduplicated_symbol>
+    6   1.2%  getMethodNoSuper_nolock(objc_class*, objc_selector*)
+    5   1.0%  DYLD-STUB$$pthread_setspecific
+    5   1.0%  mach_o::UnsafeHeader::forEachLoadCommand(void (load_command const*, bool&) block_pointer) const
+    3   0.6%  __open
+    3   0.6%  __CFStringEqual
+    3   0.6%  bool swift::RefCounts<swift::RefCountBitsT<(swift::RefCountInlinedness)1>>::doDecrementSlow<(swift::PerformDeinit)1>(swift::RefCountBitsT<(swift::RefCountInline
+    3   0.6%  AG::Graph::propagate_dirty(AG::AttributeID)
+    3   0.6%  dyld4::JustInTimeLoader::contains(dyld4::RuntimeState&, void const*, void const**, unsigned long long*, unsigned char*) const
+    3   0.6%  objc_claimAutoreleasedReturnValue
+    3   0.6%  swift::equalContexts(swift::TargetContextDescriptor<swift::InProcess> const*, swift::TargetContextDescriptor<swift::InProcess> const*)
+    2   0.4%  madvise
+    2   0.4%  _platform_memcmp
+    2   0.4%  bool objc::DenseMapBase<objc::DenseMap<DisguisedPtr<objc_object>, objc::SmallDenseMap<void const*, objc::ObjcAssociation, 1u, objc::DenseMapValueInfo<objc::Objc
+    2   0.4%  objc_release
+    2   0.4%  _xzm_xzone_malloc_tiny
+    2   0.4%  _xzm_free_tc
+    2   0.4%  DYLD-STUB$$objc_msgSend
+    2   0.4%  objc_retain_x8
+    2   0.4%  AG::Subgraph::update(unsigned int)
+    2   0.4%  mach_o::Header::forEachLoadCommand(void (mach_o::Header::LoadCommandInfo const&, bool&) block_pointer, mach_o::Error*) const
+    2   0.4%  mach_o::Header::stringFromOffsetInLoadCommand(mach_o::Header::LoadCommandInfo const&, unsigned int, mach_o::Error*) const
+    2   0.4%  getMethodFromRelativeList(relative_list_list_t<method_list_t>*, objc_selector*)
+    2   0.4%  util::UntypedTable::lookup(void*, void**) const
+    2   0.4%  AG::Graph::add_attribute(AG::Subgraph&, unsigned int, void const*, void const*)
+    2   0.4%  _platform_strcmp$VARIANT$Base
+    2   0.4%  _platform_memmove
+    2   0.4%  AG::Graph::UpdateStack::update()
+    2   0.4%  id2data(objc_object*, SyncKind, usage)
+    2   0.4%  CFStringFindWithOptionsAndLocale
+    2   0.4%  bool objc::DenseMapBase<objc::SmallDenseMap<void const*, objc::ObjcAssociation, 1u, objc::DenseMapValueInfo<objc::ObjcAssociation>, objc::DenseMapInfo<void cons
+    2   0.4%  __CFStringHash
+    2   0.4%  __CFStringCreateImmutableFunnel3
+    2   0.4%  _mapStrHash(_NXMapTable*, void const*)
+    2   0.4%  ___CFBasicHashFindBucket_Linear
+    1   0.2%  -[__CFNotification object]
+    1   0.2%  facebook::react::sliceChildShadowNodeViewPairsRecursively(std::__1::vector<facebook::react::ShadowViewNodePair*, std::__1::allocator<facebook::react::ShadowView
+    1   0.2%  CAObject_valueForKeyPath
+    1   0.2%  -[UIView(Rendering) setAlpha:]
+    1   0.2%  -[UIImage _sizeInPixels]
+    1   0.2%  Hasher.combine(bytes:)
+    1   0.2%  -[_UIVisualEffectEnvironment traitCollection]
+    1   0.2%  objc_msgSend$didAddSubview:
+    1   0.2%  -[NSPlaceholderNumber initWithDouble:]
+    1   0.2%  -[UIFontMetrics scaledValueForValue:compatibleWithTraitCollection:]
+    1   0.2%  -[NSTaggedPointerString length]
+    1   0.2%  DYLD-STUB$$objc_release_x21
+    1   0.2%  0x1c4f75df0
+    1   0.2%  _xzm_malloc
+    1   0.2%  pthread_getspecific
+    1   0.2%  _NXMapMemberWithHash(_NXMapTable*, void const*, unsigned int, void**)
+    1   0.2%  objc_msgSend$_currentConfiguration
+    1   0.2%  type metadata accessor for TrackedDefaultValue<EnvironmentPropertyKey<SystemColorDefinitionKey>>
+    1   0.2%  mach_o::Platform::Platform(unsigned int)
+    1   0.2%  swift::RefCounts<swift::RefCountBitsT<(swift::RefCountInlinedness)1>>::incrementSlow(swift::RefCountBitsT<(swift::RefCountInlinedness)1>, unsigned int)
+    1   0.2%  type metadata accessor for DisplayList.ViewRenderer
+    1   0.2%  -[UITraitCollection _objectForTraitToken:]
+
+== not inverted: heaviest frames inclusive, top 60
+  448  88.2%  UIApplicationMain
+  448  88.2%  __CFRunLoopRun
+  448  88.2%  _CFRunLoopRunSpecificWithOptions
+  448  88.2%  GSEventRunModal
+  447  88.0%  start_sim
+  447  88.0%  start
+  447  88.0%  0x1c52e82bc
+  447  88.0%  main
+  287  56.5%  CA::Layer::update_if_needed_(CA::Transaction*, CA::LayerUpdateReason)
+  287  56.5%  -[UIView(CALayerDelegate) layoutSublayersOfLayer:]
+  287  56.5%  CA::Layer::perform_update_(CA::Layer*, CALayer*, unsigned int, CA::LayerUpdateReason, CA::Transaction*)
+  287  56.5%  -[CALayer layoutSublayers]
+  287  56.5%  _UIUpdateSequenceRunNext
+  287  56.5%  UC::DriverCore::continueProcessing()
+  287  56.5%  schedulerStepScheduledMainSectionContinue
+  284  55.9%  _UIApplicationFlushCATransaction
+  284  55.9%  __setupUpdateSequence_block_invoke_2
+  282  55.5%  0x1c52eee10
+  282  55.5%  0x1c52ee960
+  281  55.3%  __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE1_PERFORM_FUNCTION__
+  280  55.1%  __CFRunLoopDoSource1
+  279  54.9%  __CFMachPortPerform
+  274  53.9%  CA::Transaction::commit()
+  273  53.7%  CA::Context::commit_transaction(CA::Transaction*, double, double*)
+  269  53.0%  CA::Transaction::flush()
+  268  52.8%  CA::Transaction::flush_as_runloop_observer(bool)
+  267  52.6%  CA::Layer::layout_and_display_if_needed(CA::Transaction*)
+  261  51.4%  <deduplicated_symbol>
+  261  51.4%  -[UINavigationController __viewWillLayoutSubviews]
+  260  51.2%  -[_UIViewControllerTransitionConductor startDeferredTransitionIfNeeded]
+  260  51.2%  -[UILayoutContainerView layoutSubviews]
+  259  51.0%  -[UILayoutContainerViewAccessibility layoutSubviews]
+  248  48.8%  +[UIView(Animation) performWithoutAnimation:]
+  229  45.1%  swift_conformsToProtocolMaybeInstantiateSuperclasses(swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescriptor<swift::InProcess> const*, b
+  221  43.5%  -[UIView(Hierarchy) layoutBelowIfNeeded]
+  220  43.3%  -[_UINavigationParallaxTransition _animateOrCreatePropertyAnimatorForTransition:]
+  220  43.3%  -[UIPercentDrivenInteractiveTransition _startInterruptibleTransition:]
+  220  43.3%  -[_UINavigationParallaxTransition interruptibleAnimatorForTransition:]
+  219  43.1%  +[UIView _performBlockDelayingTriggeringResponderEvents:forScene:]
+  219  43.1%  __81-[_UINavigationParallaxTransition _animateOrCreatePropertyAnimatorForTransition:]_block_invoke_2
+  219  43.1%  -[UIPercentDrivenInteractiveTransition startInteractiveTransition:]
+  219  43.1%  __81-[_UINavigationParallaxTransition _animateOrCreatePropertyAnimatorForTransition:]_block_invoke
+  217  42.7%  -[_UIViewControllerTransitionConductor _startCustomTransition:]
+  217  42.7%  ___UIViewControllerTransitioningRunCustomTransitionWithRequest_block_invoke_3
+  216  42.5%  _UIViewControllerTransitioningRunCustomTransitionWithRequest
+  216  42.5%  +[UIView(Animation) _setAlongsideAnimations:toRunByEndOfBlock:animated:]
+  216  42.5%  +[UIKeyboardSceneDelegate _pinInputViewsForKeyboardSceneDelegate:onBehalfOfResponder:duringBlock:]
+  216  42.5%  ___UIViewControllerTransitioningRunCustomTransitionWithRequest_block_invoke_2
+  213  41.9%  ViewGraphRootValueUpdater.render(interval:updateDisplayList:targetTimestamp:)
+  213  41.9%  closure #1 in ViewGraphRootValueUpdater.render(interval:updateDisplayList:targetTimestamp:)
+  203  40.0%  0x1c4faaac4
+  201  39.6%  _UIHostingView.layoutSubviews()
+  198  39.0%  @objc _UIHostingView.layoutSubviews()
+  177  34.8%  AG::Graph::UpdateStack::update()
+  164  32.3%  AG::Graph::update_attribute(AG::data::ptr<AG::Node>, unsigned int)
+  162  31.9%  specialized implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)
+  152  29.9%  AG::Graph::input_value_ref_slow(AG::data::ptr<AG::Node>, AG::AttributeID, unsigned int, unsigned int, AGSwiftMetadata const*, unsigned char&, long)
+  152  29.9%  AGGraphGetValue
+  138  27.2%  partial apply for implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)
+  138  27.2%  AG::Subgraph::update(unsigned int)
+
+== top-down tree (root first; children by weight; under 1% pruned; depth <= 40)
+  447  88.0% start
+  447  88.0%   start_sim
+  447  88.0%     main
+  447  88.0%       0x1c52e82bc
+  447  88.0%         UIApplicationMain
+  447  88.0%           GSEventRunModal
+  447  88.0%             _CFRunLoopRunSpecificWithOptions
+  447  88.0%               __CFRunLoopRun
+  279  54.9%                 __CFRunLoopDoSource1
+  279  54.9%                   __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE1_PERFORM_FUNCTION__
+  277  54.5%                     __CFMachPortPerform
+  277  54.5%                       UC::DriverCore::continueProcessing()
+  277  54.5%                         schedulerStepScheduledMainSectionContinue
+  277  54.5%                           _UIUpdateSequenceRunNext
+  276  54.3%                             __setupUpdateSequence_block_invoke_2
+  276  54.3%                               _UIApplicationFlushCATransaction
+  260  51.2%                                 CA::Transaction::flush_as_runloop_observer(bool)
+  260  51.2%                                   CA::Transaction::flush()
+  260  51.2%                                     CA::Transaction::commit()
+  259  51.0%                                       CA::Context::commit_transaction(CA::Transaction*, double, double*)
+  256  50.4%                                         CA::Layer::layout_and_display_if_needed(CA::Transaction*)
+  255  50.2%                                           CA::Layer::update_if_needed_(CA::Transaction*, CA::LayerUpdateReason)
+  255  50.2%                                             CA::Layer::perform_update_(CA::Layer*, CALayer*, unsigned int, CA::LayerUpdateReason, CA::Transaction*)
+  254  50.0%                                               -[CALayer layoutSublayers]
+  254  50.0%                                                 -[UIView(CALayerDelegate) layoutSublayersOfLayer:]
+  247  48.6%                                                   0x1c52eee10
+  247  48.6%                                                     0x1c52ee960
+  245  48.2%                                                       -[UILayoutContainerViewAccessibility layoutSubviews]
+  245  48.2%                                                         -[UILayoutContainerView layoutSubviews]
+  245  48.2%                                                           -[UINavigationController __viewWillLayoutSubviews]
+  245  48.2%                                                             -[_UIViewControllerTransitionConductor startDeferredTransitionIfNeeded]
+  203  40.0%                                                               -[_UIViewControllerTransitionConductor _startCustomTransition:]
+  201  39.6%                                                                 _UIViewControllerTransitioningRunCustomTransitionWithRequest
+  201  39.6%                                                                   +[UIView(Animation) _setAlongsideAnimations:toRunByEndOfBlock:animated:]
+  201  39.6%                                                                     ___UIViewControllerTransitioningRunCustomTransitionWithRequest_block_invoke_2
+  201  39.6%                                                                       +[UIKeyboardSceneDelegate _pinInputViewsForKeyboardSceneDelegate:onBehalfOfResponder:duringBlock:]
+  201  39.6%                                                                         ___UIViewControllerTransitioningRunCustomTransitionWithRequest_block_invoke_3
+  201  39.6%                                                                           -[UIPercentDrivenInteractiveTransition startInteractiveTransition:]
+  201  39.6%                                                                             -[UIPercentDrivenInteractiveTransition _startInterruptibleTransition:]
+  200  39.4%                                                                               -[_UINavigationParallaxTransition interruptibleAnimatorForTransition:]
+  200  39.4%                                                                                 -[_UINavigationParallaxTransition _animateOrCreatePropertyAnimatorForTransition:]
+   42   8.3%                                                               -[UINavigationController transitionConductor:didStartDeferredTransition:context:]
+   42   8.3%                                                                 __98-[UINavigationController _shouldSkipHostedRefreshControlUpdateSchedulingDeferredUpdateIfNecessary]_block_invoke
+   42   8.3%                                                                   __89-[UINavigationController _immediatelyApplyViewControllers:transition:animated:operation:]_block_invoke_3
+   42   8.3%                                                                     -[UINavigationController _updateNavigationBar:fromItems:toItems:animated:]
+   42   8.3%                                                                       -[UINavigationBar setItems:animated:]
+   42   8.3%                                                                         -[UINavigationBar _setItems:transition:reset:]
+   42   8.3%                                                                           0x1c525a28c
+   42   8.3%                                                                             0x1c52586bc
+   23   4.5%                                                                               -[_UIViewControllerTransitionCoordinator _animateAlongsideTransitionInView:systemAnimation:systemCompletion:animation:completion:]
+   23   4.5%                                                                                 0x1c53d8c4c
+    9   1.8%                                                                               0x1c5127368
+    8   1.6%                                                                                 0x1c526a954
+   16   3.1%                                 _cleanUpAfterCAFlushAndRunDeferredBlocks
+   16   3.1%                                   _runAfterCACommitDeferredBlocks
+   16   3.1%                                     -[_UIAfterCACommitQueue flush]
+   16   3.1%                                       -[_UIAfterCACommitBlock run]
+   15   3.0%                                         -[UIApplication _immediatelyUpdateSerializableKeyCommands]
+   15   3.0%                                           -[UIResponder _enumerateKeyboardShortcutsInChainWithOptions:usingBlock:]
+   15   3.0%                                             -[UIMainMenuSystem _keyCommands]
+   15   3.0%                                               -[UIMainMenuSystem _automaticallyRebuildIfNeeded]
+   15   3.0%                                                 -[UIMenuSystem _newBuilderFromResponderChain:atLocation:inCoordinateSpace:]
+   10   2.0%                                                   0x1c50e8710
+   10   2.0%                                                     0x1c50f11e0
+   10   2.0%                                                       _print_unlocked<A, B>(_:_:)
+    8   1.6%                                                         swift_dynamicCast
+    8   1.6%                                                           tryCast(swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> const*, swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> co
+    8   1.6%                                                             tryCastToConstrainedOpaqueExistential(swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> const*, swift::OpaqueValue*, swift::Targe
+    8   1.6%                                                               _conformsToProtocols(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetExistentialTypeMetadata<swift::
+    8   1.6%                                                                 swift::_conformsToProtocolInContext(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescript
+    8   1.6%                                                                   swift::_conformsToProtocol(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescriptorRef<swi
+    8   1.6%                                                                     swift_conformsToProtocolWithExecutionContext
+   95  18.7%                 __CFRUNLOOP_IS_SERVICING_THE_MAIN_DISPATCH_QUEUE__
+   95  18.7%                   _dispatch_main_queue_callback_4CF
+   95  18.7%                     _dispatch_main_queue_drain
+   95  18.7%                       <deduplicated_symbol>
+   95  18.7%                         _dispatch_client_callout
+   94  18.5%                           _dispatch_call_block_and_release
+   81  15.9%                             -[RCTMountingManager initiateTransaction:]
+   81  15.9%                               -[RCTMountingManager performTransaction:]
+   81  15.9%                                 facebook::react::TelemetryController::pullTransaction(std::__1::function<void (facebook::react::MountingTransaction const&, facebook::react:
+   79  15.6%                                   std::__1::__function::__func<-[RCTMountingManager performTransaction:]::$_2, std::__1::allocator<-[RCTMountingManager performTransaction:]::
+   37   7.3%                                     -[RCTComponentViewRegistry dequeueComponentViewWithComponentHandle:tag:]
+   37   7.3%                                       -[RCTComponentViewRegistry _dequeueComponentViewWithComponentHandle:]
+   37   7.3%                                         -[RCTComponentViewFactory createComponentViewWithComponentHandle:]
+   37   7.3%                                           thunk for @escaping @callee_guaranteed () -> (@out Any)
+   37   7.3%                                             closure #1 in static ExpoFabricView.injectInitializer(appContext:moduleName:viewName:toViewClass:)
+   37   7.3%                                               protocol witness for AnyViewDefinition.createView(appContext:) in conformance ViewDefinition<A>
+   21   4.1%                                                 SwiftUIViewDefinition.createView(appContext:)
+   21   4.1%                                                   specialized static MainActor.assumeIsolated<A>(_:file:line:)
+   21   4.1%                                                     partial apply for closure #1 in SwiftUIViewDefinition.createView(appContext:)
+   21   4.1%                                                       closure #1 in SwiftUIViewDefinition.createView(appContext:)
+    8   1.6%                                                         ExpoSwiftUI.ViewProps.setUpEvents(_:)
+    6   1.2%                                                           allMirrorChildren(_:)
+    6   1.2%                                                             _RandomAccessCollectionBox.__copyToContiguousArray()
+    6   1.2%                                                               protocol witness for Sequence._copyToContiguousArray() in conformance IndexingIterator<A>
+    6   1.2%                                                                 _copySequenceToContiguousArray<A>(_:)
+    6   1.2%                                                                   LazyMapSequence.Iterator.next()
+    6   1.2%                                                                     partial apply for closure #1 in Mirror.init(internalReflecting:subjectType:customAncestor:)
+    8   1.6%                                                         specialized ExpoSwiftUI.SwiftUIVirtualView.__allocating_init(viewType:props:viewDefinition:appContext:)
+    8   1.6%                                                           specialized ExpoSwiftUI.SwiftUIVirtualView.init(viewType:props:viewDefinition:appContext:)
+    8   1.6%                                                             String.init<A>(describing:)
+    6   1.2%                                                               swift_dynamicCast
+    6   1.2%                                                                 tryCast(swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> const*, swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> co
+    6   1.2%                                                                   tryCastToConstrainedOpaqueExistential(swift::OpaqueValue*, swift::TargetMetadata<swift::InProcess> const*, swift::OpaqueValue*, swift::Targe
+    6   1.2%                                                                     _conformsToProtocols(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetExistentialTypeMetadata<swift::
+    6   1.2%                                                                       swift::_conformsToProtocolInContext(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescript
+    6   1.2%                                                                         swift::_conformsToProtocol(swift::OpaqueValue const*, swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescriptorRef<swi
+    6   1.2%                                                                           swift_conformsToProtocolWithExecutionContext
+    6   1.2%                                                                             swift_conformsToProtocolMaybeInstantiateSuperclasses(swift::TargetMetadata<swift::InProcess> const*, swift::TargetProtocolDescriptor<swift::
+   16   3.1%                                                 ViewDefinition.createView(appContext:)
+   16   3.1%                                                   specialized static MainActor.assumeIsolated<A>(_:file:line:)
+   16   3.1%                                                     partial apply for closure #1 in ViewDefinition.createView(appContext:)
+   16   3.1%                                                       closure #1 in ViewDefinition.createView(appContext:)
+   14   2.8%                                                         specialized static ExpoFabricView.create(viewType:viewDefinition:appContext:)
+   11   2.2%                                                           PillFieldView.__allocating_init(appContext:)
+   11   2.2%                                                             specialized PillFieldView.init(appContext:)
+   10   2.0%                                                               +[UITextView textViewUsingTextLayoutManager:]
+   10   2.0%                                                                 -[UITextView _initWithFrame:textLayoutManagerEnabled:]
+   10   2.0%                                                                   -[UITextView _commonInitWithTextContainer:decoding:editable:selectable:draggable:textLayoutManagerEnabled:]
+   26   5.1%                                     -[RNSTabsHostComponentView updateProps:oldProps:]
+   26   5.1%                                       -[_UITabBarControllerAdaptiveVisualStyle setBarHidden:animated:]
+   26   5.1%                                         -[_UITabBarControllerAdaptiveVisualStyle _updateBarAvailabilityAnimated:]
+   26   5.1%                                           -[_UITabContainerView _updateVisibleBarAnimated:requireLayout:updateDimmingView:]
+   26   5.1%                                             0x1c4fc7338
+   26   5.1%                                               0x1c4fc6de4
+   26   5.1%                                                 0x1c4fcaf74
+   26   5.1%                                                   0x1c4fcb244
+   26   5.1%                                                     0x1c4f605c0
+   26   5.1%                                                       0x1c4f626c8
+   26   5.1%                                                         0x1de4c2a84
+   26   5.1%                                                           0x1de4c37cc
+   26   5.1%                                                             0x1c539b434
+   26   5.1%                                                               +[UIView(UIViewAnimationWithBlocks) _setupAnimationWithDuration:delay:view:options:factory:animations:start:animationStateGenerator:completi
+   24   4.7%                                                                 0x1c4f1de4c
+   24   4.7%                                                                   0x1c4f1de2c
+   24   4.7%                                                                     0x1c4f1de2c
+   24   4.7%                                                                       0x1c4f1de2c
+   24   4.7%                                                                         0x1c4f1de4c
+   24   4.7%                                                                           0x1c4f1de2c
+   24   4.7%                                                                             0x1c4fcae3c
+   24   4.7%                                                                               +[UIView(UIViewAnimationWithBlocksPrivate) _modifyAnimationsWithPreferredFrameRateRange:updateReason:animations:]
+   24   4.7%                                                                                 0x1c4f1de4c
+    9   1.8%                                     -[ExpoFabricViewObjC finalizeUpdates:]
+    6   1.2%                                       @objc ExpoFabricView.updateProps(_:)
+    6   1.2%                                         ExpoFabricView.updateProps(_:)
+    6   1.2%                                           protocol witness for AnyViewProp.set(value:onView:appContext:) in conformance ConcreteViewProp<A, B>
+    6   1.2%                                             ConcreteViewProp.set(value:onView:appContext:)
+    6   1.2%                                               specialized static MainActor.assumeIsolated<A>(_:file:line:)
+    6   1.2%                                                 partial apply for closure #1 in ConcreteViewProp.set(value:onView:appContext:)
+    6   1.2%                                                   closure #1 in ConcreteViewProp.set(value:onView:appContext:)
+    8   1.6%                             0x1de4bd118
+    8   1.6%                               0x1de4cce04
+    8   1.6%                                 0x1de43edd8
+    8   1.6%                                   0x1de4d74f0
+    8   1.6%                                     XCTAnimationDidStop
+    8   1.6%                                       -[UIViewAnimationStateAccessibility animationDidStop:finished:]
+    8   1.6%                                         _UIAccessibilityBroadcastNotificationFunction
+    8   1.6%                                           _os_log_impl
+    8   1.6%                                             _os_log
+    8   1.6%                                               _os_log_impl_flatten_and_send
+    8   1.6%                                                 _os_log_impl_stream
+    8   1.6%                                                   _os_activity_stream_reflect
+    7   1.4%                                                     dyld4::APIs::dyld_image_path_containing_address(void const*)
+    7   1.4%                                                       dyld4::APIs::findImageMappedAt(void const*, mach_o::UnsafeHeader const**, bool*, char const**, void const**, unsigned long long*, unsigned c
+    7   1.4%                                                         dyld4::RuntimeLocks::withLoadersReadLock(void () block_pointer)
+    6   1.2%                                                           invocation function for block in dyld4::APIs::findImageMappedAt(void const*, mach_o::UnsafeHeader const**, bool*, char const**, void const**
+    6   1.2%                                                             dyld4::JustInTimeLoader::contains(dyld4::RuntimeState&, void const*, void const**, unsigned long long*, unsigned char*) const
+   65  12.8%                 __CFRunLoopDoBlocks
+   65  12.8%                   __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+   64  12.6%                     __XCTPerformOnMainRunLoop_block_invoke
+   64  12.6%                       __56-[XCTElementSnapshotRequest loadSnapshotAndReturnError:]_block_invoke_2
+   64  12.6%                         -[XCTElementSnapshotRequest(PlatformImplementation) accessibilitySnapshotOrError:]
+   63  12.4%                           -[XCTAccessibilityFramework userTestingSnapshotForElement:options:error:]
+   63  12.4%                             AXUIElementCopyParameterizedAttributeValue
+   63  12.4%                               AXUIElementCopyParameterizedAttributeValueRecursive
+   60  11.8%                                 _AXXMIGCopyParameterizedAttributeValue
+   55  10.8%                                   _handleNonMainThreadCallback
+   55  10.8%                                     ___AXXMIGCopyParameterizedAttributeValue_block_invoke
+   55  10.8%                                       _copyParameterizedAttributeValueCallback
+   54  10.6%                                         -[UIApplicationAccessibility _iosAccessibilityAttributeValue:forParameter:]
+   54  10.6%                                           -[NSObject(AXPrivCategory) _iosAccessibilityAttributeValue:forParameter:]
+   54  10.6%                                             -[NSObject(UIAccessibilityAutomation) _accessibilityUserTestingSnapshotWithOptions:]
+   53  10.4%                                               -[NSObject(UIAccessibilityAutomation) _accessibilityUserTestingSnapshotDescendantsWithAttributes:maxDepth:maxChildren:maxArrayCount:honorsMo
+   36   7.1%                                                 -[NSObject(AXPrivCategory) _iosAccessibilityAttributeValue:]
+   15   3.0%                                                   -[UIViewAccessibility automationElements]
+   10   2.0%                                                     -[NSObjectAccessibility automationElements]
+   10   2.0%                                                       -[NSObject(UIAccessibilityAutomation) _accessibilityBaseImplementationUserTestingChildren]
+    8   1.6%                                                         -[NSObject(AXPrivCategory) accessibilityEnumerateContainerElementsUsingBlock:]
+    8   1.6%                                                           -[NSObject(AXPrivCategory) accessibilityEnumerateContainerElementsWithOptions:usingBlock:]
+    7   1.4%                                                             -[NSObjectAccessibility accessibilityElementAtIndex:]
+    7   1.4%                                                               -[NSObject(AXPrivCategory) _accessibilityElements]
+    7   1.4%                                                                 -[UINavigationBarAccessibility accessibilityElements]
+    6   1.2%                                                                   -[UINavigationBarAccessibility _accessibilityFetchCachedNavBarElements]
+   12   2.4%                                                   -[NSObject(UIAccessibilityAutomation) _accessibilityUserTestingChildrenCount]
+   16   3.1%                                                 _accessibilityAttributesForObject
+    9   1.8%                                                   _fetchAttributesIfNecessary
+    8   1.6%                                                     _accessibilityAttributesForObject
+    7   1.4%                                                   -[NSObject(AXPrivCategory) _iosAccessibilityAttributeValue:]
+    7   1.4%                 __CFRunLoopDoSources0
+    7   1.4%                   __CFRunLoopDoSource0
+    7   1.4%                     __CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE0_PERFORM_FUNCTION__
+    7   1.4%                       UC::DriverCore::continueProcessing()
+    7   1.4%                         schedulerStepScheduledMainSectionContinue
+    7   1.4%                           _UIUpdateSequenceRunNext
+    7   1.4% AGGraphGetValue
+    7   1.4%   AG::Graph::input_value_ref_slow(AG::data::ptr<AG::Node>, AG::AttributeID, unsigned int, unsigned int, AGSwiftMetadata const*, unsigned char&
+    7   1.4%     AG::Graph::update_attribute(AG::data::ptr<AG::Node>, unsigned int)
+    7   1.4%       AG::Graph::UpdateStack::update()
+    7   1.4%         specialized implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)
+    6   1.2% specialized implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)
