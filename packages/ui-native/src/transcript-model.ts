@@ -2406,6 +2406,51 @@ function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
   });
 }
 
+/** What a chat message's still picture is read from: the id it was kept under, or the `data:` URL a person's message carried it as. */
+export type ChatPictureSource =
+  | { readonly pictureId: string; readonly url?: undefined }
+  | { readonly url: string; readonly pictureId?: undefined };
+
+/** One still picture a chat message carried, as a card draws it after the message's words: what it is read from, what it is heard as, and its size where it was kept with one. */
+export interface ChatCardPicture {
+  readonly key: string;
+  readonly source: ChatPictureSource;
+  readonly alt: string;
+  readonly size: { readonly width: number; readonly height: number } | undefined;
+}
+
+/** Whether a chat message's file is a still picture: a kept one its type does not say plays, or a carried one its type says is an image. */
+function chatStill(file: ManagerChatAttachment): boolean {
+  if (shownKindOf(file.mediaType) !== SHOWN_MEDIA.PICTURE) return false;
+
+  return keptChatFile(file) || file.mediaType.startsWith("image/");
+}
+
+/**
+ * The still pictures a chat message carried, as a card away from its chat
+ * draws them after its words, each heard as the chat's set names it
+ * (`chatShownMedia`) and read as its chat reads it: a kept one by its id at
+ * the size it was kept with, and a person's carried one by its bytes. Note
+ * that its recordings, clips, and other files stand in its thread alone.
+ */
+export function chatCardPictures(
+  attachments: readonly ManagerChatAttachment[],
+): readonly ChatCardPicture[] {
+  return attachments.flatMap((file, index): ChatCardPicture[] => {
+    if (!chatStill(file)) return [];
+
+    if (!keptChatFile(file)) {
+      return [{ key: `${index}`, source: { url: file.url }, alt: file.name, size: undefined }];
+    }
+
+    const [shown] = chatShownMedia([file]);
+    const { width, height } = file;
+    const size = width === undefined || height === undefined ? undefined : { width, height };
+
+    return [{ key: file.id, source: { pictureId: file.id }, alt: shown?.label ?? "", size }];
+  });
+}
+
 /** A chat message's files as its line draws them: its pictures placed by its words, and its other files as their chips. */
 function chatSaidFiles(
   words: string,
