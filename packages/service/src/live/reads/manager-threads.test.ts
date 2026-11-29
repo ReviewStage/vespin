@@ -33,7 +33,8 @@ import { managerThreadsRead } from "./manager-threads.js";
  * decoded as a reader decodes them. A member sees the threads they wrote
  * in, are mentioned in, or are asked in, from every Manager they reach and
  * none they don't, the latest active first, each with its latest replies;
- * a thread is unread by its own mark, else the chat's; and Mark all as read
+ * a thread is unread by its own mark, else the chat's, and mentions them
+ * unread past it, whichever reply does; and Mark all as read
  * marks those threads read, leaving the chat's mark alone. Synthetic
  * accounts and words.
  */
@@ -248,6 +249,37 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         ],
       );
     }),
+  );
+
+  it.effect(
+    "says a thread mentions the reader unread where a reply older than those its row carries mentions them, until they read past it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const agentId = yield* openManager(owner, workspace);
+        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+        const root = yield* say(owner, agentId, "Release", 0);
+        yield* say(owner, agentId, `${mention} can you check?`, 1, root);
+
+        // Note that three later replies push the mention out of those the row carries.
+        for (const minutes of [2, 3, 4])
+          yield* say(owner, agentId, `Later ${minutes}`, minutes, root);
+
+        const mentionsOf = () =>
+          Effect.map(threadsOf(reader), (threads) => threads.map((one) => one.mentionsUnread));
+
+        assert.deepEqual(yield* mentionsOf(), [true]);
+
+        yield* markThreadRead(
+          reader,
+          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
+          at(5),
+        );
+        assert.deepEqual(yield* mentionsOf(), [false]);
+      }),
   );
 
   it.effect(

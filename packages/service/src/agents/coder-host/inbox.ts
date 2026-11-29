@@ -170,7 +170,7 @@ export function askWords(words: string): string {
   );
 }
 
-/** What an agent's `inbox_post` names beside its own rule: whether its workspace connected the Slack bot. Note that a Manager is offered no `inbox_post`, since it asks on its chat's messages (`chat_send`'s `ask`). */
+/** What a coding agent's `inbox_post` names beside its own rule: whether its workspace connected the Slack bot. Note that a Manager's is worded apart (`send-to-user-tool.ts`'s `MANAGER_POST_THREAD_TOOL`), since its post lands on its chat's messages as `chat_send`'s `ask` does. */
 export interface PostThreadStanding {
   readonly slackOn: boolean;
 }

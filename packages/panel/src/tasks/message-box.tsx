@@ -90,7 +90,7 @@ import type { DictationControl } from "./use-dictation.js";
  * agent its controls, in the microphone's place while the call holds it),
  * the ⋯, and the owner's `beforeSend`; then Send, or the owner's Stop in its
  * place, or, while the box holds nothing to send, the owner's `talk` (an
- * agent's Talk, `ComposerFoot`'s), and one note under the bar.
+ * agent's Talk, `ComposerFoot`'s), and its notes under the bar.
  * `MessageField` draws the field alone in a frame sized as a text field, for
  * a box that sends with its page.
  *
@@ -648,7 +648,7 @@ export function MessageBox({
   more = NO_OFFERS,
   send,
   stop,
-  note,
+  notes,
   ...frame
 }: Omit<HTMLAttributes<HTMLFormElement>, "onSubmit" | "className" | "children"> & {
   box: MessageBoxControl;
@@ -675,8 +675,8 @@ export function MessageBox({
   more?: readonly OverflowOffer[] | undefined;
   send: ComposerSend;
   stop?: ComposerStop | undefined;
-  /** What the owner says under the bar over the box's own notes; nothing where it has nothing to say, which says the box's. */
-  note?: ComposerNote | undefined;
+  /** What the owner says under the bar in place of the box's own notes, each its line; where it says none, none handed or every one left out, the box's own stand. */
+  notes?: readonly (ComposerNote | undefined)[] | undefined;
 }): React.JSX.Element {
   const { options, words, module, inWords } = box[DRAWN];
   const { files, room, dictation } = box;
@@ -806,7 +806,7 @@ export function MessageBox({
         send={steady.send}
         stop={steady.stop}
         talk={steady.talk}
-        note={note ?? box.note?.note}
+        notes={notes?.some((note) => note !== undefined) === true ? notes : [box.note?.note]}
       />
     </PromptInput>
   );

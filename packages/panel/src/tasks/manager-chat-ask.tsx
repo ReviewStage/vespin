@@ -44,7 +44,17 @@ import {
   Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
+import { Equal } from "effect";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import { failureShown } from "../failure-report.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
@@ -58,6 +68,7 @@ import {
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SentWords } from "./skill-chip.js";
+import { agentDraftPlace } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { pendingRepliesOn, type TaskInboxControl, undeliveredRepliesOn } from "./use-task-inbox.js";
@@ -261,6 +272,90 @@ export function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: Inbox
   );
 }
 
+/** An ask waiting on the reader, as the box holding it takes it. */
+type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
+
+/**
+ * An Inbox item's box off the Inbox's own pane, as a feed card on a task's
+ * thread and a Manager's thread holding an ask draw it, the one way: the
+ * replies on their way and those that did not go over it (`AskSends`), and
+ * the Inbox's box, the ask waiting on the reader inside it, its controls
+ * over the field, Enter in a field of theirs sending the box.
+ */
+export function ItemReplyBox({
+  inbox,
+  agents,
+  readerId,
+  item,
+  ask,
+  agent,
+  keywords,
+  replyScope,
+  threadReply = false,
+}: {
+  inbox: TaskInboxControl;
+  agents: AgentsControl;
+  readerId: string | undefined;
+  item: InboxItem;
+  /** The ask waiting on the reader, which the box holds; none where none waits on them. */
+  ask: ReaderAsk | undefined;
+  agent: AgentSummary | undefined;
+  /** The words a dictation into the box, or a field of the ask's, is likely to say. */
+  keywords: readonly string[];
+  /** The thread whose words the box stands Reply over, quoting them in. */
+  replyScope: RefObject<HTMLElement | null>;
+  /** Whether the box replies in a Manager's thread, which leaves out what acts on the Manager itself (`threadReplyBox`). */
+  threadReply?: boolean | undefined;
+}): React.JSX.Element {
+  const pane = useRef<HTMLDivElement>(null);
+  // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
+  const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
+  // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
+  const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+
+  const question =
+    ask === undefined || wordsAlone ? undefined : (
+      <DraftQuestion pane={pane}>
+        <AskControls
+          ask={ask}
+          title={item.title}
+          doors={{
+            draft: inbox.draftOf(item),
+            disabled: false,
+            text: {
+              self: item.agentId,
+              agent,
+              skills: agents.readSkills,
+              keywords,
+              onEnter: () => sendFromPane(pane.current),
+            },
+            onDraft,
+          }}
+        />
+      </DraftQuestion>
+    );
+
+  return (
+    <div ref={pane} className="min-w-0">
+      <AskSends inbox={inbox} item={item} />
+      <InboxAnswerBox
+        item={item}
+        readerId={readerId}
+        control={inbox}
+        agent={agent}
+        agents={agents}
+        thread={item.thread ?? []}
+        controls={question}
+        skills={agents.readSkills}
+        keywords={keywords}
+        replyScope={replyScope}
+        onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
+        threadReply={threadReply}
+      />
+    </div>
+  );
+}
+
 /** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field. */
 function AskBox({
   asks,
@@ -271,59 +366,57 @@ function AskBox({
 }: {
   asks: ManagerAsks;
   item: InboxItem;
-  ask: Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
+  ask: ReaderAsk;
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
 }): React.JSX.Element {
   const { inbox, agents, readerId } = asks;
-  const pane = useRef<HTMLDivElement>(null);
-  const draft = inbox.draftOf(item);
-  // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
-  const wordsAlone = ask.type === INBOX_ASK.ANSWER && ask.fields === undefined;
-  // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
-  const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
-
-  const question = wordsAlone ? undefined : (
-    <DraftQuestion pane={pane}>
-      <AskControls
-        ask={ask}
-        title={item.title}
-        doors={{
-          draft,
-          disabled: false,
-          text: {
-            self: item.agentId,
-            agent,
-            skills: agents.readSkills,
-            keywords: agents.keywords,
-            onEnter: () => sendFromPane(pane.current),
-          },
-          onDraft,
-        }}
-      />
-    </DraftQuestion>
-  );
 
   return (
-    <div ref={pane} className="min-w-0">
-      <AskSends inbox={inbox} item={item} />
-      <InboxPictures itemId={item.id} control={inbox.images}>
-        <InboxAnswerBox
-          item={item}
-          readerId={readerId}
-          control={inbox}
-          agent={agent}
-          agents={agents}
-          thread={item.thread ?? []}
-          controls={question}
-          skills={agents.readSkills}
-          keywords={agents.keywords}
-          replyScope={replyScope}
-          onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-        />
-      </InboxPictures>
-    </div>
+    <InboxPictures itemId={item.id} control={inbox.images}>
+      <ItemReplyBox
+        inbox={inbox}
+        agents={agents}
+        readerId={readerId}
+        item={item}
+        ask={ask}
+        agent={agent}
+        keywords={agents.keywords}
+        replyScope={replyScope}
+        threadReply
+      />
+    </InboxPictures>
   );
+}
+
+/** Which box stands in a Manager's thread: an Inbox item's holding its ask, or none for the chat's own, and where it keeps its draft. */
+interface StandingBox {
+  readonly itemId: string | undefined;
+  readonly place: DraftPlace;
+}
+
+/** The chat's own box of the thread `messages` lead with, standing. */
+function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): StandingBox {
+  return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
+}
+
+/**
+ * Moves the words and files a box holds into the box that stands in its
+ * place, after any words already there, and takes them out of the first,
+ * so the reader's words go wherever the box does. The picks an ask's
+ * controls hold stay with the ask.
+ */
+function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void {
+  const moved = writer.heldAt((place) => Equal.equals(place, from));
+
+  if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
+
+  writer.update(to, (was) => ({
+    ...was,
+    text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
+    attachments: [...was.attachments, ...moved.attachments],
+  }));
+  writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
 }
 
 /**
@@ -364,6 +457,24 @@ export function ChatThreadBox({
     active: false,
     marks,
   });
+
+  // Note that the words in the box carry across as the ask comes and goes, so a box swapped for the other never takes them from the reader.
+  const wanted: StandingBox =
+    asks === undefined || asking === undefined
+      ? chatBoxStanding(agent, messages)
+      : { itemId: asking.item.id, place: asks.inbox.placeOf(asking.item) };
+
+  const writer = useDraftWriter();
+  const [standing, setStanding] = useState<StandingBox>(() => chatBoxStanding(agent, messages));
+  const moves = standing.itemId !== wanted.itemId;
+  useLayoutEffect(() => {
+    if (!moves) return;
+    carryWords(writer, standing.place, wanted.place);
+    setStanding(wanted);
+  });
+
+  // Note that while the box moves nothing stands, for the frame before the paint, so the box it moves to mounts on the words carried in.
+  if (moves) return null;
 
   if (asks === undefined || asking === undefined) return chatBox;
 

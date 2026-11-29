@@ -97,7 +97,7 @@
       "ignoreDependencies": ["playwright"]
     },
     "tools/busy-account": {
-      "entry": ["seed.ts"],
+      "entry": ["seed.ts", "serve.ts"],
       "project": ["*.ts"]
     },
     "tools/claude-code-probe": {

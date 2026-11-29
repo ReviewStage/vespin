@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -231,7 +231,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -311,6 +311,18 @@ export {
 } from "./marks.js";
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
+
+export {
+  MENTION_PICK,
+  type MentionPick,
+  type MentionPlaceRows,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type SharedAgentMention,
+  type SharedThreadMention,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
 
 export { MergeQueueRow } from "./merge-queue-row.js";
 

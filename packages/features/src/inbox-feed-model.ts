@@ -38,6 +38,8 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import type { InboxFields } from "./inbox-digest.js";
 import {
+  holderRepository,
+  holderWorkspaceId,
   type InboxAnyHolder,
   type InboxGroup,
   inboxItemAtNow,
@@ -118,6 +120,12 @@ export interface FeedAgentFailed<Agent extends FeedAgent = FeedAgent> extends Fe
   readonly agent: Agent;
   /** When its failed turn ended. */
   readonly failedAt: number;
+}
+
+/** Where a thread's words read their links: the workspace a pull request's or an issue's standing is read through, and the repository a link is named against. */
+export interface FeedThreadPlace {
+  readonly workspaceId: string;
+  readonly repository: string | null;
 }
 
 /** One entry of the feed. */
@@ -348,6 +356,32 @@ export function inboxFeedEntries<
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];
 
   return [...items, ...managers, ...failed];
+}
+
+/**
+ * Where a thread's words on its card read their links, as the thread they
+ * come from reads them: a task agent's Inbox thread under what holds it, its
+ * workspace and repository, as the Inbox's own thread reads them; a
+ * Manager's chat thread under the Manager's own, as its chat reads them,
+ * whatever holds the asks folded into it. None while the Manager is not
+ * listed, so its words read nothing rather than another workspace's.
+ */
+export function feedThreadPlace(
+  entry:
+    | FeedTaskThread<InboxAnyHolder, InboxFields>
+    | FeedManagerThread<InboxAnyHolder, InboxFields>,
+  manager: FeedThreadPlace | undefined,
+): FeedThreadPlace | undefined {
+  if (entry.kind === FEED_ENTRY.MANAGER_THREAD) {
+    return manager === undefined
+      ? undefined
+      : { workspaceId: manager.workspaceId, repository: manager.repository };
+  }
+
+  return {
+    workspaceId: holderWorkspaceId(entry.holder),
+    repository: holderRepository(entry.holder),
+  };
 }
 
 /** The order a feed holds while its reader stays on it, by key: the entries, first to last, and those whose reminder had come due as they were placed. */

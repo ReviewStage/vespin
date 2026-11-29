@@ -326,8 +326,13 @@ patchedDependencies:
 # away: bounds stop being checked then, so the pending scroll was never
 # cleared, and the transcript, which takes the threshold away as the reader
 # opens a row, scrolled the row they opened off the screen under what it
-# opened below it. Delete the patch when a release finds the held row outside
-# its drawn rows and clears a pending autoscroll as its threshold goes.
+# opened below it. And it leaves a scroll that reaches a list before its
+# first layout out of viewability: recording it read a layout manager not yet
+# made and threw, a fatal error on an iOS transcript as the keyboard rose
+# (Shopify/flash-list#2551, fix PRs #2552 and #2556, open).
+# Delete the patch when a release finds the held row outside its drawn rows,
+# clears a pending autoscroll as its threshold goes, and skips viewability
+# before the first layout.
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
 #
 # `@tiptap/extension-list` 3.33.1 strips an ordered list item's continuation

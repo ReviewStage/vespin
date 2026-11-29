@@ -72,7 +72,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
 import {
-  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
@@ -80,7 +79,12 @@ import {
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK, chatAskOf, chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  chatAsksByMessage,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -170,31 +174,32 @@ import {
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
+  useTaskNames,
 } from "../task-list-collections.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
-import { InboxAnswerBox } from "./inbox-answer-box.js";
-import {
-  AnsweredCard,
-  AskControls,
-  DraftQuestion,
-  HeldControls,
-  sendFromPane,
-} from "./inbox-ask-controls.js";
+import { answerKeywords } from "./inbox-answer-box.js";
+import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
 import {
-  AskSends,
   ChatMessageAsk,
+  ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
+import {
+  AgentPlaceMentions,
+  HolderPlaceMentions,
+  SharedMentionsProvider,
+} from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -758,29 +763,46 @@ const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
 export function FeedThreadsProvider({
   readerId,
   agents,
+  tasks,
   children,
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
+  /** The window's tasks, whose workspace's people and agents every card's and thread's `@` offers, read through one source (`SharedMentionsProvider`). */
+  tasks: TasksControl;
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
   const [inboxes] = useState(() => itemInboxes(setClaimed));
+  const taskNames = useTaskNames(tasks.typedNames);
+
+  const naming = useMemo(
+    () => ({ tasks: taskNames, models: agents.models }),
+    [taskNames, agents.models],
+  );
 
   return (
-    <ItemInboxesContext value={inboxes}>
-      {[...claimed].map(([itemId, held]) => (
-        <ItemInboxHost
-          key={itemId}
-          inboxes={inboxes}
-          itemId={itemId}
-          held={held}
-          readerId={readerId}
-          agents={agents}
-        />
-      ))}
-      {children}
-    </ItemInboxesContext>
+    <SharedMentionsProvider
+      workspace={tasks.workspace}
+      workspaces={tasks.workspaces}
+      naming={naming}
+      me={readerId}
+      onOpenTask={tasks.onShowMention}
+    >
+      <ItemInboxesContext value={inboxes}>
+        {[...claimed].map(([itemId, held]) => (
+          <ItemInboxHost
+            key={itemId}
+            inboxes={inboxes}
+            itemId={itemId}
+            held={held}
+            readerId={readerId}
+            agents={agents}
+          />
+        ))}
+        {children}
+      </ItemInboxesContext>
+    </SharedMentionsProvider>
   );
 }
 
@@ -849,11 +871,17 @@ function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
 /** A task agent's Inbox thread, through its item's controller where the window's Inbox holds one, else its own (`TaskThreadBody`). */
 function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
+  const { holder } = props;
 
-  return inboxes === undefined ? (
-    <OwnTaskThread {...props} />
-  ) : (
-    <HeldTaskThread {...props} inboxes={inboxes} />
+  // Note that every thread offers at an @ what its holder's page does, through the feed's shared source, so no card reads anything of its own for it as it mounts.
+  return (
+    <HolderPlaceMentions holder={holder}>
+      {inboxes === undefined ? (
+        <OwnTaskThread {...props} />
+      ) : (
+        <HeldTaskThread {...props} inboxes={inboxes} />
+      )}
+    </HolderPlaceMentions>
   );
 }
 
@@ -920,7 +948,6 @@ function TaskThreadBody({
   const item = newerItem(held, whole);
   const [earlierOpen, setEarlierOpen] = useState(allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const thread = item?.thread ?? NO_MESSAGES;
   const [root, ...replies] = thread;
@@ -958,36 +985,6 @@ function TaskThreadBody({
       />
     );
 
-  const wordsAlone =
-    ask?.kind === CHAT_ASK.READER &&
-    ask.ask.type === INBOX_ASK.ANSWER &&
-    ask.ask.fields === undefined;
-
-  const question =
-    item === undefined ||
-    inbox === undefined ||
-    ask?.kind !== CHAT_ASK.READER ||
-    wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask.ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent: agentRow,
-              skills: agents.readSkills,
-              keywords: agents.keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft: (next) => inbox.onPicks(item, next),
-          }}
-        />
-      </DraftQuestion>
-    );
-
   const message = (each: InboxMessage) =>
     item === undefined ? null : (
       <ItemMessage
@@ -1021,22 +1018,18 @@ function TaskThreadBody({
         </div>,
         // Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card.
         !boxed || inbox === undefined ? null : (
-          <div ref={pane} className="min-w-0">
-            <AskSends inbox={inbox} item={item} />
-            <InboxAnswerBox
-              item={item}
-              readerId={readerId}
-              control={inbox}
-              agent={agentRow}
-              agents={agents}
-              thread={thread}
-              controls={question}
-              skills={agents.readSkills}
-              keywords={agents.keywords}
-              replyScope={scope}
-              onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-            />
-          </div>
+          <ItemReplyBox
+            inbox={inbox}
+            agents={agents}
+            readerId={readerId}
+            item={item}
+            ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
+            agent={agentRow}
+            keywords={answerKeywords(holder, item)}
+            replyScope={scope}
+            // Note that a Manager's ask on a message of its chat is answered in that message's thread, so its box is the thread's, as the thread's own card draws it.
+            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
+          />
         ),
       )}
     </InboxPictures>
@@ -1254,9 +1247,12 @@ function ThreadMessageLine({
         }
         edited={message.editedAt !== null}
       >
+        {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
         {message.text === "" ? null : (
           <LineClamp>
-            <TranscriptWords text={message.text} />
+            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+              <TranscriptWords text={message.text} />
+            </div>
           </LineClamp>
         )}
       </ChannelMessage>
@@ -1333,13 +1329,15 @@ export function FeedManagerThreadTab({
 
   return (
     <ManagerAsksProvider value={asks}>
-      <ManagerThreadTab
-        key={tab.thread}
-        agent={manager}
-        control={agents}
-        shown={tasks.shown}
-        root={tab.thread}
-      />
+      <AgentPlaceMentions agent={manager}>
+        <ManagerThreadTab
+          key={tab.thread}
+          agent={manager}
+          control={agents}
+          shown={tasks.shown}
+          root={tab.thread}
+        />
+      </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
 }
@@ -1445,14 +1443,16 @@ function ManagerThreadCard({
         </AgentPicturesProvider>
         {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
         {manager === undefined || !near ? null : (
-          <ManagerThreadBox
-            agent={manager}
-            control={agents}
-            shown={false}
-            root={thread.rootId}
-            messages={messages}
-            replyScope={scope}
-          />
+          <AgentPlaceMentions agent={manager}>
+            <ManagerThreadBox
+              agent={manager}
+              control={agents}
+              shown={false}
+              root={thread.rootId}
+              messages={messages}
+              replyScope={scope}
+            />
+          </AgentPlaceMentions>
         )}
       </ManagerAsksProvider>
     </FeedCard>
@@ -1581,9 +1581,9 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-/** The feed's cards, one under another. */
+/** The feed's cards, one under another, a block's gap apart as every list of cards stands its cards (`SuggestionCards`, a Manager's overview). */
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-tight-gap">{children}</div>;
+  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
 /** The feed while it is read, drawn as its cards are: each card's frame, its place, and its messages' lines (`FEED_SKELETON_CARDS`). */
@@ -1879,7 +1879,10 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset">
+        {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
+        <div
+          className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
+        >
           {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
           {readFailed ? (
             <ReplayUnmask>

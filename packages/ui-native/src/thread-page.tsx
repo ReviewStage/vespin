@@ -1,15 +1,6 @@
 // thread-page.tsx -- an Inbox thread: its path small in the bar, a menu of what it opens, its title as the page's heading, then each message flat, its writer's face or tile, name and time in SwiftUI and its words, pictures, videos, sound clips, and files in React Native views.
 
-import {
-  Button,
-  HStack,
-  Image,
-  ScrollView,
-  Spacer,
-  Toolbar,
-  ToolbarItem,
-  VStack,
-} from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Spacer, Toolbar, ToolbarItem, VStack } from "@expo/ui/swift-ui";
 import {
   Animation,
   accessibilityAddTraits,
@@ -54,6 +45,7 @@ import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { PendingTag } from "./pull-request-page.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
@@ -803,7 +795,8 @@ export function ThreadPage(props: ThreadPageProps) {
     <PictureSetProvider>
       <Toolbar>
         <VStack spacing={0}>
-          <ScrollView
+          <Scroll
+            bar={SCROLL_BAR.APART}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
@@ -870,7 +863,7 @@ export function ThreadPage(props: ThreadPageProps) {
                 </HStack>
               )}
             </VStack>
-          </ScrollView>
+          </Scroll>
           {foot}
         </VStack>
         <BarContent>

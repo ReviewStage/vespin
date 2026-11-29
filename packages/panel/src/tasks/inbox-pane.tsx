@@ -1,6 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { askHeadWords, NEWER_APP_ASK } from "@repo/features/inbox-ask-words";
 import {
@@ -10,7 +9,6 @@ import {
   type InboxDraft,
 } from "@repo/features/inbox-draft";
 import {
-  holderRepository,
   holderTask,
   holderWorkspaceId,
   INBOX_EVENT_WORDS,
@@ -133,7 +131,12 @@ import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
-import { type AnswerNewThread, InboxAnswerBox, type NewThreadStart } from "./inbox-answer-box.js";
+import {
+  type AnswerNewThread,
+  answerKeywords,
+  InboxAnswerBox,
+  type NewThreadStart,
+} from "./inbox-answer-box.js";
 import {
   ANSWERED,
   AnsweredCard,
@@ -1363,14 +1366,6 @@ function useHeadingAway(
   }, [board, heading, itemId]);
 
   return away.itemId === itemId && away.away;
-}
-
-/** The words a dictation into an item's box is likely to say: its task's repository's, its title's, and its thread's. */
-function answerKeywords(holder: InboxAnyHolder, item: InboxItem): readonly string[] {
-  const repository = holderRepository(holder);
-  const body = (item.thread ?? []).map((message) => message.text).join("\n");
-
-  return dictationKeywords({ repository, title: item.title, body });
 }
 
 /** What the pane's crumbs open, and the cards they hang. */

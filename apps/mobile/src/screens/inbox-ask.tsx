@@ -59,6 +59,7 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ArchivedNote,
   AskActs,
   AskNote,
   type AskStep,
@@ -76,6 +77,7 @@ import {
   MentionSuggestions,
   type PictureRef,
   ResolvableAsk,
+  SkillSuggestions,
   StepList,
   SteppedBack,
   type UndeliveredLine,
@@ -83,18 +85,21 @@ import {
 import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
-import { useFollowedAgent } from "../agents/use-agent.js";
-import type { ThreadAnswer } from "../inbox/use-thread-answer.js";
+import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
+import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
   attachedFiles,
+  dropPictures,
   PICKER_FAILED,
   pickPictures,
+  takePastedText,
   takePictures,
 } from "../use-attached-pictures.js";
 import { useDictation } from "../use-dictation.js";
 import { useMentionOffer } from "../use-mention-offer.js";
 import { usePillField } from "../use-pill-field.js";
+import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
 /** The ⋯ menu a thread's bar holds. */
@@ -279,10 +284,13 @@ function controlsStand(item: InboxItem): boolean {
 function OpenAskControls({
   item,
   answer,
+  draft,
   doors,
 }: {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer;
+  /** The draft on the box, which its picks and fields stand from. */
+  readonly draft: InboxDraft;
   readonly doors: OptionMediaDoors;
 }): ReactNode {
   const ask = openAsk(item);
@@ -291,7 +299,7 @@ function OpenAskControls({
 
   return (
     <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
-      <AskControls item={item} ask={ask} answer={answer} doors={doors} />
+      <AskControls item={item} ask={ask} draft={draft} onDraft={answer.onDraft} doors={doors} />
     </ResolvableAsk>
   );
 }
@@ -310,16 +318,16 @@ function OpenAskControls({
 function AskControls({
   item,
   ask,
-  answer,
+  draft,
+  onDraft,
   doors,
 }: {
   readonly item: InboxItem;
   readonly ask: NonNullable<ReturnType<typeof openAsk>>;
-  readonly answer: ThreadAnswer;
+  readonly draft: InboxDraft;
+  readonly onDraft: ThreadAnswer["onDraft"];
   readonly doors: OptionMediaDoors;
 }): ReactNode {
-  const { draft, onDraft } = answer;
-
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
     const recommended = recommendedLabels(ask);
@@ -519,7 +527,9 @@ const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as co
  * held on the thread's draft until a send carries them, each standing as
  * its marker's pill in the words, as an agent's composer stands it, and an
  * `@` offers what the thread's task can mention, a pick standing as its
- * pill (`usePillField`), and holds the panel's "Send as a new thread to" the
+ * pill (`usePillField`), a `/` its task's skills, pictures dropped on it and
+ * a long paste kept on the draft as an agent's composer keeps them, a
+ * Manager's thread leaving out Machine › and the servers, and holds the panel's "Send as a new thread to" the
  * thread's agent, which turns the next send into a new thread's first
  * message, its line asking to start one. Its head, inside the same glass
  * over the field, holds the open ask's controls (`OpenAskControls`), as the
@@ -560,31 +570,63 @@ export function ThreadComposer({
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
-  const { draft, onDraft, note: sendNote, answerReady, sendTyped, asNew, setAsNew } = answer;
-  const { nods } = answer;
+  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
+  // Note that the box reads its draft itself, so a key typed in it draws the box again and never the page around it.
+  const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
+  // How many picks and drops are still being read, while a send would go without their pictures.
+  const [reads, setReads] = useState(0);
   // What the composer reads off the thread's agent, read as the agent's page reads it, so the two stand alike.
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
+  // Note that a thread whose agent is archived keeps its field, Unarchive standing in its head over it, as the panel's thread box says it.
+  const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
   // Note that the pictures picked are named and bounded against the draft as it stands when the picker answers, since a refused send may have put words and pictures back while it stood open.
-  const attach = () => {
-    pickPictures(draft.attachments.length)
-      .then((picked) => {
-        if (picked.length === 0) return;
-        let note: string | undefined;
-        onDraft((now) => {
-          const taken = takePictures(now.attachments, picked);
-          note = taken.note;
+  const take = (picked: Awaited<ReturnType<typeof pickPictures>>) => {
+    if (picked.length === 0) return;
+    let note: string | undefined;
+    onDraft((now) => {
+      const taken = takePictures(now.attachments, picked);
+      note = taken.note;
 
-          return { ...now, attachments: [...now.attachments, ...taken.files] };
-        });
-        setPictureNote(note);
-      })
+      return { ...now, attachments: [...now.attachments, ...taken.files] };
+    });
+    setPictureNote(note);
+  };
+
+  // Note that the pictures being read hold Send until they land on the draft, as a comment's box holds it, so a send never goes without them and leaves them on the next draft.
+  const reading = <T,>(read: Promise<T>): Promise<T> => {
+    setReads((count) => count + 1);
+
+    return read.finally(() => setReads((count) => count - 1));
+  };
+
+  const attach = () => {
+    reading(pickPictures(draft.attachments.length))
+      .then(take)
       // Note that a picker that did not open says so in the box's head, as a refusal does, rather than leaving the press unanswered.
       .catch((cause: unknown) => {
         console.error("The photo picker did not open.", cause);
         setPictureNote(PICKER_FAILED);
       });
+  };
+
+  // Note that pictures dropped on the box, on an iPad, are taken as the picker's are, as an agent's composer takes them.
+  const drop = (uris: readonly string[], unreadable: number) => {
+    reading(dropPictures(uris, unreadable))
+      .then(take)
+      .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
+  };
+
+  // Note that a long paste is held as a text file on the thread's draft, as an agent's composer holds one, so the field takes it out of its words.
+  const pasteText = (words: string): boolean => {
+    const file = takePastedText(draft.attachments, words);
+
+    if (file === undefined) return false;
+    setPictureNote(undefined);
+    onDraft((now) => ({ ...now, attachments: [...now.attachments, file] }));
+
+    return true;
   };
 
   const detach = (name: string) => {
@@ -603,19 +645,36 @@ export function ThreadComposer({
   // Note that one pick holds the newest refusal, the picker's, a send's, a dictation's, or a chip's, so an older one never hides why the last act did not go, as on the agent's page.
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
-  // Note that the thread's own agent, whom the reply goes to, is left out of what an `@` offers, as on its own page.
-  const mentions = useMentionOffer({ ...place, agentId: item.agentId }, pillField.mentions);
+  // Note that a `/` offers the skills of the thread's task's repository, as an agent's composer offers them, and a thread on no task, a Manager's, offers none, as the Manager's own box offers none.
+  const skills = useSkillOffer(
+    draft.note,
+    onNote,
+    place.taskId === undefined ? undefined : { taskId: place.taskId },
+  );
+
+  // Note that the thread's own agent, whom the reply goes to, is left out of what an `@` offers, as on its own page, and the list steps aside while a `/` offers its skills.
+  const offered = useMentionOffer({ ...place, agentId: item.agentId }, pillField.mentions);
+  const mentions = skills === undefined ? offered : undefined;
 
   // Note that the ask's controls step aside while an `@` offers its list, so the list stands alone over the field, as the agent page's capsules do, and come back as they were once a pick closes it.
   // Note that they step aside too while the box starts a new thread, since nothing picked there goes with it, and come back as they were.
-  const asks = mentions === undefined && controlsStand(item) && !asNew;
+  const asks = mentions === undefined && skills === undefined && controlsStand(item) && !asNew;
 
   // Note that the box's head holds the open ask's controls or what an `@` offers, then the newest refusal, right over the field.
   const head =
-    !asks && mentions === undefined && said === undefined && replies === undefined ? undefined : (
+    !asks &&
+    onUnarchive === undefined &&
+    skills === undefined &&
+    mentions === undefined &&
+    said === undefined &&
+    replies === undefined ? undefined : (
       <>
         {replies}
-        {asks ? <OpenAskControls item={item} answer={answer} doors={doors} /> : null}
+        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
+        {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
+        {skills === undefined ? null : (
+          <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
+        )}
         {mentions === undefined ? null : (
           <MentionSuggestions
             groups={mentions.groups}
@@ -640,15 +699,18 @@ export function ThreadComposer({
     onWords: onNote,
     pills: pillField.pills,
     // Note that a new thread starts from words alone, so no picked answer lights Send for one.
-    sendable: !asNew && (answerReady || nods),
-    onSend: sendTyped,
+    sendable: !asNew && (answerReady || nods) && reads === 0,
+    onSend: (typed: string) => reads === 0 && sendTyped(typed),
     sendAs: nods ? GOT_IT_SEND : undefined,
     // Note that what a send that did not go said stands in the box's head with the pictures, beside the words it put back, as a comment's reply says it.
     head,
     dictation: dictated.dictation,
+    onDropPictures: drop,
+    onLongPaste: pasteText,
     addMenu: {
       actions: [{ ...ATTACH_PHOTOS, onPress: attach }],
-      submenus: box.submenus,
+      // Note that a Manager's thread, on no task, offers no Machine › or servers, as the Manager's own thread box leaves out what acts on the Manager rather than on a reply.
+      submenus: place.taskId === undefined ? [] : box.submenus,
       switches: [
         {
           label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,

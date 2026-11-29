@@ -33,10 +33,11 @@ import {
 import { HostFailedScreen, HostStartingScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
 import { followAppStateInto } from "./app-state-query.js";
-import { busyAccountAnswer } from "./busy-account-server.js";
+import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
   launchBusyAccount,
+  launchBusyAccountOrigin,
   launchFixtureProfile,
   launchInboxFeed,
   launchInboxOff,
@@ -55,7 +56,7 @@ import {
   startMobileHost,
 } from "./mobile-runtime.js";
 import { followQueryLifecycle } from "./query-lifecycle.js";
-import { standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
+import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
 
 /** The version a build that names none reports, which no shipped build is. */
 const UNVERSIONED = "0.0.0";
@@ -273,6 +274,14 @@ export function useWholeListRead(): boolean {
   return reading;
 }
 
+/** The busy account the stub answers as, where the launch asks for one: by the rig's process on the Mac where the launch names its origin, and in the app otherwise; none for any other stubbed launch. */
+function busyAccountStub(): StubAnswer | undefined {
+  if (!launchBusyAccount()) return undefined;
+  const origin = launchBusyAccountOrigin();
+
+  return origin === undefined ? busyAccountAnswer : busyAccountAt(origin);
+}
+
 /**
  * What this launch starts the host on: the device, or, where a flow names
  * the stubbed account service, the device with its sign-in sheet and every
@@ -298,7 +307,7 @@ function launchOptions(): MobileHostStartOptions {
   };
 
   if (!launchStubsAuthServer()) return { ...base, device };
-  standStubAuthServer(launchBusyAccount() ? busyAccountAnswer : undefined);
+  standStubAuthServer(busyAccountStub());
 
   return {
     ...base,

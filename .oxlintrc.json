@@ -103,6 +103,7 @@
     "vespin/retired": "error",
     "vespin/row-behavior-in-row": "error",
     "vespin/sandbox-delete-in-one-place": "error",
+    "vespin/scroll-names-bar": "error",
     "vespin/settings-row-end": "error",
     "vespin/settings-section-declared": "error",
     "vespin/skeleton-through-components": "error",

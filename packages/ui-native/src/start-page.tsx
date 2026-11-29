@@ -7,7 +7,6 @@ import {
   HStack,
   Image,
   Menu,
-  ScrollView,
   Section,
   Button as SwiftUIButton,
   Toggle,
@@ -58,6 +57,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { RepositoryPicture } from "./marks.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
@@ -419,7 +419,7 @@ function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
 
   return (
     <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
-      <ScrollView modifiers={[scrollDismissesKeyboard("immediately")]}>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
         <VStack
           alignment="leading"
           spacing={SPACE.ROW}
@@ -431,7 +431,7 @@ function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
           {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
           {head}
         </VStack>
-      </ScrollView>
+      </Scroll>
     </Host>
   );
 }

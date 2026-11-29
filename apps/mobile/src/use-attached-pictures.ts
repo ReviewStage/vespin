@@ -216,6 +216,29 @@ function pictureRefusal(
   return total > bounds.totalBytes ? PICTURE_REFUSAL.TOO_MUCH : undefined;
 }
 
+/** Each dropped JPEG read, fit within the bound, and deleted, since the drop kept it under the app's temporary folder for this alone; none for one that could not be read. */
+function readDropped(
+  uris: readonly string[],
+  bounds: PictureBounds,
+): Promise<readonly (ReadPicture | undefined)[]> {
+  return Promise.all(
+    uris.map((uri) => {
+      const file = new File(uri);
+
+      return readPicture(uri, bounds)
+        .then(jpegOf)
+        .catch(() => undefined)
+        .finally(() => {
+          try {
+            if (file.exists) file.delete();
+          } catch (error: unknown) {
+            console.error("A dropped picture's file was not deleted.", error);
+          }
+        });
+    }),
+  );
+}
+
 /** The pictures a composer or a sheet holds, and what changes them. */
 export interface AttachedPictures {
   /** The pictures as the composer's head draws them, by the names they go under. */
@@ -311,6 +334,53 @@ export function takePictures(
   }
 
   return { files, note };
+}
+
+/** A file as a holder holds it again, as a draft carried from another box hands it over: a picture with its thumbnail's bytes, a pasted text file with none. */
+export function heldPictureOf(file: AgentAttachment): HeldPicture {
+  return isText(file)
+    ? { id: randomUUID(), file }
+    : { id: randomUUID(), file, address: `data:${file.mediaType};base64,${file.data}` };
+}
+
+/**
+ * The pictures dropped on a holder that keeps its pictures itself, such as
+ * a thread's draft, as `pickPictures` answers a pick: each JPEG the drop
+ * kept read and deleted (`readDropped`), and each the drop could not keep at
+ * all standing as unreadable, for `takePictures` to name and bound.
+ */
+export async function dropPictures(
+  uris: readonly string[],
+  unreadable: number,
+  bounds: PictureBounds = MESSAGE_PICTURES,
+): Promise<PickedPictures> {
+  const read = await readDropped(uris, bounds);
+
+  return [
+    ...read.map((picture) => picture?.data),
+    ...Array.from({ length: unreadable }, () => null),
+  ];
+}
+
+/**
+ * The text file a long paste is taken as by a holder holding `held`, named
+ * past every name it holds or handed out (`used`); none where the words are
+ * no long paste, or the file would pass the holder's bounds, so the field
+ * keeps them as words.
+ */
+export function takePastedText(
+  held: readonly AgentAttachment[],
+  words: string,
+  bounds: PictureBounds = MESSAGE_PICTURES,
+  used: Iterable<string> = [],
+): AgentAttachment | undefined {
+  const file = pastedFile(words, [...held.map((each) => each.name), ...used]);
+
+  if (file === undefined) return undefined;
+
+  const next = [...held, file].map((each) => ({ id: each.name, file: each }));
+
+  return pictureRefusal(next, bounds) === undefined ? file : undefined;
 }
 
 /** Where a holder's pictures are kept beyond its screen, such as a comment's draft: the pictures it opens on, and where each change goes. */
@@ -409,12 +479,16 @@ export function useAttachedPictures(
   // Note that the paste is held at once, as `add` holds what it reads, so the field's words and the file change together.
   const pasteText = (words: string): boolean => {
     const now = held.current;
-    const file = pastedFile(words, [...now.map((each) => each.file.name), ...pastedNames.current]);
+
+    const file = takePastedText(
+      now.map((each) => each.file),
+      words,
+      bounds,
+      pastedNames.current,
+    );
 
     if (file === undefined) return false;
     const next = [...now, { id: randomUUID(), file }];
-
-    if (pictureRefusal(next, bounds) !== undefined) return false;
     pastedNames.current.add(file.name);
     held.current = next;
     setPictures(next);
@@ -425,22 +499,7 @@ export function useAttachedPictures(
 
   // Each dropped JPEG is read, fit within the bound, and deleted, since the drop kept it under the app's temporary folder for this alone; a picture the drop could not keep at all is said as unreadable.
   const dropped = (uris: readonly string[], unreadable: number) =>
-    Promise.all(
-      uris.map((uri) => {
-        const file = new File(uri);
-
-        return readPicture(uri, bounds)
-          .then(jpegOf)
-          .catch(() => undefined)
-          .finally(() => {
-            try {
-              if (file.exists) file.delete();
-            } catch (error: unknown) {
-              console.error("A dropped picture's file was not deleted.", error);
-            }
-          });
-      }),
-    )
+    readDropped(uris, bounds)
       .then((contents) => add(contents, unreadable))
       .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
 

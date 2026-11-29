@@ -6,6 +6,8 @@ import {
   FEED_ENTRY,
   type FeedManagerThread,
   type FeedTaskThread,
+  type FeedThreadPlace,
+  feedThreadPlace,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -25,6 +27,7 @@ import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/man
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type BarAction,
   FEED_FOOT,
@@ -40,9 +43,12 @@ import {
   type ThreadDrawing,
   type ThreadMessage,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
+import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
@@ -50,6 +56,7 @@ import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
@@ -155,11 +162,19 @@ function ManagerAskCardBox({
   readonly press: ReactNode;
 }) {
   const { listed, readerId } = useInboxThread(askItemId);
+  const asks = listed !== undefined && chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER;
+
+  // Note that what the reader typed in the chat's box comes into the Inbox's as it takes its place, and goes back with the chat's (`ChatThreadBox`), so a swap drops nothing typed.
+  useThreadBoxCarry(
+    agentId,
+    root,
+    asks ? { box: THREAD_BOX.INBOX, itemId: listed.item.id } : undefined,
+    undefined,
+  );
 
   if (listed === undefined) return press;
 
-  if (chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
-    return <ChatThreadBox agentId={agentId} root={root} />;
+  if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
 
   return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
@@ -209,6 +224,29 @@ interface FeedDoors {
   readonly drawing: ThreadDrawing;
 }
 
+/**
+ * What a card's words are drawn with: the feed's, beside the repository its
+ * links are named against and what GitHub holds of each pull request and
+ * issue they link to, read through its thread's own workspace
+ * (`feedThreadPlace`), as the thread it opens draws them. Note that the host
+ * holds one read of a page however many cards follow it.
+ */
+function useCardDrawing(
+  drawing: ThreadDrawing,
+  words: readonly string[],
+  place: FeedThreadPlace | undefined,
+): ThreadDrawing {
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+  const workspace = workspaces?.find((each) => each.id === place?.workspaceId);
+  const repository = place?.repository ?? null;
+  const linkStanding = useLinkStandings(words, repository, workspace);
+
+  return useMemo(
+    () => ({ ...drawing, repository, linkStanding }),
+    [drawing, repository, linkStanding],
+  );
+}
+
 /** A task agent's Inbox thread on its card: its latest messages as its row's tail holds them, its root among them where the tail holds the whole thread. */
 function TaskThreadCard({
   entry,
@@ -245,6 +283,9 @@ function TaskThreadCard({
       ),
     [item, agentName, readerId, pictureOf, harness],
   );
+
+  const words = useMemo(() => messages.map((message) => message.words), [messages]);
+  const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, undefined));
 
   // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
   const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
@@ -298,7 +339,7 @@ function TaskThreadCard({
           box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
         />
       )}
-      drawing={doors.drawing}
+      drawing={drawing}
     />
   );
 }
@@ -357,6 +398,14 @@ function ManagerThreadCard({
   const { readerId, pictureOf } = doors;
   const name = thread.managerTitle ?? UNNAMED_MANAGER;
   const { agentId, rootId } = thread;
+  const manager = useAgentRow(agentId);
+
+  const words = useMemo(
+    () => [thread.root, ...thread.replies].map((message) => message.text),
+    [thread],
+  );
+
+  const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, manager));
 
   // Note that a mark goes as the panel's feed sends it, on the thread alone, saying so where it did not go.
   const mark = (
@@ -460,7 +509,7 @@ function ManagerThreadCard({
           }
         />
       )}
-      drawing={doors.drawing}
+      drawing={drawing}
     />
   );
 }

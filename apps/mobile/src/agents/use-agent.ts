@@ -221,6 +221,21 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
   }, [messages, status]);
 }
 
+/**
+ * The Unarchive a thread's box offers while its agent, `agent` as the page
+ * reads it, is archived; none otherwise. Note that the note goes once the
+ * agent stands back in the list, and a refusal is said in the app's notice
+ * (`useAgentRowActs`).
+ */
+export function useUnarchive(
+  agentId: string,
+  agent: FollowedAgent | undefined,
+): (() => void) | undefined {
+  const { unarchive } = useAgentRowActs();
+
+  return agent?.archivedAt === undefined ? undefined : () => unarchive(agentId);
+}
+
 /** An agent row's acts, as the panel's row menu offers them: Stop while it works, Rename, a Manager's Change face, Archive and Permanently delete, each once asked, and Pin or Unpin, each buzzing as it lands or is refused. */
 export function useAgentRowActs(): {
   readonly stop: (agentId: string) => void;

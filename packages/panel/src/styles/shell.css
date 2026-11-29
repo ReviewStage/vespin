@@ -237,7 +237,7 @@
 /* Every page stands its top row on the frame, level with the traffic
    lights, as a browser's tab strip does, and its sheet starts under the
    row, holding the page alone: a page with tabs (a task, an agent's page,
-   and the Inbox) and a page with a toolbar of its own alike (Tasks,
+   and the Inbox, its feed among them) and a page with a toolbar of its own alike (Tasks,
    Automations, Home), so the window has one geometry. A page with tabs sets the side
    panel beside it as a sheet of its own a gap away, on the panel's well,
    under its own row of tabs. The frame stays a gap round every sheet, the
@@ -267,7 +267,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > .page-find::before,
+  > :is(.page-find, .inbox-feed-page)::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -349,7 +349,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.desktop-task-main, .agent-page, .page-find) {
+  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page) {
   position: relative;
   isolation: isolate;
 }
@@ -380,7 +380,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > .page-find::before,
+  > :is(.page-find, .inbox-feed-page)::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -530,7 +530,7 @@
     .desktop-shell
       > .desktop-main
       .desktop-task
-      > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
+      > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
     .desktop-shell
       > :is(.desktop-settings, .desktop-version-history)
       > :is(.settings-page, .version-page)
@@ -551,7 +551,7 @@
         .desktop-shell
           > .desktop-main
           .desktop-task
-          > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
+          > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
         .desktop-shell
           > :is(.desktop-settings, .desktop-version-history)
           > :is(.settings-page, .version-page)
