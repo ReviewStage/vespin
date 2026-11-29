@@ -654,7 +654,14 @@ export function stageFixture(
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
-  const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
+  const landedRows = LANDED_ROWS.get(state) ?? 0;
+  const now = Date.now();
+
+  const switched = landedRunsAppState(
+    inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
+    landedRows,
+    now,
+  );
 
   const reminded = MACHINE_ASKED.has(state)
     ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
@@ -682,7 +689,10 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  state.update(stagedPatch(held, staged), listed.lists);
+  const lists = landedTasksList(listed.lists, landedRows, now);
+  // Note that the tasks landed stand in the lists the next staging starts from, as staged ones, so it lays nothing over them again.
+  stagedLists.add(lists);
+  state.update(stagedPatch(held, staged), lists);
 }
 
 /**
@@ -692,6 +702,83 @@ export function stageFixture(
  */
 export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_THREADS.set(state, (LANDED_THREADS.get(state) ?? 0) + 1);
+  stageFixture(state);
+}
+
+/** How many rows each run landed at the top of its Tasks list and its workspace's runs while it stood, as `-landRows true` asks, by the store each stages. */
+const LANDED_ROWS = new WeakMap<object, number>();
+
+/** The id of the `n`th row a run landed of a kind, the task's or the run's, in the fixture's own range. */
+function landedRowId(kind: number, n: number): string {
+  return `1a4d5e6f-7a8b-4c9d-8${String(kind)}00-${n.toString(16).padStart(12, "0")}`;
+}
+
+/** What the kind of a landed task's id says. */
+const LANDED_TASK = 1;
+
+/** What the kind of a landed run's id says. */
+const LANDED_RUN = 2;
+
+/**
+ * The task list with `count` tasks landed at its top, each a copy of its
+ * most active task with no parent, as active as the moment it landed, so
+ * the Tasks list draws it first in that task's group; the very list where
+ * none landed. Tasks landed before stand once, as their staging keeps them.
+ */
+function landedTasksList(lists: TaskListParts, count: number, now: number): TaskListParts {
+  if (count === 0) return lists;
+  const landedIds = new Set(Array.from({ length: count }, (_, n) => landedRowId(LANDED_TASK, n)));
+  const kept = lists.tasks.filter((task) => !landedIds.has(task.id));
+
+  const base = kept
+    .filter((task) => task.parentTaskId === undefined)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
+
+  if (base === undefined) return lists;
+  const { pinnedAt: _pinnedAt, pinPosition: _pinPosition, number: _number, ...copied } = base;
+
+  const landed = Array.from({ length: count }, (_, n) => ({
+    ...copied,
+    id: landedRowId(LANDED_TASK, count - 1 - n),
+    name: `Landed task ${String(count - n)}`,
+    createdAt: now,
+    updatedAt: now - n,
+  }));
+
+  return { ...lists, tasks: [...landed, ...kept] };
+}
+
+/** The document with `count` runs landed at the top of the fixture workspace's runs, each a copy of its newest, fired as it landed; the very document where none landed. */
+function landedRunsAppState(state: AppStateSnapshot, count: number, now: number): AppStateSnapshot {
+  const held = state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS];
+  const runs = held[FIXTURE_IDS.WORKSPACE]?.rows;
+  const newest = runs?.[0];
+
+  if (count === 0 || runs === undefined || newest === undefined) return state;
+
+  const landed = Array.from({ length: count }, (_, n) => ({
+    ...newest,
+    id: landedRowId(LANDED_RUN, count - 1 - n),
+    firedAt: now - n,
+  }));
+
+  return {
+    ...state,
+    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {
+      ...held,
+      [FIXTURE_IDS.WORKSPACE]: { rows: [...landed, ...runs] },
+    },
+  };
+}
+
+/**
+ * Lands one more row at the top of the run's Tasks list and of its
+ * workspace's runs, and stages the document again, as the service's next
+ * read carries a task worked on and a run fired while the reader reads
+ * further down (`-landRows true`, `maestro/lists-new-above.yaml`).
+ */
+export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  LANDED_ROWS.set(state, (LANDED_ROWS.get(state) ?? 0) + 1);
   stageFixture(state);
 }
 

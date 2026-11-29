@@ -219,9 +219,10 @@ export interface ListNewAbove {
  * page of runs or tasks lands its newest first. Where the reader stands is
  * read from the list's scroll phases (`scroll`), each drag's start saying
  * where it rested and the list opening at its top, so the least offset seen
- * is its top; a row counts where it lands above every row the list held
- * before (`@repo/features/new-above-model`), and the count lets go at the
- * top, or as what narrows the rows changes. Note that a `List` takes no
+ * is its top; a row counts where the list did not hold it as the reader
+ * left the top, since a `List` says not which row the reader stands on, so
+ * a row landing below them counts too, and the count lets go at the top, or
+ * as what narrows the rows changes. Note that a `List` takes no
  * scroll of ours, so the way up draws the list anew (`drawn`), which stands
  * at its top; the rows stay where they stood as others land above them
  * through the list's own hold (`holdsPlace`), on iOS 27 only.
@@ -254,28 +255,44 @@ export function useListNewAbove(
     [],
   );
 
-  // The count lets go at the top.
+  // The rows the list held as the reader left its top, and none while they stand there, which lets the count go.
+  const [seen, setSeen] = useState<ReadonlySet<string> | undefined>(undefined);
+  const latest = useRef({ keys, narrowing });
+
   useEffect(() => {
-    if (!away) setCounted(NONE);
+    latest.current = { keys, narrowing };
+  }, [keys, narrowing]);
+
+  useEffect(() => {
+    setSeen(away ? new Set(latest.current.keys) : undefined);
+    setCounted(NONE);
   }, [away]);
 
+  // Note that a change of what narrows the rows takes the rows it shows as held anew, so it counts none of them.
   useEffect(() => {
     const was = before.current;
     before.current = { keys, narrowing };
 
-    if (keys === undefined || was.keys === undefined || was.keys === keys) return;
-
-    if (!sameNarrowing(was.narrowing, narrowing) || !away) {
+    if (!sameNarrowing(was.narrowing, narrowing)) {
+      setSeen((held) => (held === undefined ? held : new Set(keys)));
       setCounted(NONE);
 
       return;
     }
 
+    if (seen === undefined || keys === undefined) return;
     const listed = new Set(keys);
-    const held = was.keys.find((key) => listed.has(key));
+    const landed = keys.filter((key) => !seen.has(key));
 
-    if (held !== undefined) setCounted((count) => landedAbove(count, was.keys ?? [], keys, held));
-  }, [keys, narrowing, away]);
+    setCounted((count) => {
+      const kept = [...count].filter((key) => listed.has(key));
+      const added = landed.filter((key) => !count.has(key));
+
+      return added.length === 0 && kept.length === count.size
+        ? count
+        : new Set([...kept, ...added]);
+    });
+  }, [keys, narrowing, seen]);
 
   const onShow = useCallback(() => {
     setCounted(NONE);

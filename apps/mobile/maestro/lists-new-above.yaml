@@ -1,0 +1,67 @@
+# lists-new-above.yaml -- the Tasks list and Automations' runs read further down hold the reader's rows where they stood as rows land at the top, and the amber "↑ N new" stands over the list's top, whose press takes the reader up to them.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that the rows hold through the list's own hold (`holdsPlace`), which
+# iOS 27 alone has.
+appId: dev.vespin.ios
+---
+# Launched on the host's Inbox fixture with `-landRows true`, which lands a
+# task at the top of the Tasks list and a run at the top of the workspace's
+# runs every five seconds, fourteen of each in all (`compose-mobile.ts`'s
+# `LANDED_ROWS_EVERY`, `fixture-host.ts`'s `landRows`); nothing reaches a
+# server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      landRows: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- assertVisible: "Weekly digest email"
+# Read down to Launch checklist: tasks landing above leave it where it stood,
+# and "↑ N new" stands over the list's top.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Launch checklist"
+- extendedWaitUntil:
+    visible: "\\d+ new"
+    timeout: 20000
+- assertVisible: "Launch checklist"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: tasks-new-above
+# Its press takes the reader to the list's top, where the tasks landed.
+- tapOn: "\\d+ new"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Weekly digest email"
+- assertNotVisible: "\\d+ new"
+- takeScreenshot: tasks-new-above-top
+# The workspace's runs, which have grown long enough to read down meanwhile.
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- tapOn: "Runs.*"
+- waitForAnimationToEnd
+- swipe:
+    start: "50%, 75%"
+    end: "50%, 30%"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "\\d+ new"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: runs-new-above
+- tapOn: "\\d+ new"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "\\d+ new"
+- takeScreenshot: runs-new-above-top
