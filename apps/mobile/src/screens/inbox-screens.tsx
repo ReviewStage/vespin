@@ -2,6 +2,7 @@
 
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
@@ -300,6 +301,16 @@ const handedOrders = new Map<string, readonly string[]>();
 
 /** What an agent is called where the task list does not hold it, as the panel's tab names one it cannot find. */
 const UNLISTED_AGENT = "Agent";
+
+/** The size a file's row carries of its picture, in pixels, which it stands at before its bytes land; none where the row carries none. */
+function carriedSize(file: {
+  readonly width?: number;
+  readonly height?: number;
+}): ImageDimensions | undefined {
+  return file.width === undefined || file.height === undefined
+    ? undefined
+    : { width: file.width, height: file.height };
+}
 
 /** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
 function newerAskMessages(item: InboxItem): ReadonlySet<string> {
@@ -1118,6 +1129,23 @@ function ThreadDetail({
     [messages],
   );
 
+  // The sizes the rows carry of the pictures the words draw in place, by attachment.
+  const drawnSizes = useMemo(
+    () =>
+      new Map(
+        messages.flatMap((message) =>
+          message.drawn.flatMap((each) => {
+            const size = carriedSize(each);
+
+            return each.kind === INBOX_MEDIA.PICTURE && size !== undefined
+              ? [[each.attachmentId, size] as const]
+              : [];
+          }),
+        ),
+      ),
+    [messages],
+  );
+
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
@@ -1342,7 +1370,7 @@ function ThreadDetail({
           key,
           source,
           alt: each.name,
-          size: pictureSizes.get(key),
+          size: pictureSizes.get(key) ?? carriedSize(each),
           onRetry,
         };
       }),
@@ -1356,6 +1384,15 @@ function ThreadDetail({
     return named === undefined || named.itemId !== item.id
       ? written
       : sources.get(named.attachmentId);
+  };
+
+  // Note that a picture the words name by one of the thread's own files stands at the size its row carries before its bytes land, so the thread never reflows as they do.
+  const pictureSize = (written: string): ImageDimensions | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id
+      ? undefined
+      : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
   };
 
   // A picture the words name by one of the thread's own files is read again by its file; any other is drawn from its address and never fails a read of ours.
@@ -1420,6 +1457,7 @@ function ThreadDetail({
       repository={holderRepository(holder)}
       onOpenLink={openLink}
       pictureSource={pictureSource}
+      pictureSize={pictureSize}
       onRetryPicture={retryPicture}
       videoAt={videoAt}
       linkStanding={linkStanding}
