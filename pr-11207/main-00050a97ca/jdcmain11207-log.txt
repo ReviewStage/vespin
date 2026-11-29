@@ -1,0 +1,9 @@
+pinned to 00050a97ca
+== bundle PJjdcmain11207 base 00050a97ca
+  built 00050a97ca base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+main-description-comment: fails 1 shots 9 Assert that "Copy link" is visible... FAILED
+  main-description-comment shots: comment-open-thread.png comment-resolved-thread.png comments-open.png comments-resolved.png description-block-menu.png description-blocks.png description-comment-sent.png description-new-comment.png 
