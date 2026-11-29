@@ -184,11 +184,7 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import {
-  TAB_ROOT_SEARCH,
-  useHeldSearchPlacement,
-  useRefilledSearchField,
-} from "../search-field.js";
+import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
@@ -1725,8 +1721,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
     chooseStart,
   } = useInboxScreen(held);
 
-  const field = useRefilledSearchField(search);
-  const placement = useHeldSearchPlacement(search);
+  const { field, placement } = useListSearchField(search, setSearch);
   const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.

@@ -1,6 +1,12 @@
-// search-field.ts -- the Stack's search field refilled with a tab's words when it stands again, so a rotation or a fold that swaps a tab's layout keeps what was typed.
+// search-field.ts -- the Stack's search field refilled with a tab's words when it stands again, so a rotation or a fold that swaps a tab's layout keeps what was typed, and a list's words never stand under an empty field.
 
-import { type RefObject, useState } from "react";
+import {
+  type HeldSearchField,
+  heldSearchField,
+  SEARCH_FIELD_STANDS,
+  type SearchFieldStands,
+} from "@repo/ui-native";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 import type { SearchBarCommands, SearchBarPlacement } from "react-native-screens";
 
 /**
@@ -22,76 +28,85 @@ export const TAB_ROOT_SEARCH = {
 export const SEARCH_FOCUS_PARAM = "focus";
 
 /** The Stack's search field, held by a tab: its ref, and a focus asked of it, which waits for the field to stand where it doesn't yet. */
-export type SearchFieldRef = RefObject<SearchBarCommands | null> & {
-  readonly focusOnce: () => void;
+export type SearchFieldRef = HeldSearchField<SearchBarCommands>;
+
+/** A list's search field: the ref the Stack's search bar takes, and where it stands in a compact bar. */
+export type ListSearchField = {
+  readonly field: SearchFieldRef;
+  readonly placement: SearchBarPlacement;
 };
 
-/** A ref that, the first time the field it is handed stands, tells it `text`, and never again, so nothing typed after is overwritten; and focuses it as it stands where a focus was asked before it did. */
-function refillingRef(text: string): SearchFieldRef {
-  let held = text;
-  let field: SearchBarCommands | null = null;
-  let focusWaiting = false;
+/** Where each of the model's stands puts the system's field in a compact bar. */
+const PLACEMENT_OF = {
+  [SEARCH_FIELD_STANDS.OPEN]: "stacked",
+  [SEARCH_FIELD_STANDS.BEHIND_BUTTON]: "integratedButton",
+} as const satisfies Record<SearchFieldStands, SearchBarPlacement>;
 
-  return {
-    get current() {
-      return field;
-    },
-    set current(next) {
-      field = next;
+/**
+ * Tells `field` the screen stands each time its effects run: as it mounts,
+ * and again as it comes back in front after resting under pages pushed over
+ * it. Note that a screen covered by two pages rests in React's Activity
+ * (`tab-stack.tsx`), which takes its effects down, the Stack's search bar
+ * declared by them among them, so the system's field is taken down with it
+ * and built anew, empty, as the screen stands again (`heldSearchField`).
+ */
+function useStanding(
+  field: SearchFieldRef,
+  words: string,
+  stands: SearchFieldStands,
+  setWords: (words: string) => void,
+) {
+  const stand = useEffectEvent(() => {
+    const kept = field.stand(words, stands);
 
-      if (next === null) return;
+    if (kept !== words) setWords(kept);
+  });
 
-      if (held !== "") {
-        next.setText(held);
-        held = "";
-      }
-
-      if (focusWaiting) {
-        focusWaiting = false;
-        next.focus();
-      }
-    },
-    focusOnce() {
-      if (field === null) {
-        focusWaiting = true;
-
-        return;
-      }
-
-      field.focus();
-    },
-  };
+  useLayoutEffect(() => stand(), []);
 }
 
 /**
  * A ref for the Stack's search field that refills it, as it first stands,
- * with the words the tab already holds. Note that a tab's root screen holds
- * its words above the swap between its stack and split layouts, so they
- * outlive a rotation or a fold; the system's field starts empty each time it
- * is drawn, so it is told them once rather than left blank over a filtered
+ * with the words the tab already holds, and again as the screen comes back
+ * in front after resting. Note that a tab's root screen holds its words
+ * above the swap between its stack and split layouts, so they outlive a
+ * rotation or a fold; the system's field starts empty each time it is
+ * drawn, so it is told them once rather than left blank over a filtered
  * list. It refills as the field is attached rather than in an effect,
  * because expo-router may attach the field after the screen's own effects
  * ran, which is why a focus asked before then waits for it too.
  */
 export function useRefilledSearchField(text: string): SearchFieldRef {
-  const [field] = useState(() => refillingRef(text));
+  const [field] = useState(() => heldSearchField<SearchBarCommands>(text));
+  useStanding(field, text, SEARCH_FIELD_STANDS.OPEN, () => undefined);
 
   return field;
 }
 
 /**
- * Where a list's search field stands in a compact bar: behind the bar's
+ * A list's search field in a compact bar: its ref, refilled as
+ * `useRefilledSearchField`'s is, and where it stands, behind the bar's
  * search button, as the Inbox and Tasks keep it, or open under the title
- * when the list mounts holding words, as after a turn or a fold that swapped
- * its layout. Note that a field behind its button never shows the words it
- * is refilled with, so it would leave the list filtered with no words in
- * sight and nothing to clear them by. It is read once as the list mounts, so
- * the field never moves while one types or clears it.
+ * when the list mounts holding words, as after a turn or a fold that
+ * swapped its layout. Note that a field behind its button never shows the
+ * words it is refilled with, so a list mounting with words stands its field
+ * open, and a list whose field stands behind its button drops its words as
+ * it comes back in front after resting, rather than stand filtered under
+ * the empty field built in its place with nothing to clear its words by.
+ * Where it stands is read once as the list mounts, so the field never moves
+ * while one types or clears it.
  */
-export function useHeldSearchPlacement(text: string): SearchBarPlacement {
-  const [placement] = useState<SearchBarPlacement>(() =>
-    text === "" ? "integratedButton" : "stacked",
+export function useListSearchField(
+  search: string,
+  setSearch: (search: string) => void,
+): ListSearchField {
+  const [field] = useState(() => heldSearchField<SearchBarCommands>(search));
+
+  const [stands] = useState<SearchFieldStands>(() =>
+    search === "" ? SEARCH_FIELD_STANDS.BEHIND_BUTTON : SEARCH_FIELD_STANDS.OPEN,
   );
 
-  return placement;
+  useStanding(field, search, stands, setSearch);
+
+  return { field, placement: PLACEMENT_OF[stands] };
 }

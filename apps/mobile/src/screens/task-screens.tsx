@@ -270,11 +270,7 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import {
-  TAB_ROOT_SEARCH,
-  useHeldSearchPlacement,
-  useRefilledSearchField,
-} from "../search-field.js";
+import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
@@ -4066,8 +4062,7 @@ function TasksStackList({
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
-  const field = useRefilledSearchField(search);
-  const placement = useHeldSearchPlacement(search);
+  const { field, placement } = useListSearchField(search, setSearch);
 
   return (
     <>

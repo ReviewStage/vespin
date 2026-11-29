@@ -451,6 +451,14 @@ export { ScreenFailure } from "./screen-failure.js";
 
 export { SealedPage } from "./sealed-page.js";
 
+export {
+  type HeldSearchField,
+  heldSearchField,
+  SEARCH_FIELD_STANDS,
+  type SearchFieldCommands,
+  type SearchFieldStands,
+} from "./search-field-model.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";

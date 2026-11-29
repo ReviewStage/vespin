@@ -107,11 +107,7 @@ import {
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  TAB_ROOT_SEARCH,
-  useHeldSearchPlacement,
-  useRefilledSearchField,
-} from "../search-field.js";
+import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
@@ -349,8 +345,7 @@ function AutomationsStackScreen() {
   const { order, setOrder } = useAutomationsOrder();
   const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
-  const field = useRefilledSearchField(search);
-  const placement = useHeldSearchPlacement(search);
+  const { field, placement } = useListSearchField(search, setSearch);
   const menu = viewMenu(order, setOrder);
   const router = useRouter();
   const compose = useComposeAction();
