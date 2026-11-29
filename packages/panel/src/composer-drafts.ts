@@ -1,5 +1,6 @@
 import { type AgentAttachment, DIFF_SIDE } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
+import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -560,16 +561,33 @@ function storeLater(owner: Owner): void {
  * The owner's drafts as storage holds them, the files beside them as this
  * window holds them, since storage holds none, with a draft of files alone
  * this window's own; each draft unchanged is the very one `held` holds.
+ * Note that a marker another window wrote escaped into words, which it does
+ * of a file it does not hold, is read as the marker of the file of that name
+ * this window holds there where this window's words name that file and
+ * storage's no longer do, because its box would otherwise lay the marker in
+ * as words and let the file go (`use-attached-files.ts`'s `follow`); a marker
+ * typed as words here beside its file's chip stays words.
  */
 function readBeside(owner: Owner, held: readonly KeptDraft[]): readonly KeptDraft[] {
   const read = readDrafts(owner).map((kept) => {
     const was = held.find((each) => Equal.equals(each.place, kept.place));
 
     if (was === undefined) return kept;
+    // The files whose chips this window's words hold and storage's words no longer name, escaped there.
+    const standing = new Set(writtenMarkers(kept.text).map((marker) => marker.name));
+    const chipped = new Set(writtenMarkers(was.text).map((marker) => marker.name));
 
-    return Equal.equals({ ...was, attachments: [] }, kept)
+    const names = new Set(
+      was.attachments
+        .map((file) => file.name)
+        .filter((name) => chipped.has(name) && !standing.has(name)),
+    );
+
+    const theirs = names.size === 0 ? kept : { ...kept, text: unescapedMarkers(kept.text, names) };
+
+    return Equal.equals({ ...was, attachments: [] }, theirs)
       ? was
-      : { ...kept, attachments: was.attachments };
+      : { ...theirs, attachments: was.attachments };
   });
 
   // Note that files storage has no word of stay as a draft of files alone, even where another
