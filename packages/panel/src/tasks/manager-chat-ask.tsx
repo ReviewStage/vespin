@@ -16,6 +16,13 @@
  * the thread's box is the chat's again, and the answer stands on the
  * message as the Inbox's answered card. An ask waiting on another member
  * stands under the message with nothing to press, saying whom it waits on.
+ *
+ * An open ask is resolved without an answer as the Inbox resolves one, by
+ * its Resolve (`inbox-close.tsx`), from the menus of the message it stands
+ * on (`useMessageResolve`) and the × over its controls in the thread's box:
+ * the item closes at once, with Undo, the Manager hears it was resolved
+ * without an answer, and the thread's mark and the Inbox's count let go
+ * of it as they read the item closed.
  */
 
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
@@ -53,6 +60,7 @@ import {
   useState,
 } from "react";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
@@ -62,8 +70,10 @@ import {
   AskControls,
   DraftQuestion,
   HeldControls,
+  QuestionResolve,
   sendFromPane,
 } from "./inbox-ask-controls.js";
+import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
@@ -84,12 +94,30 @@ export interface ManagerAsks {
   readonly readerId: string | undefined;
   /** The Manager's workspace, whose read marks an ask opened moves. */
   readonly workspaceId: string;
+  /** The Inbox's Resolve, which settles an open ask without an answer, with Undo (`useInboxResolver`). */
+  readonly onResolve: InboxResolver;
 }
 
 const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
 
 /** Hands a Manager's chat its asks. */
 export const ManagerAsksProvider = ManagerAsksContext.Provider;
+
+/**
+ * The Inbox's Resolve of the chat message `messageId`, as its menus offer
+ * it (`resolveAction`): the item it carries resolved without an answer,
+ * with Undo, while that item stands open; none for a message that carries
+ * none open, or outside a Manager's page. Note that each message resolves
+ * its own item alone, so a thread holding several open asks keeps the rest.
+ */
+export function useMessageResolve(messageId: string): MenuAction | undefined {
+  const asks = useContext(ManagerAsksContext);
+  const item = asks?.byMessage.get(messageId);
+
+  return asks === undefined || item === undefined
+    ? undefined
+    : resolveAction([item], asks.onResolve);
+}
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
@@ -251,6 +279,7 @@ export function ItemReplyBox({
   keywords,
   replyScope,
   threadReply = false,
+  onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -265,6 +294,8 @@ export function ItemReplyBox({
   replyScope: RefObject<HTMLElement | null>;
   /** Whether the box replies in a Manager's thread, which leaves out what acts on the Manager itself (`threadReplyBox`). */
   threadReply?: boolean | undefined;
+  /** The Inbox's Resolve, which the ask's × at its top end presses, as the Inbox's own pane offers it (`QuestionResolve`); none where the box offers none. */
+  onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
@@ -274,7 +305,10 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
+      <DraftQuestion
+        pane={pane}
+        close={<QuestionResolve key={item.id} item={item} resolver={onResolve} />}
+      >
         <AskControls
           ask={ask}
           title={item.title}
@@ -390,6 +424,7 @@ function AskBox({
         keywords={agents.keywords}
         replyScope={replyScope}
         threadReply
+        onResolve={asks.onResolve}
       />
     </InboxPictures>
   );

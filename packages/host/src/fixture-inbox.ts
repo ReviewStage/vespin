@@ -4122,9 +4122,11 @@ export function chosenTasksView(list: ListedTasksView, choices: AgentChoices): L
 
 /* ----- The act door ----- */
 
-/** One staged item by its id, in whichever task's inbox holds it. */
+/** One staged item by its id, in whichever task's inbox or agent on no task's inbox holds it. */
 function stagedItem(itemId: string): InboxItem | undefined {
-  return [...INBOXES.values()].flat().find((each) => each.id === itemId);
+  return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
+    .flat()
+    .find((each) => each.id === itemId);
 }
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */

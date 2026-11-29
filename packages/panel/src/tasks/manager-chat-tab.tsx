@@ -148,7 +148,7 @@ import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton
 import { useChatMessageActions } from "./chat-message-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
+import { ChatMessageAsk, ChatThreadBox, useMessageResolve } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -378,6 +378,7 @@ function ManagerMessage({
   const link = chatMessagePlace(doors, message.id);
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
+  const resolve = useMessageResolve(message.id);
 
   const actions = useChatMessageActions({
     message,
@@ -386,6 +387,7 @@ function ManagerMessage({
     link,
     onMarkUnread,
     work: workToggle,
+    resolve,
   });
 
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.

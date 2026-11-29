@@ -202,6 +202,7 @@ import {
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
 import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
+import { useInboxResolver } from "./inbox-close.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
@@ -210,6 +211,7 @@ import {
   ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
@@ -1268,12 +1270,15 @@ function ThreadMessageLine({
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const face = thread.managerFace;
 
+  const resolve = useMessageResolve(message.id);
+
   const actions = useChatMessageActions({
     message,
     react,
     onThread: onView,
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
+    resolve,
   });
 
   const avatar = byManager ? (
@@ -1355,6 +1360,7 @@ function useManagerAsks(
   });
 
   const { open, settled } = inbox.board;
+  const onResolve = useInboxResolver();
 
   const asks: ManagerAsks | undefined = useMemo(
     () =>
@@ -1366,8 +1372,9 @@ function useManagerAsks(
             agents,
             readerId,
             workspaceId: manager.workspaceId,
+            onResolve,
           },
-    [manager, open, settled, managerId, inbox, agents, readerId],
+    [manager, open, settled, managerId, inbox, agents, readerId, onResolve],
   );
 
   return { manager, asks };
