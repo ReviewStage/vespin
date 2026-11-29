@@ -20,6 +20,7 @@ import {
 } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
+  accessibilityElement,
   accessibilityLabel,
   background,
   buttonStyle,
@@ -268,8 +269,9 @@ function ChoiceGrid({
 }) {
   const rows = gridRows(choices);
 
+  // Note that the grid is a container of its choices, because a group of one choice, such as a first Recent, otherwise stood as one element as wide as its row, and VoiceOver's press at that element's middle met no choice.
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT} modifiers={[accessibilityElement("contain")]}>
       {rows.map((row) => (
         <HStack key={row[0]?.key ?? "empty"} spacing={SPACE.ROW}>
           {row.map((choice) => (

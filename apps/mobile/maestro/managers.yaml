@@ -186,8 +186,10 @@ env:
 - takeScreenshot: managers-face-picker
 # Note that the face standing, picked Pink from the row above, is heard by
 # its whole name, as VoiceOver hears the one picked, in Recent and among the
-# characters alike; the first is tapped.
-- tapOn: "Pink cat"
+# characters alike; the one among the characters is tapped.
+- tapOn:
+    text: "Pink cat"
+    index: 1
 - extendedWaitUntil:
     visible: "Teal"
     timeout: 10000
