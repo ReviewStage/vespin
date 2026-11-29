@@ -47,7 +47,7 @@ function address(attachmentId: string): string {
 }
 
 describe("inboxThreadMessages", () => {
-  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file", () => {
+  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file, each picture at the size its row carries", () => {
     const item: InboxItem = {
       id: ITEM,
       agentId: "agent-1",
@@ -63,9 +63,21 @@ describe("inboxThreadMessages", () => {
           author: INBOX_MESSAGE_AUTHOR.AGENT,
           text: `The page:\n\n![The page](${address(STILL)})\n\nThe flow:\n\n![The flow](${address(CLIP)})\n\n![The export](${address(MOVIE)})\n\n![The chime](${address(CHIME)})`,
           files: [
-            { attachmentId: STILL, name: "page.png", mediaType: "image/png" },
+            {
+              attachmentId: STILL,
+              name: "page.png",
+              mediaType: "image/png",
+              width: 1170,
+              height: 2532,
+            },
             { attachmentId: CLIP, name: "flow.webm", mediaType: "video/webm" },
-            { attachmentId: SHOT, name: "after.png", mediaType: "image/png" },
+            {
+              attachmentId: SHOT,
+              name: "after.png",
+              mediaType: "image/png",
+              width: 800,
+              height: 600,
+            },
             { attachmentId: MOVIE, name: "export.mp4", mediaType: "video/mp4" },
             { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
             { attachmentId: CHIME, name: "chime.mp3", mediaType: "audio/mpeg" },
@@ -81,15 +93,22 @@ describe("inboxThreadMessages", () => {
     const [message] = inboxThreadMessages(item, "Agent", undefined);
 
     expect(message?.drawn).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL },
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL, width: 1170, height: 2532 },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: CLIP },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: MOVIE },
       { kind: INBOX_MEDIA.AUDIO, attachmentId: CHIME },
     ]);
-    expect(message?.media.map(({ kind, attachmentId }) => ({ kind, attachmentId }))).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT },
-      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM },
-      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF },
+    expect(
+      message?.media.map(({ kind, attachmentId, width, height }) => ({
+        kind,
+        attachmentId,
+        width,
+        height,
+      })),
+    ).toStrictEqual([
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT, width: 800, height: 600 },
+      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM, width: undefined, height: undefined },
+      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF, width: undefined, height: undefined },
     ]);
   });
 
