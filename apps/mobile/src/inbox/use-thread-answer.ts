@@ -41,9 +41,11 @@ import type { AgentAttachment } from "@repo/features/agent-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
+  type DraftEnd,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
+  inboxDraftCarried,
   inboxMissing,
   inboxThreadSend,
   withChoice,
@@ -321,6 +323,33 @@ function hold(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
   }
 
   sends.set(new Map(out).set(itemId, { sending: next.sending, taken: next.taken ?? NONE_TAKEN }));
+}
+
+/**
+ * The thread `itemId`'s box as a swap carries a draft in and out of it
+ * (`carryDraft`): its words and files taken off its draft, an ask's picks
+ * staying, and room for carried ones while it holds none of its own.
+ */
+export function threadDraftEnd(itemId: string): DraftEnd {
+  const draftOf = () => heldNow(itemId).draft;
+
+  return {
+    room: () => inboxDraftCarried(draftOf()) === undefined,
+    take: () => {
+      const carried = inboxDraftCarried(draftOf());
+
+      if (carried !== undefined) {
+        hold(itemId, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+      }
+
+      return carried;
+    },
+    lay: (carried) =>
+      hold(itemId, (was) => ({
+        ...was,
+        draft: { ...was.draft, note: carried.words, attachments: carried.files },
+      })),
+  };
 }
 
 /**

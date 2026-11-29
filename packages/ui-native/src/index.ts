@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,

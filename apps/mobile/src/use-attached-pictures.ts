@@ -336,6 +336,13 @@ export function takePictures(
   return { files, note };
 }
 
+/** A file as a holder holds it again, as a draft carried from another box hands it over: a picture with its thumbnail's bytes, a pasted text file with none. */
+export function heldPictureOf(file: AgentAttachment): HeldPicture {
+  return isText(file)
+    ? { id: randomUUID(), file }
+    : { id: randomUUID(), file, address: `data:${file.mediaType};base64,${file.data}` };
+}
+
 /**
  * The pictures dropped on a holder that keeps its pictures itself, such as
  * a thread's draft, as `pickPictures` answers a pick: each JPEG the drop
