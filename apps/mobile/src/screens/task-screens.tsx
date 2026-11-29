@@ -103,6 +103,7 @@ import {
   TASK_TREE_GROUP,
   type TaskBranch,
   type TaskRowFace,
+  type TaskRowLook,
   type TaskTree,
   type TaskTreeGroup,
   taskBranches,
@@ -241,10 +242,13 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
+  memo,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useContext,
   useDeferredValue,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -918,13 +922,11 @@ function rowActs(
 }
 
 /** A task's long press preview, its Overview at a glance: its status, key and repository, its name, what needs the reader, and its agents. */
-function taskRowPreview(task: TaskSummary, listing: TasksListing) {
-  const glance = listing.glanceOf(task.id);
-
+function taskRowPreview(task: TaskSummary, glance: TaskGlance, workspace: Workspace | undefined) {
   return taskPreview({
     name: task.name,
     status: task.status ?? TASK_STATUS.TODO,
-    taskKey: keyOf(task, listing.workspace),
+    taskKey: keyOf(task, workspace),
     repository: task.repository?.split("/").at(-1),
     needsYou: glance.waiting,
     agents: glance.agents.map((agent) => ({
@@ -978,13 +980,147 @@ function taskPath(task: TaskSummary, workspace: Workspace | undefined): readonly
   );
 }
 
+/** A task at a glance, as its row's preview draws it (`TasksListing`'s `glanceOf`). */
+type TaskGlance = ReturnType<TasksListing["glanceOf"]>;
+
+/**
+ * What a task's row draws, read from its list once per draw of the list:
+ * the task, which its list keeps the same object until its own rows move,
+ * so it stands as the row's version; what the row says of it; and the parts
+ * of the list its menu is built from. A row given the same draws nothing
+ * again (`sameRowOwn`), so a list that moves one task commits that row
+ * alone.
+ */
+type TaskRowOwn = {
+  readonly task: TaskSummary;
+  readonly look: TaskRowLook;
+  readonly subTasks: ReturnType<TasksListing["subTasksOf"]>;
+  readonly face: TaskRowFace | undefined;
+  readonly picture: string | undefined;
+  readonly glance: TaskGlance;
+  readonly question: RowQuestion;
+  readonly keyed: boolean;
+  /** Whether its sub-tasks stand open, where it has a fold. */
+  readonly open: boolean | undefined;
+  /** Whether its long press offers Version history, and Move to workspace. */
+  readonly history: boolean;
+  readonly movable: boolean;
+  readonly workspace: Workspace | undefined;
+  readonly readerId: string | undefined;
+  readonly members: TasksListing["members"];
+  readonly menuPhotoOf: TasksListing["menuPhotoOf"];
+  readonly placing: TasksListing["placing"];
+  readonly relations: TasksListing["relations"];
+};
+
+/** What a row's acts reach when pressed: the list, its asks, and the fold, as they stand at the row's last draw. */
+type RowLatest = {
+  readonly listing: TasksListing;
+  readonly asks: RowAsks;
+  readonly openRelation: OpenRelation;
+  readonly fold: RowFold | undefined;
+};
+
+/**
+ * The writes a task's row acts through, each reaching the list as it stands
+ * when pressed (`RowLatest`), so a row that drew nothing again since its
+ * list moved still writes through the newest. Note that they are made once
+ * for the row and hold no task, since a recycled row draws another.
+ */
+function useRowWrites(latest: RefObject<RowLatest>) {
+  return useMemo(() => {
+    type Listing = TasksListing;
+
+    return {
+      pin: (...args: Parameters<Listing["pin"]>) => latest.current.listing.pin(...args),
+      markRead: (...args: Parameters<Listing["markRead"]>) =>
+        latest.current.listing.markRead(...args),
+      rename: (...args: Parameters<Listing["rename"]>) => latest.current.listing.rename(...args),
+      setPriority: (...args: Parameters<Listing["setPriority"]>) =>
+        latest.current.listing.setPriority(...args),
+      setAssignee: (...args: Parameters<Listing["setAssignee"]>) =>
+        latest.current.listing.setAssignee(...args),
+      follow: (...args: Parameters<Listing["follow"]>) => latest.current.listing.follow(...args),
+      pictureOf: (userId: string) => latest.current.listing.pictureOf(userId),
+      history: (task: TaskSummary) => latest.current.listing.doors.history?.(task),
+      moveDoor: (task: TaskSummary) => latest.current.listing.doors.moveDoor(task)?.(),
+      setStatus: (...args: Parameters<RowAsks["setStatus"]>) =>
+        latest.current.asks.setStatus(...args),
+      askDelete: (...args: Parameters<RowAsks["askDelete"]>) =>
+        latest.current.asks.askDelete(...args),
+      openRelation: (...args: Parameters<OpenRelation>) => latest.current.openRelation(...args),
+      toggle: () => latest.current.fold?.onToggle(),
+    };
+  }, [latest]);
+}
+
+type RowWrites = ReturnType<typeof useRowWrites>;
+
+/** Whether two agents' marks say the same. */
+function sameAgents(one: TaskRowLook["agents"], other: TaskRowLook["agents"]): boolean {
+  if (
+    one.kind === TASK_AGENTS_STATUS.PULL_REQUEST &&
+    other.kind === TASK_AGENTS_STATUS.PULL_REQUEST
+  )
+    return (
+      one.pullRequest.state === other.pullRequest.state &&
+      one.pullRequest.queued === other.pullRequest.queued
+    );
+
+  return one.kind === other.kind;
+}
+
+/** Whether two rows' faces are the same person, or both no one. */
+function sameFace(one: TaskRowFace | undefined, other: TaskRowFace | undefined): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  if (one.kind === TASK_ROW_FACE.PERSON && other.kind === TASK_ROW_FACE.PERSON)
+    return one.userId === other.userId && one.name === other.name;
+
+  return one.kind === other.kind;
+}
+
+/** Whether a task row draws the same from `one` as from `other`: its task the same object, what it says the same, and its menu's parts the same. */
+function sameRowOwn(
+  { own: one }: { readonly own: TaskRowOwn },
+  { own: other }: { readonly own: TaskRowOwn },
+): boolean {
+  return (
+    one.task === other.task &&
+    one.look.unread === other.look.unread &&
+    one.look.needsYou === other.look.needsYou &&
+    one.look.at === other.look.at &&
+    sameAgents(one.look.agents, other.look.agents) &&
+    one.subTasks?.finished === other.subTasks?.finished &&
+    one.subTasks?.total === other.subTasks?.total &&
+    sameFace(one.face, other.face) &&
+    one.picture === other.picture &&
+    one.glance.waiting === other.glance.waiting &&
+    one.glance.agents.length === other.glance.agents.length &&
+    one.glance.agents.every((agent, at) => agent === other.glance.agents[at]) &&
+    one.question === other.question &&
+    one.keyed === other.keyed &&
+    one.open === other.open &&
+    one.history === other.history &&
+    one.movable === other.movable &&
+    one.workspace === other.workspace &&
+    one.readerId === other.readerId &&
+    one.members === other.members &&
+    one.menuPhotoOf === other.menuPhotoOf &&
+    one.placing === other.placing &&
+    one.relations === other.relations
+  );
+}
+
 /**
  * One task's row, as the panel's sidebar draws it, the label of its
  * sub-tasks' disclosure where it has any, which says its fold in its long
  * press: the one row every list of tasks draws, the Search tab's among
  * them. Its key ends the line only where `keyed` asks, as a search's finds
  * do, ⌘K's among them; a list of tasks leaves it out, as the panel's sidebar
- * does.
+ * does. Note that it reads its own fields from the list and hands them to
+ * the row it draws (`TaskRowDrawn`), which draws again only as they move,
+ * not on every draw of the list.
  */
 export function TaskListRow({
   task,
@@ -997,10 +1133,78 @@ export function TaskListRow({
   readonly fold?: RowFold | undefined;
   readonly keyed: boolean;
 }) {
-  const look = listing.lookOf(task);
   const openRelation = useOpenRelation();
-  const asker = useRowAsker();
-  const asks = listing.rowAsks(asker);
+  const asks = listing.rowAsks(useRowAsker());
+  const latest = useRef<RowLatest>({ listing, asks, openRelation, fold });
+  const writes = useRowWrites(latest);
+
+  // Note that the acts read the list as it last drew, set before the frame paints, so no press reaches an older one.
+  useLayoutEffect(() => {
+    latest.current = { listing, asks, openRelation, fold };
+  });
+
+  const face = listing.faceOf(task);
+
+  const own: TaskRowOwn = {
+    task,
+    look: listing.lookOf(task),
+    subTasks: listing.subTasksOf(task.id),
+    face,
+    picture: face?.kind === TASK_ROW_FACE.PERSON ? listing.pictureOf(face.userId) : undefined,
+    glance: listing.glanceOf(task.id),
+    question: asks.question(task.id),
+    keyed,
+    open: fold?.open,
+    history: listing.doors.history !== undefined,
+    movable: listing.doors.moveDoor(task) !== undefined,
+    workspace: listing.workspace,
+    readerId: listing.readerId,
+    members: listing.members,
+    menuPhotoOf: listing.menuPhotoOf,
+    placing: listing.placing,
+    relations: listing.relations,
+  };
+
+  return <TaskRowDrawn own={own} writes={writes} />;
+}
+
+/** A task's row drawn from its own fields, again only as they move (`sameRowOwn`), its acts writing through the list as it stands when pressed. */
+const TaskRowDrawn = memo(function TaskRowDrawn({
+  own,
+  writes,
+}: {
+  readonly own: TaskRowOwn;
+  readonly writes: RowWrites;
+}) {
+  const { task, look, workspace } = own;
+
+  const asks: RowAsks = {
+    setStatus: writes.setStatus,
+    askDelete: writes.askDelete,
+    question: () => own.question,
+  };
+
+  // Note that the row's menu reads the list's parts its own fields hold, and writes through `writes`.
+  const listing: RowListing = {
+    workspace,
+    readerId: own.readerId,
+    members: own.members,
+    menuPhotoOf: own.menuPhotoOf,
+    placing: own.placing,
+    relations: own.relations,
+    pictureOf: writes.pictureOf,
+    pin: writes.pin,
+    markRead: writes.markRead,
+    rename: writes.rename,
+    setPriority: writes.setPriority,
+    setAssignee: writes.setAssignee,
+    follow: writes.follow,
+    doors: {
+      history: own.history ? writes.history : undefined,
+      moveDoor: (moved) => (own.movable ? () => writes.moveDoor(moved) : undefined),
+    },
+    rowAsks: () => asks,
+  };
 
   return (
     <TaskRow
@@ -1012,25 +1216,22 @@ export function TaskListRow({
       needsYou={look.needsYou}
       agents={look.agents}
       blocked={task.blocked === true}
-      subTasks={listing.subTasksOf(task.id)}
-      {...rowFace(listing.faceOf(task), listing.pictureOf)}
+      subTasks={own.subTasks}
+      {...rowFace(own.face, () => own.picture)}
       at={look.at}
-      taskKey={keyed ? keyOf(task, listing.workspace) : undefined}
-      {...rowActs(task, look.unread, listing, asks, openRelation)}
+      taskKey={own.keyed ? keyOf(task, workspace) : undefined}
+      {...rowActs(task, look.unread, listing, asks, writes.openRelation)}
       statusMenu={statusSubmenu(task, asks.setStatus)}
-      preview={taskRowPreview(task, listing)}
+      preview={taskRowPreview(task, own.glance, workspace)}
       link={
-        listing.workspace === undefined
+        workspace === undefined
           ? undefined
-          : linkOf(
-              { kind: LINK_DESTINATION.TASK, taskId: task.id },
-              listing.workspace.slug ?? listing.workspace.id,
-            )
+          : linkOf({ kind: LINK_DESTINATION.TASK, taskId: task.id }, workspace.slug ?? workspace.id)
       }
-      fold={fold}
+      fold={own.open === undefined ? undefined : { open: own.open, onToggle: writes.toggle }}
     />
   );
-}
+}, sameRowOwn);
 
 /** A run of tasks on rows of their own, none nested, recycled as the list scrolls: what a search finds. */
 export function TaskRows({
@@ -1165,7 +1366,6 @@ function FoldedRows({
 }) {
   const branches = useMemo(() => taskBranches(rows), [rows]);
 
-  // Note that only the group's top rows are recycled, since a parent's sub-tasks stand inside its disclosure.
   return (
     <RowForEach data={branches} keyOf={(branch) => branch.row.task.id}>
       {(branch) => <TaskBranchRows branch={branch} listing={listing} parents={parents} />}
@@ -1207,14 +1407,10 @@ function TaskBranchRows({
         />
       }
     >
-      {branch.branches.map((under) => (
-        <TaskBranchRows
-          key={under.row.task.id}
-          branch={under}
-          listing={listing}
-          parents={parents}
-        />
-      ))}
+      {/* Note that a parent's sub-tasks are recycled as the list scrolls, as the group's top rows are, so a parent of many mounts only those near the screen. */}
+      <RowForEach data={branch.branches} keyOf={(under) => under.row.task.id}>
+        {(under) => <TaskBranchRows branch={under} listing={listing} parents={parents} />}
+      </RowForEach>
     </RowDisclosure>
   );
 }
