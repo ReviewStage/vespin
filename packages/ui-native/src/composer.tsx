@@ -1336,7 +1336,9 @@ export function ComposerFoot(props: ComposerProps) {
 /**
  * The same composer standing inside a block of a SwiftUI list, such as an
  * Inbox feed card's foot: the column's glass pill, at the width its block
- * gives it, with no margin of its own, since the block sets it in.
+ * gives it, with no margin of its own, since the block sets it in, and its
+ * head standing whole, however long an ask it holds, since the list scrolls
+ * it (`BarHead`'s `inPlace`).
  */
 export function ComposerInCard(props: ComposerProps) {
   return <GlassComposer props={props} margin={false} />;
@@ -1366,7 +1368,7 @@ function GlassComposer({
     <VStack spacing={SPACE.TIGHT * 2}>
       {props.above ?? null}
       <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
-        {props.head === undefined ? null : <BarHead>{props.head}</BarHead>}
+        {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
           <FieldLine props={props} parts={parts} />
           {box ? <ComposerRow props={props} parts={parts} /> : null}
