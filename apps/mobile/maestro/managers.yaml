@@ -204,7 +204,7 @@ env:
     id: "manager-face"
 - tapOn: "Emoji"
 - extendedWaitUntil:
-    visible: "Smileys & Emotion"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
