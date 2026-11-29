@@ -53,7 +53,7 @@ const openAgentOn = (
 
 it.layer(getTestDB())("who a Manager's agent works for", (it) => {
   it.effect(
-    "a Manager's agent, or one an agent under a Manager started, reads its task's assignee, and nothing is read for an agent no Manager started, another account, an assignee who left the workspace, or a task assigned to the owner",
+    "a Manager's agent reads its task's assignee, and nothing is read for an agent no Manager started, another account, an assignee who left the workspace, or a task assigned to the owner",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dana Owner");
@@ -74,14 +74,6 @@ it.layer(getTestDB())("who a Manager's agent works for", (it) => {
         );
         assert.ok(Option.isNone(yield* managerAssigneeOf(owner, coderStarted.id)));
         assert.ok(Option.isNone(yield* managerAssigneeOf(stranger, agent.id)));
-
-        // An orchestrator a Manager started starts workers of its own, which work for the assignee as well.
-        const orchestrator = yield* openAgentOn(owner, task.id, AGENT_KIND.CODER, manager.id);
-        const worker = yield* openAgentOn(owner, task.id, AGENT_KIND.CODER, orchestrator.id);
-        assert.deepEqual(
-          yield* managerAssigneeOf(owner, worker.id),
-          Option.some({ userId: assignee, name: "Avery Assignee" }),
-        );
 
         yield* leaveWorkspace(task.workspaceId, assignee);
         assert.ok(Option.isNone(yield* managerAssigneeOf(owner, agent.id)));

@@ -1,14 +1,13 @@
 /**
  * manager-assignee.ts -- who a Manager's agent works for, read for its pull request: its task's assignee, where that is another member than the Manager's owner.
  *
- * An agent a Manager started, or one an agent under a Manager started, such
- * as an orchestrator's worker, opens its pull request as the person its task
+ * An agent a Manager started opens its pull request as the person its task
  * is for, its assignee (`packages/service/src/agents/coder-host/pull-request.ts`).
- * Nothing is read for an agent with no Manager of its own account among its
- * starters, for a task with no assignee, for an assignee who is the
- * Manager's owner, whose pull requests open as they always did, or for an
- * assignee no longer a member of the agent's workspace, so taking someone
- * out of the workspace stops their account being used at once.
+ * Nothing is read for an agent no Manager of its own account started, for
+ * a task with no assignee, for an assignee who is the Manager's owner, whose
+ * pull requests open as they always did, or for an assignee no longer a
+ * member of the agent's workspace, so taking someone out of the workspace
+ * stops their account being used at once.
  *
  * Note that a Manager's start is already the asker's account (`turnAsker`),
  * so this reads something only for an agent of the Manager's owner: one
@@ -17,7 +16,8 @@
  */
 
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -27,24 +27,7 @@ import { task } from "../schemas/task.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
 
-/**
- * The condition that a Manager of the agent's own account stands among its
- * starters: the agent that started it, that agent's starter, and so on up
- * to the agent a member, an automation, or the brain started. Note that the
- * walk keeps to the agent's own account, as `started_by_agent_id` always
- * does, and that `union` drops a starter already walked, so a walk ends.
- */
-const startedUnderManager = sql`exists (
-  with recursive starters(id, started_by_agent_id, kind) as (
-    select starter.id, starter.started_by_agent_id, starter.kind from agent starter
-      where starter.id = ${agentTable.startedByAgentId} and starter.user_id = ${agentTable.userId}
-    union
-    select starter.id, starter.started_by_agent_id, starter.kind from agent starter
-      join starters on starter.id = starters.started_by_agent_id
-      where starter.user_id = ${agentTable.userId}
-  )
-  select 1 from starters where kind = ${AGENT_KIND.MANAGER}
-)`;
+const manager = alias(agentTable, "manager");
 
 const findManagerAssignee = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
@@ -54,6 +37,14 @@ const findManagerAssignee = SqlSchema.findOneOption({
       db
         .select({ userId: user.id, name: user.name })
         .from(agentTable)
+        .innerJoin(
+          manager,
+          and(
+            eq(manager.id, agentTable.startedByAgentId),
+            eq(manager.userId, agentTable.userId),
+            eq(manager.kind, AGENT_KIND.MANAGER),
+          ),
+        )
         .innerJoin(task, eq(task.id, agentTable.taskId))
         .innerJoin(user, eq(user.id, task.assigneeId))
         .innerJoin(
@@ -67,7 +58,6 @@ const findManagerAssignee = SqlSchema.findOneOption({
           and(
             eq(agentTable.id, agentId),
             eq(agentTable.userId, userId),
-            startedUnderManager,
             agentReachableBy(userId),
             ne(task.assigneeId, agentTable.userId),
           ),
@@ -84,7 +74,7 @@ export interface ManagerAssignee {
 
 /**
  * The assignee of the account's agent's task, where a Manager of the
- * account's stands among the agent's starters and the task is assigned to another member of
+ * account's started the agent and the task is assigned to another member of
  * its workspace; nothing otherwise, and nothing for an agent the account
  * does not own.
  */
