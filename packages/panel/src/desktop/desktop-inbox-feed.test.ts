@@ -22,7 +22,7 @@ import {
   gatedAnswers,
   item,
   mount,
-  noticeOf,
+  openOptions,
   READER,
   settle,
   THRESHOLD,
@@ -256,8 +256,8 @@ async function reply(within: HTMLElement, words: string): Promise<void> {
   pressInComposer(within, "Enter");
 }
 
-test("replies from a thread opened beside the feed and from its card go as one queue, though Unreads hides the card and the tab closes while they are on their way: each waits on the one before, and none goes once the first does not", async () => {
-  world.inboxes = new Map([[BILLING.id, [noticeOf(THRESHOLD)]]]);
+test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unreads hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
   await settle();
   const { sent, answer } = gatedAnswers();
@@ -273,39 +273,33 @@ test("replies from a thread opened beside the feed and from its card go as one q
     "Unreads leaves the read card out",
   );
 
+  // Note that an answer goes as a reply does but draws no line of its own while it goes.
   const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await vi.waitFor(() => assert.ok(openOptions(tab)[0]));
+  act(() => openOptions(tab)[0]?.click());
   await reply(tab, "First");
   await settle();
   assert.equal(sent.length, 1);
 
-  press(page, "Unreads");
-  await settle();
-  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card again");
-  await reply(card, "Second");
-  await settle();
-  assert.equal(sent.length, 1, "the card's reply waits behind the tab's");
-
-  // With both replies still on their way, the card leaves and the tab closes, so nothing draws the thread; the card come back still writes behind them.
-  press(page, "Unreads");
+  // With the answer still on its way, the tab closes, so nothing draws the thread; the card come back writes behind it.
   press(page, "Close Thread");
   await settle();
-  assert.equal(page.querySelector("[data-feed-key]"), null);
   assert.equal(page.querySelector(".side-panel-content"), null);
   press(page, "Unreads");
   await settle();
-  const again = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card back");
-  await reply(again, "Third");
+  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card back");
+  await reply(card, "Second");
   await settle();
-  assert.equal(sent.length, 1, "the reply from the card come back waits behind the first too");
+  assert.equal(sent.length, 1, "the card's reply waits behind the tab's answer");
 
   await act(async () => answer({ failure: AGENT_CALL_FAILURE.UNANSWERED }));
   await settle();
   assert.deepEqual(
     sent.map((each) => each.text),
     ["First"],
-    "a reply behind one that did not go goes nowhere",
+    "a reply behind an answer that did not go goes nowhere",
   );
-  assert.deepEqual(undeliveredIn(again), ["First", "Second", "Third"]);
+  assert.ok(undeliveredIn(card).includes("Second"), "the reply stands Not delivered");
 });
 
 /** The words of each reply in `within` marked Not delivered over its box, in the order they stand. */

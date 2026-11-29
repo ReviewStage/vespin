@@ -726,8 +726,8 @@ function ItemInboxHost({
   agents: AgentsControl;
 }): null {
   const inbox = useTaskInbox(itemInboxInput(held, readerId, agents));
-  // Note that a controller with a reply of the item's on its way holds its own claim until it settles, so a card leaving the screen mid-send keeps its queue and its sending line.
-  const sending = inbox.sending.has(itemId) || (inbox.pendingReplies.get(itemId)?.length ?? 0) > 0;
+  // Note that a controller with a reply of the item's on its way or queued, an answer among them, holds its own claim until it settles, so a card leaving the screen mid-send keeps its queue and its sending line.
+  const sending = inbox.sending.has(itemId) || inbox.queuedOn.has(itemId);
   const heldNow = useRef(held);
   heldNow.current = held;
 
@@ -925,6 +925,15 @@ function TaskThreadBody({
   const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
   const shown = replies.slice(earlier.length);
   const newAt = itemNewAt(shown, unread, readerId);
+  // Note that a thread drawn whole keeps New on the reply it first stood before, so a reply landing later moves neither New nor where its log stands.
+  const firstNew = useRef<{ readonly id: string | undefined } | undefined>(undefined);
+  const newHere = newAt === undefined ? undefined : shown[newAt]?.id;
+
+  if (allReplies && firstNew.current === undefined && item !== undefined) {
+    firstNew.current = { id: newHere };
+  }
+
+  const newId = allReplies ? firstNew.current?.id : newHere;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
   const asking = openAskOf(thread);
 
@@ -1001,9 +1010,9 @@ function TaskThreadBody({
         <div ref={scope} className="contents">
           {root === undefined ? null : message(root)}
           <EarlierFold count={earlier.length} onOpen={() => setEarlierOpen(true)} />
-          {shown.map((each, at) => (
+          {shown.map((each) => (
             <div key={each.id} className="contents">
-              {at === newAt ? <NewRule lands={allReplies} /> : null}
+              {each.id === newId ? <NewRule lands={allReplies} /> : null}
               {message(each)}
             </div>
           ))}
