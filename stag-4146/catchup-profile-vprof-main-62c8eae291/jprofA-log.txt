@@ -1,0 +1,16 @@
+P-1x-run1 (1x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, stub cpu  ms
+  P-1x-run1 holds 60-180 s:  | per minute: 
+  P-1x-run1 hprof: 
+  P-1x-run1 app-ready:  | launch stages: 
+P-1x-run2 (1x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, stub cpu  ms
+  P-1x-run2 holds 60-180 s:  | per minute: 
+  P-1x-run2 hprof: 
+  P-1x-run2 app-ready:  | launch stages: 
+P-3x-plain (3x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via no profile: MISSING, trace MISSING, stub cpu  ms
+  P-3x-plain holds 60-180 s:  | per minute: 
+  P-3x-plain hprof: 
+  P-3x-plain app-ready:  | launch stages: 
+P-3x-run1 (3x, 45 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, stub cpu  ms
+  P-3x-run1 holds 60-180 s:  | per minute: 
+  P-3x-run1 hprof: 
+  P-3x-run1 app-ready:  | launch stages: 
