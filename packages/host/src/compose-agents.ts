@@ -1804,11 +1804,14 @@ function composed(
     // Note that a send answers as the service does, while the line stands drawn on its way until its row lands.
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
-        Effect.map(Clock.currentTimeMillis, (sentAt) => ({
-          ...read,
-          sentAt,
-          sentBy: dependencies.accountId(),
-        })),
+        Effect.tap(
+          Effect.map(Clock.currentTimeMillis, (sentAt) => ({
+            ...read,
+            sentAt,
+            sentBy: dependencies.accountId(),
+          })),
+          queues.messageAsked,
+        ),
     }),
     // Note that a message to a Manager's chat stands drawn on the chat on its way, until its row lands there.
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),

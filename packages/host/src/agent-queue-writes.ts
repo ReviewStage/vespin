@@ -73,10 +73,12 @@ import { sentUntilAnswered } from "./unanswered-resend.js";
  * still, until it is sent again under its key, which draws it on its way in
  * the same draw, or let go (`agents.unsend`). The refusal is kept before the
  * write is taken back, so the line never leaves the transcript between.
- * A message the service left unanswered is sent again under its key before
- * the write answers (`unanswered-resend.ts`), standing on its way meanwhile
- * with its refusal kept beneath it, so a quit while it waits leaves it
- * refused where it went rather than lost.
+ * A message is kept refused beneath its line on its way from the moment it
+ * is asked (`messageAsked`), before it waits its turn behind the agent's
+ * writes asked before it, and one the service left unanswered is sent again
+ * under its key before the write answers (`unanswered-resend.ts`), so a quit
+ * while it waits, for its turn or to go again, leaves it refused where it
+ * went rather than lost.
  * A message the member sends while the agent's first launch boots its
  * machine is drawn in the queue from the moment it is sent, never in the
  * transcript, because that is where the service puts it (`bootHolds`, the
@@ -473,6 +475,8 @@ export interface AgentQueues {
   readonly message: (
     sends: OutboxSends,
   ) => WriteDeclaration<OutboxRow, OutboxChange, MessageWrite, AgentAgentAnswer>;
+  /** A message as it is asked, kept refused beneath its line on its way before it waits its turn behind the agent's writes asked before it, so a quit while it waits leaves it refused where it went. */
+  readonly messageAsked: (input: MessageWrite) => Effect.Effect<void>;
   /** A message the service refused let go, its line drawn no more. */
   readonly unsend: (params: AgentUnsendParams) => Effect.Effect<void>;
   /** The messages the service refused that the account signed in now sent, as the local database keeps them (`local-copy.ts`). */
@@ -624,6 +628,7 @@ export function agentQueues(
         account: string | undefined,
         agentId: string,
         change: (was: readonly SendingMessage[]) => readonly SendingMessage[],
+        drawn = true,
       ) =>
         Effect.suspend(() => {
           if (account === undefined) return Effect.void;
@@ -641,7 +646,7 @@ export function agentQueues(
             PubSub.publish(moves, undefined),
             Option.match(MutableHashMap.get(standing, agentId), {
               onNone: () => Effect.void,
-              onSome: (waits) => waits.redraw,
+              onSome: (waits) => (drawn ? waits.redraw : Effect.void),
             }),
           );
         });
@@ -897,6 +902,12 @@ export function agentQueues(
 
                 return { refused: rewound } satisfies Refused<AgentAgentAnswer>;
               }
+
+              // Note that the refusal kept beneath the line is marked rewound at once, so a quit before the send answers leaves a Retry that only sends.
+              yield* refusedChanged(sender, agentId, (was) => [
+                ...without(line.id)(was),
+                { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED, rewound: true } },
+              ]);
             }
 
             // The account signed in may have changed while the rewind went, so the sender is asked again.
@@ -1013,6 +1024,21 @@ export function agentQueues(
             };
       };
 
+      // Note that the refusal is kept without drawing the transcript again, since the pool draws the line on its way over it in the same step, which hides it.
+      const messageAsked = (input: MessageWrite) => {
+        const line = sendingOf(input);
+
+        return refusedChanged(
+          input.sentBy,
+          input.agentId,
+          (was) => [
+            ...without(line.id)(was),
+            { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
+          ],
+          false,
+        );
+      };
+
       const unsend = ({ agentId, lineId }: AgentUnsendParams) =>
         refusedChanged(accountId(), agentId, without(lineId));
 
@@ -1081,6 +1107,7 @@ export function agentQueues(
         message,
         inTurn,
         rewind,
+        messageAsked,
         unsend,
         refusedKept,
         refusedMoves: Stream.fromPubSub(moves),

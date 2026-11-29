@@ -1116,6 +1116,35 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect(
+  "two messages sent to an agent while the service does not answer are both drawn refused where they went after a relaunch, the second though it waited its turn behind the first",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const before = yield* queueFollowed();
+      const first = yield* signedInLocal(stateRoot, before);
+
+      const second = {
+        ...SENT,
+        text: "Then ship it",
+        clientKey: "c5d6e7f8-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+      };
+
+      before.answerMessage(OFFLINE);
+      yield* Effect.forkChild(before.acts.AGENTS_MESSAGE(SENT));
+      yield* Effect.forkChild(before.acts.AGENTS_MESSAGE(second));
+      yield* settled;
+      yield* first.quit;
+
+      const after = yield* queueFollowed();
+      yield* (yield* signedInLocal(stateRoot, after)).quit;
+      assert.deepEqual(refusedDrawn(after), [
+        SENT_REFUSED,
+        { text: second.text, clientKey: second.clientKey, failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ]);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
 it.effect("a message refused is let go at a sign-out, and drawn no more at the next sign-in", () =>
   Effect.gen(function* () {
     const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
