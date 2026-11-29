@@ -7,7 +7,8 @@
  * iPhone or iPad picks it up. While an account is signed in, the chosen
  * workspace's tasks and threads stand in the app's Spotlight index, each
  * change to the lists sent alone and the whole index made anew once a launch
- * so nothing a closed app missed stays; a sign-out empties it, and choosing
+ * so nothing a closed app missed stays, or, where the task list is kept on
+ * disk, made as the app leaves the foreground; a sign-out empties it, and choosing
  * another workspace lets the last one's items go. What the system hands back,
  * an activity another device handed over or an item tapped in Spotlight,
  * opens through the same routing a link takes, once an account is signed in,
@@ -29,6 +30,7 @@ import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import type { Collection } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
@@ -38,9 +40,10 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskListCollections, useTaskListRowsSource } from "../host/host-provider.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { openInSafari } from "../open-link.js";
+import { useOutsideRead } from "../outside-read.js";
 import { useSplashReleased } from "../splash.js";
 import { useOnTab } from "../tab-route.js";
-import { useTaskWindow } from "../tasks/task-windows.js";
+import { type TaskFacts, useKeptTaskFactsRead } from "../tasks/task-windows.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { systemActivityModule } from "./system-activity-module.js";
 
@@ -140,7 +143,7 @@ function spotlightTasksOf(
 }
 
 /** The tasks of a window as Spotlight lists them. */
-function spotlightTasksOfRows(tasks: readonly TaskSummary[]): readonly SpotlightTask[] {
+function spotlightTasksOfRows(tasks: readonly TaskFacts[]): readonly SpotlightTask[] {
   return tasks.map((task) => ({
     id: task.id,
     name: task.name,
@@ -151,18 +154,19 @@ function spotlightTasksOfRows(tasks: readonly TaskSummary[]): readonly Spotlight
 
 /**
  * Holds the app's Spotlight index to the chosen workspace's lists while an
- * account is signed in, built at most once each `SPOTLIGHT_SETTLE_MS` from
- * the lists as they then stand, and empties it at once when none is. Note
- * that its tasks are read only once the launch's first screen stands, and
- * only as a build runs, off the task list as it then stands, rather than
- * through a live query: a query held every one of the workspace's tasks and
- * took each delivery's moves through it, which at an account's size, the
- * launch's own deliveries among them, cost the JS thread more than the build
- * it fed. A move to the list only arms the next build. Where the list is
- * kept on disk, which no build reads whole, the tasks are the workspace's
- * live list (`TASK_WINDOW.LIVE`), the list the client's copy holds, read
- * through its window once the launch's first screen stands, each move of
- * it arming the next build alike.
+ * account is signed in, and empties it at once when none is. Note that its
+ * tasks are read off the task list as it stands as a build runs, rather
+ * than through a live query, at most once each `SPOTLIGHT_SETTLE_MS`: a
+ * query held every one of the workspace's tasks and took each delivery's
+ * moves through it, which at an account's size, the launch's own deliveries
+ * among them, cost the JS thread more than the build it fed. A move to the
+ * list only arms the next build, once the launch's first screen stands.
+ * Where the list is kept on disk, which no build reads whole, nothing is
+ * read while the app stands in front (`useOutsideRead`), since only a
+ * search outside the app reads the index: as the app leaves the foreground,
+ * the facts of the workspace's live list (`TASK_WINDOW.LIVE`) are read, a
+ * projection that holds none of its agents, the index built from them at
+ * once, and the window let go.
  */
 function useSpotlightIndex(signedIn: boolean): void {
   const workspace = useTasksWorkspace();
@@ -170,18 +174,21 @@ function useSpotlightIndex(signedIn: boolean): void {
   const { stored } = useTaskListRowsSource();
   const drawn = useSplashReleased();
   const groups = useInboxGroupsIn(workspace?.id);
-  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
+  const outside = useOutsideRead();
+  const { leftAt } = outside;
 
-  const live = useTaskWindow(
-    stored && signedIn && drawn && workspace !== undefined
-      ? { kind: TASK_WINDOW.LIVE, workspaceId: workspace.id, since }
+  const facts = useKeptTaskFactsRead(
+    stored && signedIn && outside.due && workspace !== undefined && leftAt !== undefined
+      ? {
+          kind: TASK_WINDOW.LIVE,
+          workspaceId: workspace.id,
+          since: leftAt - TASK_LIVE_WINDOW_MILLIS,
+        }
       : undefined,
   );
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const latest = useRef<SpotlightLists | undefined>(undefined);
-  // Note that a build reads the live window as it stood at the last move, as it reads the client's copy as it stands.
-  const liveRows = useRef(live);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!signedIn) {
@@ -192,9 +199,8 @@ function useSpotlightIndex(signedIn: boolean): void {
       return;
     }
 
-    if (!drawn || workspace === undefined) return;
+    if (stored || !drawn || workspace === undefined) return;
     latest.current = { workspace, groups, readerId };
-    liveRows.current = live;
 
     // Note that a build already waiting takes the lists as they stand when it runs, so lists moving every second still build once each pause.
     const arm = () => {
@@ -204,24 +210,33 @@ function useSpotlightIndex(signedIn: boolean): void {
         const read = latest.current;
 
         if (read?.workspace === undefined) return;
-
-        const tasks = stored
-          ? spotlightTasksOfRows(liveRows.current)
-          : spotlightTasksOf(collections.tasks, read.workspace.id);
-
+        const tasks = spotlightTasksOf(collections.tasks, read.workspace.id);
         spotlightIndex(true, spotlightItemsOf({ ...read, tasks }));
       }, SPOTLIGHT_SETTLE_MS);
     };
 
     arm();
-
-    // Note that the live window draws the hook again as it moves, which arms a build as any other move does.
-    if (stored) return undefined;
     const moved = collections.tasks.subscribeChanges(arm);
 
     return () => moved.unsubscribe();
-  }, [signedIn, drawn, workspace, groups, readerId, collections.tasks, stored, live]);
+  }, [signedIn, drawn, workspace, groups, readerId, collections.tasks, stored]);
   useEffect(() => () => clearTimeout(settling.current), []);
+
+  // Note that the index is built at once from the window read as the app left the foreground, since iOS suspends the app soon after, and a read the store refused lets the window go until the app leaves again.
+  useEffect(() => {
+    if (!stored || !signedIn || !outside.due || workspace === undefined) return;
+
+    if (facts.status === WINDOW_READ.FAILED) {
+      outside.written();
+
+      return;
+    }
+
+    if (facts.status !== WINDOW_READ.ROWS || !facts.settled) return;
+    const tasks = spotlightTasksOfRows(facts.rows);
+    spotlightIndex(true, spotlightItemsOf({ workspace, groups, readerId, tasks }));
+    outside.written();
+  }, [stored, signedIn, outside, workspace, facts, groups, readerId]);
 }
 
 /** Opens each continued activity or tapped item on its screen once an account is signed in, or in Safari where the app draws none. */
