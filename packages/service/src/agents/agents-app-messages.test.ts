@@ -2184,22 +2184,27 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
                 .messageId,
           );
 
-        const roots = [yield* sendIn("Cut the release?"), yield* sendIn("Rotate the keys?")];
-        const reply = yield* sendIn("Not yet.", roots[0]);
-        yield* sendIn("Done.", roots[1]);
+        const [release, keys] = [
+          yield* sendIn("Cut the release?"),
+          yield* sendIn("Rotate the keys?"),
+        ];
+
+        const reply = yield* sendIn("Not yet.", release);
+
+        yield* sendIn("Done.", keys);
         yield* marked(owner, { readMark: READ_MARK.READ });
         const chatRead = (yield* marks).get(owner);
 
         const threadUnread = (unreadFrom: string, thread: string) =>
           marked(owner, { readMark: READ_MARK.UNREAD, unreadFrom, thread });
 
-        assert.equal((yield* threadUnread(reply, roots[0])).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* threadUnread(reply, release)).status, HOSTED_HTTP_STATUS.OK);
         const replied = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, reply));
 
         const threads = yield* readThreadMarks(
           owner,
           THREAD_KIND.MANAGER_CHAT,
-          roots.map((threadId) => ({ agentId: agent.id, threadId })),
+          [release, keys].map((threadId) => ({ agentId: agent.id, threadId })),
         );
 
         assert.deepEqual(
@@ -2217,7 +2222,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
         // A reply of one thread is no message of the other.
         assert.deepEqual(
-          yield* threadUnread(reply, roots[1]),
+          yield* threadUnread(reply, keys),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         );
       }),

@@ -708,6 +708,7 @@ export function agentsProcedures(
           body.thread === undefined
             ? yield* movedChatMark(userId, agent.id, body)
             : yield* movedThreadMark(userId, agent.id, body.thread, body);
+
         const marked = yield* summaryOf(userId, agent);
 
         return txid === undefined ? { agent: marked } : { agent: marked, txid };
