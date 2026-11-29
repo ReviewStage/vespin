@@ -55,7 +55,7 @@ import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/gl
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { type OfferedModel, offeredModels } from "@repo/features/model-search";
+import { type OfferedModel, readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -65,7 +65,6 @@ import {
   type ModelChoice,
   type ModelProvider,
   type ModelSpeed,
-  modelSpeedOf,
   NO_EFFORT,
 } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
@@ -1076,43 +1075,6 @@ export function fastRestingNote(
   if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
 
   return `No fast version of ${modelLabel(baseId, models)}`;
-}
-
-/** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */
-function versionAt(offered: OfferedModel, speed: ModelSpeed): CatalogModel | undefined {
-  if (speed === MODEL_SPEED.FAST) return offered.fast;
-
-  if (speed === MODEL_SPEED.ULTRAFAST) return offered.ultrafast;
-
-  return offered.model;
-}
-
-/** The speeds a model offers, slowest first: standard, and fast and Ultrafast where the catalog lists each. */
-export function speedsOf(offered: OfferedModel): readonly ModelSpeed[] {
-  return Object.values(MODEL_SPEED).filter((speed) => versionAt(offered, speed) !== undefined);
-}
-
-/** A stored id as the menus draw it: the base model's id, and the speed it named. */
-export interface ModelChoiceRead {
-  readonly base: string;
-  readonly speed: ModelSpeed;
-}
-
-export function readModelChoice(models: readonly CatalogModel[], modelId: string): ModelChoiceRead {
-  const offered = offeredModels(models).find(
-    (each) =>
-      each.model.id === modelId || each.fast?.id === modelId || each.ultrafast?.id === modelId,
-  );
-
-  if (offered === undefined) return { base: modelId, speed: MODEL_SPEED.STANDARD };
-  const speed = modelId === offered.model.id ? MODEL_SPEED.STANDARD : modelSpeedOf(modelId);
-
-  return { base: offered.model.id, speed };
-}
-
-/** The catalog id a base and a speed name: the version at that speed where the model has one, else the base's, at standard speed. */
-export function choiceModelId(offered: OfferedModel, speed: ModelSpeed): string {
-  return (versionAt(offered, speed) ?? offered.model).id;
 }
 
 /**

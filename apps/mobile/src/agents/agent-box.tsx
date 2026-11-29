@@ -138,7 +138,7 @@ function machineMenu(
 /**
  * The agent's model choices, as the panel's model chip menu offers them:
  * each model its harness runs, led by the harness's mark; the model's
- * efforts and Fast, where it takes them, which take effect from its next
+ * efforts and its speeds, where it takes them, which take effect from its next
  * step; and last its permission mode, each with its glyph and what it does,
  * where its harness takes one, which takes effect from its next turn.
  */
@@ -150,7 +150,7 @@ function agentModelChoices(pick: AgentModelPick, mode: AgentMode | undefined): M
     efforts: pick.efforts,
     effort: pick.effort,
     onEffort: pick.pickEffort,
-    fast: pick.fast === undefined ? undefined : { on: pick.fast.on, onSwitch: pick.fast.toggle },
+    speed: pick.speed,
     note: pick.note,
     mode:
       mode === undefined
