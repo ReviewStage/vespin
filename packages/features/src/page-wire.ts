@@ -1,3 +1,4 @@
+import { optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
@@ -84,8 +85,8 @@ export const pageLineSchema = EffectSchema.Struct({
   title: pageTitleSchema,
   version: pageVersionNumberSchema,
   at: countedNumber,
-  /** Who showed this version; absent for one shown before who showed it was kept, and from a service older than it. */
-  shownBy: EffectSchema.optionalKey(pageShowerSchema),
+  /** Who showed this version; absent for one shown before who showed it was kept, from a service older than it, and where a shower of a kind this build does not know did. */
+  shownBy: optionalReadingUnknown(pageShowerSchema),
 });
 
 export type PageLine = typeof pageLineSchema.Type;

@@ -4,279 +4,12 @@
       ".outcome"
     ]
   },
-  "agentBrowserTabs": {
-    "agentHandBack": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ],
-    "agentList": [
-      ".tabs[].cursor.kind",
-      ".tabs[].openedBy.kind"
-    ],
-    "agentOpen": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ],
-    "agentTakeOver": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ],
-    "handBack": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ],
-    "list": [
-      ".tabs[].cursor.kind",
-      ".tabs[].openedBy.kind"
-    ],
-    "open": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ],
-    "takeOver": [
-      ".tab.cursor.kind",
-      ".tab.openedBy.kind"
-    ]
-  },
-  "agentPages": {
-    "frame": [
-      ".headers.referrer-policy"
-    ],
-    "list": [
-      ".pages[].shownBy.kind"
-    ],
-    "version": [
-      ".page.shownBy.kind"
-    ]
-  },
-  "agentPullRequests": {
-    "overviewChecks": [
-      ".pullRequest.checks[].state",
-      ".pullRequest.deployments[].state"
-    ],
-    "overviewConversation": [
-      ".pullRequest.conversation[].kind",
-      ".pullRequest.conversation[].reactions[].content",
-      ".pullRequest.conversation[].state",
-      ".pullRequest.conversation[].threads[].comments[].reactions[].content",
-      ".pullRequest.conversation[].threads[].side",
-      ".pullRequest.conversation[].threads[].startSide",
-      ".pullRequest.descriptionReactions[].content",
-      ".pullRequest.pendingReview.drafts[].side",
-      ".pullRequest.pendingReview.drafts[].startSide",
-      ".pullRequest.reviewers[].state"
-    ],
-    "overviewPullRequest": [
-      ".pullRequest.merge",
-      ".pullRequest.merging.autoMerge.method",
-      ".pullRequest.merging.checks",
-      ".pullRequest.merging.methods[]",
-      ".pullRequest.merging.review",
-      ".pullRequest.state",
-      ".pullRequest.writtenAs"
-    ],
-    "pullRequest": [
-      ".pullRequest.checks",
-      ".pullRequest.state"
-    ]
-  },
   "agents": {
-    "answerApproval": [
-      ".approval.status"
-    ],
-    "boot": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
-    "change": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
-    "changes": [
-      ".pullRequest.comments[].state",
-      ".pullRequest.files[].omitted",
-      ".pullRequest.files[].status",
-      ".pullRequest.reviewers[].state",
-      ".pullRequest.writtenAs"
-    ],
-    "clear": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
-    "createManager": [
-      ".body.agent.archivedBy.by",
-      ".body.agent.brief",
-      ".body.agent.contextWindow",
-      ".body.agent.kind",
-      ".body.agent.machine",
-      ".body.agent.owner.kind",
-      ".body.agent.permissionMode",
-      ".body.agent.runtime",
-      ".body.agent.sandbox.state",
-      ".body.agent.source.kind",
-      ".body.permissionModeApplies"
-    ],
-    "endTerminal": [
-      ".sandbox"
-    ],
-    "listOfTask": [
-      ".agents[].archivedBy.by",
-      ".agents[].brief",
-      ".agents[].contextWindow",
-      ".agents[].kind",
-      ".agents[].machine",
-      ".agents[].owner.kind",
-      ".agents[].permissionMode",
-      ".agents[].runtime",
-      ".agents[].sandbox.state",
-      ".agents[].source.kind"
-    ],
-    "listOfWorkspace": [
-      ".agents[].archivedBy.by",
-      ".agents[].brief",
-      ".agents[].contextWindow",
-      ".agents[].kind",
-      ".agents[].machine",
-      ".agents[].owner.kind",
-      ".agents[].permissionMode",
-      ".agents[].runtime",
-      ".agents[].sandbox.state",
-      ".agents[].source.kind"
-    ],
-    "move": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
     "pressButton": [
       ".action.kind"
     ],
-    "read": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.origin.issue.provider",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind"
-    ],
     "readButton": [
       ".action.kind"
-    ],
-    "renameTerminal": [
-      ".sandbox"
-    ],
-    "rewind": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
-    "sandboxResume": [
-      ".sandbox"
-    ],
-    "setDefaultMachine": [
-      ".machines[].platform",
-      ".runOnMac.reason"
-    ],
-    "start": [
-      ".body.agent.archivedBy.by",
-      ".body.agent.brief",
-      ".body.agent.contextWindow",
-      ".body.agent.kind",
-      ".body.agent.machine",
-      ".body.agent.owner.kind",
-      ".body.agent.permissionMode",
-      ".body.agent.runtime",
-      ".body.agent.sandbox.state",
-      ".body.agent.source.kind",
-      ".body.permissionModeApplies"
-    ],
-    "startFrom": [
-      ".body.agent.archivedBy.by",
-      ".body.agent.brief",
-      ".body.agent.contextWindow",
-      ".body.agent.kind",
-      ".body.agent.machine",
-      ".body.agent.owner.kind",
-      ".body.agent.permissionMode",
-      ".body.agent.runtime",
-      ".body.agent.sandbox.state",
-      ".body.agent.source.kind",
-      ".body.permissionModeApplies"
-    ],
-    "stop": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".permissionModeApplies"
-    ],
-    "stopRunAction": [
-      ".sandbox"
-    ],
-    "terminals": [
-      ".sandbox"
-    ],
-    "turnChanges": [
-      ".files[].omitted",
-      ".files[].status"
-    ],
-    "workspaceTools": [
-      ".machines[].platform",
-      ".runOnMac.reason"
     ]
   },
   "automations": {
@@ -491,11 +224,6 @@
       ".rows.outsideTasks[].mode",
       ".rows.outsideAgents[].archivedBy.by",
       ".rows.outsideAgents[].bootPhase",
-      ".rows.outsideAgents[].published.checks",
-      ".rows.outsideAgents[].published.state",
-      ".rows.outsideAgents[].pullRequests[].checks",
-      ".rows.outsideAgents[].pullRequests[].state",
-      ".rows.outsideAgents[].sandboxState",
       ".rows.outsideAgents[].source.kind"
     ],
     "inboxItems": [
@@ -510,11 +238,6 @@
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "inboxSearch": [
@@ -524,11 +247,6 @@
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "installedSkills": [
@@ -553,11 +271,6 @@
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "pullRequestChapters": [
@@ -593,11 +306,6 @@
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "taskPages": [
@@ -607,44 +315,24 @@
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "taskRows": [
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "tasks": [
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ],
     "taskSearch": [
       ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
-      ".rows.agents[].published.checks",
-      ".rows.agents[].published.state",
-      ".rows.agents[].pullRequests[].checks",
-      ".rows.agents[].pullRequests[].state",
-      ".rows.agents[].sandboxState",
       ".rows.agents[].source.kind"
     ]
   },
@@ -656,158 +344,12 @@
       ".command.kind"
     ]
   },
-  "messages": {
-    "agent": [
-      ".boot.failure",
-      ".boot.phase",
-      ".launch",
-      ".launchUnstarted",
-      ".messages[].cutParts[].field",
-      ".messages[].ending",
-      ".messages[].origin",
-      ".messages[].role",
-      ".messages[].sentBy.kind",
-      ".payer",
-      ".queue.paused.because",
-      ".usage.payer"
-    ],
-    "agentNewest": [
-      ".boot.failure",
-      ".boot.phase",
-      ".launch",
-      ".launchUnstarted",
-      ".messages[].cutParts[].field",
-      ".messages[].ending",
-      ".messages[].origin",
-      ".messages[].role",
-      ".messages[].sentBy.kind",
-      ".payer",
-      ".queue.paused.because",
-      ".usage.payer"
-    ],
-    "agentWorker": [
-      ".boot.failure",
-      ".boot.phase",
-      ".launch",
-      ".launchUnstarted",
-      ".messages[].cutParts[].field",
-      ".messages[].ending",
-      ".messages[].origin",
-      ".messages[].role",
-      ".messages[].sentBy.kind",
-      ".payer",
-      ".queue.paused.because",
-      ".usage.payer"
-    ],
-    "agentWorkerNewest": [
-      ".boot.failure",
-      ".boot.phase",
-      ".launch",
-      ".launchUnstarted",
-      ".messages[].cutParts[].field",
-      ".messages[].ending",
-      ".messages[].origin",
-      ".messages[].role",
-      ".messages[].sentBy.kind",
-      ".payer",
-      ".queue.paused.because",
-      ".usage.payer"
-    ],
-    "chatSend": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".queued.paused.because"
-    ],
-    "queue": [
-      ".queue.paused.because"
-    ],
-    "send": [
-      ".agent.archivedBy.by",
-      ".agent.brief",
-      ".agent.contextWindow",
-      ".agent.kind",
-      ".agent.machine",
-      ".agent.owner.kind",
-      ".agent.permissionMode",
-      ".agent.runtime",
-      ".agent.sandbox.state",
-      ".agent.source.kind",
-      ".queued.paused.because"
-    ]
-  },
-  "models": {
-    "list": [
-      ".macs[].kind",
-      ".macs[].platform",
-      ".macs[].providers[]",
-      ".macs[].setup",
-      ".models[].provider"
-    ]
-  },
-  "pullRequests": {
-    "changes": [
-      ".pullRequest.comments[].state",
-      ".pullRequest.files[].omitted",
-      ".pullRequest.files[].status",
-      ".pullRequest.reviewers[].state",
-      ".pullRequest.writtenAs"
-    ],
-    "overviewChecks": [
-      ".pullRequest.checks[].state",
-      ".pullRequest.deployments[].state"
-    ],
-    "overviewConversation": [
-      ".pullRequest.conversation[].kind",
-      ".pullRequest.conversation[].reactions[].content",
-      ".pullRequest.conversation[].state",
-      ".pullRequest.conversation[].threads[].comments[].reactions[].content",
-      ".pullRequest.conversation[].threads[].side",
-      ".pullRequest.conversation[].threads[].startSide",
-      ".pullRequest.descriptionReactions[].content",
-      ".pullRequest.pendingReview.drafts[].side",
-      ".pullRequest.pendingReview.drafts[].startSide",
-      ".pullRequest.reviewers[].state"
-    ],
-    "overviewPullRequest": [
-      ".pullRequest.merge",
-      ".pullRequest.merging.autoMerge.method",
-      ".pullRequest.merging.checks",
-      ".pullRequest.merging.methods[]",
-      ".pullRequest.merging.review",
-      ".pullRequest.state",
-      ".pullRequest.writtenAs"
-    ],
-    "pullRequest": [
-      ".pullRequest.checks",
-      ".pullRequest.state"
-    ]
-  },
   "taskFiles": {
     "file": [
       ".refusal"
     ],
     "keepPicture": [
       ".body.refused"
-    ],
-    "newestPage": [
-      ".page.shownBy.kind"
-    ],
-    "page": [
-      ".page.shownBy.kind"
-    ],
-    "pageFrame": [
-      ".headers.referrer-policy"
-    ],
-    "pages": [
-      ".pages[].shownBy.kind"
     ],
     "skills": [
       ".refusal",
@@ -816,11 +358,6 @@
     "tree": [
       ".folder.entries[].kind",
       ".refusal"
-    ]
-  },
-  "taskFollowers": {
-    "machines": [
-      ".machines[].platform"
     ]
   },
   "tasks": {
@@ -834,16 +371,6 @@
       ".task.sectionEdits[].actor"
     ],
     "create": [
-      ".body.agent.archivedBy.by",
-      ".body.agent.brief",
-      ".body.agent.contextWindow",
-      ".body.agent.kind",
-      ".body.agent.machine",
-      ".body.agent.owner.kind",
-      ".body.agent.permissionMode",
-      ".body.agent.runtime",
-      ".body.agent.sandbox.state",
-      ".body.agent.source.kind",
       ".body.agentRefusal.billingRefusal",
       ".body.agentRefusal.localAgentRefusal",
       ".body.agentRefusal.provider",

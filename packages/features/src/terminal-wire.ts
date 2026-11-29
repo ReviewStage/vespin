@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { wireUuidSchema } from "./service-wire.js";
 
@@ -66,7 +67,8 @@ export type TerminalSummary = typeof terminalSummarySchema.Type;
 
 /** The agent's shells (GET), oldest first, and where its sandbox stands; none while it is not running. */
 export const terminalsAnswerSchema = EffectSchema.Struct({
-  sandbox: EffectSchema.Literals(Object.values(SANDBOX_STATE)),
+  /** A state this build does not know reads as stopped, which offers the developer's resume. */
+  sandbox: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.STOPPED),
   terminals: EffectSchema.Array(terminalSummarySchema),
 });
 
@@ -87,7 +89,8 @@ export const terminalRenameRequestSchema = EffectSchema.Struct({ title });
 
 /** Where the sandbox stands once a resume answered (POST). */
 export const sandboxResumedAnswerSchema = EffectSchema.Struct({
-  sandbox: EffectSchema.Literals(Object.values(SANDBOX_STATE)),
+  /** A state this build does not know reads as starting, a sandbox still coming up. */
+  sandbox: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.STARTING),
 });
 
 /**

@@ -26,6 +26,7 @@
  * and when. The window draws it over the live view, never in the page.
  */
 
+import { literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { BROWSER_SHOWN_MAX_CHARS } from "./browser-acts.js";
 import { BROWSER_CURSOR_KIND } from "./browser-agent-actions.js";
@@ -65,7 +66,8 @@ const agentBrowserTabDriverSchema = EffectSchema.Struct({
 const agentBrowserTabCursorSchema = EffectSchema.Struct({
   x: EffectSchema.Finite,
   y: EffectSchema.Finite,
-  kind: EffectSchema.Literals(Object.values(BROWSER_CURSOR_KIND)),
+  /** What the pointer did; one this build does not know reads as a move, which draws the pointer and nothing more. */
+  kind: literalsReadingUnknown(Object.values(BROWSER_CURSOR_KIND), BROWSER_CURSOR_KIND.MOVE),
   viewport: EffectSchema.Struct({ width: countedNumber, height: countedNumber }),
   at: countedNumber,
 });
@@ -79,7 +81,10 @@ const agentBrowserTabSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   address: shownSchema,
   title: shownSchema,
-  openedBy: agentBrowserTabOpenedBySchema,
+  /** Who opened it; an opener of a kind this build does not know reads as the agent. */
+  openedBy: readingUnknownAs(agentBrowserTabOpenedBySchema, {
+    kind: AGENT_BROWSER_TAB_OPENER.AGENT,
+  }),
   /** The member driving the tab; null while the agent has it. */
   driver: EffectSchema.NullOr(agentBrowserTabDriverSchema),
   /** Epoch milliseconds the tab opened. */
