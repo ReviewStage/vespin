@@ -336,10 +336,11 @@ function launchOptions(): MobileHostStartOptions {
  * shown in the screens' place with Try again, which starts it again, rather
  * than drawing an empty Inbox over nothing; a host that stands but refuses
  * its first read is said on the console too, and the screens draw over the
- * empty client, which the next delivery fills. Once the opening is over
- * with no Inbox kept on the phone to read, the Inbox the launch landed on
- * holds the splash no longer (`releaseSplashForLanding`). The host is
- * drained as the tree unmounts, which on a device is the app ending.
+ * empty client, which the next delivery fills. Note that nothing of the
+ * splash waits on the opening's end, which a step that never ends would
+ * hold forever: the Inbox the launch landed on holds it for its first read,
+ * a second at most (`splash.ts`). The host is drained as the tree unmounts,
+ * which on a device is the app ending.
  */
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
@@ -366,14 +367,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
         // Note that a close, Try again's or the app's, ends the opening too, which says nothing, since nobody is left to tell.
-        host.opened.then(
-          () => {
-            if (live && host.inboxRows.standing() === undefined) releaseSplashForLanding();
-          },
-          (cause: unknown) => {
-            if (live) failed("The account's concerns could not open.", cause);
-          },
-        );
+        host.opened.catch((cause: unknown) => {
+          if (live) failed("The account's concerns could not open.", cause);
+        });
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
