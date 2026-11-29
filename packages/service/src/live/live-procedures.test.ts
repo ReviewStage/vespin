@@ -69,7 +69,7 @@ import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
-import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
+import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
@@ -86,6 +86,7 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
   ACCOUNT_INBOX_ITEMS,
+  LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_USER_QUERY,
@@ -196,7 +197,7 @@ import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
  * the digest the reader saw held until the rows move; and a plan's inbox,
  * or an agent's, for an account that reaches it and not found for one that
  * does not. Whose rows each statement reads is held by its builder's own
- * tests (`task-list-live.test.ts`, `task-record-live.test.ts`, and the rest).
+ * tests (`reads/tasks.test.ts`, `reads/task-record.test.ts`, and the rest).
  *
  * Synthetic accounts and bearers throughout, over the test's own database.
  */
@@ -2679,19 +2680,13 @@ const askHeld = (
     return body;
   });
 
-/** The headers of a build that reads a whole answer in pages: an iPhone's at the first hosted API version that does. */
-const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "12" };
+/** The headers of a build past every hosted API version, as one that reads pages sends. */
+const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
 
-/** The headers of a build at the hosted API version the clients ship, none of which follows a page. */
-const SHIPPED_BUILD = {
-  [CLIENT_HEADER.CLIENT]: "desktop/1.0",
-  [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
-};
-
-/** The task list asked as a build that reads pages, as `bearer`, past `sync`, or the page `page` names, its parts decoded. */
-const askTaskPage = (bearer: string, sync: string, page?: string) =>
+/** The task list asked as a reader that follows pages, as `bearer`, past `sync`, from the first page or the page `page` names, its parts decoded. */
+const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
-    askHeld(bearer, "/api/live/tasks", sync, undefined, page === undefined ? {} : { page }),
+    askHeld(bearer, "/api/live/tasks", sync, undefined, { page }),
     (body) => Schema.decodeUnknownSync(TASK_LIST_READ.answer)(body).queries,
   );
 
@@ -2841,7 +2836,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 
   it.effect(
-    "a build at the hosted API version the clients ship is answered the task list whole in one answer, past a page's length",
+    "a read that names no page is answered the task list whole in one answer, past a page's length, whatever hosted API version its build sends",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -2856,7 +2851,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         );
 
         const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", "", undefined, { build: SHIPPED_BUILD }),
+          yield* askHeld(dana, "/api/live/tasks", "", undefined, { build: PAGED_BUILD }),
         ).queries;
 
         assert.equal(answer.tasks.sync?.page, undefined);
@@ -2865,7 +2860,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 
   it.effect(
-    "a build at a version answered first pages it never followed, past a sync id from before they stopped, is answered the task list whole",
+    "a build updated from one answered first pages it never followed, past a sync id it kept from before they stopped, is answered the task list whole",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -2874,7 +2869,7 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.ok(past !== undefined);
 
         const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", past, undefined, { build: SHIPPED_BUILD }),
+          yield* askHeld(dana, "/api/live/tasks", past, undefined, { build: PAGED_BUILD }),
         ).queries;
 
         assert.equal(answer.tasks.sync?.past, undefined);
@@ -3141,7 +3136,7 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
       const itemId = yield* openItem(dana);
 
       const answered = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-        yield* askHeld(dana, "/api/live/inbox-items", "", undefined, {}),
+        yield* askHeld(dana, "/api/live/inbox-items", "", undefined, { page: LIVE_FIRST_PAGE }),
       ).queries;
 
       assert.deepEqual(idsOf(answered.stamps), [itemId]);

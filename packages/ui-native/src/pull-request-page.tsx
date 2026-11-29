@@ -1,4 +1,4 @@
-// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the question an act asks first.
+// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the merge's press.
 
 import {
   Circle,
@@ -14,6 +14,8 @@ import {
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
+  accessibilityElement,
+  accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
   accessibilityValue,
@@ -34,6 +36,7 @@ import {
   offset,
   onTapGesture,
   padding,
+  redacted,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -44,6 +47,7 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
+import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
 import type { ReactElement } from "react";
@@ -57,10 +61,11 @@ import { LineCounts } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
 import { Avatar, FACE_KIND, type Face, ToneGlyph } from "./marks.js";
 import { REVIEW_LOOK } from "./pull-request-look.js";
+import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
 import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What joins a pull request's branches, the one it merges from after the one it merges into, as GitHub writes it. */
@@ -83,8 +88,8 @@ export function githubFace(person: GitHubPerson): Face {
   };
 }
 
-/** The quiet tag after an App's bot's name, as the panel's `BotBadge` and GitHub's own pages mark one: "bot", muted on a soft fill, on one line at every size, and heard as its word. */
-export function BotTag() {
+/** A quiet tag after a name: its word muted on a soft fill, on one line at every size, and heard as its word. */
+function QuietTag({ words }: { readonly words: string }) {
   const colors = useColors();
 
   return (
@@ -101,9 +106,19 @@ export function BotTag() {
         ),
       ]}
     >
-      {BOT_TAG_WORDS}
+      {words}
     </Text>
   );
+}
+
+/** The quiet tag after an App's bot's name, as the panel's `BotBadge` and GitHub's own pages mark one: "bot". */
+export function BotTag() {
+  return <QuietTag words={BOT_TAG_WORDS} />;
+}
+
+/** The quiet tag after the member's name on a comment of their own pending review, which nobody else sees until they submit it, as the panel and GitHub mark one: "Pending". */
+export function PendingTag() {
+  return <QuietTag words={PENDING_WORD} />;
 }
 
 /** Who opened a pull request and when, and when it merged where it has. */
@@ -126,6 +141,8 @@ type PullRequestHeadProps = {
   readonly stateLabel: string;
   /** What a press on where it stands offers, as the panel's pill opens its menu: Convert to draft, Ready for review, Close, Reopen; none where nothing may change, as once merged. */
   readonly stateMenu?: FieldMenu | undefined;
+  /** Where it stands in the stack it is part of, as the panel's Stack chip says it ("Stack 2/4"), and the stack to open any of it from; none where it is part of none. */
+  readonly stack?: HeadStack | undefined;
   /** The branch it merges into and the one it merges from; none until its read lands. */
   readonly branches?: { readonly base: string; readonly head: string } | undefined;
   /** Whether it would merge as it stands, in GitHub's sentence: "Ready to merge". */
@@ -138,6 +155,16 @@ type PullRequestHeadProps = {
   readonly reviewers?: readonly HeadReviewer[] | undefined;
   /** The lines it adds and removes, after its branches as the panel's header counts them; none until any is known. */
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
+  /** Whether its own read is still out, so its branches and sentence, not yet known, stand as the system's placeholders where they will. */
+  readonly reading?: boolean | undefined;
+  /** Where the whole heading stands in for one not read yet: what it is heard as, such as "Reading pull request", every word drawn as a placeholder (`PullRequestHeadSkeleton`). */
+  readonly placeholder?: string | undefined;
+};
+
+/** The stack a pull request's heading names: its chip's words ("Stack 2/4") and its menu, the stack tip first. */
+export type HeadStack = {
+  readonly label: string;
+  readonly menu: FieldMenu;
 };
 
 /** A reviewer as a pull request's heading draws them: by their face, and where their reviews leave them. */
@@ -151,7 +178,7 @@ function Branch({ name, wraps }: { readonly name: string; readonly wraps: boolea
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <ToneGlyph
         glyph={GLYPH.BRANCH}
         tone={STATUS_TONE.NEUTRAL}
@@ -193,7 +220,7 @@ function OpenedLine({ opened, wraps }: { readonly opened: Opened; readonly wraps
       : `${verb} · merged ${agoText(opened.mergedAt, now)}`;
 
   return (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {by === undefined ? null : (
         <Avatar name={by.name} picture={by.picture} kind={by.kind} size={face} />
       )}
@@ -314,7 +341,7 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
   const heard = reviewers.map(({ by, state }) => `${by.name}, ${REVIEW_WORDS[state]}`).join("; ");
 
   const faces = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {drawn.map((reviewer) => (
         <ReviewerFace key={reviewer.by.name} reviewer={reviewer} size={size} />
       ))}
@@ -363,7 +390,9 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * semibold with its number muted after it, which a tap opens to edit where
  * it may be edited, then where it stands as a chip, its state's glyph in
  * GitHub's color and its word, which opens the system's menu of what may
- * change there where it is handed one, as the panel's pill does, then who
+ * change there where it is handed one, as the panel's pill does, and beside
+ * it, where it is part of a stack, a chip saying where ("Stack 2/4") whose
+ * menu lists the stack tip first, as the panel's Stack chip does, then who
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
@@ -382,12 +411,15 @@ export function PullRequestHead({
   queued,
   stateLabel,
   stateMenu,
+  stack,
   branches,
   sentence,
   opened,
   labels = [],
   reviewers = [],
   lines,
+  reading = false,
+  placeholder,
 }: PullRequestHeadProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -413,6 +445,10 @@ export function PullRequestHead({
           top: SPACE.TIGHT,
           bottom: 0,
         }),
+        // Note that a heading standing in for one not read is heard as what it waits on, never its placeholder words.
+        ...(placeholder === undefined
+          ? []
+          : [redacted(), accessibilityElement("ignore"), accessibilityLabel(placeholder)]),
       ]}
     >
       <Text
@@ -440,6 +476,9 @@ export function PullRequestHead({
           mark={{ glyph: look.symbol, tone: look.tone }}
           menu={stateMenu}
         />
+        {stack === undefined ? null : (
+          <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
+        )}
       </HStack>
       {/* Note that the reviewers' faces stand after who opened it, as the panel's people line names them, on a line of their own past the accessibility sizes, where who opened it wraps. */}
       {reviewers.length === 0 ? (
@@ -466,6 +505,13 @@ export function PullRequestHead({
           </HStack>
         </ScrollView>
       )}
+      {branches === undefined && reading ? (
+        <HStack spacing={SPACE.TIGHT + 2} modifiers={[redacted(), accessibilityHidden()]}>
+          <Branch name={PULL_REQUEST_SKELETON.BRANCHES.base} wraps={false} />
+          {arrow}
+          <Branch name={PULL_REQUEST_SKELETON.BRANCHES.head} wraps={false} />
+        </HStack>
+      ) : null}
       {branches === undefined ? null : large ? (
         <VStack alignment="leading" spacing={SPACE.TIGHT}>
           <Branch name={branches.base} wraps />
@@ -487,11 +533,15 @@ export function PullRequestHead({
           )}
         </HStack>
       )}
-      {sentence === undefined ? null : (
+      {sentence === undefined && !reading ? null : (
         <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_BODY)]}
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE }),
+            foregroundStyle(colors.TEXT_BODY),
+            ...(sentence === undefined ? [redacted(), accessibilityHidden()] : []),
+          ]}
         >
-          {sentence}
+          {sentence ?? PULL_REQUEST_SKELETON.SENTENCE}
         </Text>
       )}
     </VStack>
@@ -516,6 +566,8 @@ type MarkRowProps = {
   readonly pushes?: boolean | undefined;
   /** What it counts at its end in the detail's place, as the panel's tab counts what it opens: "✓ 5", "1/4 viewed"; none where it counts nothing. */
   readonly count?: RowCount | undefined;
+  /** Whether what it counts is still read, so its end, where nothing says it yet, stands as the system's placeholder where it will, as the checks' count does while they are read. */
+  readonly reading?: boolean | undefined;
 };
 
 /** What a row counts at its end, as the panel's tab counts it: a glyph saying how what it counts went where one does, and the count, both in its tone; heard as `heard`. */
@@ -532,7 +584,7 @@ function CountWords({ count }: { readonly count: RowCount }) {
   const ink = toneColor(colors, count.tone);
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {count.glyph === undefined ? null : (
         <ToneGlyph glyph={count.glyph} tone={count.tone} textStyle={TYPE_ROLE.TIME} hidden />
       )}
@@ -591,6 +643,7 @@ export function MarkRow({
   opens,
   pushes,
   count,
+  reading = false,
 }: MarkRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
@@ -602,16 +655,17 @@ export function MarkRow({
     );
 
   const words =
-    detail === undefined ? null : (
+    detail === undefined && !reading ? null : (
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME }),
           monospacedDigit(),
           foregroundStyle(colors.TEXT_MUTED),
           lineLimit(1),
+          ...(detail === undefined ? [redacted(), accessibilityHidden()] : []),
         ]}
       >
-        {detail}
+        {detail ?? PULL_REQUEST_SKELETON.COUNT}
       </Text>
     );
 

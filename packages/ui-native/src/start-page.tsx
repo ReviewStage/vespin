@@ -1,6 +1,7 @@
 // start-page.tsx -- a page that starts work, as Messages, ChatGPT and Claude start a conversation: an empty page with what the start is about at its head, and the agent page's composer on the keyboard, the + and the capsules saying where and how the work starts in a row under its field.
 
 import {
+  Circle,
   Divider,
   Host,
   HStack,
@@ -11,11 +12,13 @@ import {
   Button as SwiftUIButton,
   Toggle,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
   accessibilityIdentifier,
+  accessibilityLabel,
   accessibilityRemoveTraits,
   buttonStyle,
   controlSize,
@@ -34,6 +37,7 @@ import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
 import { COMPOSER_CALL } from "./call.js";
 import {
+  COMPOSER_LOOK,
   Composer,
   type ComposerDictation,
   type ComposerMenu,
@@ -53,16 +57,17 @@ import { choiceContent, type MenuChoice } from "./list-row.js";
 import { RepositoryPicture } from "./marks.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
-import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
  * Where a capsule menu stands: in a composer's row under its field, where
  * a start says where and how it runs, as the system's small capsule with no
  * glass of its own, since the composer's glass is the one layer there; or
- * on the page, such as the task a new one is related to, as the system's
- * small bordered capsule.
+ * on the page, such as the task a new one is related to, or the
+ * repository a new task works in over the composer, as the desktop stands
+ * its repository chip over its box, as the system's small bordered capsule.
  */
 export const MENU_CHIP_LOOK = {
   COMPOSER: "composer",
@@ -109,7 +114,8 @@ type MenuChipProps = ChipLead & {
       }
     | {
         readonly look?: typeof MENU_CHIP_LOOK.PAGE | undefined;
-        readonly menu: ChipMenu;
+        /** What the capsule opens; none where what it says can't be changed here, held still as in a composer's row. */
+        readonly menu?: ChipMenu | undefined;
         readonly onOpen?: undefined;
       }
   );
@@ -122,7 +128,7 @@ function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: s
 
   if (repository !== undefined) {
     return (
-      <HStack spacing={SPACE.TIGHT + 2}>
+      <HStack spacing={GLYPH_GAP.REGULAR}>
         <RepositoryPicture repository={repository} size={markSize} />
         {words}
       </HStack>
@@ -132,7 +138,7 @@ function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: s
   if (symbol === undefined) return words;
 
   return (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.REGULAR}>
       <Image {...glyphImage(symbol)} modifiers={[type]} />
       {words}
     </HStack>
@@ -183,7 +189,7 @@ export function MenuChip(props: MenuChipProps) {
     );
   }
 
-  // Note that a capsule that can't be changed here stands as the same glass button held still, so the row's capsules keep one height and one look, and is heard as words rather than a button, as the field it reads is.
+  // Note that a capsule that can't be changed here stands as the same capsule held still, so the row's capsules keep one height and one look, and is heard as words rather than a button, as the field it reads is.
   if (menu === undefined) {
     return (
       <SwiftUIButton
@@ -227,6 +233,58 @@ export function MenuChip(props: MenuChipProps) {
         <BarMenuButton key={submenu.label} menu={submenu} />
       ))}
     </Menu>
+  );
+}
+
+/**
+ * An act in a composer's row as its glyph alone, heard by its words, as the
+ * panel's box stands a tool beside where its agent runs, such as a cloud
+ * agent's Ports: the same plain capsule on the composer's glass as a
+ * `MenuChip` there, in the ink, opening what it names on a press. While
+ * something of it is on (`on`), such as a port shared, a green dot stands at
+ * the glyph's corner and the words are heard after its name, as the panel's
+ * plug lights.
+ */
+export function ToolChip({
+  label,
+  symbol,
+  on,
+  onPress,
+  testId,
+}: {
+  readonly label: string;
+  readonly symbol: Glyph;
+  /** What of it is on, such as "Sharing 3000"; none while nothing is. */
+  readonly on?: string | undefined;
+  readonly onPress: () => void;
+  /** The name a flow finds the capsule by. */
+  readonly testId?: string | undefined;
+}) {
+  const colors = useColors();
+  const dot = useScaledSize(MARK_SIZE.DOT);
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[
+        ...chipStyle(MENU_CHIP_LOOK.COMPOSER),
+        tint(colors.TEXT),
+        accessibilityLabel(on === undefined ? label : `${label}: ${on}`),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+      ]}
+    >
+      <ZStack alignment="topTrailing">
+        <Image {...glyphImage(symbol)} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]} />
+        {on === undefined ? null : (
+          <Circle
+            modifiers={[
+              frame({ width: dot, height: dot }),
+              foregroundStyle(toneColor(colors, STATUS_TONE.COMPLETE)),
+            ]}
+          />
+        )}
+      </ZStack>
+    </SwiftUIButton>
   );
 }
 
@@ -289,6 +347,8 @@ type StartPageProps = {
   readonly title?: string | undefined;
   /** What stands at the page's head, such as the task the new one is related to, as capsules. */
   readonly head?: ReactNode;
+  /** What stands just over the composer's glass, on the page, such as the repository a new task works in, as the desktop stands its repository chip over its box; none where nothing stands there. */
+  readonly over?: ReactNode;
   readonly words: StartWords;
   /** The skills a `/` being typed offers; none while no `/` word ends the words. */
   readonly skills?:
@@ -305,7 +365,7 @@ type StartPageProps = {
   /** What a start, the picker, or a read said, each its own line over the field. */
   readonly notes: readonly string[];
   readonly add: StartAdd;
-  /** The capsules after the + under the field, saying where the start runs, such as Repository and Machine. */
+  /** The capsules after the + under the field, saying where the start runs, such as the Machine. */
   readonly chips: ReactNode;
   /** What stands at the end of the row under the field before Send, such as Model · Effort, as the desktop composer stands its model picker. */
   readonly trailing?: ReactNode;
@@ -371,9 +431,9 @@ function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
  * Send, or Talk while it holds nothing, at its end. Under its field, inside
  * the same glass, stand the + and the capsules saying where and how the work
  * starts (`MenuChip` in its composer look), so the keyboard, or the bar iOS
- * stands over it, never covers them. The pictures attached and what a start said stand over the field, and
- * what a `/` or an `@` offers pops over it, as they do on an agent's
- * page. The page's own bar holds its close.
+ * stands over it, never covers them. The skills a `/` offers, what an `@` offers, the pictures
+ * attached, and what a start said stand over the field, as they do on an
+ * agent's page. The page's own bar holds its close.
  */
 export function StartPage(props: StartPageProps) {
   const { words, skills, pictures, onDetach, notes } = props;
@@ -381,19 +441,12 @@ export function StartPage(props: StartPageProps) {
   // Note that a field of pills stands each picture attached in its words, so no row over the field repeats them.
   const shown = props.pills === undefined ? pictures : [];
 
-  const offered =
-    skills === undefined ? undefined : (
-      <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />
-    );
-
-  // Note that only a field of pills stands in the popover what a `/` offers, so a plain field keeps it over the field in its head.
-  const popped = props.pills === undefined ? undefined : offered;
-  const inHead = props.pills === undefined ? offered : undefined;
-
   const head =
-    shown.length === 0 && notes.length === 0 && inHead === undefined ? undefined : (
+    skills === undefined && shown.length === 0 && notes.length === 0 ? undefined : (
       <>
-        {inHead}
+        {skills === undefined ? null : (
+          <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />
+        )}
         <AttachedPictures pictures={shown} onDetach={onDetach} />
         {notes.map((note) => (
           <StartNote key={note} words={note} />
@@ -405,6 +458,7 @@ export function StartPage(props: StartPageProps) {
     <GlassDock
       bar={
         <Composer
+          look={COMPOSER_LOOK.BOX}
           placeholder={words.placeholder}
           words={words.words}
           onWords={words.onWords}
@@ -415,7 +469,7 @@ export function StartPage(props: StartPageProps) {
           onAdd={add.onAdd}
           call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
           head={head}
-          offer={popped}
+          above={props.over}
           tools={chips}
           trailing={trailing}
           dictation={props.dictation}

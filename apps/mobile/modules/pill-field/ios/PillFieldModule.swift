@@ -44,7 +44,7 @@ public final class PillFieldModule: Module {
     Name("PillField")
 
     View(PillFieldView.self) {
-      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onListKey", "onOffer")
+      Events("onWords", "onHeight", "onFocusChange", "onPillPress", "onOffer")
 
       Prop("value") { (view: PillFieldView, value: ValueRecord) in
         view.take(StyledRuns(value.runs), seen: value.seen)
@@ -64,14 +64,6 @@ public final class PillFieldModule: Module {
 
       Prop("editable") { (view: PillFieldView, editable: Bool?) in
         view.editable = editable ?? true
-      }
-
-      Prop("listKeys") { (view: PillFieldView, on: Bool?) in
-        view.listKeys = on ?? false
-      }
-
-      Prop("listPicks") { (view: PillFieldView, on: Bool?) in
-        view.listPicks = on ?? false
       }
 
       Prop("offer") { (view: PillFieldView, json: String?) in
@@ -579,40 +571,16 @@ final class PillTextView: UITextView {
     set { super.accessibilityValue = newValue }
   }
 
-  /// A hardware keyboard's ↑ and ↓ while a list is offered over the field, and its Return once an arrow has chosen a row, each told to JavaScript rather than moving the caret or breaking the line, as the desktop's picker takes them.
+  /// A hardware keyboard's ↑ and ↓ while the field's own list of what an `@` offers stands, and its Return once an arrow has chosen a row, each the list's rather than moving the caret or breaking the line, as the desktop's picker takes them.
   override var keyCommands: [UIKeyCommand]? {
-    // Note that while the field's own list of what an `@` offers stands, its keys are the field's, never JavaScript's.
-    if let field, field.offerShown {
-      var commands = [
-        offerCommand(UIKeyCommand.inputUpArrow, key: "up"),
-        offerCommand(UIKeyCommand.inputDownArrow, key: "down"),
-      ]
-      if field.offerChosen { commands.append(offerCommand("\r", key: "pick")) }
-
-      return commands + (super.keyCommands ?? [])
-    }
-    guard let field, field.listKeys else { return super.keyCommands }
+    guard let field, field.offerShown else { return super.keyCommands }
     var commands = [
-      listCommand(UIKeyCommand.inputUpArrow, key: "up"),
-      listCommand(UIKeyCommand.inputDownArrow, key: "down"),
+      offerCommand(UIKeyCommand.inputUpArrow, key: "up"),
+      offerCommand(UIKeyCommand.inputDownArrow, key: "down"),
     ]
-    if field.listPicks { commands.append(listCommand("\r", key: "pick")) }
+    if field.offerChosen { commands.append(offerCommand("\r", key: "pick")) }
 
     return commands + (super.keyCommands ?? [])
-  }
-
-  /// A key the offered list takes, ahead of the text view's own use of it.
-  private func listCommand(_ input: String, key: String) -> UIKeyCommand {
-    let command = UIKeyCommand(
-      title: "", action: #selector(listKey(_:)), input: input, modifierFlags: [], propertyList: key)
-    command.wantsPriorityOverSystemBehavior = true
-
-    return command
-  }
-
-  @objc private func listKey(_ command: UIKeyCommand) {
-    guard let key = command.propertyList as? String else { return }
-    field?.onListKey(["key": key])
   }
 
   /// A key the field's own list of what an `@` offers takes, ahead of the text view's own use of it.
@@ -635,7 +603,6 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
   let onPillPress = EventDispatcher()
-  let onListKey = EventDispatcher()
   let onOffer = EventDispatcher()
 
   /// The field's own list of what an `@` offers, built once the field first holds what a bare `@` offers, and kept.
@@ -673,12 +640,6 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   /// Whether a hardware keyboard's arrows have chosen one of its rows, which Return then picks.
   var offerChosen: Bool { offerList.model.chosen != nil }
-
-  /// Whether a list is offered over the field, whose rows a hardware keyboard's arrows move through.
-  var listKeys = false
-
-  /// Whether an arrow has chosen one of the offered list's rows, which Return then picks.
-  var listPicks = false
 
   private let textView = PillTextView(usingTextLayoutManager: true)
   private let placeholderLabel = UILabel()

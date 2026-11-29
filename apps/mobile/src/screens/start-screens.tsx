@@ -10,7 +10,7 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { agentName, providerOf } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
@@ -19,7 +19,6 @@ import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relatio
 import { TASK_CREATE_RELATION_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   TASK_CREATE_RELATION_KIND,
-  TASK_SETTLED,
   TASK_STATUS,
   type TaskCreateRelation,
   type TaskCreateRelationKind,
@@ -27,7 +26,7 @@ import {
 } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   type BarMenu,
@@ -54,7 +53,6 @@ import {
   WINDOW_SIZE_CLASS,
   wordsHandedBack,
 } from "@repo/ui-native";
-import { and, eq, inArray, isUndefined, not, or } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -63,10 +61,16 @@ import { type OpenedSuggestion, useSuggestionSender } from "../agents/use-sugges
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
-import { forgetNewTaskDraft, savedNewTaskDraft, saveNewTaskDraft } from "../new-task-draft.js";
+
+import {
+  forgetNewTaskDraft,
+  holdNewTaskPictures,
+  newTaskPictures,
+  savedNewTaskDraft,
+  saveNewTaskDraft,
+} from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
+import { useTaskRow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
   inTree,
@@ -83,14 +87,9 @@ import {
   useStartTask,
 } from "../tasks/use-start.js";
 import { useTaskPlacing } from "../tasks/use-tasks.js";
-import { useAttachedPictures } from "../use-attached-pictures.js";
+import { type KeptPictures, useAttachedPictures } from "../use-attached-pictures.js";
 import { useDictation } from "../use-dictation.js";
-import {
-  DISCARD_WORDS,
-  type KeptWords,
-  SAVE_DRAFT_WORDS,
-  useKeptWords,
-} from "../use-kept-words.js";
+import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
 import { useComposerMentions } from "../use-mention-offer.js";
 import { useMentionPills } from "../use-mention-pills.js";
 import { usePillField } from "../use-pill-field.js";
@@ -164,48 +163,27 @@ const LANDING = {
 
 type Landing = (typeof LANDING)[keyof typeof LANDING];
 
-/** What a page that can keep its draft for later does with it: keeps it, where it holds words to keep, and lets a kept one go, as a discard does. */
-interface DraftSaving {
-  /** Keeps the draft's words for the next time the page opens; none where it holds no words, such as pictures alone, which are never kept. */
-  readonly save: (() => void) | undefined;
-  readonly discard: () => void;
-}
-
 /**
  * The page's bar: its name, and the system's ✕ at its leading edge (Cancel
  * to VoiceOver), as a new conversation's page closes; and the ask the ✕
  * raises while the page holds a draft, and the question Talk asks first
  * while another call stands. Start and Talk stand at the composer's end,
- * as Send and Talk do on an agent's page. Where the page can keep its draft
- * (`saving`), as New task can, the ✕ over a draft opens the system's menu
- * from the ✕ itself, Discard draft in red and Save draft, as Mail's compose
- * asks from its Cancel, and a swipe down the sheet held for the draft asks
- * the same two in the system's sheet, since nothing can open the ✕'s menu
- * for it.
+ * as Send and Talk do on an agent's page. A page that keeps its draft, as
+ * New task does, closes at once; one that keeps none asks Discard draft
+ * first (`useKeptWords`).
  */
 function SheetBar({
   title,
   kept,
   talk,
-  saving,
 }: {
   readonly title: string;
   readonly kept: KeptWords;
   /** Talk where the page offers it, whose question stands here; none where it offers none. */
   readonly talk?: NewAgentTalk | undefined;
-  /** What keeps the draft for later and lets a kept one go, where the page can keep one; the ✕ asks Discard draft alone where none is given. */
-  readonly saving?: DraftSaving | undefined;
 }) {
   const colors = useColors();
   const close = useCloseSheet(kept);
-  const save = saving?.save;
-
-  // Note that the draft is let go before the sheet closes, so the swipe the stack holds for it never stops the close a pick asked for.
-  const closeAfter = (then: () => void) => {
-    then();
-    kept.release();
-    close();
-  };
 
   // Note that the options are made once for their title and colors, because the stack sets a screen's options again whenever a new object comes, which a key typed would make.
   const options = useMemo(
@@ -226,50 +204,21 @@ function SheetBar({
       <Stack.Screen options={options} />
       <Stack.Toolbar placement="left">
         {/* Note that the page closes with the system's ✕, as a new conversation's page does, its word kept for VoiceOver. */}
-        {saving !== undefined && kept.drafted ? (
-          <Stack.Toolbar.Menu icon={glyphSymbol(GLYPH.CLOSE)} accessibilityLabel={WORDS.CANCEL}>
-            <Stack.Toolbar.Label>{WORDS.CANCEL}</Stack.Toolbar.Label>
-            <Stack.Toolbar.MenuAction destructive onPress={() => closeAfter(saving.discard)}>
-              {DISCARD_WORDS.DISCARD}
-            </Stack.Toolbar.MenuAction>
-            {save === undefined ? null : (
-              <Stack.Toolbar.MenuAction onPress={() => closeAfter(save)}>
-                {SAVE_DRAFT_WORDS.SAVE}
-              </Stack.Toolbar.MenuAction>
-            )}
-          </Stack.Toolbar.Menu>
-        ) : (
-          <Stack.Toolbar.Button
-            icon={glyphSymbol(GLYPH.CLOSE)}
-            accessibilityLabel={WORDS.CANCEL}
-            onPress={close}
-          >
-            {WORDS.CANCEL}
-          </Stack.Toolbar.Button>
-        )}
+        <Stack.Toolbar.Button
+          icon={glyphSymbol(GLYPH.CLOSE)}
+          accessibilityLabel={WORDS.CANCEL}
+          onPress={close}
+        >
+          {WORDS.CANCEL}
+        </Stack.Toolbar.Button>
       </Stack.Toolbar>
       {talk === undefined ? null : <ConfirmAsk destructive {...talk.switching} />}
-      {/* Note that where the draft can be saved, the ask names no question, as Mail's asks only Delete Draft or Save Draft. */}
       <ConfirmAsk
-        title={save === undefined ? DISCARD_WORDS.QUESTION : undefined}
+        title={DISCARD_WORDS.QUESTION}
         act={DISCARD_WORDS.DISCARD}
         destructive
-        second={
-          save === undefined
-            ? undefined
-            : {
-                label: SAVE_DRAFT_WORDS.SAVE,
-                onPress: () => {
-                  save();
-                  kept.discard();
-                },
-              }
-        }
         presented={kept.asking}
-        onAct={() => {
-          saving?.discard();
-          kept.discard();
-        }}
+        onAct={kept.discard}
         onDismiss={kept.stay}
       />
     </>
@@ -335,14 +284,8 @@ function useModelPopover(pick: ModelPick): boolean {
  * A pick takes as it is pressed.
  */
 function startModelChoices(pick: ModelPick): ModelChoices {
-  const models = pick.models.flatMap((option) => {
-    const provider = providerOf(option.id);
-
-    return provider === undefined ? [] : [{ ...option, provider }];
-  });
-
   return {
-    models,
+    models: pick.models,
     model: pick.model,
     onModel: pick.pickModel,
     efforts: pick.efforts,
@@ -443,7 +386,10 @@ function repositoryLead(
 }
 
 /**
- * The repository the task works in, as the panel's repository chip says it:
+ * The repository the task works in, as the panel's repository chip says it
+ * and where it stands it, on the page over the composer rather than in the
+ * row under its field, where beside the machine, the model, and the presses
+ * it pushed the row onto a third line on a phone (STAG-5147):
  * a capsule whose menu checks it among those the workspace's GitHub
  * reaches; read-only where the task joins another's tree, which holds that
  * task's repository, or while the list is read and a start already names
@@ -459,7 +405,7 @@ function RepositoryChip({
   if (tree !== undefined) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.COMPOSER}
+        look={MENU_CHIP_LOOK.PAGE}
         label={tree.repository ?? NO_REPOSITORY}
         {...repositoryLead(tree.repository ?? undefined)}
       />
@@ -469,7 +415,7 @@ function RepositoryChip({
   if (repository.options.length > 0) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.COMPOSER}
+        look={MENU_CHIP_LOOK.PAGE}
         label={labelOf(repository.options, repository.picked) ?? WORDS.REPOSITORY}
         {...repositoryLead(repository.picked)}
         menu={{
@@ -489,7 +435,7 @@ function RepositoryChip({
     <>
       {repository.picked === undefined ? null : (
         <MenuChip
-          look={MENU_CHIP_LOOK.COMPOSER}
+          look={MENU_CHIP_LOOK.PAGE}
           label={repository.picked}
           {...repositoryLead(repository.picked)}
         />
@@ -805,7 +751,7 @@ export function NewAgentScreen({
   const suggestedTask = suggester?.taskId;
   const placed = opened === undefined || suggestedTask !== undefined;
   // Note that the task it starts on is read by its id alone, so the page isn't drawn again as any other of the account's tasks moves while words are typed.
-  const startsOn = useTaskListRow(useTaskListCollections().tasks, suggestedTask ?? taskId);
+  const startsOn = useTaskRow(suggestedTask ?? taskId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
@@ -1047,6 +993,9 @@ interface RelationPick {
 /** What a menu of tasks to relate to reads of the pick: the tasks it may name, the one named, and how to name one. */
 type RelationChoices = Pick<RelationPick, "tasks" | "relation" | "pick">;
 
+/** No parent named, the same array every render. */
+const NO_PARENT: readonly string[] = [];
+
 /**
  * The relation New task starts its task in: none until one is picked from
  * the +, its kind and its task together, or Sub-task of `parent` where a
@@ -1057,8 +1006,6 @@ function useRelationPick(
   workspaceId: string | undefined,
   parent: string | undefined,
 ): RelationPick {
-  const collections = useTaskListCollections();
-
   const [relation, setRelation] = useState<TaskCreateRelation | undefined>(
     parent === undefined
       ? undefined
@@ -1066,26 +1013,14 @@ function useRelationPick(
   );
 
   // Note that only the workspace's tasks not yet settled, and the parent, are read, in the list's order, which is all the menu offers, so opening New task sorts none of the account's other tasks, and a change to one of them draws the page nothing again.
-  const tasks = windowRows(
-    useWindow((q) =>
-      workspaceId === undefined
-        ? undefined
-        : q
-            .from({ task: collections.tasks })
-            .where(({ task }) => {
-              const open = or(
-                isUndefined(task.status),
-                not(inArray(task.status, [...TASK_SETTLED])),
-              );
-
-              return and(
-                eq(task.workspaceId, workspaceId),
-                parent === undefined ? open : or(eq(task.id, parent), open),
-              );
-            })
-            .orderBy(({ task }) => task.createdAt, "desc")
-            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
-    ),
+  const tasks = useTaskWindow(
+    workspaceId === undefined
+      ? undefined
+      : {
+          kind: TASK_WINDOW.UNSETTLED,
+          workspaceId,
+          ids: parent === undefined ? NO_PARENT : [parent],
+        },
   );
 
   return {
@@ -1201,39 +1136,88 @@ function useStartedIn(
     });
 }
 
+/** New task's draft as it is kept: where its pictures are held, and what lets it go once the task starts. */
+interface KeptNewTask {
+  /** Where its pictures are held; none where no draft is kept. */
+  readonly pictures: KeptPictures | undefined;
+  readonly forget: () => void;
+}
+
+/** The words New task's field opens on: those saved for `workspaceId`, or none where it is not known yet or nothing was saved. */
+function openingWords(workspaceId: string | undefined): string {
+  return workspaceId === undefined ? "" : (savedNewTaskDraft(workspaceId)?.words ?? "");
+}
+
 /**
- * New task's draft kept for later in `workspaceId`, the workspace the task
- * would start in: the words saved there fill the empty field once that
- * workspace is known, and what keeps the words typed and lets the saved ones
- * go. Note that none is read or kept where `workspaceId` is undefined, such
- * as under a share draft, whose own words stand, or before a sub-task's
+ * New task's draft kept in `workspaceId`, the workspace the task would start
+ * in, as the panel keeps it (`composer-drafts.ts`): the words saved there
+ * are the field's first state (`openingWords`), or fill the empty field once
+ * that workspace is known where it was not as the sheet opened, such as a
+ * sub-task's parent read after, the words typed are
+ * kept as they change, with the repository `chosen` for them, and let go
+ * once the field is emptied, and the pictures are held beside them. Note
+ * that none is read or kept where `workspaceId` is undefined, such as
+ * under a share draft, whose own words stand, or before a sub-task's
  * parent is read.
  */
-function useSavedDraft(
+function useKeptNewTask(
   workspaceId: string | undefined,
   prompt: string,
   setPrompt: (words: string) => void,
-): DraftSaving {
-  const filled = useRef(false);
+  chosen: string | undefined,
+): KeptNewTask {
+  // Note that a workspace known as the sheet opens was read into the field's first state, so only one known later fills it.
+  const filled = useRef(workspaceId !== undefined);
 
   useEffect(() => {
     if (filled.current || workspaceId === undefined) return;
     filled.current = true;
     const saved = savedNewTaskDraft(workspaceId);
 
-    if (saved !== undefined && prompt === "") setPrompt(saved);
+    if (saved !== undefined && prompt === "") setPrompt(saved.words);
   }, [workspaceId, prompt, setPrompt]);
 
-  // Note that each file's marker is left out of what is kept, because the pictures it names are never kept, so a draft of pictures alone has nothing to save.
+  // Note that each file's marker is left out of the words kept, because the pictures it names outlast no relaunch, and the field places a held picture's marker again as it opens.
   const words = wordsWithoutMarkers(prompt).trim();
+  // Note that what is kept starts as the draft saved, so the words the field opened on are not kept again and an empty field opening never lets go the draft it is about to be filled with, while a repository the sheet opened on apart from the saved one, as a repository header's + opens it, is kept at once.
+  const stored = workspaceId === undefined ? undefined : savedNewTaskDraft(workspaceId);
+
+  const kept = useRef(
+    stored === undefined
+      ? { words, repository: chosen }
+      : { words: stored.words, repository: stored.repository },
+  );
+
+  useEffect(() => {
+    if (workspaceId === undefined) return;
+
+    if (words === kept.current.words && chosen === kept.current.repository) return;
+    const was = kept.current.words;
+    kept.current = { words, repository: chosen };
+
+    // Note that a repository settling while the field is still empty, as the saved one does once the workspace is known, lets go no draft; only words emptied do.
+    if (words === "") {
+      if (was !== "") forgetNewTaskDraft(workspaceId);
+    } else
+      saveNewTaskDraft(
+        workspaceId,
+        chosen === undefined ? { words } : { words, repository: chosen },
+      );
+  }, [workspaceId, words, chosen]);
 
   return {
-    save:
-      workspaceId === undefined || words === ""
+    pictures:
+      workspaceId === undefined
         ? undefined
-        : () => saveNewTaskDraft(workspaceId, words),
-    discard: () => {
-      if (workspaceId !== undefined) forgetNewTaskDraft(workspaceId);
+        : {
+            held: newTaskPictures(workspaceId),
+            keep: (pictures) => holdNewTaskPictures(workspaceId, pictures),
+          },
+    forget: () => {
+      if (workspaceId === undefined) return;
+
+      forgetNewTaskDraft(workspaceId);
+      holdNewTaskPictures(workspaceId, []);
     },
   };
 }
@@ -1267,40 +1251,52 @@ export function NewTaskScreen({
   readonly repository?: string | undefined;
   readonly draft?: NewTaskDraft | undefined;
 }) {
-  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
-  const dictated = useDictation(prompt, setPrompt);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
   // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone.
-  const parentIn = useTaskListRow(useTaskListCollections().tasks, parent)?.workspaceId;
+  const parentIn = useTaskRow(parent)?.workspaceId;
   const workspaceId = parent === undefined ? own?.id : parentIn;
   const placed = workspaceId !== undefined || parent === undefined;
+  // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
+  const keptIn = draft === undefined && !forAutomation ? workspaceId : undefined;
+  // Note that the saved words are the field's first state, so the sheet rises on them rather than on the placeholder.
+  const [prompt, setPrompt] = useState(() => draft?.prompt ?? openingWords(keptIn));
+  const dictated = useDictation(prompt, setPrompt);
   // Note that a sub-task's repositories are its parent's workspace's alone, never the chosen one's, so none is offered until that workspace is read.
   const workspace = parent === undefined ? own : workspaces.find((each) => each.id === workspaceId);
-  const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn);
+  // Note that the repository a saved draft was picked in comes back with its words, giving way to one the press chose, as a repository header's + does, and to the default where the workspace no longer reaches it.
+  const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
+  const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
   const relation = useRelationPick(workspaceId, parent);
   const pick = useModelPick();
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const pictures = useAttachedPictures(setNote, draft?.pictures);
+
+  const keeping = useKeptNewTask(keptIn, prompt, setPrompt, repository.chosen);
+
+  const pictures = useAttachedPictures(setNote, draft?.pictures, undefined, keeping.pictures);
+  // Note that a draft's pictures held before the workspace was known, as a sub-task's parent read after the sheet opened, are laid back once it is, ahead of any attached meanwhile, since the holder takes its keeper's pictures only as it opens.
+  const keptAtOpen = useRef(keeping.pictures !== undefined);
+  const restore = keeping.pictures;
+
+  useEffect(() => {
+    if (keptAtOpen.current || restore === undefined) return;
+    keptAtOpen.current = true;
+
+    if (restore.held.length > 0) pictures.putBack(restore.held);
+  }, [restore, pictures]);
   // Note that a share draft's pictures are read as the sheet opens, and nothing starts until they are in, so its words never go without them.
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files) && !pictures.opening;
-  const kept = useKeptWords(drafted);
+  // Note that a draft kept closes the sheet at once, as the panel's New task closes with no question; one kept nowhere asks first.
+  const kept = useKeptWords(drafted && keeping.pictures === undefined);
   const { starting, go } = useClosingStart(kept, setNote, LANDING.TASK);
-
-  // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
-  const saving = useSavedDraft(
-    draft === undefined && !forAutomation ? workspaceId : undefined,
-    prompt,
-    setPrompt,
-  );
 
   const place = { repository: repository.picked, relation: relation.relation };
   const tree = inTree(relation.relation) ? relation.task : undefined;
-  // Note that a `/` offers the skills of the repository the task starts in, its tree's where it joins one, as the panel's New task reads them.
+  // Note that a `/` offers the skills, and an `@` the files, of the repository the task starts in, its tree's where it joins one, as the panel's New task reads them.
   const skillsRepository = tree === undefined ? repository.picked : (tree.repository ?? undefined);
 
   const skills = useSkillOffer(
@@ -1316,7 +1312,11 @@ export function NewTaskScreen({
   // The field, which draws each mention and each picture attached as its pill.
   const pillField = usePillField(prompt, setPrompt, pictures);
 
-  const mentions = useComposerMentions({ workspaceId, taskId: undefined }, pillField.mentions);
+  const mentions = useComposerMentions(
+    { workspaceId, taskId: undefined, repository: skillsRepository },
+    pillField.mentions,
+  );
+
   // Note that what an `@` offers is drawn by the field's own native list, which stands it on the keystroke, and none while a `/` offers its skills.
   const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
@@ -1352,7 +1352,8 @@ export function NewTaskScreen({
       return false;
     }
 
-    saving.discard();
+    // Note that a start a picture past its bound refuses keeps the draft, since the sheet stays with it.
+    if (pictures.refusal === undefined) keeping.forget();
 
     return go(
       () =>
@@ -1399,7 +1400,6 @@ export function NewTaskScreen({
         title={forAutomation ? CREATE_WITH_AGENT_WORDS.TITLE : WORDS.NEW_TASK}
         kept={kept}
         talk={forAutomation ? undefined : talk}
-        saving={forAutomation ? undefined : saving}
       />
       <StartModelSheet
         pick={pick}
@@ -1441,12 +1441,8 @@ export function NewTaskScreen({
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
         pills={pills}
         trailing={<StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />}
-        chips={
-          <>
-            <RepositoryChip repository={repository} tree={tree} />
-            <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-          </>
-        }
+        over={<RepositoryChip repository={repository} tree={tree} />}
+        chips={<RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />}
       />
     </>
   );

@@ -32,7 +32,7 @@ interface OfferRow {
 }
 
 /** What the pill field's native list draws for an `@` word, as one JSON string: the words it answers, its groups, its way back, and its inks. */
-export interface OfferTree {
+interface OfferTree {
   readonly query: string;
   readonly groups: readonly {
     readonly title?: string | undefined;
@@ -52,7 +52,7 @@ export interface OfferTree {
 }
 
 /** What the native list sends back: a row pressed, by its group's place and its id, or the way back, each with the words its tree answered. */
-export const OFFER_PRESS = { PICK: "pick", BACK: "back" } as const;
+const OFFER_PRESS = { PICK: "pick", BACK: "back" } as const;
 
 export type OfferPress =
   | {
@@ -93,7 +93,7 @@ function offerGlyph(glyph: Parameters<typeof glyphImage>[0]): OfferGlyph {
 }
 
 /** What `source` offers as the native list's tree, its marks drawn in `look`. Note that a narrowed list's one group stands with no header, since its way back names it. */
-export function offerTree(source: OfferSource, look: PreviewLook, selected: string): OfferTree {
+function offerTree(source: OfferSource, look: PreviewLook, selected: string): OfferTree {
   const { crumb } = source;
 
   return {

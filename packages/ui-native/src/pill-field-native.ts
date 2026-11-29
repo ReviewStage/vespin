@@ -89,13 +89,6 @@ interface NativePillFieldProps {
   readonly onPillPress?:
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
     | undefined;
-  /** Whether a list is offered over the field, whose rows a hardware keyboard's ↑ and ↓ move through rather than the caret. */
-  readonly listKeys?: boolean | undefined;
-  /** Whether an arrow has chosen one of the list's rows, which Return then picks rather than breaking the line. */
-  readonly listPicks?: boolean | undefined;
-  readonly onListKey?:
-    | ((event: NativeSyntheticEvent<{ readonly key: string }>) => void)
-    | undefined;
   /** What the `@` word the caret stands in offers, as the tree the field's native list draws (`OfferTree`, as JSON); none while nothing is offered. */
   readonly offer?: string | undefined;
   /** What a bare `@` offers, as the same kind of tree, which the field stands the moment an `@` is typed, before the words' own tree lands. */

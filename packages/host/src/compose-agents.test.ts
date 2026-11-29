@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { CALL_FAULT, ServiceReach } from "@repo/features";
@@ -34,17 +35,17 @@ import {
   LIVE_SIGNED_OUT,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped, testForegroundClock } from "@repo/runtime/testing";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { type EntityPool, entityPool, type FieldChange, fieldKind, type RowKind } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { fakeHttpClient } from "@repo/wire/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
   Deferred,
@@ -53,6 +54,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Predicate,
   Scope,
   Stream,
@@ -60,9 +62,12 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppManagerChats, AppTranscript } from "./app-state.js";
-import { INBOX_CHANGE, INBOX_ITEM } from "./inbox-collections.js";
+import type { KeptModels } from "./compose-agents.js";
+import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { inboxRowsSource } from "./inbox-rows.js";
 import { LIVE_RESTART } from "./live-follow.js";
-import { localCopy } from "./local-copy.js";
+import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -77,6 +82,7 @@ import {
   holding,
   ITEM,
   type ItemsLive,
+  KEPT,
   LIVE_ANSWERED,
   MESSAGE_ID,
   NOW,
@@ -363,49 +369,6 @@ it.effect("each method asks the service once and answers what it said, whole", (
       `inbox-read-all:${WORKSPACE_ID}`,
     ]);
   }),
-);
-
-it.effect(
-  "a picture asked into a file is carried by the platform's download to the file named, never by the host's own client, and is unanswered where the platform downloads none",
-  () =>
-    Effect.gen(function* () {
-      const paths: string[] = [];
-      const written: string[] = [];
-
-      // A client that wrote the body to its file answers the status and headers alone, as the phone's download does.
-      const download = fakeHttpClient((url) => {
-        written.push(url);
-
-        return new Response(null, { status: 200, headers: { "content-type": "image/png" } });
-      });
-
-      const downloading = yield* subject({
-        fileDownload: {
-          into: (path) => {
-            paths.push(path);
-
-            return download;
-          },
-        },
-      });
-
-      const plain = yield* subject();
-
-      const picture = {
-        agentId: AGENT_ID,
-        pictureId: PICTURE_ID,
-        path: "file:///caches/agent-1.part",
-      };
-
-      assert.deepEqual(yield* downloading.acts.AGENTS_PICTURE_FILE(picture), {
-        contentType: INBOX_IMAGE_TYPE.PNG,
-      });
-      assert.deepEqual(paths, [picture.path]);
-      assert.equal(written.length, 1);
-      assert.deepEqual(yield* plain.acts.AGENTS_PICTURE_FILE(picture), {
-        failure: AGENT_CALL_FAILURE.UNANSWERED,
-      });
-    }),
 );
 
 it.effect(
@@ -1082,20 +1045,25 @@ const refusedSent = Effect.gen(function* () {
 });
 
 it.effect(
-  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under",
+  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under and the comment line it carried",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
       const before = yield* queueFollowed();
       const first = yield* signedInLocal(stateRoot, before);
+      const comment = { title: "Checkout", words: '> button "Place order"\n\nMake it primary' };
       before.answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      yield* before.acts.AGENTS_MESSAGE(SENT);
+      yield* before.acts.AGENTS_MESSAGE({ ...SENT, comment });
       yield* settled;
       yield* first.quit;
 
       const after = yield* queueFollowed();
       yield* (yield* signedInLocal(stateRoot, after)).quit;
       assert.deepEqual(refusedDrawn(after), [SENT_REFUSED]);
+      assert.deepEqual(
+        (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
+        [comment],
+      );
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2064,6 +2032,55 @@ function chatRow(seq: number) {
   };
 }
 
+it.effect(
+  "draws a thread's look and reminder on its row of the account's Manager threads as each is sent, before the read carries it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, asked, live, managerThreads } = yield* subject();
+      const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
+      const reply = { ...chatRow(2), threadRoot: root.id };
+
+      const thread = {
+        agentId: AGENT_ID,
+        rootId: root.id,
+        rootSeq: 1,
+        latestSeq: 2,
+        replyCount: 1,
+        managerTitle: "Release manager",
+        managerFace: null,
+        lastActivityAt: 2,
+        unread: true,
+        readThrough: null,
+        markedUnread: false,
+        remindAt: null,
+        remindThrough: null,
+      };
+
+      const drawn = () => managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0];
+
+      live.managerThreads.set({
+        threads: [thread],
+        messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
+      });
+      yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.equal(drawn()?.unread, true);
+
+      yield* acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: root.id,
+      });
+      yield* acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: root.id, until: NOW + 60_000 });
+
+      assert.deepEqual(
+        [drawn()?.unread, drawn()?.readThrough, drawn()?.remindAt, drawn()?.remindThrough],
+        [false, NOW, NOW + 60_000, 2],
+      );
+      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}`));
+    }),
+);
+
 /** The `seq`s from `newest` down to `oldest`, newest first. */
 function seqs(newest: number, oldest: number): readonly number[] {
   return Array.from({ length: newest - oldest + 1 }, (_, at) => newest - at);
@@ -2521,6 +2538,25 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+/** The database the kept messages' words stand in at `file`, on Node's own SQLite, each statement answered as the iPhone's async API answers it. */
+function nodeWordsDatabase(file: string) {
+  const database = new DatabaseSync(file);
+  // SAFETY: the words bind text and numbers alone, each of which `node:sqlite` takes.
+  const bound = (params: readonly unknown[]) => params as SQLInputValue[];
+
+  return {
+    exec: async (sql: string) => {
+      database.exec(sql);
+    },
+    run: async (sql: string, params: readonly unknown[]) => {
+      database.prepare(sql).run(...bound(params));
+    },
+    all: async (sql: string, params: readonly unknown[]) =>
+      database.prepare(sql).all(...bound(params)),
+    close: async () => database.close(),
+  };
+}
+
 /** The platform a local database stands on with its collections kept on disk whole, as the iPhone's are: Node's SQLite under both. */
 const keptPlatform = Layer.mergeAll(
   NodeFileSystem.layer,
@@ -2530,14 +2566,36 @@ const keptPlatform = Layer.mergeAll(
     Effect.gen(function* () {
       const driver = yield* LocalDatabaseDriver;
 
-      return { ...driver, collections: async (file: string) => nodeKeptCollections(file) };
+      return {
+        ...driver,
+        collections: async (file: string) => nodeKeptCollections(file),
+        words: async (file: string) => nodeWordsDatabase(file),
+      };
+    }),
+  ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+);
+
+/** The platform `keptPlatform` is, but that the words' database will not open, as a file the platform refuses would. */
+const unopenedWordsPlatform = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodePath.layer,
+  Layer.effect(
+    LocalDatabaseDriver,
+    Effect.gen(function* () {
+      const driver = yield* LocalDatabaseDriver;
+
+      return {
+        ...driver,
+        collections: async (file: string) => nodeKeptCollections(file),
+        words: () => Promise.reject(new Error("the words' database would not open")),
+      };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
 
 /** The ids of every item the Inbox kind's collection keeps now, as a live query loads them from the account's database. */
 function keptItemIds(pool: EntityPool) {
-  return Effect.flatMap(pool.collection(INBOX_ITEM), (collection) =>
+  return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
     Effect.promise(async () => {
       const query = createLiveQueryCollection({
         query: (q) => q.from({ item: collection }),
@@ -2565,7 +2623,12 @@ function keptLaunch(root: string, account = "user-dana") {
       store: local.store,
     });
 
-    const launch = yield* subject({ pool, keepsInbox: true });
+    const launch = yield* subject({
+      pool,
+      inboxKeeping: INBOX_KEEPING.LEAN,
+      keptWords: local.words,
+    });
+
     yield* local.open(account, {
       kept: () => [],
       moves: Stream.empty,
@@ -2601,6 +2664,200 @@ it.effect(
         next.asked.filter((each) => each.startsWith("account-items-")),
         [],
         "the next launch reads past the sync id kept, never whole",
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+/** The ids of every message the message kind keeps now, as a live query loads them from the account's database. */
+function keptMessageIds(pool: EntityPool) {
+  return Effect.flatMap(pool.collection(INBOX_MESSAGE), (collection) =>
+    Effect.promise(async () => {
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ message: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      await query.preload();
+      const ids = query.toArray.map((message) => message.id).sort();
+      await query.cleanup();
+
+      return ids;
+    }),
+  );
+}
+
+/** The thread `id` names as the lean Inbox kind keeps it in the account's database, as a live query loads it: whether it carries its thread, and its digest's latest messages. */
+function keptThreadOf(pool: EntityPool, id: string) {
+  return Effect.flatMap(pool.collection(INBOX_THREAD), (collection) =>
+    Effect.promise(async () => {
+      const query = createLiveQueryCollection({
+        query: (q) => q.from({ thread: collection }),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      await query.preload();
+      const row = query.toArray.find((each) => each.id === id);
+      await query.cleanup();
+
+      return row === undefined
+        ? undefined
+        : { carriesThread: "thread" in row, tail: row.digest.tail.map((each) => each.id) };
+    }),
+  );
+}
+
+/** The threads whose kept messages a search for `tokens` finds, as a screen's search asks the account's kept words. */
+function searchedThreads(launch: { readonly local: LocalCopy }, tokens: readonly string[]) {
+  return Effect.promise(async () =>
+    [...(await launch.local.words.threadsSaying(tokens)).keys()].sort(),
+  );
+}
+
+/** A message on `item`'s thread as its row carries it, the agent's, at `createdAt`. */
+function messageRowOf(item: InboxItem, id: string, createdAt: number) {
+  return {
+    id,
+    itemId: item.id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: null,
+    name: null,
+    text: `Said at ${createdAt}`,
+    ask: null,
+    answers: null,
+    createdAt,
+  };
+}
+
+it.effect(
+  "where the account's database keeps the Inbox kind, each item's messages are kept there beside it, and an answer that moves the item keeps only the messages it carries",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-messages-");
+      const first = "0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a";
+      const second = "1e2f3a4b-5c6d-4e7f-8a8b-9c0d1e2f3a4b";
+      const third = "2f3a4b5c-6d7e-4f8a-9b9c-0d1e2f3a4b5c";
+      const quit = yield* Scope.make();
+      const launch = yield* Scope.provide(quit)(keptLaunch(root));
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+
+      launch.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [messageRowOf(HELD_ITEM, first, 1), messageRowOf(HELD_ITEM, second, 2)],
+        files: [],
+      });
+
+      yield* toldTimes(launch.accountItems, 1);
+      const kept = yield* keptMessageIds(launch.pool);
+
+      // Note that a word row is left for a message the thread no longer holds, as a write the collection took and the words missed would leave it, and another for a thread no collection holds.
+      yield* Effect.promise(() =>
+        launch.local.words.rewritten(
+          [],
+          [
+            { messageId: "missed", threadId: HELD_ITEM.id, words: "stale" },
+            { messageId: "orphan", threadId: "gone-thread", words: "stale" },
+          ],
+        ),
+      );
+
+      // Note that the item moves as a message lands on it, since the read's poll answers only once a stamp moves.
+      const moved = { ...HELD_ITEM, updatedAt: HELD_ITEM.updatedAt + 1 };
+
+      launch.live.items.set({
+        stamps: [stampOf(moved, TASK_ID, { messages: 2 })],
+        items: [{ ...ITEM_ROW, ...moved }],
+        messages: [messageRowOf(moved, second, 2), messageRowOf(moved, third, 3)],
+        files: [],
+      });
+
+      // Note that the follow polls again on its clock, and the delta is written through the database, which answers on its own time, so the case moves the clock and reads the kept messages until they move.
+      yield* TestClock.adjust(Duration.seconds(30));
+      yield* Effect.repeat(keptMessageIds(launch.pool), {
+        until: (ids) => !ids.includes(first),
+        times: 200,
+      });
+      yield* Scope.close(quit, Exit.void);
+
+      const next = yield* keptLaunch(root);
+
+      assert.deepEqual(kept, [first, second].sort());
+      assert.deepEqual(yield* keptMessageIds(next.pool), [second, third].sort());
+      assert.deepEqual(
+        {
+          kept: yield* searchedThreads(next, ["at 3"]),
+          dropped: yield* searchedThreads(next, ["at 1"]),
+          stale: yield* searchedThreads(next, ["stale"]),
+        },
+        { kept: [HELD_ITEM.id], dropped: [], stale: ["gone-thread"] },
+        "a search finds a thread by the words its kept messages say, in SQLite, and the thread's words are rewritten whole as its next answer lands, so neither a message the delta took away nor one the words missed is found; a thread no answer names keeps its words, which no row the list draws reads",
+      );
+      assert.deepEqual(
+        yield* keptThreadOf(next.pool, HELD_ITEM.id),
+        { carriesThread: false, tail: [second, third] },
+        "the thread is kept lean, its digest taken from the messages its answer carried",
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "where the platform keeps the Inbox lean, a close stands over the kept thread as the service answered it, the task the thread stands on kept",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-close-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+      deliverItems(launch.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+      yield* toldTimes(launch.accountItems, 1);
+
+      const answer = yield* launch.acts.AGENTS_INBOX_CLOSE({
+        itemId: HELD_ITEM.id,
+        revision: HELD_ITEM.revision,
+        clientKey: "close-1",
+      });
+
+      const drawn = launch.pool.row(INBOX_THREAD, HELD_ITEM.id);
+
+      assert.ok("item" in answer && answer.taken);
+      assert.deepEqual(
+        { status: drawn?.status, taskId: drawn?.taskId },
+        { status: INBOX_STATUS.CLOSED, taskId: TASK_ID },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "where the account's database keeps the Inbox kind, a thread's row read by its key while a close stands over it is drawn closed, the very object each time until it moves",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-row-by-key-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+      deliverItems(launch.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+      yield* toldTimes(launch.accountItems, 1);
+      launch.leaveWritesUnanswered(true);
+
+      yield* launch.acts.AGENTS_INBOX_CLOSE({
+        itemId: HELD_ITEM.id,
+        revision: HELD_ITEM.revision,
+        clientKey: "close-1",
+      });
+
+      // Note that a screen reads the row as an external store's snapshot, which must answer the same object until it moves or React draws it again without end.
+      const rows = inboxRowsSource(launch.pool, launch.local.words);
+      const first = rows.row(HELD_ITEM.id);
+
+      assert.deepEqual(
+        { status: first?.status, again: rows.row(HELD_ITEM.id) === first },
+        { status: INBOX_STATUS.CLOSED, again: true },
       );
     }).pipe(Effect.provide(keptPlatform)),
 );
@@ -2713,7 +2970,7 @@ it.effect(
       yield* settled;
       launch.live.scope.set({ messages: [], files: [], items: [ITEM_ROW] });
       yield* toldTimes(launch.told, 1);
-      launch.leaveClosesUnanswered(true);
+      launch.leaveWritesUnanswered(true);
 
       const answer = yield* launch.acts.AGENTS_INBOX_CLOSE({
         itemId: ITEM.id,
@@ -2723,6 +2980,29 @@ it.effect(
 
       assert.ok("item" in answer, "a close that waits is answered as taken, not unanswered");
       assert.deepEqual({ id: answer.item.id, taken: answer.taken }, { id: ITEM.id, taken: true });
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "where the account's database keeps the Inbox kind, a reminder on an unread thread a plan's read alone holds, sent while the service answers nothing, is answered unread as that read draws it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-scope-remind-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      launch.sealScope(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+      yield* holding(launch.acts.AGENTS_INBOX_FOLLOW.hold(PLAN_SCOPE));
+      yield* settled;
+      launch.live.scope.set({ messages: [], files: [], items: [{ ...ITEM_ROW, unread: true }] });
+      yield* toldTimes(launch.told, 1);
+      launch.leaveWritesUnanswered(true);
+
+      assert.deepEqual(yield* launch.acts.AGENTS_INBOX_REMIND({ itemId: ITEM.id, until: 5_000 }), {
+        id: ITEM.id,
+        unread: true,
+      });
     }).pipe(Effect.provide(keptPlatform)),
 );
 
@@ -2792,7 +3072,7 @@ it.effect(
       yield* Effect.forkChild(
         next.pool.write(
           {
-            kind: INBOX_ITEM,
+            kind: INBOX_THREAD,
             keys: () => [settledItem.id],
             change: () => ({
               kind: INBOX_CHANGE.REOPENED,
@@ -2814,6 +3094,32 @@ it.effect(
 );
 
 it.effect(
+  "where the words' database will not open, the kept Inbox still stands and a search finds a thread by its messages' words, kept in memory for the launch",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-words-unopened-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+
+      launch.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [messageRowOf(HELD_ITEM, "0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a", 1)],
+        files: [],
+      });
+
+      yield* toldTimes(launch.accountItems, 1);
+
+      assert.deepEqual(
+        { kept: yield* keptItemIds(launch.pool), said: yield* searchedThreads(launch, ["said"]) },
+        { kept: [HELD_ITEM.id], said: [HELD_ITEM.id] },
+      );
+    }).pipe(Effect.provide(unopenedWordsPlatform)),
+);
+
+it.effect(
   "a sign-out deletes the account's kept Inbox with its folder, and the next account signed in on the same host reads none of the first's items",
   () =>
     Effect.gen(function* () {
@@ -2822,8 +3128,16 @@ it.effect(
       first.sealItems(LIVE_ANSWERED);
       yield* first.open;
       yield* settled;
-      deliverItems(first.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+
+      first.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID)],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM }],
+        messages: [messageRowOf(HELD_ITEM, "0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a", 1)],
+        files: [],
+      });
+
       yield* toldTimes(first.accountItems, 1);
+      const said = yield* searchedThreads(first, ["said"]);
       yield* first.local.forget;
 
       yield* first.local.open("user-sam", {
@@ -2834,6 +3148,119 @@ it.effect(
 
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
+      assert.deepEqual(
+        { before: said, after: yield* searchedThreads(first, ["said"]) },
+        { before: [HELD_ITEM.id], after: [] },
+        "the next account's search finds none of the first's messages' words",
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+/** The Inbox's whole items as a build before the lean threads kept them on disk, by their id alone. */
+const RETIRED_ITEMS: RowKind<{ readonly id: string }, FieldChange<{ readonly id: string }>> = {
+  ...fieldKind((row: { readonly id: string }) => row.id),
+  stored: { name: "inboxItem", version: 1 },
+};
+
+/** The tables `file`'s database holds now, and the one the persistence keeps `name`'s collection in where it keeps one. */
+function tablesOf(file: string, name: string) {
+  const database = new DatabaseSync(file, { readOnly: true });
+
+  try {
+    const tables = database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => String(row.name));
+
+    const kept = database
+      .prepare(
+        `SELECT registry.table_name AS name FROM collection_registry AS registry
+         JOIN cache_generation AS generation ON generation.physical_id = registry.collection_id
+         WHERE generation.logical_id = ?`,
+      )
+      .all(name)
+      .map((row) => String(row.name));
+
+    return { tables, kept };
+  } finally {
+    database.close();
+  }
+}
+
+it.effect(
+  "a launch drops the collection a build before kept the Inbox's whole items in, and leaves the lean threads kept beside it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-retired-");
+      const folder = join(root, "accounts", "user-dana");
+      const file = join(folder, "collections.sqlite");
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+
+      // Note that the first launch is an older build's, which kept the whole items, with a lean thread beside them as one launch of this build would.
+      const before = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = nodeKeptCollections(file);
+          const scope = yield* Scope.make();
+          yield* Effect.addFinalizer(() =>
+            Effect.andThen(
+              Scope.close(scope, Exit.void),
+              Effect.promise(() => database.close()),
+            ),
+          );
+
+          const pool = yield* entityPool({
+            mintKey: () => "key",
+            replayRefused: Effect.void,
+            store: { collections: () => ({ keep: database.keep, scope }) },
+          });
+
+          const old = yield* pool.stand(RETIRED_ITEMS, {
+            owns: true,
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+          });
+
+          yield* old.answer([{ id: HELD_ITEM.id }]);
+
+          const threads = yield* pool.stand(INBOX_THREAD, {
+            owns: true,
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+          });
+
+          yield* threads.answer([placedRow({ ...ITEM, ...HELD_ITEM }, TASK_ID)]);
+
+          return yield* Effect.repeat(
+            Effect.sync(() => tablesOf(file, RETIRED_ITEMS.stored?.name ?? "")),
+            { until: ({ kept }) => kept.length > 0, times: 200 },
+          );
+        }),
+      );
+
+      const next = yield* keptLaunch(root);
+
+      // Note that the drop runs beside the open, on the persistence's own scheduler, which turns on the event loop rather than the fibers', so the case reads the tables once a turn, a few times, before it judges.
+      const after = yield* Effect.repeat(
+        Effect.promise(
+          () =>
+            new Promise<ReturnType<typeof tablesOf>>((resolve) =>
+              setImmediate(() => resolve(tablesOf(file, RETIRED_ITEMS.stored?.name ?? ""))),
+            ),
+        ),
+        {
+          until: ({ tables }) => before.kept.every((table) => !tables.includes(table)),
+          times: 200,
+        },
+      );
+
+      assert.deepEqual(
+        {
+          keptBefore: before.kept.length,
+          stillThere: before.kept.filter((table) => after.tables.includes(table)),
+          threads: yield* keptItemIds(next.pool),
+        },
+        { keptBefore: 1, stillThere: [], threads: [HELD_ITEM.id] },
+      );
     }).pipe(Effect.provide(keptPlatform)),
 );
 
@@ -3844,5 +4271,58 @@ it.effect(
       assert.deepEqual(Object.keys(foundIdsOf(foundItems())), [INBOX_SEARCH_PLACE.EVERYTHING]);
       yield* reset;
       assert.deepEqual(foundItems().at(-1), {});
+    }),
+);
+
+it.effect(
+  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  () =>
+    Effect.gen(function* () {
+      const claude: CatalogModel = {
+        id: "anthropic/claude-opus-5.5",
+        name: "Claude Opus 5.5",
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        efforts: ["high"],
+      };
+
+      const gpt: CatalogModel = {
+        id: "openai/gpt-6.1-sol",
+        name: "GPT-6.1 Sol",
+        provider: MODEL_PROVIDER.OPENAI,
+        efforts: ["high"],
+      };
+
+      // The settings store's side, which outlives each launch, as a map by the account.
+      const store = new Map<string, ModelsAnswer>();
+
+      const keptModels: KeptModels = {
+        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
+      };
+
+      const first = yield* subject({ keptModels });
+      first.answerKeys([KEPT], [claude]);
+      yield* first.open;
+      yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // The next launch's service answers once let, offering another model.
+      const relaunched = yield* subject({ keptModels });
+      const answers = yield* Deferred.make<void>();
+      relaunched.holdModels(Deferred.await(answers));
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.open;
+      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );

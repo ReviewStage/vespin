@@ -34,7 +34,7 @@
  * transcript as before.
  */
 
-import { and, asc, desc, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -619,6 +619,7 @@ const findSubkeys = SqlSchema.findAll({
     ),
 });
 
+/** The source's rows one batch of a copy takes (`copySessionEntries`): those past `after`, up to and with `upTo`. */
 const copyEntries = SqlSchema.void({
   Request: Schema.Struct({
     sourceUserId: Schema.String,
@@ -626,8 +627,18 @@ const copyEntries = SqlSchema.void({
     conversationId: Schema.String,
     projectKey: Schema.NullOr(Schema.String),
     keptProjects: Schema.Array(Schema.String),
+    after: Schema.Number,
+    upTo: Schema.Number,
   }),
-  execute: ({ sourceUserId, sourceConversationId, conversationId, projectKey, keptProjects }) =>
+  execute: ({
+    sourceUserId,
+    sourceConversationId,
+    conversationId,
+    projectKey,
+    keptProjects,
+    after,
+    upTo,
+  }) =>
     Database.use((db) =>
       db.insert(claudeSessionEntries).select((qb) =>
         qb
@@ -650,9 +661,99 @@ const copyEntries = SqlSchema.void({
           })
           .from(claudeSessionEntries)
           .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
-          .where(ownConversation(sourceUserId, sourceConversationId))
+          .where(
+            and(
+              ownConversation(sourceUserId, sourceConversationId),
+              gt(claudeSessionEntries.id, after),
+              lte(claudeSessionEntries.id, upTo),
+            ),
+          )
           .orderBy(asc(claudeSessionEntries.id)),
       ),
+    ),
+});
+
+/**
+ * The last of the source's next `rows` rows past `after`, where a batch of
+ * a copy ends; none past the last. Note that it is written as SQL, since
+ * the builder reads a row's id as text, which a subquery's comparison
+ * cannot take.
+ */
+const findCopyEnd = SqlSchema.findOne({
+  Request: Schema.Struct({
+    sourceUserId: Schema.String,
+    sourceConversationId: Schema.String,
+    after: Schema.Number,
+    rows: Schema.Number,
+  }),
+  Result: Schema.Struct({ upTo: Schema.NullOr(Schema.NumberFromString) }),
+  execute: ({ sourceUserId, sourceConversationId, after, rows }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        select max(batch.id)::text as "upTo"
+          from (select entries.id from claude_session_entries entries
+            inner join conversations on conversations.id = entries.conversation_id
+            where conversations.id = ${sourceConversationId}
+              and conversations.user_id = ${sourceUserId}
+              and entries.id > ${after}
+            order by entries.id limit ${rows}) batch`,
+    ),
+});
+
+/** Up to `rows` of the conversation's rows deleted, answering one row for each, so a copy left half done is cleared a batch at a time; written as SQL for the reason `findCopyEnd` is. */
+const deleteCopiedBatch = SqlSchema.findAll({
+  Request: Schema.Struct({ conversationId: Schema.String, rows: Schema.Number }),
+  Result: Schema.Struct({ deleted: Schema.Number }),
+  execute: ({ conversationId, rows }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        delete from claude_session_entries
+          where id in (select id from claude_session_entries
+            where conversation_id = ${conversationId} limit ${rows})
+          returning 1 as deleted`,
+    ),
+});
+
+/** Every session the conversation marks broken let go. */
+const deleteBreaks = SqlSchema.void({
+  Request: Schema.Struct({ conversationId: Schema.String }),
+  execute: ({ conversationId }) =>
+    Database.use((db) =>
+      db
+        .delete(claudeBrokenSessions)
+        .where(eq(claudeBrokenSessions.conversationId, conversationId)),
+    ),
+});
+
+/**
+ * Every session of the source marked broken in the conversation, which
+ * keeps a copy under way from being resumed (`findOpening`) until its last
+ * batch lands and its own breaks replace these (`copiedBreaks`).
+ */
+const guardCopy = SqlSchema.void({
+  Request: Schema.Struct({
+    sourceUserId: Schema.String,
+    sourceConversationId: Schema.String,
+    conversationId: Schema.String,
+  }),
+  execute: ({ sourceUserId, sourceConversationId, conversationId }) =>
+    Database.use((db) =>
+      db
+        .insert(claudeBrokenSessions)
+        .select((qb) =>
+          qb
+            .selectDistinct({
+              conversationId: sql<string>`${conversationId}::uuid`.as("conversation_id"),
+              sessionId: claudeSessionEntries.sessionId,
+              createdAt: sql<Date>`now()`.as("created_at"),
+            })
+            .from(claudeSessionEntries)
+            .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+            .where(ownConversation(sourceUserId, sourceConversationId)),
+        )
+        .onConflictDoNothing(),
     ),
 });
 
@@ -1009,11 +1110,63 @@ interface SessionRekey {
   readonly keptProjects: readonly string[];
 }
 
-/** Every row of the source conversation, read as its own account, copied to the conversation given in their order, re-keyed where a re-key is given, its broken sessions marked broken there too. */
+/** How a session copy is bounded (`copySessionEntries`): the most rows one statement copies or clears. */
+export interface SessionCopyBounds {
+  readonly rowsPerBatch: number;
+}
+
+/**
+ * The bounds a takeover copies under: a thousand rows a statement, some
+ * second of work, where one statement copying a long session whole ran two
+ * minutes and held the cluster's settled id back the whole while, which
+ * stalls every live read followed by sync id.
+ */
+const SESSION_COPY_BOUNDS: SessionCopyBounds = { rowsPerBatch: 1_000 };
+
+/** The conversation's rows and breaks cleared, a batch of rows at a time. */
+function clearedCopy(conversationId: string, rows: number): EntryEffect<void> {
+  return Effect.gen(function* () {
+    let deleted = rows;
+
+    while (deleted >= rows) {
+      deleted = (yield* deleteCopiedBatch({ conversationId, rows })).length;
+    }
+
+    yield* deleteBreaks({ conversationId });
+  });
+}
+
+/** The copy's guards let go and the source's own breaks taken in their place, in one transaction, so a session broken in the source never stands unbroken in the copy. */
+function copiedBreaks(request: {
+  readonly sourceUserId: string;
+  readonly sourceConversationId: string;
+  readonly conversationId: string;
+}): EntryEffect<void> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(deleteBreaks({ conversationId: request.conversationId }), copyBreaks(request)),
+    ),
+  );
+}
+
+/**
+ * Every row of the source conversation, read as its own account, copied to
+ * the new conversation given in their order, re-keyed where a re-key is
+ * given, its broken sessions marked broken there too. It copies a batch at
+ * a time (`SessionCopyBounds`), each its own statement, so no transaction
+ * holds the cluster's settled id back for long. Note that the copy is never
+ * resumed half done: it first clears whatever an earlier copy into the
+ * conversation left, then marks every session it copies broken there
+ * (`guardCopy`), which `holdsSession` reads as held by none, and lets those
+ * marks go only once its last batch landed. So a copy cut off at any point,
+ * by a failure or by its instance going away, leaves a conversation no
+ * launch resumes from, and copying again starts it over.
+ */
 export function copySessionEntries(
   source: { readonly userId: string; readonly conversationId: string },
   conversationId: string,
   rekey?: SessionRekey,
+  bounds: SessionCopyBounds = SESSION_COPY_BOUNDS,
 ): EntryEffect<void> {
   const request = {
     sourceUserId: source.userId,
@@ -1021,13 +1174,32 @@ export function copySessionEntries(
     conversationId,
   };
 
-  return Effect.andThen(
-    copyEntries({
-      ...request,
-      projectKey: rekey?.projectKey ?? null,
-      keptProjects: rekey?.keptProjects ?? [],
-    }),
-    copyBreaks(request),
+  const rows = bounds.rowsPerBatch;
+
+  return Effect.gen(function* () {
+    yield* clearedCopy(conversationId, rows);
+    yield* guardCopy(request);
+    let after = 0;
+
+    while (true) {
+      const { upTo } = yield* findCopyEnd({ ...request, after, rows });
+
+      if (upTo === null) break;
+
+      yield* copyEntries({
+        ...request,
+        projectKey: rekey?.projectKey ?? null,
+        keptProjects: rekey?.keptProjects ?? [],
+        after,
+        upTo,
+      });
+      after = upTo;
+    }
+
+    yield* copiedBreaks(request);
+  }).pipe(
+    // Note that a select of an aggregate alone answers one row, so no row is a defect rather than a failure a caller reads.
+    Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }
 

@@ -25,14 +25,17 @@ import {
   presentationBackground,
   presentationDetents,
   presentationDragIndicator,
+  resizable,
   textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { MACHINE_ASK_DECISION, type MachineAskDecision } from "@repo/features/machine-ask-wire";
 import { timeLeftText } from "@repo/features/time-format";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { GLYPH, glyphImage } from "./glyph.js";
+import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
+import { useTickingNow } from "./ticking-now.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -53,16 +56,20 @@ const MACHINE_ASK_WORDS = {
   NOTE: "Tell the agent why (optional)",
 } as const;
 
-/** How often the time left is drawn again: each second, as the panel's countdown ticks. */
-const TICK_MS = 1000;
-
 /** Which of its two faces the sheet shows: the ask, or Deny's words for the agent. */
 const ASK_FACE = { ASK: "ask", DENY: "deny" } as const;
 
 type AskFace = (typeof ASK_FACE)[keyof typeof ASK_FACE];
 
+/** An app a machine asks to let agents use: its name, its bundle id where it has one, and its icon as a file on this device where the machine drew one. */
+interface MachineAskSheetApp {
+  readonly name: string;
+  readonly bundleId?: string | undefined;
+  readonly icon?: MenuPhotoFile | undefined;
+}
+
 /** What one machine's ask asks: a command to run, or an app to use. */
-type MachineAskSheetSubject = { readonly command: string } | { readonly app: string };
+type MachineAskSheetSubject = { readonly command: string } | { readonly app: MachineAskSheetApp };
 
 type MachineAskSheetProps = {
   readonly presented: boolean;
@@ -78,20 +85,6 @@ type MachineAskSheetProps = {
   /** Called as the sheet is dragged away unanswered, which sets the ask aside on this phone. */
   readonly onDismiss: () => void;
 };
-
-/** The clock, read again each second while `ticking`, so a countdown drawn from it moves; still otherwise. */
-function useTickingNow(ticking: boolean): number {
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    if (!ticking) return;
-    const tick = setInterval(() => setNow(Date.now()), TICK_MS);
-
-    return () => clearInterval(tick);
-  }, [ticking]);
-
-  return now;
-}
 
 /** The sheet's head: the machine's glyph and name, and the time the ask has left, or Timed out. */
 function AskHead({ machine, expiresAt }: { readonly machine: string; readonly expiresAt: number }) {
@@ -151,17 +144,67 @@ function AskTitle({ words }: { readonly words: string }) {
   );
 }
 
-/** What the ask is about: the command whole in a code block, or what using the app lets the agent do. */
+/**
+ * The app asked for, as the panel's ask stands it: its icon as the machine
+ * drew it, or an app's glyph where it drew none, beside its name over its
+ * bundle id.
+ */
+function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE.ROW}>
+      {app.icon === undefined ? (
+        <Image
+          {...glyphImage(GLYPH.APP)}
+          size={MARK_SIZE.APP_ICON}
+          color={colors.TEXT_MUTED}
+          modifiers={[accessibilityHidden()]}
+        />
+      ) : (
+        <Image
+          uiImage={app.icon}
+          modifiers={[
+            resizable(),
+            frame({ width: MARK_SIZE.APP_ICON, height: MARK_SIZE.APP_ICON }),
+            accessibilityHidden(),
+          ]}
+        />
+      )}
+      <VStack alignment="leading" spacing={SPACE.TIGHT / 2}>
+        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>
+          {app.name}
+        </Text>
+        {app.bundleId === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+            ]}
+          >
+            {app.bundleId}
+          </Text>
+        )}
+      </VStack>
+      <Spacer />
+    </HStack>
+  );
+}
+
+/** What the ask is about: the command whole in a code block, or the app and what using it lets the agent do. */
 function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
   const colors = useColors();
 
   if (!("command" in subject)) {
     return (
-      <Text
-        modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT_BODY)]}
-      >
-        {MACHINE_ASK_WORDS.APP_DETAIL}
-      </Text>
+      <>
+        <AskApp app={subject.app} />
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT_BODY)]}
+        >
+          {MACHINE_ASK_WORDS.APP_DETAIL}
+        </Text>
+      </>
     );
   }
 
@@ -201,7 +244,7 @@ function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: Re
   );
 }
 
-/** The ask's face: the head, the question, what it asks, and Allow once filled, Always allow beside it, Deny… in red. */
+/** The ask's face: the head, the question, what it asks, and Allow once filled, Always allow under it, Deny… in red. */
 function AskFaceView({
   machine,
   subject,
@@ -218,7 +261,9 @@ function AskFaceView({
           <AskHead machine={machine} expiresAt={expiresAt} />
           <AskTitle
             words={
-              "command" in subject ? MACHINE_ASK_WORDS.SHELL : MACHINE_ASK_WORDS.app(subject.app)
+              "command" in subject
+                ? MACHINE_ASK_WORDS.SHELL
+                : MACHINE_ASK_WORDS.app(subject.app.name)
             }
           />
           <AskSubject subject={subject} />

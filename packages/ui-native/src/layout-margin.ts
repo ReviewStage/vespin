@@ -30,8 +30,8 @@ function layoutMargin(width: number): number {
  * `listRowInsets` sets all four edges, a missing one as 0, so a row could
  * not keep the system's sides while setting its own top and bottom; and a
  * selected row's fill reaches out into the margin, which only a number can
- * say. Each is unscaled, as the dot's margin always was; a row adds what
- * its marks grow by with the reader's text.
+ * say. Each is unscaled; a row adds what its marks grow by with the
+ * reader's text.
  */
 export function useRowInset(): RowInset {
   const { width } = useWindowDimensions();

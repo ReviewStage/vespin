@@ -19,23 +19,35 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
+import type { PinPlace } from "@repo/features/pin-order";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
-import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  NO_TASK_SECTIONS,
+  sectionEntries,
+  sectionedTasks,
+} from "@repo/features/task-sections-model";
+import {
+  type PlacedManager,
+  pinnedManagersOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
-import { and, eq, isNull, isUndefined } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useDrawnSections } from "../tasks/sidebar-drawn.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
@@ -66,23 +78,9 @@ export function useManagersListed(workspaceId: string | undefined): boolean {
  */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
   const listed = useManagersListed(workspaceId);
-  const { agents } = useTaskListCollections();
 
-  const held = windowRows(
-    useWindow((q) =>
-      !listed || workspaceId === undefined
-        ? undefined
-        : q
-            .from({ agent: agents })
-            .where(({ agent }) =>
-              and(
-                eq(agent.kind, AGENT_KIND.MANAGER),
-                isNull(agent.taskId),
-                eq(agent.workspaceId, workspaceId),
-                isUndefined(agent.archivedAt),
-              ),
-            ),
-    ),
+  const held = useAgentWindow(
+    !listed || workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
   const { sort } = useManagerSort(listed ? workspaceId : undefined);
@@ -128,6 +126,70 @@ function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined)
     newAfter: marked || said ? mark?.readThrough : undefined,
     newOverOwn: marked,
   };
+}
+
+/** Where a section's entry stands among its rows, as the sidebar places it. */
+function entryPlace(entry: {
+  readonly position?: string | undefined;
+  readonly addedAt: number;
+}): PinPlace {
+  return { position: entry.position, at: entry.addedAt };
+}
+
+/** Where the reader placed a workspace's Managers: those pinned, those kept in each of their sections, and the rest. */
+export interface PlacedManagers {
+  /** The pinned ones, each where its pin stands, in the order Pinned stands its pins. */
+  readonly pinned: readonly PlacedManager<ListedAgent>[];
+  /** Each section's, by the section's id, each where its entry stands, in the section's order. */
+  readonly bySection: ReadonlyMap<string, readonly PlacedManager<ListedAgent>[]>;
+  /** Where each task stands in its section, by the task's id, which places a section's Managers among its tasks. */
+  readonly sectionPlaces: ReadonlyMap<string, PinPlace>;
+  /** Those neither pinned nor in a section, which the Managers group lists. */
+  readonly rest: readonly ListedAgent[];
+}
+
+/**
+ * The workspace's Managers split by where the reader placed them, as the
+ * panel's sidebar places them (`sidebar-managers.tsx`): one pinned stands
+ * under Pinned alone (`pinnedManagersOf`); one put in a section, and not
+ * pinned, stands in that section alone (`sectionedTasks`); the rest stand
+ * in the Managers group.
+ */
+export function usePlacedManagers(
+  managers: readonly ListedAgent[],
+  workspaceId: string | undefined,
+): PlacedManagers {
+  // Note that a Manager pinned or unpinned here moves in the press's own frame (`agent-pins-drawn.ts`).
+  const pins = useDrawnAgentPins();
+
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
+    ...appStateQuery,
+    select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
+  });
+
+  // Note that a Manager moved into a section stands there in the press's own frame (`sidebar-drawn.ts`).
+  const sections = useDrawnSections(readSections);
+
+  return useMemo(() => {
+    const pinned = pinnedManagersOf(managers, pins);
+    const pinnedIds = new Set(pinned.map(({ agent }) => agent.id));
+    const unpinned = managers.filter(({ id }) => !pinnedIds.has(id));
+    const sectioned = sectionedTasks(sections, workspaceId, [], unpinned);
+
+    return {
+      pinned,
+      bySection: new Map(
+        sectioned.sections.map((drawn) => [
+          drawn.section.id,
+          drawn.managers.map(({ agent, entry }) => ({ agent, place: entryPlace(entry) })),
+        ]),
+      ),
+      sectionPlaces: new Map(
+        [...sectionEntries(sections)].map(([taskId, entry]) => [taskId, entryPlace(entry)]),
+      ),
+      rest: unpinned.filter(({ id }) => !sectioned.agentIds.has(id)),
+    };
+  }, [managers, pins, sections, workspaceId]);
 }
 
 /**

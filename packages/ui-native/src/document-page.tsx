@@ -15,6 +15,7 @@ import {
   BAR_EDGE,
   BAR_GLASS,
   BAR_MARGIN,
+  BarHead,
   GlassBar,
   GlassDock,
   useDockKeyboard,
@@ -111,11 +112,10 @@ export function DocumentPage({ ref, ...props }: DocumentPageProps) {
 
 /**
  * What an `@` typed in a document's words offers, docked over the keyboard
- * over the page that holds the words, as a composer's popover offers it: the
- * same list, which scrolls inside itself past its share of the room over
- * the keyboard, so a long list never runs up under the page's bar; nothing
- * while no `@` word stands. Note that here it stands in the dock's bar
- * rather than popping over, since the words it covers would hold the caret.
+ * over the page that holds the words, as a composer's head offers it: in
+ * the head a composer's offer stands in, which scrolls past its share of the
+ * room over the keyboard, so a long list never runs up under the page's bar;
+ * nothing while no `@` word stands.
  */
 export function MentionDock({
   mentions,
@@ -127,12 +127,14 @@ export function MentionDock({
   const bar =
     mentions === undefined ? null : (
       <GlassBar>
-        <MentionSuggestions
-          groups={mentions.groups}
-          empty={mentions.empty}
-          crumb={mentions.crumb}
-          onPick={mentions.onPick}
-        />
+        <BarHead>
+          <MentionSuggestions
+            groups={mentions.groups}
+            empty={mentions.empty}
+            crumb={mentions.crumb}
+            onPick={mentions.onPick}
+          />
+        </BarHead>
       </GlassBar>
     );
 
@@ -162,19 +164,21 @@ export function MentionFoot({
         <VStack
           alignment="leading"
           modifiers={[
-            padding({ vertical: BAR_EDGE * 2 }),
+            padding({ all: BAR_EDGE }),
             ...BAR_GLASS,
             padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW }),
-            // Note that the offer takes its own height before the page takes the rest, since a short column, such as a landscape iPad's over the keyboard, otherwise cut its last row; it caps itself and scrolls inside past that (`useOfferRoom`).
+            // Note that the offer takes its own height before the page takes the rest, since a short column, such as a landscape iPad's over the keyboard, otherwise cut its last row; it caps itself and scrolls inside past that (`BarHead`).
             layoutPriority(1),
           ]}
         >
-          <MentionSuggestions
-            groups={mentions.groups}
-            empty={mentions.empty}
-            crumb={mentions.crumb}
-            onPick={mentions.onPick}
-          />
+          <BarHead>
+            <MentionSuggestions
+              groups={mentions.groups}
+              empty={mentions.empty}
+              crumb={mentions.crumb}
+              onPick={mentions.onPick}
+            />
+          </BarHead>
         </VStack>
       )}
     </VStack>

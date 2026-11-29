@@ -24,7 +24,6 @@ import {
   type NativeWords,
 } from "./pill-field-native.js";
 import { pillLook } from "./pill-look.js";
-import { type ListKeysField, listKeyOf } from "./suggestion-keys.js";
 import { useColors } from "./tokens/colors.js";
 
 /** No files held: every marker stays words. */
@@ -94,8 +93,6 @@ interface PillFieldProps {
   /** The `@` word the caret stands in as it changes, which a mention offer reads; none once the caret stands in none. */
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
-  /** The list offered over the field, whose rows a hardware keyboard's keys move through and pick (`useSuggestionKeysHost`); none while none floats. */
-  readonly listKeys?: ListKeysField | undefined;
   /** What an `@` offers, as the trees the field's native list draws, and where its presses go; none where the field offers nothing natively. */
   readonly offer?: FieldOffer | undefined;
   readonly testID?: string | undefined;
@@ -128,7 +125,6 @@ export function PillField({
   autoFocus,
   onAtWord,
   onFocusChange,
-  listKeys,
   offer,
   testID,
 }: PillFieldProps) {
@@ -281,13 +277,6 @@ export function PillField({
         const press = offerPressOf(nativeEvent);
 
         if (press !== undefined) offer?.onPress(press);
-      }}
-      listKeys={listKeys !== undefined}
-      listPicks={listKeys?.picks === true}
-      onListKey={({ nativeEvent }) => {
-        const key = listKeyOf(nativeEvent.key);
-
-        if (key !== undefined) listKeys?.onKey(key);
       }}
     />
   );

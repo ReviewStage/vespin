@@ -216,6 +216,17 @@ servers, by bundle id, with each app's name and icon as the Mac shows them,
 so that `@` in the web app, or on another of your machines, can list them.
 Only you see them, and only while Computer use is on for you.
 
+When the web app, the iOS app, or another of your machines draws a mention of
+an app on a Mac, and none of your Macs always allows that app, it may ask one
+of your own Macs for that one app's icon. The Mac answers with the app's icon,
+or that it has no such app; it never sends the list of apps it holds. We keep
+that answer on our servers for your account alone, by the app's bundle id: the
+icon, or that the Mac had no such app, so asking about an app tells us whether
+one of your Macs has it. Only you see it, and only while Computer use is on for
+you. We ask again after a week for an icon, a day for an app your Mac didn't
+have, and an hour where no Mac answered, and every answer is deleted with your
+account.
+
 ### Agents on your own machines
 
 Agents can run directly on This Mac, once you turn on its toggle in Machines,
@@ -574,11 +585,13 @@ out, and when another account signs in to the web app in that browser.
 Changes you made offline and messages to agents that were not delivered are
 held only in the open tab, and are lost when it closes.
 
-When you close New task in the Vespin iOS app and choose Save draft, the
-app keeps that draft's words on your iPhone or iPad, one draft for each
-workspace, in the app's own settings, until you start that task or discard
-the draft, and deletes them when you sign out. It never keeps the draft's
-pictures, and it sends none of it to us until you start the task.
+While you write a New task in the Vespin iOS app, the app keeps its words
+on your iPhone or iPad, one draft for each workspace, in the app's own
+settings, so closing New task leaves them for the next time you open it.
+It keeps them until you start that task or empty its words, and deletes
+them when you sign out. The draft's pictures are held only in the app's
+memory, so they're gone once the app quits. It sends none of it to us
+until you start the task.
 
 Transcripts and pictures you open are held in memory only.
 
@@ -750,8 +763,8 @@ made before default-branch drives expires thirty days after its last use. When y
 
 - **Account data** (profile, sessions, OAuth tokens, saved credentials,
   preferences, your sounds, your view choices, integration records, your phones' push
-  tokens, when you were last active at a client, and the notifications held
-  for you) is deleted at once.
+  tokens, the app icons your Macs answered for, when you were last active at a
+  client, and the notifications held for you) is deleted at once.
 - **Your tasks, descriptions, transcripts, and inbox items** are deleted at once,
   but for the tasks in workspaces with other members (below), and we ask
   Vercel to delete your agents' sandboxes and the drives holding their

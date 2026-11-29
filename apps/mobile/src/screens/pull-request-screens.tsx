@@ -5,6 +5,7 @@ import {
   type CheckSummary,
   PULL_REQUEST_STATE,
   type PullRequestCheck,
+  type PullRequestStackEntry,
   type ReviewThread,
 } from "@repo/features/agent-wire";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -16,11 +17,18 @@ import {
   iosPullRequestCommentRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
+  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
-import { GITHUB_PAGE, gitHubPageLink, samePullRequest } from "@repo/features/link-grammar";
+import {
+  GITHUB_PAGE,
+  gitHubPageLink,
+  pullRequestAddressOf,
+  samePullRequest,
+} from "@repo/features/link-grammar";
 import { MERGE_QUEUE_PAGE_WORDS } from "@repo/features/merge-queue-model";
 import { formatCount } from "@repo/features/number-format";
+import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import {
   CHAPTERS_SHOWN,
   CHAPTERS_WORDS,
@@ -52,10 +60,12 @@ import {
   type PullRequestStateAction,
   pullRequestStateActions,
   QUEUE_WARNING,
+  QUEUED_LABEL,
   queuedLabel,
   REVIEW_WORDS,
-  reactionsLine,
   reviewersOf,
+  STACK_WORDS,
+  stackPlaceOf,
   THREAD_ACT_WORDS,
   threadLineSpan,
   threadStateWords,
@@ -78,23 +88,24 @@ import {
   CHECK_SUMMARY_LOOK,
   ConfirmAsk,
   ConversationEntryRow,
+  ConversationSkeleton,
   EmptyState,
   type FieldAct,
   type FieldMenu,
   GLYPH,
   type Glyph,
   githubFace,
-  glyphSymbol,
+  type HeadStack,
   LIST_LOOK,
   LinkRow,
   ListSection,
-  LoadingRow,
   MarkRow,
   MergeActRow,
   markdownShows,
   NOTICE_KIND,
   PATH_PART,
   PullRequestHead,
+  PullRequestHeadSkeleton,
   REVIEW_LOOK,
   ROW_ACTION_TONE,
   type RowAction,
@@ -102,6 +113,7 @@ import {
   RowList,
   Screen,
   STATUS_TONE,
+  StackBarMenu,
   ThreadRow,
   useColors,
   useFailureNotices,
@@ -116,7 +128,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useAgentPullRequests, useFollowedAgent, useShownAgent } from "../agents/use-agent.js";
 import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
-import { reactionMenu } from "../pull-requests/reaction-menu.js";
+import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
+import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
@@ -413,6 +426,46 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
   }
 }
 
+/**
+ * The heading's Stack chip, as the panel's header names the stack: where
+ * the pull request numbered `number` stands in it ("Stack 2/4"), and a menu
+ * listing it tip first, each by its number and title, led by its state's
+ * glyph and saying Queued where the merge queue holds it, this one checked;
+ * a press on another opens it with `open`. None where it is part of no stack.
+ */
+function headStackOf(
+  stack: readonly PullRequestStackEntry[],
+  number: number,
+  open: (entry: PullRequestStackEntry) => void,
+): HeadStack | undefined {
+  const place = stackPlaceOf(stack, number);
+
+  if (place === undefined) return undefined;
+
+  return {
+    label: `${STACK_WORDS.CHIP} ${place.at}/${place.of}`,
+    menu: {
+      label: STACK_WORDS.MENU,
+      choices: [...stack].reverse().map((entry) => ({
+        label: `#${entry.number} ${entry.title}`,
+        id: String(entry.number),
+        detail: entry.queued === true ? QUEUED_LABEL : undefined,
+        symbol:
+          entry.queued === true
+            ? GLYPH.QUEUED
+            : entry.draft
+              ? GLYPH.PULL_REQUEST_DRAFT
+              : GLYPH.PULL_REQUEST,
+        on: entry.number === number,
+        // Note that the one shown is checked rather than dimmed, so choosing it closes the menu and opens nothing, as the panel's does.
+        onPress: () => {
+          if (entry.number !== number) open(entry);
+        },
+      })),
+    },
+  };
+}
+
 /** The glyph each change to where the pull request stands leads its item with, the panel's own. */
 const STATE_ACTION_GLYPHS = {
   [PULL_REQUEST_ACTION.READY_FOR_REVIEW]: GLYPH.PULL_REQUEST,
@@ -445,22 +498,32 @@ const DESCRIPTION_WORDS = "Description";
 function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
   return (
     <Stack.Toolbar placement="right">
-      <Stack.Toolbar.Menu icon={glyphSymbol(GLYPH.MORE)} accessibilityLabel={MENU_WORDS.MORE}>
-        <Stack.Toolbar.Label>{MENU_WORDS.MORE}</Stack.Toolbar.Label>
-        {url === undefined ? null : (
-          <Stack.Toolbar.Menu inline>
-            <Stack.Toolbar.MenuAction icon={glyphSymbol(GLYPH.LINK)} onPress={() => copyLink(url)}>
-              {MENU_WORDS.COPY_GITHUB_LINK}
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction
-              icon={glyphSymbol(GLYPH.OPEN_EXTERNALLY)}
-              onPress={() => openInSafari(url)}
-            >
-              {MENU_WORDS.OPEN_ON_GITHUB}
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        )}
-      </Stack.Toolbar.Menu>
+      {/* Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ stands (`StackBarMenu`), dimmed until the pull request's address is read. */}
+      <Stack.Toolbar.View>
+        <StackBarMenu
+          menu={{
+            label: MENU_WORDS.MORE,
+            symbol: GLYPH.MORE,
+            choices: [],
+            disabled: url === undefined,
+            actions:
+              url === undefined
+                ? []
+                : [
+                    {
+                      label: MENU_WORDS.COPY_GITHUB_LINK,
+                      symbol: GLYPH.LINK,
+                      onPress: () => copyLink(url),
+                    },
+                    {
+                      label: MENU_WORDS.OPEN_ON_GITHUB,
+                      symbol: GLYPH.OPEN_EXTERNALLY,
+                      onPress: () => openInSafari(url),
+                    },
+                  ],
+          }}
+        />
+      </Stack.Toolbar.View>
     </Stack.Toolbar>
   );
 }
@@ -488,9 +551,14 @@ function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
  * fold under their headings, as the panel's do, and open again on a second
  * tap. Its
  * parts are held live while the screen is in focus, and a pull down reads
- * them again. The merge's one press merges, or arms auto-merge where the
- * repository merges through a queue, once its question is answered, as a
- * pull request's card on the agent page asks it, so a merge asks the same
+ * them again. The page draws at once and each part as it lands, as the
+ * panel's tab does: the heading from the task list's line of it where the
+ * agent it was opened from lists it, its own skeleton otherwise, and each
+ * part still read, its branches and sentence, the checks' count, and the
+ * conversation, as its own rows' placeholders. The merge's one press
+ * merges, or arms auto-merge where the repository merges through a queue,
+ * once its question is answered, as a pull request's card on the agent page
+ * asks it, so a merge asks the same
  * wherever it is pressed; Remove from queue asks first too, as the
  * panel's does, and Disable auto-merge, which only takes back, doesn't. It stands
  * under the heading in every window, as wide as its words, as the panel's
@@ -500,6 +568,14 @@ function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
  * read. Opened from a split view's detail, it is pushed on the tab's own
  * stack over the whole window, as a compact window pushes it.
  */
+
+/** Every review thread a conversation's reviews started, in their order. */
+function reviewThreadsOf(
+  entries: readonly { readonly threads?: readonly ReviewThread[] | undefined }[],
+): readonly ReviewThread[] {
+  return entries.flatMap((entry) => entry.threads ?? []);
+}
+
 export function PullRequestScreen() {
   const {
     workspace = "",
@@ -598,6 +674,14 @@ function PullRequestPage({
   const url = pullRequest?.url ?? listed?.url ?? gitHubPullRequestUrl(key);
   const press = shownPressOf(pullRequest, method, writes.pending);
   const offered = offeredActionOf(pullRequest);
+  usePullRequestDrawnCount(
+    {
+      pullRequest: pullRequest !== undefined,
+      checks: checks !== undefined,
+      conversation: conversation !== undefined,
+    },
+    pullRequest === undefined && listed !== undefined,
+  );
 
   // The title typed into Edit title, drawn in the title's place until GitHub answers, as the panel's title stands as typed; the pull request it was typed on, so another route never draws it.
   const [retitled, setRetitled] = useState<{
@@ -701,6 +785,24 @@ function PullRequestPage({
             }),
         };
 
+  // Note that another pull request of the stack opens on this tab's stack by its repository and number, its agent naming it for Handoff where it has one, as the panel opens it in a tab of its own; one whose address isn't GitHub's opens there.
+  const openStacked = (entry: PullRequestStackEntry) => {
+    const address = pullRequestAddressOf(entry.url);
+
+    if (address === undefined) {
+      openInSafari(entry.url);
+    } else {
+      router.push(
+        onOwnTab(
+          iosRepositoryPullRequestRoute(
+            { workspaceId: key.workspaceId, ...address },
+            entry.agent?.id,
+          ),
+        ),
+      );
+    }
+  };
+
   // Note that the state chip offers the changes, as the panel's pill opens them where it says where the pull request stands; none once merged, where nothing changes.
   // A queued pull request's chip offers View merge queue first, while the account has the page on, as the panel's pill does, opening it on this pull request's row.
   const viewQueue: readonly FieldAct[] =
@@ -771,21 +873,21 @@ function PullRequestPage({
     </>
   );
 
-  if (title === undefined || state === undefined) {
-    const failed = answerFailed(parts.pullRequest);
+  // Note that the page draws at once and each part as it lands, as the panel's tab does, every part still read standing as its own skeleton; only a pull request nothing names and whose read failed stands as the failure alone, since no part has a heading to stand under.
+  const readFailed = answerFailed(parts.pullRequest);
 
+  if ((title === undefined || state === undefined) && readFailed) {
     return page(
-      failed ? (
-        <EmptyState
-          title={PULL_REQUEST_READ_WORDS.FAILED}
-          symbol={GLYPH.FAILED}
-          retry={() => void retry()}
-        />
-      ) : (
-        <EmptyState title={PULL_REQUEST_READ_WORDS.READING} symbol={GLYPH.PULL_REQUEST} loading />
-      ),
+      <EmptyState
+        title={PULL_REQUEST_READ_WORDS.FAILED}
+        symbol={GLYPH.FAILED}
+        readFailed
+        retry={() => void retry()}
+      />,
     );
   }
+
+  const reading = pullRequest === undefined && !readFailed;
 
   const action = pullRequest === undefined ? undefined : mergeActionFor(pullRequest);
 
@@ -800,7 +902,7 @@ function PullRequestPage({
   // Note that the review threads still unresolved are said beside GitHub's sentence, as a branch that requires them resolved holds the merge for them, so the reader sees why before scrolling to them.
   const unresolvedCount = conversation === undefined ? 0 : unresolvedThreadCount(conversation);
   const unresolved = unresolvedCount === 0 ? undefined : unresolvedWords(unresolvedCount);
-  const described = markdownShows(description, { hidesHtml: true });
+  const described = markdownShows(description, { githubWords: true });
   // Note that a long description stands folded to its first lines, faded at its foot, until Show more, so the rows and the conversation under it stay a short scroll away, as GitHub's app folds a long body.
   const folds = descriptionFolds(description);
   const folded = folds && !unfolded;
@@ -835,6 +937,41 @@ function PullRequestPage({
     ),
   );
 
+  // The reader's own pending review comments, which only they see, read beside the conversation.
+  const drafts = conversation?.pendingReview?.drafts ?? [];
+  const pendingIds = new Set(drafts.map((draft) => draft.id));
+
+  // A review thread as its row, its file and lines, where it stands, and its comments, a pending one tagged so, and none for a thread with no comment.
+  const threadRow = (thread: ReviewThread, acts: readonly RowAction[]) => {
+    const first = thread.comments[0];
+
+    if (first === undefined) return [];
+    const pending = pendingIds.has(first.url);
+
+    return [
+      <ThreadRow
+        key={first.url}
+        id={first.url}
+        path={thread.path}
+        lines={threadLineSpan(thread)}
+        states={pending ? [PENDING_WORD] : threadStateWords(thread)}
+        comments={thread.comments.map((comment) => ({
+          id: comment.url,
+          by: githubFace(comment.by),
+          at: comment.at,
+          words: comment.markdown ?? comment.body,
+          pending: pendingIds.has(comment.url),
+        }))}
+        count={thread.comments.length + thread.more}
+        now={now}
+        open={opened.has(first.url)}
+        repository={agent?.repository}
+        onOpenLink={openLink}
+        acts={acts}
+      />,
+    ];
+  };
+
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
@@ -857,57 +994,64 @@ function PullRequestPage({
       onRefresh={retry}
     >
       <ListSection>
-        <PullRequestHead
-          title={shownTitle ?? title}
-          titleEdit={
-            editTitle === undefined || editTitle.disabled
-              ? undefined
-              : { heard: PULL_REQUEST_TITLE_WORDS.EDIT, onPress: editTitle.onPress }
-          }
-          number={key.number}
-          state={state}
-          queued={queued !== null || (pullRequest === undefined && listed?.queued === true)}
-          stateLabel={
-            // Note that a change to where it stands says itself while it is out, as the panel's pill reads "Closing…".
-            isStateAction(writes.pending)
-              ? `${PULL_REQUEST_STATE_ACTION_WORDS[writes.pending]}…`
-              : queued !== null
-                ? queuedLabel(queued.position)
-                : PULL_REQUEST_STATE_LABEL[state]
-          }
-          stateMenu={stateMenu}
-          branches={
-            pullRequest === undefined
-              ? undefined
-              : { base: pullRequest.base, head: pullRequest.head }
-          }
-          sentence={
-            pullRequest !== undefined && isLivePullRequest(pullRequest)
-              ? [mergeSentence(pullRequest, action, { queueShown: true }), unresolved]
-                  .filter((part) => part !== undefined)
-                  .join(SENTENCE_PART)
-              : undefined
-          }
-          opened={
-            pullRequest === undefined
-              ? undefined
-              : {
-                  by: pullRequest.author === undefined ? undefined : githubFace(pullRequest.author),
-                  at: pullRequest.createdAt,
-                  mergedAt: pullRequest.mergedAt,
-                }
-          }
-          labels={pullRequest?.labels}
-          lines={
-            listed === undefined
-              ? undefined
-              : { additions: listed.additions, deletions: listed.deletions }
-          }
-          reviewers={reviewers.map((reviewer) => ({
-            by: githubFace(reviewer.by),
-            state: reviewer.state,
-          }))}
-        />
+        {title === undefined || state === undefined ? (
+          <PullRequestHeadSkeleton number={key.number} heard={PULL_REQUEST_READ_WORDS.READING} />
+        ) : (
+          <PullRequestHead
+            title={shownTitle ?? title}
+            titleEdit={
+              editTitle === undefined || editTitle.disabled
+                ? undefined
+                : { heard: PULL_REQUEST_TITLE_WORDS.EDIT, onPress: editTitle.onPress }
+            }
+            number={key.number}
+            state={state}
+            queued={queued !== null || (pullRequest === undefined && listed?.queued === true)}
+            stateLabel={
+              // Note that a change to where it stands says itself while it is out, as the panel's pill reads "Closing…".
+              isStateAction(writes.pending)
+                ? `${PULL_REQUEST_STATE_ACTION_WORDS[writes.pending]}…`
+                : queued !== null
+                  ? queuedLabel(queued.position)
+                  : PULL_REQUEST_STATE_LABEL[state]
+            }
+            stateMenu={stateMenu}
+            stack={headStackOf(pullRequest?.stack ?? [], key.number, openStacked)}
+            branches={
+              pullRequest === undefined
+                ? undefined
+                : { base: pullRequest.base, head: pullRequest.head }
+            }
+            sentence={
+              pullRequest !== undefined && isLivePullRequest(pullRequest)
+                ? [mergeSentence(pullRequest, action, { queueShown: true }), unresolved]
+                    .filter((part) => part !== undefined)
+                    .join(SENTENCE_PART)
+                : undefined
+            }
+            opened={
+              pullRequest === undefined
+                ? undefined
+                : {
+                    by:
+                      pullRequest.author === undefined ? undefined : githubFace(pullRequest.author),
+                    at: pullRequest.createdAt,
+                    mergedAt: pullRequest.mergedAt,
+                  }
+            }
+            labels={pullRequest?.labels}
+            lines={
+              listed === undefined
+                ? undefined
+                : { additions: listed.additions, deletions: listed.deletions }
+            }
+            reviewers={reviewers.map((reviewer) => ({
+              by: githubFace(reviewer.by),
+              state: reviewer.state,
+            }))}
+            reading={reading}
+          />
+        )}
         {writes.note === undefined ? null : (
           <WriteNoteRow words={writes.note.words} said={writes.note.said} />
         )}
@@ -943,10 +1087,15 @@ function PullRequestPage({
             words={description}
             repository={agent?.repository}
             onOpenLink={openLink}
-            hidesHtml
+            githubWords
             edge={WORDS_EDGE.ROWS}
             folded={folded}
-            reactions={reactionsLine(conversation?.descriptionReactions ?? [])}
+            reactions={reactionPills(
+              conversation?.descriptionSubject,
+              conversation?.descriptionReactions,
+              writes,
+              false,
+            )}
             menuGroups={[
               reactionMenu(
                 conversation?.descriptionSubject,
@@ -971,6 +1120,7 @@ function PullRequestPage({
           mark={{ symbol: GLYPH.CHECKS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHECKS}
           count={checksRowCount(summary, checks)}
+          reading={checks === undefined && !answerFailed(parts.checks)}
           pushes
         />
         <MarkRow
@@ -1008,9 +1158,11 @@ function PullRequestPage({
               opens={url}
             />
           ) : (
-            <LoadingRow words={PULL_REQUEST_READ_WORDS.READING_CONVERSATION} />
+            <ConversationSkeleton heard={PULL_REQUEST_READ_WORDS.READING_CONVERSATION} />
           )
-        ) : conversation.conversation.length === 0 && conversation.earlier === 0 ? (
+        ) : conversation.conversation.length === 0 &&
+          conversation.earlier === 0 &&
+          drafts.length === 0 ? (
           <MarkRow
             id={OPENS_ROW.ON_GITHUB}
             mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
@@ -1042,38 +1194,18 @@ function PullRequestPage({
                 open={opened.has(entry.url)}
                 repository={agent?.repository}
                 onOpenLink={openLink}
-                reactions={reactionsLine(entry.reactions ?? [])}
+                reactions={reactionPills(entry.subject, entry.reactions, writes, false)}
                 submenus={reactionMenu(entry.subject, entry.reactions, writes)}
               />,
-              // Note that a thread is named by its first comment's page, which no other row shares.
-              ...(entry.threads ?? []).flatMap((thread) => {
-                const first = thread.comments[0];
-
-                if (first === undefined) return [];
-
-                return [
-                  <ThreadRow
-                    key={first.url}
-                    id={first.url}
-                    path={thread.path}
-                    lines={threadLineSpan(thread)}
-                    states={threadStateWords(thread)}
-                    comments={thread.comments.map((comment) => ({
-                      id: comment.url,
-                      by: githubFace(comment.by),
-                      at: comment.at,
-                      words: comment.markdown ?? comment.body,
-                    }))}
-                    count={thread.comments.length + thread.more}
-                    now={now}
-                    open={opened.has(first.url)}
-                    repository={agent?.repository}
-                    onOpenLink={openLink}
-                    acts={threadActs(thread)}
-                  />,
-                ];
-              }),
+              // Note that a thread is named by its first comment's page, which no other row shares, and wears the reader's pending replies on it last.
+              ...(entry.threads ?? []).flatMap((thread) =>
+                threadRow(withPendingReplies(thread, drafts), threadActs(thread)),
+              ),
             ])}
+            {/* Note that a pending comment starting a thread of its own stands after the conversation, named by its own id, which opens it in place, since it has no page to push until the review is submitted. */}
+            {pendingStarts(reviewThreadsOf(conversation.conversation), drafts).flatMap((thread) =>
+              threadRow(thread, []),
+            )}
           </>
         )}
         {conversation === undefined ? null : (
@@ -1089,7 +1221,7 @@ function PullRequestPage({
     <>
       <ConfirmAsk
         title={asked?.ask.title ?? MERGE_WORDS.MERGE_QUESTION}
-        message={asked?.ask.message ?? `#${key.number} ${title}`}
+        message={asked?.ask.message ?? `#${key.number} ${title ?? ""}`}
         act={asked?.words ?? ""}
         presented={asks}
         onAct={() => {

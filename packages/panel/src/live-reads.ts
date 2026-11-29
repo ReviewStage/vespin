@@ -275,6 +275,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.INTEGRATIONS]: () => askAct(ACT_KIND.INTEGRATIONS_FOLLOW),
@@ -373,6 +374,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
@@ -730,6 +732,10 @@ export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
 /** An agent's own tools, by the agent. */
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
+
+/** The Manager chat threads the account is in, across every Manager it reaches, their newest page, by the account. */
+export const managerThreadsQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
 
 /** The outside MCP clients the account allowed, by the account. */
 export const mcpClientsQuery = (accountId: string | undefined) =>

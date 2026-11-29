@@ -22,7 +22,7 @@ import { automationTriggerText } from "@repo/features/automation-list-model";
 import { readerZone } from "@repo/features/date-mention";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
 import { inboxLineKind } from "@repo/features/inbox-list-model";
 import {
   LINK_DESTINATION,
@@ -48,6 +48,7 @@ import {
   type MentionSources,
   machineCandidates,
   mentionOffer,
+  mentionPaths,
   type PickedMention,
   pageCandidate,
   pathCandidates,
@@ -66,6 +67,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   buzz,
@@ -84,17 +86,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useWorkspaceAutomations } from "./automations/use-automations.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import {
-  useHostActs,
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRow,
-} from "./host/host-provider.js";
+import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useInboxRows } from "./inbox/inbox-rows.js";
 import { useMemberMachines } from "./member-machines.js";
 import { useListedMembers } from "./member-pictures.js";
+import { useAgentWindow, useTaskPullRequestsRow, useTaskWindow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
@@ -111,6 +108,11 @@ const KIND_GLYPH = {
   [MENTION_OFFER_KIND.PULL_REQUEST]: GLYPH.PULL_REQUEST,
   [MENTION_OFFER_KIND.DATE]: GLYPH.DATE,
   [MENTION_OFFER_KIND.MACHINE]: GLYPH.MAC,
+  [MENTION_OFFER_KIND.SKILL]: GLYPH.SKILL,
+  [MENTION_OFFER_KIND.APP]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.COMPUTER]: GLYPH.COMPUTER_USE,
+  [MENTION_OFFER_KIND.SERVER]: GLYPH.PLUG,
+  [MENTION_OFFER_KIND.TOOL]: GLYPH.PLUG,
 } as const satisfies Record<MentionOfferKind, Glyph>;
 
 /** The glyph each kind's row under Browse, and its crumb, lead with, as the panel's kind rows lead with theirs. */
@@ -126,6 +128,9 @@ const FROM_GLYPH = {
   [MENTION_FROM.PULL_REQUESTS]: GLYPH.PULL_REQUEST,
   [MENTION_FROM.DATES]: GLYPH.DATE,
   [MENTION_FROM.MACHINES]: GLYPH.MAC,
+  [MENTION_FROM.SKILLS]: GLYPH.SKILL,
+  [MENTION_FROM.APPS]: GLYPH.COMPUTER_USE,
+  [MENTION_FROM.SERVERS]: GLYPH.PLUG,
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 /** The repository's paths a task's `@` offers, read once per task and repository, as the panel holds them for the window's life. */
@@ -134,9 +139,11 @@ const PATHS_QUERY_ROOT = "mention-repository-paths";
 /** The paths of the repository the task names, the whole tree at its default branch; a refusal fails the read, never an empty repository. */
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
-  taskId: string,
+  place:
+    | { readonly taskId: string }
+    | { readonly workspaceId: string; readonly repository: string },
 ): Promise<readonly RepositoryPath[]> {
-  const answer = await acts[ACT_KIND.TASKS_TREE]({ taskId, path: "", recursive: true });
+  const answer = await acts[ACT_KIND.TASKS_TREE]({ ...place, path: "", recursive: true });
 
   if (!("folder" in answer)) throw new Error("The repository's paths were not read.");
 
@@ -251,6 +258,8 @@ function useMentionState(
     readonly taskId: string | undefined;
     /** The agent whose composer it is, which its own `@` never offers, as the panel's leaves it out. */
     readonly agentId?: string | undefined;
+    /** The repository the place works on where no task names one, as a Manager's or New task's picked one, whose files and folders its `@` offers, as the panel's place of no task offers them. */
+    readonly repository?: string | null | undefined;
     /** The words of the task's description being edited, whose sections its `@` offers, the task itself standing among them rather than among the tasks, as the panel's description offers them. */
     readonly description?: string | undefined;
   },
@@ -269,8 +278,20 @@ function useMentionState(
   const members = useListedMembers(readWorkspace);
   const automations = useWorkspaceAutomations(readWorkspace).rows;
   const machines = useMemberMachines(readWorkspace);
-  const agents = useListedAgents(reading);
-  const tasks = useListedTasks(reading);
+
+  // Note that the workspace's agents not archived and its tasks are what it offers, each a window of the list read only while the field holds the keyboard.
+  const agents = useAgentWindow(
+    readWorkspace === undefined
+      ? undefined
+      : { kind: AGENT_WINDOW.WORKSPACE, workspaceId: readWorkspace, archived: false },
+  );
+
+  const tasks = useTaskWindow(
+    readWorkspace === undefined
+      ? undefined
+      : { kind: TASK_WINDOW.WORKSPACE, workspaceId: readWorkspace },
+  );
+
   useLiveFollow(reading ? taskId : undefined, (id) =>
     acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }),
   );
@@ -279,28 +300,40 @@ function useMentionState(
   // Note that where the account's database keeps the Inbox, its threads are read from there, every one, only while an `@` is typed.
   const keptRows = useInboxRows(reading && told?.stored === true ? INBOX_WHOLE : undefined);
 
+  // Note that each thread is read as its row, the digest its Inbox row draws its mark from: as kept where the account's database keeps the Inbox, and taken from its whole item otherwise.
   const heldThreads = useMemo(
-    () =>
+    (): Readonly<Record<string, readonly InboxRow[]>> | undefined =>
       told?.stored === true
         ? Object.fromEntries(inboxHoldingsOfRows(keptRows ?? [], told).read)
-        : held?.threads,
+        : held?.threads === undefined
+          ? undefined
+          : Object.fromEntries(
+              Object.entries(held.threads).map(([holder, items]) => [holder, inboxRowsOf(items)]),
+            ),
     [told, keptRows, held],
   );
   // Note that the task's repository's paths are read once and held while the app runs, as the panel holds them, since a repository's files rarely move while a word is typed.
 
   const current = tasks.find((task) => task.id === taskId);
-  const repository = current?.repository ?? null;
-  const readsPaths = reading && taskId !== undefined && repository !== null;
+  // Note that a place no task holds reads its repository's tree through its workspace, as the panel's does.
+  const repository = current?.repository ?? place.repository ?? null;
+  const readsPaths = reading && workspaceId !== undefined && repository !== null;
 
   const { data: paths, isPending: pathsPending } = useQuery({
-    queryKey: [PATHS_QUERY_ROOT, taskId, repository],
+    queryKey: [PATHS_QUERY_ROOT, workspaceId, taskId, repository],
     enabled: readsPaths,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
-    queryFn: () => repositoryPaths(acts, taskId ?? ""),
+    queryFn: () =>
+      repositoryPaths(
+        acts,
+        taskId === undefined
+          ? { workspaceId: workspaceId ?? "", repository: repository ?? "" }
+          : { taskId },
+      ),
   });
 
-  const taskPullRequests = useTaskListRow(useTaskListCollections().taskPullRequests, taskId);
+  const taskPullRequests = useTaskPullRequestsRow(taskId);
   const markOf = useChipMarkOf();
   // Note that an agent with no title is named by its model as the catalog calls it, as the panel's rows name it, so a pick writes the name the desktop's would.
   const catalog = useModelCatalog();
@@ -364,7 +397,7 @@ function useMentionState(
       .map(({ item, holder, own }): ThreadCandidate => {
         const row = threadCandidate(item, holder, step);
         // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
-        const look = INBOX_LINE_LOOK[inboxLineKind(inboxRowOf(item))];
+        const look = INBOX_LINE_LOOK[inboxLineKind(item)];
 
         if (look !== undefined) {
           marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
@@ -403,7 +436,7 @@ function useMentionState(
       tasks: taskRows,
       people: members.map((member) => personCandidate(member, member.you, step)),
       pages,
-      files: pathCandidates(paths ?? [], { workspace: step, repository }),
+      files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       threads,
       automations: (automations ?? []).map((automation) =>
         automationCandidate(
@@ -459,7 +492,7 @@ function useMentionState(
     pending,
   ]);
 
-  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile; until a first copy has come, the list opens on what nothing typed offers, so it stands with the `@` rather than once the search catches up, which a busy page, such as a working agent's, could hold off.
+  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile; until a first copy has come, the list opens on what nothing typed offers, so it stands with the `@` rather than once the search catches up.
   const deferred = useDeferredValue(word?.query);
   const query = deferred ?? (word === undefined ? undefined : "");
   const describedName = current?.name;

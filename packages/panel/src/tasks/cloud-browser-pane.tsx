@@ -1,4 +1,5 @@
 import type { AgentBrowserTab, BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
+import type { AgentAttachment } from "@repo/features/agent-wire";
 import { browserAddressOf, chordIsWindows } from "@repo/features/browser-acts";
 import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire";
 import {
@@ -12,12 +13,12 @@ import {
   type BrowserLiveHistory,
 } from "@repo/features/browser-live-wire";
 import {
-  BROWSER_NOTE_MAX_CHARS,
   type BrowserNotePage,
+  type BrowserNotesMessage,
+  browserNoteCrop,
   browserNoteElement,
-  browserNotesMessage,
-  notesFit,
 } from "@repo/features/browser-notes";
+import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { BROWSER_TAB_OPEN_FAILURE, type BrowserTabOpenFailure } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -29,19 +30,12 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  COMMENT_PIN_LOOK,
-  COMMENT_PIN_STANDS,
-  CommentPin,
   FailureNote,
   FILL_ELEMENT,
   Fill,
   forkEffect,
-  GAP,
   IconButton,
-  Inline,
   PaneBar,
-  PickNoteCard,
-  PickNoteTray,
   PickOutline,
   POPOVER_SIDE,
   REMOTE_KEY_ACTION,
@@ -60,7 +54,7 @@ import {
   Tooltip,
   useAnnounce,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, MessageSquarePlusIcon } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Clock, Duration, Effect, Stream } from "effect";
@@ -70,11 +64,11 @@ import {
   HandIcon,
   MousePointerClickIcon,
   RotateCwIcon,
-  SquareMousePointerIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { appPlatform } from "../app-platform.js";
+import { DRAFT_PLACE } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { failureShown } from "../failure-report.js";
@@ -83,6 +77,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
+import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { CloudBrowserCursor, cursorPlacement } from "./cloud-browser-cursor.js";
 import {
   CLOUD_BROWSER_PHASE,
@@ -95,19 +90,28 @@ import {
   type InputMessage,
   OPENING_VIEW,
 } from "./cloud-browser-live.js";
-import { type HeldBrowserNote, nextPageMove, useCloudBrowserNotes } from "./cloud-browser-notes.js";
+import { nextPageMove, useBrowserReview } from "./cloud-browser-review.js";
 import {
   CLOUD_BROWSER_AGENT_RECENT,
   type CloudBrowserDraft,
   discardCloudDraft,
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
+import {
+  HeldComments,
+  HeldPin,
+  NewCommentCard,
+  NoteQuote,
+  PendingPageComment,
+  pinStands,
+} from "./description-comments.js";
 import { FILE_VIEW_HISTORY_CLASS } from "./file-view.js";
+import { CommentReviewPress } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
 
 /**
- * cloud-browser-pane.tsx -- one Browser tab in an agent's cloud browser, in the side panel: a bar with back, forward, reload, and the address, then Take over and Hand back, and the page drawn live on a canvas; or a draft of one, which opens nothing until its bar opens an address.
+ * cloud-browser-pane.tsx -- one Browser tab in an agent's cloud browser, in the side panel: a bar with back, forward, reload, the address, Comment, and Take over or Hand back, and the page drawn live on a canvas; or a draft of one, which opens nothing until its bar opens an address.
  *
  * Whose browser the tab lives in, which it never leaves, its strip tab
  * says with the agent's glyph and its card in words (`side-panel.tsx`), and
@@ -139,23 +143,27 @@ import { useWindowAccount, windowAccountOf } from "./window-account.js";
  * pointer is drawn over the canvas, never in its frame, while the agent has
  * the tab (`cloud-browser-cursor.tsx`).
  *
- * Pick, beside Take over, lets the member note elements of the page for
- * the agent, whoever drives it, without taking it over: the element under
- * the pointer is outlined over the canvas, a press picks it and opens a
- * card by it for the note's words, and each note waits in a tray under the
- * page, numbered as the pin on its element is, until Send sends them all to
- * the agent as one message, a crop of each element attached
- * (`@repo/features/browser-notes`). The relay reads the page
- * (`browser-live/pick.ts`); the notes are held in this window alone
- * (`cloud-browser-notes.ts`). A pin stands only until the page moves under
+ * Comment, at the bar's end as on a task's page, lets the member comment
+ * on elements of the page for the agent, whoever drives it, without taking
+ * it over, as a page's comments are written: the element under the pointer
+ * is outlined over the canvas, and a press picks it and opens a page
+ * comment's card by it (`NewCommentCard`), its role and name the quote line,
+ * whose Comment sends the note to the agent at once and whose Start a review
+ * holds it in the tab's review instead (`cloud-browser-review.ts`). A held
+ * note is pinned dashed to its element in the member's face, its pin opening
+ * it in a card under the element, and listed in the Review press beside
+ * Comment, whose Send review sends every note as one message, each element's
+ * crop attached (`@repo/features/browser-notes`), and the transcript draws
+ * it as the member's comment. The relay reads the page
+ * (`browser-live/pick.ts`). A pin stands only until the page moves under
  * it, as the agent acts, the page goes elsewhere, the member scrolls, or
  * the pane draws it at another size, since it was placed where the element
- * stood; its note stays in the tray.
+ * stood; its note stays in the review.
  */
 
-/** Who has the tab, or why a step was refused, in a quiet line under the bar, Take over or Hand back at its end, so the address keeps the bar. */
+/** Who has the tab, or why a step was refused, in a quiet line under the bar; it holds no presses, which all stand in the bar. */
 const STANDING_CLASS =
-  "cloud-browser-standing flex min-w-0 flex-none items-center justify-between gap-control-gap border-b border-border px-column-inset py-tight-gap";
+  "cloud-browser-standing flex min-w-0 flex-none items-center gap-control-gap border-b border-border px-column-inset py-tight-gap";
 
 /** The body, the page drawn on a canvas of the page's own shape, centered on the window's ground, the panel's own. */
 const BODY_CLASS = "browser-view-body cloud-browser-body items-center justify-center bg-ground";
@@ -208,36 +216,57 @@ function fitted(body: CloudBrowserViewport, aspect: number | undefined): CloudBr
   return { width: Math.floor(width), height: Math.floor(width / aspect) };
 }
 
-/** A note being written on an element picked: a new one, or one held written again, by its id. */
+/** A note being started on an element picked, the page it stood on, and the page's moves then. */
 interface NoteWriting {
   /** This writing's own key, so a card opened as the last one fades is drawn anew and takes the focus. */
   readonly key: string;
-  readonly id: string | undefined;
   readonly element: BrowserLivePickedElement;
   readonly page: BrowserNotePage;
-  readonly words: string;
   readonly moves: number;
 }
 
-/** Why a pick was not noted, or the notes not sent, said on the line under the bar. */
+/** Why a pick was not noted, or a note not held, said on the line under the bar. */
 const PICK_SAID = {
-  UNREAD: "That element can't be noted. Try another.",
-  FULL: "These notes fill one message. Send them before adding more.",
-  UNSENT: "The notes could not be sent. Try again.",
-  PICKING: "Click an element to note it. Escape stops.",
+  UNREAD: "That element can't be commented on. Try another.",
+  FULL: "Your review fills one message. Send it before adding more.",
+  PICKING: "Click an element to comment on it. Escape stops.",
 } as const;
+
+/** A box on the surface as a frame's box is measured, its edges from the surface's top left corner. */
+function frameOf(box: BrowserLivePickedElement["box"]) {
+  return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+}
+
+/** Where a tab's review goes, said before what it holds: words of the app's own alone, since the panel draws them unmasked. */
+const REVIEW_LEAD = "Sent as you to the agent using this browser.";
+
+/** What the Comment press says, as a page's says it. */
+const COMMENT_PRESS = "Comment on the page";
 
 type PickSaid = (typeof PICK_SAID)[keyof typeof PICK_SAID];
 
-/** Whose browser a cloud Browser tab lives in: its agent's name, and the glyph its strip tab and its card wear. */
+/** What the bar says after the agent's chip while it has used the tab lately. */
+const USING_THIS_TAB = "is using this tab";
+
+/** Whose browser a cloud Browser tab lives in: its agent's name, the glyph its strip tab wears, and the agent as its chip names it (`AgentActorRef`). */
 export interface CloudBrowserOwner {
   readonly name: string;
   readonly icon: React.JSX.Element;
+  readonly subject: AgentSubject;
+  /** The catalog as last read, which names the agent's model on its card. */
+  readonly models: readonly CatalogModel[] | undefined;
+  /** Opens the agent's tab. */
+  readonly onOpen: () => void;
+}
+
+/** What follows a name to say its browser: "'s browser", and "' browser" for a name that ends in an s. */
+export function browserAfter(name: string): string {
+  return name.endsWith("s") ? "' browser" : "'s browser";
 }
 
 /** What a browser is called by whose it is: "Invite expiry's browser", and "Invite emails' browser" for a name that ends in an s. */
 export function browserOf(name: string): string {
-  return name.endsWith("s") ? `${name}' browser` : `${name}'s browser`;
+  return `${name}${browserAfter(name)}`;
 }
 
 /** Why a draft did not open, in words, naming the agent where the reason is its. */
@@ -269,6 +298,14 @@ function openFailureWords(failure: BrowserTabOpenFailure, agent: string): string
  * `holdTyped`; Escape answers `onEscape` where given, once what is typed has
  * been cleared, and leaves the bar otherwise.
  */
+/** The bar's Take over or Hand back: its words, its glyph, and whether it is off. */
+interface Steer {
+  readonly label: string;
+  readonly icon: React.JSX.Element;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}
+
 function CloudBrowserBar({
   address,
   onStep,
@@ -278,6 +315,7 @@ function CloudBrowserBar({
   holdTyped = false,
   autoFocus = false,
   disabled = false,
+  steer,
   children,
 }: {
   address: string;
@@ -289,6 +327,8 @@ function CloudBrowserBar({
   holdTyped?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** Take over or Hand back, at the bar's end, or an item of the header's ⋯ on a phone. */
+  steer?: Steer | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
@@ -367,6 +407,16 @@ function CloudBrowserBar({
                   onSelect: () => appPlatform().openWeb(address),
                 },
               ],
+          steer === undefined
+            ? []
+            : [
+                {
+                  label: steer.label,
+                  icon: steer.icon,
+                  disabled: steer.disabled,
+                  onSelect: steer.onPress,
+                },
+              ],
         ].filter((group) => group.length > 0)
       : undefined,
   );
@@ -419,7 +469,21 @@ function CloudBrowserBar({
           />
         </>
       }
-      actions={children}
+      actions={
+        <>
+          {children}
+          {phone || steer === undefined ? null : (
+            <Tooltip label={steer.label}>
+              <IconButton
+                icon={steer.icon}
+                label={steer.label}
+                disabled={steer.disabled}
+                onClick={steer.onPress}
+              />
+            </Tooltip>
+          )}
+        </>
+      }
     />
   );
 }
@@ -471,6 +535,12 @@ function useAgentLately(lastActedAt: number): boolean {
     : Date.now() - lastActedAt < Duration.toMillis(CLOUD_BROWSER_AGENT_RECENT);
 }
 
+/** Who has the tab, as the bar says it: its words, and whether they name its agent, whose chip then leads them. */
+interface Standing {
+  readonly words: string;
+  readonly agent: boolean;
+}
+
 /** What the bar says of who has the tab: the member, another member, its agent lately, or nothing. */
 function standingOf(input: {
   view: CloudBrowserView;
@@ -479,15 +549,17 @@ function standingOf(input: {
   memberName: (userId: string) => string | undefined;
   /** Whether the agent acted within `CLOUD_BROWSER_AGENT_RECENT`, as `useAgentLately` reads it. */
   lately: boolean;
-}): string | undefined {
+}): Standing | undefined {
   const { view, tab, owner, memberName, lately } = input;
   const driver = view.driver?.driver ?? tab.driver;
 
-  if (view.driver?.yours === true) return "You're driving";
+  if (view.driver?.yours === true) return { words: "You're driving", agent: false };
 
-  if (driver !== null) return `${memberName(driver.userId) ?? "A teammate"} is driving`;
+  if (driver !== null) {
+    return { words: `${memberName(driver.userId) ?? "A teammate"} is driving`, agent: false };
+  }
 
-  return lately ? `${owner.name} is using this tab` : undefined;
+  return lately ? { words: `${owner.name} ${USING_THIS_TAB}`, agent: true } : undefined;
 }
 
 /** What stands over the body while no page stands to drive: a wait, drawn as the window's spinner, or words. */
@@ -621,10 +693,10 @@ export function CloudBrowserPane({
   const viewport = useRef<CloudBrowserViewport | undefined>(undefined);
   viewport.current = size.width > 0 && size.height > 0 ? size : undefined;
 
-  // The notes waiting to be sent, the one being written, and the element under the pointer while picking.
-  const account = useWindowAccount();
-  const [notes, setNotes] = useCloudBrowserNotes(account, tab.id);
+  // The note being started, the held note whose card stands open, and the element under the pointer while picking.
   const [picking, setPicking] = useState(false);
+  const [heldOpen, setHeldOpen] = useState<string | undefined>(undefined);
+  const starting = useRef<HTMLDivElement>(null);
   const [inspected, setInspected] = useState<CloudBrowserInspected | undefined>(undefined);
   const [writing, setWriting] = useState<NoteWriting | undefined>(undefined);
   const [pickSaid, setPickSaid] = useState<PickSaid | undefined>(undefined);
@@ -814,12 +886,31 @@ export function CloudBrowserPane({
   // Note that a note keeps the page it was picked on, because the tab may move on before the notes are sent.
   const page: BrowserNotePage = { title: view.page?.title ?? tab.title, address };
 
+  // Note that a note goes as a member's own message with pictures, the transcript drawing it as their comment (`browserNotesMessage`).
+  const { mutateAsync: message } = useMutation(actMutation(ACT_KIND.AGENTS_MESSAGE));
+
+  const send = (notes: BrowserNotesMessage, clientKey: string) =>
+    message({
+      agentId: tab.agentId,
+      text: notes.text,
+      clientKey,
+      attachments: [...notes.attachments],
+      comment: notes.comment,
+    }).then(
+      (answer) => !("failure" in answer),
+      () => false,
+    );
+
+  const review = useBrowserReview(tab.agentId, tab.id, send);
+  const heldNote = review.held.find((note) => note.clientKey === heldOpen);
+  // Note that a phone draws no bar for the review's press, so its notes go at once, as a page's comments do there.
+  const phone = usePhoneRoom();
+
   picked.current = (element) => {
     if (element === undefined) return setPickSaid(PICK_SAID.UNREAD);
-
-    if (!notesFit([...notes, { words: "", element, page }])) return setPickSaid(PICK_SAID.FULL);
     setPickSaid(undefined);
-    setWriting({ key: crypto.randomUUID(), id: undefined, element, page, words: "", moves });
+    setHeldOpen(undefined);
+    setWriting({ key: crypto.randomUUID(), element, page, moves });
   };
 
   const stopPicking = () => {
@@ -829,53 +920,14 @@ export function CloudBrowserPane({
     setPickSaid(undefined);
   };
 
-  const addNote = () => {
-    if (writing === undefined) return;
-
-    const note: HeldBrowserNote = {
-      id: writing.id ?? crypto.randomUUID(),
-      words: writing.words.trim().slice(0, BROWSER_NOTE_MAX_CHARS),
-      element: writing.element,
-      page: writing.page,
-      moves: writing.moves,
-    };
-
-    const next =
-      writing.id === undefined
-        ? [...notes, note]
-        : notes.map((held) => (held.id === note.id ? note : held));
-
-    if (!notesFit(next)) return setPickSaid(PICK_SAID.FULL);
-    setNotes(() => next);
-    setWriting(undefined);
-  };
-
-  // The ids of the notes the message on its way carries, which alone leave the tray once it is taken, since more may be noted meanwhile.
-  const sending = useRef<ReadonlySet<string>>(new Set());
-
-  // Note that the notes go as one message, like a member's own words with pictures, and stay in the tray where it was not taken; the mutation's own callbacks run after the pane is hidden too.
-  const sent = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_MESSAGE),
-    onSuccess: (answer) => {
-      if ("failure" in answer) return setPickSaid(PICK_SAID.UNSENT);
-      const went = sending.current;
-      setNotes((held) => held.filter((note) => !went.has(note.id)));
-    },
-    onError: () => setPickSaid(PICK_SAID.UNSENT),
+  // A note's words and files as its review holds them, its element's crop first.
+  const noteOf = (on: NoteWriting, words: string, files: readonly AgentAttachment[]) => ({
+    words,
+    attachments: [browserNoteCrop(on.element), ...files],
+    picked: on.element,
+    page: on.page,
+    moves: on.moves,
   });
-
-  const send = () => {
-    if (sent.isPending || notes.length === 0) return;
-    const message = browserNotesMessage(notes);
-    sending.current = new Set(notes.map((note) => note.id));
-    setPickSaid(undefined);
-    sent.mutate({
-      agentId: tab.agentId,
-      text: message.text,
-      clientKey: crypto.randomUUID(),
-      attachments: [...message.attachments],
-    });
-  };
 
   // The element's box in the window, which the note's card stands under.
   const boxInWindow = (box: BrowserLivePickedElement["box"]) => {
@@ -898,9 +950,20 @@ export function CloudBrowserPane({
       ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
       : undefined;
 
-  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standing);
+  // Note that the agent's lately standing names it by its chip, which hangs its card and opens its tab.
+  const standingSaid =
+    standing?.agent === true ? (
+      <>
+        <AgentActorRef subject={owner.subject} models={owner.models} onOpen={owner.onOpen} />
+        {` ${USING_THIS_TAB}`}
+      </>
+    ) : (
+      standing?.words
+    );
+
+  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standingSaid);
   // Note that who has the tab is said politely as it changes, and a refusal as an alert, since it answers a press.
-  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing ?? "") : "");
+  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing?.words ?? "") : "");
   useAnnounceShown(ANNOUNCE.POLITE, pickSaid ?? "");
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");
@@ -919,43 +982,50 @@ export function CloudBrowserPane({
         whyOff={stepsOffOf(view)}
         onOpen={live.navigate}
         disabled={!isLive}
-      />
+        steer={
+          yours
+            ? {
+                label: "Hand back",
+                icon: <HandIcon aria-hidden="true" />,
+                disabled: false,
+                onPress: live.handBack,
+              }
+            : {
+                label: "Take over",
+                icon: <MousePointerClickIcon aria-hidden="true" />,
+                disabled: !isLive,
+                onPress: live.takeOver,
+              }
+        }
+      >
+        <Tooltip label={COMMENT_PRESS}>
+          <IconButton
+            icon={<MessageSquarePlusIcon aria-hidden="true" />}
+            label={COMMENT_PRESS}
+            pressed={picking}
+            disabled={!isLive}
+            onClick={() => (picking ? stopPicking() : setPicking(true))}
+          />
+        </Tooltip>
+        {phone ? null : (
+          <CommentReviewPress
+            review={review}
+            lead={REVIEW_LEAD}
+            pendingOf={(note, busy) => (
+              <PendingPageComment
+                comment={note}
+                review={review}
+                busy={busy}
+                title={note.page.title}
+              />
+            )}
+          />
+        )}
+      </CloudBrowserBar>
       <div className={STANDING_CLASS}>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
           {said ?? ""}
         </Text>
-        <Inline gap={GAP.CONTROL} wrap={false}>
-          <Button
-            size={BUTTON_SIZE.COMPACT}
-            variant={picking ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
-            icon={<SquareMousePointerIcon aria-hidden="true" />}
-            disabled={!isLive}
-            aria-pressed={picking}
-            onClick={() => (picking ? stopPicking() : setPicking(true))}
-          >
-            Pick
-          </Button>
-          {yours ? (
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<HandIcon aria-hidden="true" />}
-              onClick={live.handBack}
-            >
-              Hand back
-            </Button>
-          ) : (
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<MousePointerClickIcon aria-hidden="true" />}
-              disabled={!isLive}
-              onClick={live.takeOver}
-            >
-              Take over
-            </Button>
-          )}
-        </Inline>
       </div>
       <PageIntro intro={INTRO.BROWSER} />
       <Fill clip ref={body} className={BODY_CLASS}>
@@ -987,53 +1057,82 @@ export function CloudBrowserPane({
           {picking && writing === undefined && inspected !== undefined ? (
             <PickOutline box={inspected.box} label={inspected.label} />
           ) : null}
-          {notes.map((note, at) =>
+          {review.held.map((note) =>
             note.moves === moves ? (
+              // Note that a held note's pin touches its element's top start corner, beside it or inside it, as a page's held pin does.
               <span
-                key={note.id}
-                className="cloud-browser-note-pin absolute"
-                style={{ left: note.element.box.x, top: note.element.box.y }}
+                key={note.clientKey}
+                className="page-comment-pin"
+                data-stands={pinStands(frameOf(note.picked.box))}
+                style={{ left: note.picked.box.x, top: note.picked.box.y }}
               >
-                <CommentPin
-                  look={COMMENT_PIN_LOOK.NOTE}
-                  number={at + 1}
-                  stands={COMMENT_PIN_STANDS.INSIDE}
-                  label={`Note ${String(at + 1)}`}
-                  preview={note.words}
-                  open={writing?.id === note.id}
-                  onPress={() =>
-                    setWriting({
-                      key: crypto.randomUUID(),
-                      id: note.id,
-                      element: note.element,
-                      page: note.page,
-                      words: note.words,
-                      moves: note.moves,
-                    })
-                  }
-                  onHover={() => undefined}
+                <HeldPin
+                  held={[note]}
+                  open={heldOpen === note.clientKey}
+                  stands={pinStands(frameOf(note.picked.box))}
+                  cardAt={() => boxInWindow(note.picked.box)}
+                  onOpen={() => {
+                    // Note that an edit standing open holds its card, so no pin takes its place until it is saved or canceled.
+                    if (review.editing) return;
+                    setWriting(undefined);
+                    setHeldOpen(heldOpen === note.clientKey ? undefined : note.clientKey);
+                  }}
+                  onHint={() => undefined}
                 />
               </span>
             ) : null,
           )}
           <RectFloat
+            open={heldNote !== undefined}
+            anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}
+            side={POPOVER_SIDE.BELOW}
+            // Note that an edit standing open in the card holds it, so its words are never lost to a stray press.
+            onPressAway={() => {
+              if (!review.editing) setHeldOpen(undefined);
+            }}
+          >
+            {heldNote === undefined ? null : <HeldComments held={[heldNote]} review={review} />}
+          </RectFloat>
+          <RectFloat
             open={writing !== undefined}
             anchor={() => (writing === undefined ? undefined : boxInWindow(writing.element.box))}
             side={POPOVER_SIDE.BELOW}
-            // Note that a press away lets go of a note only while it holds no words, so a stray press never loses what was written.
+            // Note that a note holding files or a dictation, which no draft keeps, stands through a press away; its words are kept as its draft.
             onPressAway={() => {
-              if (writing?.words.trim() === "") setWriting(undefined);
+              if (starting.current?.querySelector('[data-held="true"]') === null) {
+                setWriting(undefined);
+              }
             }}
           >
             {writing === undefined ? null : (
-              <PickNoteCard
-                key={writing.key}
-                value={writing.words}
-                onChange={(words) => setWriting({ ...writing, words })}
-                onAdd={addNote}
-                onCancel={() => setWriting(undefined)}
-                adds={writing.id === undefined ? "Add note" : "Save"}
-              />
+              <div ref={starting} className="page-comment-float">
+                <NewCommentCard
+                  key={writing.key}
+                  draft={{ kind: DRAFT_PLACE.BROWSER_NOTE, agentId: tab.agentId, tabId: tab.id }}
+                  head={<NoteQuote words={browserNoteElement(writing.element)} />}
+                  onCancel={() => setWriting(undefined)}
+                  onSend={(words, clientKey, files) => {
+                    const note = noteOf(writing, words, files);
+                    setWriting(undefined);
+
+                    return review.sendNow(note, clientKey);
+                  }}
+                  review={
+                    phone
+                      ? undefined
+                      : {
+                          open: review.held.length > 0,
+                          onHold: (words, files) => {
+                            const held = review.hold(noteOf(writing, words, files));
+
+                            if (!held) setPickSaid(PICK_SAID.FULL);
+
+                            return held;
+                          },
+                        }
+                  }
+                />
+              </div>
             )}
           </RectFloat>
           <CloudBrowserCursor
@@ -1064,20 +1163,6 @@ export function CloudBrowserPane({
           </div>
         )}
       </Fill>
-      <PickNoteTray
-        notes={notes.map((note, at) => ({
-          id: note.id,
-          number: at + 1,
-          words: note.words,
-          element: browserNoteElement(note.element),
-          picture: `data:image/jpeg;base64,${note.element.crop}`,
-        }))}
-        sendLabel={`Send to ${owner.name}`}
-        sending={sent.isPending}
-        onRemove={(id) => setNotes((held) => held.filter((note) => note.id !== id))}
-        onClear={() => setNotes(() => [])}
-        onSend={send}
-      />
     </Fill>
   );
 }

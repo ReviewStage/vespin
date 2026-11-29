@@ -141,7 +141,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
-import { callEntry, cutText, lineWords, senderName } from "./coder-host/replay.js";
+import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
 import {
   accountModelChoices,
@@ -171,6 +171,7 @@ import {
   writeTaskBlocks,
 } from "./task-block-changes.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import { cutText } from "./text-cut.js";
 import {
   AGENT_LIST_INPUT,
   type AgentTask,
@@ -1419,7 +1420,8 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
     describeWire(
       managerFacePickSchema,
       "A Manager's face, the whole of it, as its Settings pick it: a character and a color, " +
-        "and one emoji worn in the character's place or none. Refused for a coding agent.",
+        "and one emoji or one Lucide icon, by its kebab-case name, worn in the character's " +
+        "place, or neither. Refused for a coding agent.",
     ),
   ),
 }).check(Schema.makeFilter(updateNamesAChange));

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   changesTab,
   fileTab,
+  inboxThreadTab,
   pageTab,
   sameTab,
   type TerminalStripTab,
@@ -68,6 +69,8 @@ interface Stood {
   agent?: string;
   /** The Manager on no task whose own page the panel stands beside, at a stop of its own, in the task's place. */
   manager?: string;
+  /** Whether the panel stands beside the window's Inbox feed, on no task, in the task's place. */
+  feed?: boolean;
 }
 
 /** Mounts the panel alone, as a launch does, over the task and agents given, answering the control as it stands. */
@@ -77,11 +80,13 @@ function launch(stood: Stood) {
   function Probe({ held }: { held: Stood }) {
     control = useSidePanel(
       undefined,
-      held.manager !== undefined
-        ? { id: undefined, holds: {}, bare: true, stop: held.manager }
-        : held.bare === true
-          ? { id: held.task, holds: {} }
-          : { ...usedTask(held.task), agent: held.agent },
+      held.feed === true
+        ? { id: undefined, holds: {}, bare: true, threads: true }
+        : held.manager !== undefined
+          ? { id: undefined, holds: {}, bare: true, stop: held.manager }
+          : held.bare === true
+            ? { id: held.task, holds: {} }
+            : { ...usedTask(held.task), agent: held.agent },
       held.taskAgents,
       [],
       [],
@@ -412,6 +417,20 @@ test("a thread of a Manager's chat stands beside that Manager's page alone, and 
   assert.ok(
     !panel.control().strip.some((tab) => sameTab(tab, thread)),
     "another Manager's page draws no tab of this one's thread",
+  );
+});
+
+test("a task agent's Inbox thread opened twice beside the Inbox's feed stands as one tab, beside the feed alone", () => {
+  const thread = inboxThreadTab("4c6e8a0b-2d4f-4a6c-8e0b-3d5f7a9c1e2b", AGENT);
+  const panel = launch({ task: TASK, taskAgents: undefined, feed: true });
+  act(() => panel.control().onChoose(thread));
+  act(() => panel.control().onChoose(inboxThreadTab(thread.inboxThread, thread.agent)));
+  assert.equal(panel.control().strip.filter((tab) => sameTab(tab, thread)).length, 1);
+
+  panel.render({ task: TASK, taskAgents: undefined, manager: AGENT });
+  assert.ok(
+    !panel.control().strip.some((tab) => sameTab(tab, thread)),
+    "a Manager's page draws no Inbox thread",
   );
 });
 

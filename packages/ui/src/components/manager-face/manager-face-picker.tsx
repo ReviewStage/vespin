@@ -1,4 +1,5 @@
 import {
+  glyphManagerFace,
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_CHARACTER_NAME,
   MANAGER_FACE_COLOR,
@@ -22,24 +23,35 @@ import {
   type IconPickerEmojiColors,
   useEmojiGroups,
 } from "../icon-picker/icon-picker-emoji.js";
+import {
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
+  type IconPickerOpenedGlyph,
+  useGlyphsFound,
+} from "../icon-picker/icon-picker-glyphs.js";
 import { PopoverIconButton } from "../popover-icon-button/popover-icon-button.js";
 import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
 
 /**
- * manager-face-picker.tsx -- where a Manager's face is picked, as a section's icon is (`IconPicker`): one search over the characters and every emoji, Characters | Emoji tabs, and a face's colors popped up from the face pressed.
+ * manager-face-picker.tsx -- where a Manager's face is picked, as a section's icon is (`IconPicker`): one search over the characters, every Lucide glyph, and every emoji, Characters | Icons | Emoji tabs, and a face's colors popped up from the face pressed.
  *
- * The search, "Search characters and emoji", finds an emoji typed or pasted
- * into it first, then the characters whose name holds every word typed,
- * then the emoji whose name it matches (`IconPickerEmoji`, the characters
- * beside its own), and Enter presses the first found. With nothing searched
- * the Characters tab offers Recent, the faces this window picked last in
- * the colors they were picked in, then every character; the Emoji tab every
- * emoji under its Unicode group, loaded the first time it is shown.
+ * The search, "Search characters, icons and emoji", finds an emoji typed or
+ * pasted into it first, then the characters whose name holds every word
+ * typed, then the glyphs whose name does, then the emoji whose name it
+ * matches (`IconPickerEmoji`, the characters and glyphs beside its own), and
+ * Enter presses the first found. With nothing searched the Characters tab
+ * offers Recent, the faces this window picked last in the colors they were
+ * picked in, then every character; the Icons tab the section picker's
+ * glyphs, Suggested then every other by name (`IconPickerGlyphs`), Lucide
+ * loaded the first time they are shown; the Emoji tab every emoji under its
+ * Unicode group, loaded the first time it is shown.
  *
  * A character is drawn in gray but the one chosen, in its color, as a
- * section's glyph is drawn in the text's ink but the one chosen; an emoji is
- * drawn bare but the one chosen, on its color. Pressing a face, a character
- * or an emoji, floats its colors from it (`IconPickerColors`): the face in
+ * section's glyph is drawn in the text's ink but the one chosen; a glyph is
+ * drawn in the grid's quiet ink but the one chosen, in its color's ink; an
+ * emoji is drawn bare but the one chosen, on its color. Pressing a face, a
+ * character, a glyph, or an emoji, floats its colors from it
+ * (`IconPickerColors`): the face in
  * each color a face is given in, gray first, then the section colors in
  * their order, two rows of five, the one it starts on pressed and focused,
  * and a color pressed picks the face in it. There is no Remove, since a
@@ -58,9 +70,10 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
  * draw a Manager.
  */
 
-/** The picker's two kinds of face, as a section's picker has Icons and Emoji. */
+/** The picker's three kinds of face, as a section's picker has Icons and Emoji. */
 const FACE_KIND = {
   CHARACTERS: "characters",
+  ICONS: "icons",
   EMOJI: "emoji",
 } as const;
 
@@ -75,10 +88,26 @@ const OPENED_IN = {
 
 type OpenedIn = (typeof OPENED_IN)[keyof typeof OPENED_IN];
 
-/** Which face's colors stand open: where it was pressed, and its character or its emoji. */
+/** Which face's colors stand open: where it was pressed, and its character, its glyph, or its emoji. */
 interface Opened {
   readonly group: OpenedIn;
+  readonly kind: FaceKind;
   readonly choice: string;
+}
+
+/** What a face is chosen as, whatever its color: its emoji, else its glyph, else its character, which a glyph's name may spell too, so `kind` tells them apart. */
+interface FaceChoice {
+  readonly kind: FaceKind;
+  readonly name: string;
+}
+
+/** A face's choice; see `FaceChoice`. */
+function choiceOf(face: ManagerFaceValue): FaceChoice {
+  if (face.emoji !== undefined) return { kind: FACE_KIND.EMOJI, name: face.emoji };
+
+  if (face.glyph !== undefined) return { kind: FACE_KIND.ICONS, name: face.glyph };
+
+  return { kind: FACE_KIND.CHARACTERS, name: face.character };
 }
 
 const CHARACTERS = Object.values(MANAGER_FACE_CHARACTER);
@@ -96,18 +125,29 @@ const ASKED_COLORS: readonly IconPickerColor<ManagerFaceColor>[] = [
 const RECENT_MOST = 10;
 
 /** What the search asks for. */
-const SEARCH_FACES = "Search characters and emoji";
+const SEARCH_FACES = "Search characters, icons and emoji";
 
 /** What the tabs are called, and the characters under them. */
 const FACE_KIND_LABEL = "Face kind";
 const CHARACTERS_LABEL = "Characters";
+const ICONS_LABEL = "Icons";
 const EMOJI_LABEL = "Emoji";
+
+/** What each tab is called. */
+const FACE_KIND_NAME = {
+  [FACE_KIND.CHARACTERS]: CHARACTERS_LABEL,
+  [FACE_KIND.ICONS]: ICONS_LABEL,
+  [FACE_KIND.EMOJI]: EMOJI_LABEL,
+} as const satisfies Record<FaceKind, string>;
 
 /** What the faces picked last are offered under. */
 const RECENT_LABEL = "Recent";
 
 /** What the picker says where a search found no character and no emoji. */
-const NO_FACE_MATCHES = noMatchWords({ one: "character or emoji", many: "characters or emoji" });
+const NO_FACE_MATCHES = noMatchWords({
+  one: "character, icon or emoji",
+  many: "characters, icons or emoji",
+});
 
 /** What the picker's popover is called. */
 const MANAGER_FACE = "Manager face";
@@ -122,11 +162,12 @@ export interface ManagerFaceRecent {
   readonly write: (faces: readonly ManagerFaceValue[]) => void;
 }
 
-/** Whether two faces are one choice, whatever their color: one emoji, or one character wearing none. */
+/** Whether two faces are one choice, whatever their color: one emoji, one glyph, or one character wearing neither. */
 function sameChoice(one: ManagerFaceValue, other: ManagerFaceValue): boolean {
-  return one.emoji !== undefined || other.emoji !== undefined
-    ? one.emoji === other.emoji
-    : one.character === other.character;
+  const mine = choiceOf(one);
+  const theirs = choiceOf(other);
+
+  return mine.kind === theirs.kind && mine.name === theirs.name;
 }
 
 /** The faces picked last once `picked` is: it first, in the color it was picked in, then the rest as they stood, at most `RECENT_MOST`. */
@@ -160,6 +201,15 @@ function emojiFace(standing: ManagerFaceValue | undefined, emoji: string): Manag
   };
 }
 
+/** `glyph` as a face: in the standing face's color where it is the glyph standing, gray otherwise, keeping the standing character. */
+function glyphFace(standing: ManagerFaceValue | undefined, glyph: string): ManagerFaceValue {
+  return glyphManagerFace(
+    standing,
+    glyph,
+    standing?.glyph === glyph ? standing.color : MANAGER_FACE_COLOR.GRAY,
+  );
+}
+
 /** A face's colors (`IconPickerColors`), a flyout's content: the face drawn in each, starting on its own color; a color pressed picks the face in it. */
 function faceColors(
   face: ManagerFaceValue,
@@ -182,6 +232,9 @@ interface GridProps {
   readonly onOpen: (opened: Opened) => void;
   readonly onPick: (face: ManagerFaceValue) => void;
   readonly onClose: () => void;
+  /** The glyph whose colors stand open, and how the glyphs are drawn chosen and float their colors. */
+  readonly glyphOpened: IconPickerOpenedGlyph | undefined;
+  readonly glyphs: IconPickerGlyphColors;
 }
 
 /**
@@ -204,8 +257,10 @@ function FaceCell({
   stop: boolean;
   props: GridProps;
 }): React.JSX.Element {
-  const choice = face.emoji ?? face.character;
-  const open = props.opened?.group === group && props.opened.choice === choice;
+  const { kind, name: choice } = choiceOf(face);
+
+  const open =
+    props.opened?.group === group && props.opened.kind === kind && props.opened.choice === choice;
 
   return (
     <IconPickerChoice
@@ -223,17 +278,22 @@ function FaceCell({
             }
           : undefined
       }
-      onPress={() => props.onOpen({ group, choice })}
+      onPress={() => props.onOpen({ group, kind, choice })}
     />
   );
 }
 
-/** Whether `character` is the face standing, which wears no emoji. */
+/** Whether `character` is the face standing, which wears no emoji and no glyph. */
 function chosenCharacter(
   face: ManagerFaceValue | undefined,
   character: ManagerFaceCharacter,
 ): boolean {
-  return face !== undefined && face.emoji === undefined && face.character === character;
+  return (
+    face !== undefined &&
+    face.emoji === undefined &&
+    face.glyph === undefined &&
+    face.character === character
+  );
 }
 
 /** A character's cell: in the face's color where it is the face standing, in gray otherwise. */
@@ -285,7 +345,8 @@ function CharacterFaces(
 
             return (
               <FaceCell
-                key={one.emoji ?? one.character}
+                // Note that Recent is read once as the picker opens and never reordered while it stands, so a place keys a face whose name a character and a glyph may share.
+                key={at}
                 group={OPENED_IN.RECENT}
                 face={shown}
                 label={managerFaceName(shown)}
@@ -354,6 +415,13 @@ function FoundFaces(
   const emoji = useEmojiGroups();
   const characters = charactersFound(props.query);
 
+  const glyphs = useGlyphsFound({
+    query: props.query,
+    chosen: props.face?.glyph,
+    opened: props.glyphOpened,
+    colors: props.glyphs,
+  });
+
   return (
     <IconPickerEmoji
       groups={emoji.data}
@@ -365,16 +433,21 @@ function FoundFaces(
       opened={openedEmoji(props.opened)}
       beside={{
         found:
-          characters.length === 0
+          characters.length === 0 && glyphs.found === undefined
             ? undefined
             : (stop) => (
-                <IconPickerGroup name={CHARACTERS_LABEL}>
-                  {characters.map((character, at) =>
-                    characterCell(props, OPENED_IN.CHARACTERS, character, stop && at === 0),
+                <>
+                  {characters.length === 0 ? null : (
+                    <IconPickerGroup name={CHARACTERS_LABEL}>
+                      {characters.map((character, at) =>
+                        characterCell(props, OPENED_IN.CHARACTERS, character, stop && at === 0),
+                      )}
+                    </IconPickerGroup>
                   )}
-                </IconPickerGroup>
+                  {glyphs.found?.(stop && characters.length === 0)}
+                </>
               ),
-        unloaded: undefined,
+        unloaded: glyphs.unloaded,
         noMatch: NO_FACE_MATCHES,
       }}
     />
@@ -396,17 +469,19 @@ export function ManagerFacePicker({
   search?: RefObject<HTMLInputElement | null> | undefined;
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
-  const [kind, setKind] = useState<FaceKind>(
-    face?.emoji === undefined ? FACE_KIND.CHARACTERS : FACE_KIND.EMOJI,
+  const [kind, setKind] = useState<FaceKind>(() =>
+    face === undefined ? FACE_KIND.CHARACTERS : choiceOf(face).kind,
   );
 
   const [query, setQuery] = useState("");
   const [recent] = useState(() => kept.read());
   const [opened, setOpened] = useState<Opened | undefined>(undefined);
+  const [glyphOpened, setGlyphOpened] = useState<IconPickerOpenedGlyph | undefined>(undefined);
   const panelId = useId();
 
   const tabIds = {
     [FACE_KIND.CHARACTERS]: useId(),
+    [FACE_KIND.ICONS]: useId(),
     [FACE_KIND.EMOJI]: useId(),
   } satisfies Record<FaceKind, string>;
 
@@ -419,20 +494,34 @@ export function ManagerFacePicker({
 
     owner.kept.write(recentFaces(owner.kept.read(), next));
     setOpened(undefined);
+    setGlyphOpened(undefined);
     owner.onChange(next);
   }, []);
 
-  // A face pressed again closes the colors it opened, as a disclosure does.
+  // A face pressed again closes the colors it opened, as a disclosure does; one face's colors stand open at most.
   const open = useCallback((next: Opened) => {
+    setGlyphOpened(undefined);
     setOpened((was) =>
-      was?.group === next.group && was.choice === next.choice ? undefined : next,
+      was?.group === next.group && was.kind === next.kind && was.choice === next.choice
+        ? undefined
+        : next,
     );
   }, []);
 
-  const close = useCallback(() => setOpened(undefined), []);
+  const openGlyph = useCallback((group: string, glyph: string) => {
+    setOpened(undefined);
+    setGlyphOpened((was) =>
+      was?.group === group && was.glyph === glyph ? undefined : { group, glyph },
+    );
+  }, []);
+
+  const close = useCallback(() => {
+    setOpened(undefined);
+    setGlyphOpened(undefined);
+  }, []);
 
   const openEmoji = useCallback(
-    (emoji: string) => open({ group: OPENED_IN.EMOJI, choice: emoji }),
+    (emoji: string) => open({ group: OPENED_IN.EMOJI, kind: FACE_KIND.EMOJI, choice: emoji }),
     [open],
   );
 
@@ -445,7 +534,25 @@ export function ManagerFacePicker({
     [face, pick, close],
   );
 
-  const props: GridProps = { face, opened, onOpen: open, onPick: pick, onClose: close };
+  const glyphs = useMemo<IconPickerGlyphColors>(
+    () => ({
+      chosen: (glyph) => <ManagerFace face={glyphFace(face, glyph)} size={MANAGER_FACE_SIZE.ROW} />,
+      colors: (glyph) => faceColors(glyphFace(face, glyph), pick),
+      onOpen: openGlyph,
+      onClose: close,
+    }),
+    [face, pick, openGlyph, close],
+  );
+
+  const props: GridProps = {
+    face,
+    opened,
+    onOpen: open,
+    onPick: pick,
+    onClose: close,
+    glyphOpened,
+    glyphs,
+  };
 
   return (
     <ReplayUnmask>
@@ -454,32 +561,34 @@ export function ManagerFacePicker({
         search={search}
         query={query}
         onQuery={(next) => {
-          setOpened(undefined);
+          close();
           setQuery(next);
         }}
         bar={
           <ChoiceBar<FaceKind>
             label={FACE_KIND_LABEL}
-            items={[
-              { value: FACE_KIND.CHARACTERS, label: CHARACTERS_LABEL },
-              { value: FACE_KIND.EMOJI, label: EMOJI_LABEL },
-            ]}
+            items={Object.values(FACE_KIND).map((value) => ({
+              value,
+              label: FACE_KIND_NAME[value],
+            }))}
             value={kind}
             onChange={(next) => {
-              setOpened(undefined);
+              close();
               setKind(next);
             }}
             look={CHOICE_BAR_LOOK.SEGMENTED}
             panels={(each) => ({ tab: tabIds[each], panel: panelId })}
           />
         }
-        legend={kind === FACE_KIND.CHARACTERS ? CHARACTERS_LABEL : EMOJI_LABEL}
+        legend={FACE_KIND_NAME[kind]}
         panel={{ id: panelId, labelledBy: tabIds[kind] }}
       >
         {query.trim() !== "" ? (
           <FoundFaces {...props} query={query} colors={emojiColors} onEmoji={openEmoji} />
         ) : kind === FACE_KIND.CHARACTERS ? (
           <CharacterFaces {...props} recent={recent} />
+        ) : kind === FACE_KIND.ICONS ? (
+          <IconPickerGlyphs chosen={face?.glyph} opened={glyphOpened} colors={glyphs} />
         ) : (
           <EmojiFaces face={face} opened={opened} colors={emojiColors} onEmoji={openEmoji} />
         )}

@@ -21,11 +21,11 @@ import { archiveAgent, createAgent, updateManagerFaceCommitted } from "../agent-
  * The face a new Manager is given, over a real dialect: none that another
  * standing Manager of its workspace wears while one is free, whatever
  * another workspace's Managers wear, and an archived one's face free again;
- * and a face a member picks, its emoji too, worn as picked. Synthetic
+ * and a face a member picks, its emoji or glyph too, worn as picked. Synthetic
  * accounts.
  */
 
-/** Every face the service gives: each character in each color a face is given in, never `peach` and never an emoji. */
+/** Every face the service gives: each character in each color a face is given in, never `peach` and never an emoji or a glyph. */
 const EVERY_FACE: readonly ManagerFace[] = Object.values(MANAGER_FACE_CHARACTER).flatMap(
   (character) => MANAGER_FACE_PICK_COLORS.map((color) => ({ character, color })),
 );
@@ -33,7 +33,7 @@ const EVERY_FACE: readonly ManagerFace[] = Object.values(MANAGER_FACE_CHARACTER)
 const faceKey = (face: ManagerFace | null | undefined) =>
   face === null || face === undefined
     ? "none"
-    : JSON.stringify([face.character, face.color, face.emoji]);
+    : JSON.stringify([face.character, face.color, face.emoji, face.glyph]);
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -140,7 +140,7 @@ it.layer(getTestDB())("a new Manager's face", (it) => {
   );
 
   it.effect(
-    "wears a picked face though another Manager wears it, takes a new pick with its emoji, and leaves a coder and an outsider unchanged",
+    "wears a picked face though another Manager wears it, takes a new pick with its emoji, then its glyph, and leaves a coder and an outsider unchanged",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -160,6 +160,15 @@ it.layer(getTestDB())("a new Manager's face", (it) => {
 
         const changed = yield* updateManagerFaceCommitted(owner, twin.id, picked);
         assert.equal(faceKey(Option.getOrThrow(changed).agent.face), faceKey(picked));
+
+        const glyphed = {
+          character: MANAGER_FACE_CHARACTER.MUG,
+          color: MANAGER_FACE_COLOR.GRAY,
+          glyph: "book-open",
+        };
+
+        const reglyphed = yield* updateManagerFaceCommitted(owner, twin.id, glyphed);
+        assert.equal(faceKey(Option.getOrThrow(reglyphed).agent.face), faceKey(glyphed));
 
         const coder = yield* openManager(owner, workspaceId, AGENT_KIND.CODER);
         assert.ok(Option.isNone(yield* updateManagerFaceCommitted(owner, coder.id, picked)));

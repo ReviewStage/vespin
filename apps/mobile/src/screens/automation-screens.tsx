@@ -1,4 +1,4 @@
-// automation-screens.tsx -- the Automations tab's list, as the desktop's Automations page lists them: the workspace's and then the reader's own, each under its owner's picture and folding with its count, each in the order View options chose, the one-time automations that ran folded under Finished, the latest first, each saying what its run started, each row opening its page, with Run now and its switch behind a swipe and a long press, then Copy link, Take over, and Delete.
+// automation-screens.tsx -- the Automations tab's root, under the system's segmented control moving between its automations and every run of them, as the desktop's Automations page stands its two tabs; the automations listed as the desktop lists them: the workspace's and then the reader's own, each under its owner's picture and folding with its count, each in the order View options chose, the one-time automations that ran folded under Finished, the latest first, each saying what its run started, each row opening its page, with Run now and its switch behind a swipe and a long press, then Copy link, Take over, and Delete.
 
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
@@ -7,7 +7,11 @@ import {
   AUTOMATION_RUN_STANDING,
   AUTOMATIONS_ORDER,
   AUTOMATIONS_ORDER_WORDS,
+  AUTOMATIONS_TAB,
+  AUTOMATIONS_TAB_WORDS,
+  AUTOMATIONS_TABS_HEARD,
   type AutomationsOrder,
+  type AutomationsTab,
   automationFoldsWith,
   automationGroups,
   automationManager,
@@ -15,6 +19,8 @@ import {
   automationTriggerText,
   DEFAULT_AUTOMATIONS_ORDER,
   finishedAutomations,
+  RUNS_SHOWN,
+  shownRuns,
 } from "@repo/features/automation-list-model";
 import { automationPreset } from "@repo/features/automation-presets";
 import {
@@ -36,7 +42,7 @@ import {
   automationPhoneLine,
   READING_AUTOMATIONS,
 } from "@repo/features/automation-words";
-import { iosAgentRoute } from "@repo/features/ios-app-links";
+import { IOS_TAB, iosAgentRoute } from "@repo/features/ios-app-links";
 import { agentName } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { TASKS_VIEW_WORDS } from "@repo/features/tasks-page-model";
@@ -55,8 +61,10 @@ import {
   firingLook,
   GLYPH,
   glyphSymbol,
+  LEAD_COLUMN,
   LIST_LOOK,
   ListColumn,
+  type ListScopes,
   ListSection,
   NoSelection,
   ROW_ACTION_TONE,
@@ -67,24 +75,18 @@ import {
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Option } from "effect";
 import { Stack, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useMemo,
   useState,
 } from "react";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
-import {
-  AUTOMATION_RUNS_ROUTE,
-  automationRoute,
-  CREATE_WITH_AGENT_ROUTE,
-} from "../automations/automation-routes.js";
+import { automationRoute, CREATE_WITH_AGENT_ROUTE } from "../automations/automation-routes.js";
 import {
   AUTOMATION_SUGGESTIONS,
   type AutomationSuggestion,
@@ -100,24 +102,25 @@ import {
   useAutomationMaker,
   useWorkspaceAutomations,
   useWorkspaceIntegrations,
+  useWorkspaceRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
+import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHeldSearchPlacement, useRefilledSearchField } from "../search-field.js";
+import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
-import { useOnOwnTab } from "../tab-route.js";
-import { useViewChoice } from "../view-choices.js";
+import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import { WorkspaceRunsList } from "./automation-page-screens.js";
 
 /** What the list's field says before anything is typed. */
 const SEARCH_AUTOMATIONS = "Search automations";
 
-/** What the folded group of finished one-time automations is called, as the desktop's list calls it. */
-/** What a fold that did not keep says in the failure notice. */
-const FOLDS_REFUSED = "Couldn't keep how the automations are folded.";
+/** Where this phone keeps which of the list's groups stand folded. */
+const KEPT_FOLDS = deviceFold(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, "automationsFolded");
 
 /** Which of the list's groups stand folded until the reader folds or opens one: Finished alone, as the desktop's list folds it. */
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
@@ -130,9 +133,6 @@ const NO_MATCH = "No automations match.";
 
 /** What the bar's + is called, as the desktop's page names its act. */
 const NEW_AUTOMATION = "New automation";
-
-/** What the workspace's runs are called, on the bar's button that opens them, as the desktop's tab names them. */
-const RUNS = "Runs";
 
 /** What an iPad's page column says before an automation is opened beside the list. */
 const NO_AUTOMATION_SELECTED = "No automation selected";
@@ -207,11 +207,31 @@ function found(automation: AutomationSummary, tokens: readonly string[]): boolea
   );
 }
 
+/** The tabs' scopes over either tab's list: Automations, then Runs, counting the runs still at work, as the desktop's bar counts them. */
+function automationsTabs(
+  tab: AutomationsTab,
+  working: number | undefined,
+  setTab: (next: AutomationsTab) => void,
+): ListScopes {
+  return {
+    label: AUTOMATIONS_TABS_HEARD.TABS,
+    scopes: Object.values(AUTOMATIONS_TAB).map((each) => ({
+      label: AUTOMATIONS_TAB_WORDS[each],
+      count: each === AUTOMATIONS_TAB.RUNS ? working : undefined,
+      selected: tab === each,
+      onPress: () => setTab(each),
+    })),
+  };
+}
+
 /**
- * The Automations tab's root: the workspace the app works in, its
- * automations listed under who owns them, its switcher leading the bar, View
- * options and search beside it. Note that it is drawn anew for each
- * workspace, so nothing of one workspace's list stands over another's.
+ * The Automations tab's root: the workspace the app works in, under the
+ * system's segmented control moving between its automations, listed under
+ * who owns them, and every run of them, as the desktop's page stands its
+ * Automations and Runs tabs at its top; its switcher leading the bar, View
+ * options on the automations alone, as the desktop offers it on its List
+ * tab, and search beside it. Note that it is drawn anew for each workspace,
+ * so nothing of one workspace's list stands over another's.
  */
 export function AutomationsScreen() {
   return APP_SIDEBAR ? <AutomationsPageScreen /> : <AutomationsStackScreen />;
@@ -253,40 +273,58 @@ export function AutomationsSearchProvider({ children }: { readonly children: Rea
 }
 
 /**
- * The automations in an iPad's middle column, beside the sidebar: the
- * workspace's automations under who owns them, under the column's title,
- * search, View options, Runs and New automation. Note that the sidebar
- * holds the workspace switcher, so the list's bar stands none.
+ * The automations in an iPad's middle column, beside the sidebar, under the
+ * system's segmented control moving between them and every run of them, as
+ * the iPhone's list stands them: the workspace's automations under who owns
+ * them, or its runs, under the column's title, search, View options (on the
+ * automations alone, as the desktop offers it on its List tab), and New
+ * automation. Note that the sidebar holds the workspace switcher, so the
+ * list's bar stands none.
  */
 export function AutomationsListColumn() {
   const held = useContext(AutomationsSearchContext);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const { order, setOrder } = useAutomationsOrder();
+  const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const router = useRouter();
-  const onOwnTab = useOnOwnTab();
+  const runs = useWorkspaceRuns(chosen?.id);
 
   if (held === undefined)
     throw new Error("An iPad's automations stand under AutomationsSearchProvider.");
 
   const { search, setSearch } = held;
 
+  const tabs = automationsTabs(
+    tab,
+    runs.rows === undefined ? undefined : shownRuns(runs.rows, RUNS_SHOWN.RUNNING).length,
+    setTab,
+  );
+
+  // Note that the column names Automations its own tab, as a tab's stack names its screens, because it stands outside every stack: a run's agent then opens on the Automations stack over the column, and Back finds Runs and its narrowing as they stood, rather than the agent's own Tasks tab taking the column away.
   return (
     <ListColumn
       view={
         chosen === undefined ? null : (
-          <AutomationsList key={chosen.id} workspace={chosen} order={order} search={search} />
+          <OwnTabContext value={IOS_TAB.AUTOMATIONS}>
+            {tab === AUTOMATIONS_TAB.RUNS ? (
+              <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+            ) : (
+              <AutomationsList
+                key={chosen.id}
+                workspace={chosen}
+                order={order}
+                search={search}
+                tabs={tabs}
+              />
+            )}
+          </OwnTabContext>
         )
       }
       bar={{
         title: AUTOMATION_PHONE_WORDS.TITLE,
-        menu: viewMenu(order, setOrder),
+        menu: tab === AUTOMATIONS_TAB.LIST ? viewMenu(order, setOrder) : undefined,
         acts: [
-          {
-            label: RUNS,
-            symbol: GLYPH.HISTORY,
-            onPress: () => router.push(onOwnTab(AUTOMATION_RUNS_ROUTE)),
-          },
           {
             label: NEW_AUTOMATION,
             symbol: GLYPH.ADD,
@@ -305,13 +343,19 @@ function AutomationsStackScreen() {
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();
   const { order, setOrder } = useAutomationsOrder();
+  const [tab, setTab] = useState<AutomationsTab>(AUTOMATIONS_TAB.LIST);
   const [search, setSearch] = useState("");
-  const field = useRefilledSearchField(search);
-  const placement = useHeldSearchPlacement(search);
+  const { field, placement } = useListSearchField(search, setSearch);
   const menu = viewMenu(order, setOrder);
   const router = useRouter();
-  const onOwnTab = useOnOwnTab();
   const compose = useComposeAction();
+  const runs = useWorkspaceRuns(chosen?.id);
+
+  const tabs = automationsTabs(
+    tab,
+    runs.rows === undefined ? undefined : shownRuns(runs.rows, RUNS_SHOWN.RUNNING).length,
+    setTab,
+  );
 
   return (
     <>
@@ -320,24 +364,18 @@ function AutomationsStackScreen() {
           ref={field}
           placeholder={SEARCH_AUTOMATIONS}
           placement={placement}
-          allowToolbarIntegration={false}
+          {...TAB_ROOT_SEARCH}
           onChangeText={(event) => setSearch(event.nativeEvent.text)}
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={menu} />
-        </Stack.Toolbar.View>
-        {/* Note that Runs stands beside View options, as the desktop's page stands its Runs tab beside the list, since every run's agent is found there. */}
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.HISTORY)}
-          accessibilityLabel={RUNS}
-          onPress={() => router.push(onOwnTab(AUTOMATION_RUNS_ROUTE))}
-        >
-          {RUNS}
-        </Stack.Toolbar.Button>
+        {tab === AUTOMATIONS_TAB.LIST ? (
+          <Stack.Toolbar.View>
+            <StackBarMenu menu={menu} />
+          </Stack.Toolbar.View>
+        ) : null}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           accessibilityLabel={NEW_AUTOMATION}
@@ -355,8 +393,16 @@ function AutomationsStackScreen() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
-        {chosen === undefined ? null : (
-          <AutomationsList key={chosen.id} workspace={chosen} order={order} search={search} />
+        {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
+          <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+        ) : (
+          <AutomationsList
+            key={chosen.id}
+            workspace={chosen}
+            order={order}
+            search={search}
+            tabs={tabs}
+          />
         )}
       </Screen>
     </>
@@ -367,10 +413,13 @@ function AutomationsList({
   workspace,
   order,
   search,
+  tabs,
 }: {
   readonly workspace: Workspace;
   readonly order: AutomationsOrder;
   readonly search: string;
+  /** The tabs' scopes, standing as the list's first row. */
+  readonly tabs: ListScopes;
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -380,26 +429,14 @@ function AutomationsList({
   const managers = useWorkspaceManagers(workspace.id);
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
   const switcher = useWorkspaceSwitcher();
-  // Note that the folds are the account's, as the desktop's list keeps them, and Finished stands folded until one is chosen, since a one-time automation that ran is done with.
-  const folds = useViewChoice(VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED, null, FOLDS_REFUSED);
-  const kept = Option.getOrElse(folds.value, () => FOLDED_AT_FIRST);
-  const [waiting, setWaiting] = useState<readonly FoldPress[]>([]);
-  const folded = waiting.reduce(foldedWith, kept);
-
-  // Note that a fold pressed before the account's folds were read waits for them and is laid over them, so a press built on the default never writes over the folds another device kept.
-  useEffect(() => {
-    if (!folds.answered || waiting.length === 0) return;
-    setWaiting([]);
-    folds.choose(waiting.reduce(foldedWith, kept));
-  }, [folds, kept, waiting]);
+  // Note that the folds are this phone's, as the desktop's list keeps its own, and Finished stands folded until one is chosen, since a one-time automation that ran is done with.
+  const [folded, changeFolds] = useDeviceFold(KEPT_FOLDS, FOLDED_AT_FIRST);
 
   const fold = (group: AutomationListGroup) => ({
     foldable: true,
     folded: folded.includes(group),
     onFold: (next: boolean) =>
-      folds.answered
-        ? folds.choose(foldedWith(folded, { group, folded: next }))
-        : setWaiting((was) => [...was, { group, folded: next }]),
+      changeFolds((standing) => automationFoldsWith(standing, group, next)),
   });
 
   const tokens = searchTokens(search);
@@ -437,6 +474,7 @@ function AutomationsList({
         <EmptyState
           title={AUTOMATION_PHONE_WORDS.FAILED}
           symbol={GLYPH.FAILED}
+          readFailed
           retry={read.retry}
         />
       ) : (
@@ -457,6 +495,7 @@ function AutomationsList({
     <>
       <RowList
         look={LIST_LOOK.PLAIN}
+        scopes={tabs}
         searched={search}
         empty={offering && automations?.length === 0 ? undefined : empty}
       >
@@ -466,6 +505,7 @@ function AutomationsList({
             title={automationOwnerName(group.owner, workspace.name, true)}
             count={group.automations.length}
             owner={sectionOwner(group.owner, switcher)}
+            leadColumn={LEAD_COLUMN.FORM}
             {...fold(group.owner)}
           >
             <RowForEach data={group.automations} keyOf={automationKey}>
@@ -478,6 +518,7 @@ function AutomationsList({
             title={AUTOMATION_FINISHED}
             count={finished.length}
             glyph={GLYPH.HISTORY}
+            leadColumn={LEAD_COLUMN.FORM}
             {...fold(AUTOMATION_LIST_GROUP.FINISHED)}
           >
             <RowForEach data={finished} keyOf={automationKey}>
@@ -611,20 +652,6 @@ function sectionOwner(
   return switcher.account === undefined
     ? undefined
     : { person: { name: switcher.account.name, picture: switcher.account.picture } };
-}
-
-/** A press on a group's header: the group, and whether it now stands folded. */
-interface FoldPress {
-  readonly group: AutomationListGroup;
-  readonly folded: boolean;
-}
-
-/** `folds` with a press's group folded or opened as it asked. */
-function foldedWith(
-  folds: readonly AutomationListGroup[],
-  press: FoldPress,
-): readonly AutomationListGroup[] {
-  return automationFoldsWith(folds, press.group, press.folded);
 }
 
 /** An automation's row id in the list. */

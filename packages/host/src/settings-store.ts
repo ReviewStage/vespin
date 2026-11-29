@@ -4,6 +4,7 @@ import {
   type AccountSnapshot,
   isAccountProvider,
 } from "@repo/credentials/snapshot";
+import { type ModelsAnswer, modelsAnswerSchema } from "@repo/features/models-wire";
 import type { AppSettings, SettingsResetScope, SettingsUpdateResult } from "@repo/settings/wire";
 import {
   ACTION_RESULT_STATUS,
@@ -16,7 +17,7 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { declareReader } from "@repo/wire/effect";
-import { Data, Effect, Exit, Result, Schema, Semaphore, type Types } from "effect";
+import { Data, Effect, Exit, Option, Result, Schema, Semaphore, type Types } from "effect";
 import { Base64 } from "effect/encoding";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -48,6 +49,7 @@ const SETTINGS_FIELD = {
   ACCOUNT: "account",
   ACCOUNT_PREFERENCES_SYNC: "accountPreferencesSync",
   EXPERIMENTS: "experiments",
+  MODELS: "models",
   PRODUCT_EVENT_DAYS: "productEventDays",
   USAGE_INSTALL_ID: "usageInstallId",
   VERSION: "version",
@@ -396,6 +398,37 @@ function storedExperiments(value: UnparsedWireValue): PersistedExperiments | und
 }
 
 /**
+ * The models the service last answered the account signed in
+ * (`GET /api/models`), and whose they are, by the address the record names
+ * and the id the read is keyed by. Local bookkeeping only, as the
+ * experiments are: it is what lets a launch draw the model and Runs on
+ * pickers as they last stood while the service is asked again, and it is
+ * kept only for the account signed in, so a sign-out or another account's
+ * sign-in leaves none behind. It holds the answer alone, which names no
+ * credential: the models offered and the account's devices.
+ */
+interface PersistedModels {
+  accountEmail: string;
+  userId: string;
+  answer: ModelsAnswer;
+}
+
+const decodeModelsAnswer = Schema.decodeUnknownOption(modelsAnswerSchema);
+
+function storedModels(value: UnparsedWireValue): PersistedModels | undefined {
+  const held = readWireRecord(value);
+
+  if (!held || !isWireString(held.accountEmail) || !held.accountEmail) return undefined;
+
+  if (!isWireString(held.userId) || !held.userId) return undefined;
+  const answer = decodeModelsAnswer(held.answer);
+
+  return Option.isNone(answer)
+    ? undefined
+    : { accountEmail: held.accountEmail, userId: held.userId, answer: answer.value };
+}
+
+/**
  * One once-a-day usage count as last sent: which event, for what, for which
  * account (the sender's opaque account key), and the UTC day.
  */
@@ -489,6 +522,7 @@ const PersistedSettingsSchema = Schema.Struct({
     settingsField(storedAccountPreferencesSync),
   ),
   [SETTINGS_FIELD.EXPERIMENTS]: Schema.optionalKey(settingsField(storedExperiments)),
+  [SETTINGS_FIELD.MODELS]: Schema.optionalKey(settingsField(storedModels)),
   [SETTINGS_FIELD.PRODUCT_EVENT_DAYS]: Schema.optionalKey(settingsField(storedProductEventDays)),
   [SETTINGS_FIELD.USAGE_INSTALL_ID]: Schema.optionalKey(
     settingsField((value) => (isWireString(value) && value ? value : undefined)),
@@ -603,8 +637,9 @@ function heldTokenVault(vault: TokenVault): TokenVault {
 /**
  * The record as the store keeps it: a section its reader could not read is
  * not a key holding `undefined` but no key at all, and a sync baseline and
- * the experiments are kept only for the account signed in, since one left by
- * another account would let that account's edits stand in for this one's.
+ * the experiments and the models are kept only for the account signed in,
+ * since one left by another account would let that account's edits stand in
+ * for this one's.
  * A store that keeps no account of its own (a browser's cookie session)
  * keeps both as they are, each naming the account it is for, and reads one
  * only for the account its session names.
@@ -613,7 +648,7 @@ function settledPersistedSettings(
   persisted: PersistedSettings,
   keepsOwnAccount = true,
 ): PersistedSettings {
-  const { account, accountPreferencesSync, experiments, ...settings } = persisted;
+  const { account, accountPreferencesSync, experiments, models, ...settings } = persisted;
 
   const keptFor = (section: { readonly accountEmail: string } | undefined) =>
     section !== undefined && (!keepsOwnAccount || section.accountEmail === account?.email);
@@ -623,6 +658,7 @@ function settledPersistedSettings(
     ...(account ? { account } : undefined),
     ...(keptFor(accountPreferencesSync) ? { accountPreferencesSync } : undefined),
     ...(keptFor(experiments) ? { experiments } : undefined),
+    ...(keptFor(models) ? { models } : undefined),
   };
 }
 
@@ -896,6 +932,48 @@ export class SettingsStore {
       });
 
       return changed;
+    });
+  }
+
+  /** The models last kept for `userId`, where that is who is signed in now; none for anyone else or for no one. */
+  keptModels(userId: string): Effect.Effect<ModelsAnswer | undefined, PlatformError> {
+    return Effect.gen({ self: this }, function* () {
+      const persisted = yield* this.#load();
+      const accountEmail = (yield* this.#accountEmailOf())(persisted);
+      const { models } = persisted;
+
+      return accountEmail !== undefined &&
+        models?.accountEmail === accountEmail &&
+        models.userId === userId
+        ? models.answer
+        : undefined;
+    });
+  }
+
+  /**
+   * Keeps the models the service answered `userId`, the account signed in,
+   * in place of the ones kept before; nothing is written where they are the
+   * ones kept, or where nobody is signed in.
+   */
+  keepModels(userId: string, answer: ModelsAnswer): Effect.Effect<void, PlatformError> {
+    return Effect.gen({ self: this }, function* () {
+      const signedIn = yield* this.#accountEmailOf();
+      yield* this.#mutate((persisted) => {
+        const accountEmail = signedIn(persisted);
+
+        if (accountEmail === undefined) return undefined;
+        const { models } = persisted;
+
+        if (
+          models?.accountEmail === accountEmail &&
+          models.userId === userId &&
+          JSON.stringify(models.answer) === JSON.stringify(answer)
+        ) {
+          return undefined;
+        }
+
+        return { ...persisted, models: { accountEmail, userId, answer } };
+      });
     });
   }
 
@@ -1236,7 +1314,7 @@ export class SettingsStore {
    * vault keeps the tokens before the record names it, so a record never
    * names tokens nobody keeps, and a record a failed write left naming the
    * account before reads none of them (`vaultTokensFor`). Another account's
-   * preferences, sync baseline and experiments go with it.
+   * preferences, sync baseline, experiments and models go with it.
    */
   #writeAccount(
     account: StoredAccount,
@@ -1272,6 +1350,7 @@ export class SettingsStore {
           for (const field of ACCOUNT_PREFERENCE_FIELDS) next[field] = undefined;
           delete next.accountPreferencesSync;
           delete next.experiments;
+          delete next.models;
         }
 
         return next;
@@ -1310,6 +1389,7 @@ export class SettingsStore {
             for (const field of ACCOUNT_PREFERENCE_FIELDS) next[field] = undefined;
             delete next.accountPreferencesSync;
             delete next.experiments;
+            delete next.models;
 
             return next;
           }),
@@ -1327,7 +1407,7 @@ export class SettingsStore {
   /**
    * For a store that keeps no account of its own: the account its session
    * names now. Where what the record keeps for an account (the sync baseline,
-   * the experiments) is someone else's, the account preferences beside it are
+   * the experiments, the models) is someone else's, the account preferences beside it are
    * theirs too and go with it, as `setAccount` drops them for another
    * address, so one person's choices never stand in for the next one's.
    * Asked as the account arrives, before anything is written for it. A
@@ -1338,7 +1418,9 @@ export class SettingsStore {
 
     return this.#mutate((persisted) => {
       const keptFor =
-        persisted.accountPreferencesSync?.accountEmail ?? persisted.experiments?.accountEmail;
+        persisted.accountPreferencesSync?.accountEmail ??
+        persisted.experiments?.accountEmail ??
+        persisted.models?.accountEmail;
 
       if (keptFor === undefined || keptFor === accountEmail) return undefined;
       const next: PersistedSettings = { ...persisted };
@@ -1346,6 +1428,7 @@ export class SettingsStore {
       for (const field of ACCOUNT_PREFERENCE_FIELDS) next[field] = undefined;
       delete next.accountPreferencesSync;
       delete next.experiments;
+      delete next.models;
 
       return next;
     });
