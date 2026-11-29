@@ -28,11 +28,15 @@ private enum ModifierName {
   static let rowSwipes = RowSwipesModifier.name
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
+  static let probeGlass = ProbeGlassModifier.name
   static let all = [
     cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
-    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, probeGlass,
   ]
 }
+
+/// Whether this launch asked for the native rows probe (`-nativeRows true`), STAG-6494's A/B on one build, never shipped.
+let nativeRowsProbe = UserDefaults.standard.bool(forKey: "nativeRows")
 
 /// How a dropped picture is kept for JavaScript to read: a JPEG at the quality the photo picker reads one at (`use-attached-pictures.ts`).
 private let droppedPictureQuality: CGFloat = 0.7
@@ -79,6 +83,9 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.rowHeard) { params, appContext, eventDispatcher in
         return try RowHeardModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register(ModifierName.probeGlass) { params, _, _ in
+        return ProbeGlassModifier(params: params)
+      }
       ViewModifierRegistry.register(ModifierName.headerMenu) { params, appContext, eventDispatcher in
         return try HeaderMenuModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
@@ -86,7 +93,7 @@ public final class NativeInteractionsModule: Module {
 
     // Whether this launch asked for the native rows probe (`-nativeRows true`), read once as JavaScript first asks: a proof's A/B on one build, never shipped (STAG-6494).
     Constant("nativeRowsProbe") { () -> Bool in
-      UserDefaults.standard.bool(forKey: "nativeRows")
+      nativeRowsProbe
     }
 
     OnDestroy {
@@ -409,10 +416,19 @@ private final class StackSubtitleView: UIView {
     let attachment = NSTextAttachment(image: spaced.withRenderingMode(picture.renderingMode))
     // Note that a bound's origin is measured up from the baseline, so the picture's middle stands on the middle of the title's capitals.
     attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + gap, height: side)
-    let built = NSMutableAttributedString(attachment: attachment)
-    built.append(NSAttributedString(string: marked.title))
-    // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
-    guard let title = try? AttributedString(built, including: \.uiKit) else { return }
+    let title: AttributedString
+    if nativeRowsProbe {
+      // Note that under the probe the title is built as Swift's attributed string directly, its attachment set by UIKit's own attribute key, since converting from Foundation's walks UIKit's whole attribute scope by reflection the first time (44 ms of a Manager chat's first open on the simulator, STAG-6494).
+      var mark = AttributedString("\u{FFFC}")
+      mark[AttributeScopes.UIKitAttributes.AttachmentAttribute.self] = attachment
+      title = mark + AttributedString(marked.title)
+    } else {
+      let built = NSMutableAttributedString(attachment: attachment)
+      built.append(NSAttributedString(string: marked.title))
+      // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
+      guard let converted = try? AttributedString(built, including: \.uiKit) else { return }
+      title = converted
+    }
     held.attributedTitle = title
     item = held
     writtenTitle = title

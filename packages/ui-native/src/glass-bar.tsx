@@ -2,6 +2,7 @@
 
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
+  createModifier,
   defaultScrollAnchorForRole,
   frame,
   glassEffect,
@@ -28,8 +29,12 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
+import { NATIVE_ROWS_PROBE } from "./native-rows-probe.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+
+/** The name the probe's glass is registered under (`ProbeGlassModifier.swift`). */
+const PROBE_GLASS = "vespinProbeGlass";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
 const DOCK_ROOM_UNMEASURED = 72;
@@ -145,12 +150,20 @@ function useKeyboardHeight(): number {
  * turned on Reduce Transparency.
  */
 export const BAR_GLASS: readonly ModifierConfig[] = [
-  glassEffect({
-    glass: { variant: "regular" },
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-    shape: "roundedRectangle",
-    cornerRadius: BAR_RADIUS,
-  }),
+  // Note that under the probe the glass is the app's own modifier, read from the same parameters by hand rather than through `@expo/ui`'s Record (`ProbeGlassModifier.swift`, STAG-6494).
+  NATIVE_ROWS_PROBE
+    ? createModifier(PROBE_GLASS, {
+        glass: { variant: "regular" },
+        // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+        shape: "roundedRectangle",
+        cornerRadius: BAR_RADIUS,
+      })
+    : glassEffect({
+        glass: { variant: "regular" },
+        // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+        shape: "roundedRectangle",
+        cornerRadius: BAR_RADIUS,
+      }),
 ];
 
 /**
