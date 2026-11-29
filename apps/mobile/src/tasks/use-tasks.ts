@@ -999,12 +999,14 @@ export function useTasksListing(
         },
       );
 
-    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, tasks);
+    // Note that until the agents are listed, a row's working agents come from its own summary, the found and shown rows' among them, since a listing that draws no tree holds no tree's tasks.
+    const drawn = uniqueTasks(tasks, found, shown);
+    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, drawn);
     // Note that the agents are grouped by task once, since every row's preview reads its own.
     const byTask = agentsByTask(listedAgents);
 
     // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is, a task the search found outside the tree among them.
-    const counts = childTaskCounts(uniqueTasks(tasks, found, shown));
+    const counts = childTaskCounts(drawn);
     const soleMember = workspace?.memberCount === 1;
 
     const glanceOf = (taskId: string): TaskGlance => ({
