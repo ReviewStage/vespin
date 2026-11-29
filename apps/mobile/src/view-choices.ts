@@ -21,6 +21,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   NO_PENDING_VIEW_CHOICES,
+  type PendingViewChoices,
   pendingViewChoice,
   type ViewChoiceLiveRow,
   viewChoiceDrawn,
@@ -46,14 +47,30 @@ import { useWrite } from "./use-write.js";
 /** No choices, one list for every draw. */
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 
+/** The choices made on this phone and not yet answered, under the account that made them. */
+interface PendingBook {
+  readonly accountId: string | undefined;
+  readonly pending: PendingViewChoices;
+}
+
 /**
  * The choices made on this phone the service has not answered, one book for
  * every screen, so a choice pressed on one is drawn on all. Note that a
  * choice is drawn from here rather than from the host's read, because the
  * read reaches a screen only on the host's next delivery, which waits behind
- * whatever else the host is drawing on the one JavaScript thread.
+ * whatever else the host is drawing on the one JavaScript thread; and that
+ * the book is the account's that made them, so the next account signed in
+ * while one is still out never reads it, as the host's pool never lets the
+ * next account adopt it.
  */
-const PENDING = heldValue(NO_PENDING_VIEW_CHOICES);
+const PENDING = heldValue<PendingBook>({ accountId: undefined, pending: NO_PENDING_VIEW_CHOICES });
+
+/** The choices `accountId` made and the service has not answered; none for any other account. */
+function pendingOf(book: PendingBook, accountId: string | undefined): PendingViewChoices {
+  return accountId !== undefined && book.accountId === accountId
+    ? book.pending
+    : NO_PENDING_VIEW_CHOICES;
+}
 
 /** The account's view choices the host holds, as a `select`; none until read. */
 function heldChoices(accountId: string) {
@@ -101,15 +118,15 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   }).data;
 
   const rows = heldRows ?? NO_CHOICES;
-  const pending = useHeldValue(PENDING);
+  const pending = pendingOf(useHeldValue(PENDING), accountId);
   const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
   // Note that the choice is drawn at once and let go once the service answers, kept or refused: the host drew it over its read before sending it, so the read carries it, or has taken it back, by then.
   const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
-    if (workspaceId === undefined) return Promise.resolve(false);
+    if (workspaceId === undefined || accountId === undefined) return Promise.resolve(false);
 
     const { pending: made, sent } = viewChoiceSent(
-      PENDING.read(),
+      pendingOf(PENDING.read(), accountId),
       rows,
       key,
       workspaceId,
@@ -117,12 +134,17 @@ export function useViewChoice<Key extends ViewChoiceKey>(
       randomUUID(),
     );
 
-    PENDING.set(made);
+    PENDING.set({ accountId, pending: made });
 
     return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](sent.write), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
     }).then((went) => {
-      PENDING.set(viewChoiceSettled(PENDING.read(), sent));
+      const book = PENDING.read();
+
+      // Note that a choice answered once another account is signed in leaves that account's book as it stands.
+      if (book.accountId === accountId) {
+        PENDING.set({ accountId, pending: viewChoiceSettled(book.pending, sent) });
+      }
 
       return went;
     });
