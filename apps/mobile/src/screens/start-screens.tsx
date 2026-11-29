@@ -1147,10 +1147,17 @@ interface KeptNewTask {
   readonly forget: () => void;
 }
 
+/** The words New task's field opens on: those saved for `workspaceId`, or none where it is not known yet or nothing was saved. */
+function openingWords(workspaceId: string | undefined): string {
+  return workspaceId === undefined ? "" : (savedNewTaskDraft(workspaceId) ?? "");
+}
+
 /**
  * New task's draft kept in `workspaceId`, the workspace the task would start
  * in, as the panel keeps it (`composer-drafts.ts`): the words saved there
- * fill the empty field once that workspace is known, the words typed are
+ * are the field's first state (`openingWords`), or fill the empty field once
+ * that workspace is known where it was not as the sheet opened, such as a
+ * sub-task's parent read after, the words typed are
  * kept as they change and let go once the field is emptied, and the
  * pictures are held beside them. Note that none is read or kept where
  * `workspaceId` is undefined, such as under a share draft, whose own words
@@ -1161,7 +1168,8 @@ function useKeptNewTask(
   prompt: string,
   setPrompt: (words: string) => void,
 ): KeptNewTask {
-  const filled = useRef(false);
+  // Note that a workspace known as the sheet opens was read into the field's first state, so only one known later fills it.
+  const filled = useRef(workspaceId !== undefined);
 
   useEffect(() => {
     if (filled.current || workspaceId === undefined) return;
@@ -1230,8 +1238,6 @@ export function NewTaskScreen({
   readonly repository?: string | undefined;
   readonly draft?: NewTaskDraft | undefined;
 }) {
-  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
-  const dictated = useDictation(prompt, setPrompt);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
@@ -1239,6 +1245,11 @@ export function NewTaskScreen({
   const parentIn = useTaskRow(parent)?.workspaceId;
   const workspaceId = parent === undefined ? own?.id : parentIn;
   const placed = workspaceId !== undefined || parent === undefined;
+  // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
+  const keptIn = draft === undefined && !forAutomation ? workspaceId : undefined;
+  // Note that the saved words are the field's first state, so the sheet rises on them rather than on the placeholder.
+  const [prompt, setPrompt] = useState(() => draft?.prompt ?? openingWords(keptIn));
+  const dictated = useDictation(prompt, setPrompt);
   // Note that a sub-task's repositories are its parent's workspace's alone, never the chosen one's, so none is offered until that workspace is read.
   const workspace = parent === undefined ? own : workspaces.find((each) => each.id === workspaceId);
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn);
@@ -1249,12 +1260,7 @@ export function NewTaskScreen({
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const [note, setNote] = useState<string | undefined>(undefined);
 
-  // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
-  const keeping = useKeptNewTask(
-    draft === undefined && !forAutomation ? workspaceId : undefined,
-    prompt,
-    setPrompt,
-  );
+  const keeping = useKeptNewTask(keptIn, prompt, setPrompt);
 
   const pictures = useAttachedPictures(setNote, draft?.pictures, undefined, keeping.pictures);
   // Note that a draft's pictures held before the workspace was known, as a sub-task's parent read after the sheet opened, are laid back once it is, ahead of any attached meanwhile, since the holder takes its keeper's pictures only as it opens.
