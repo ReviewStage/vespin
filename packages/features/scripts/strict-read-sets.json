@@ -660,13 +660,230 @@
     ]
   },
   "live": {
+    "agentBrowserTabs": [
+      ".rows.tabs[].cursorKind",
+      ".rows.tabs[].openedBy"
+    ],
+    "agentInbox": [
+      ".rows.messages[].ask.fields[].type",
+      ".rows.messages[].ask.options[].media[].type",
+      ".rows.messages[].ask.type"
+    ],
+    "agentOrigin": [
+      ".rows.origin[].origin.firing.event",
+      ".rows.origin[].origin.firing.kind",
+      ".rows.origin[].origin.firing.provider"
+    ],
+    "agentPages": [
+      ".rows.pages[].shownBy.kind"
+    ],
+    "agentTranscript": [
+      ".rows.window[].role",
+      ".rows.windowParts[].cutField"
+    ],
+    "automationRuns": [
+      ".rows.runs[].firing.event",
+      ".rows.runs[].firing.kind",
+      ".rows.runs[].firing.provider",
+      ".rows.runs[].reason",
+      ".rows.runs[].status"
+    ],
+    "automations": [
+      ".rows.automations[].action.choice.contextWindow",
+      ".rows.automations[].action.kind",
+      ".rows.automations[].runFiring.event",
+      ".rows.automations[].runFiring.kind",
+      ".rows.automations[].runFiring.provider",
+      ".rows.automations[].runReason",
+      ".rows.automations[].runStatus",
+      ".rows.automations[].scope",
+      ".rows.automations[].targetKind",
+      ".rows.automations[].trigger.event",
+      ".rows.automations[].trigger.filters.level[]",
+      ".rows.automations[].trigger.kind",
+      ".rows.automations[].trigger.moments[]",
+      ".rows.automations[].trigger.provider",
+      ".rows.automations[].trigger.senders[]"
+    ],
+    "automationWorkspaceRuns": [
+      ".rows.runs[].firing.event",
+      ".rows.runs[].firing.kind",
+      ".rows.runs[].firing.provider",
+      ".rows.runs[].reason",
+      ".rows.runs[].status"
+    ],
+    "inbox": [
+      ".rows.failedRuns[].reason",
+      ".rows.outsideTasks[].mode",
+      ".rows.outsideAgents[].archivedBy.by",
+      ".rows.outsideAgents[].bootPhase",
+      ".rows.outsideAgents[].published.checks",
+      ".rows.outsideAgents[].published.state",
+      ".rows.outsideAgents[].pullRequests[].checks",
+      ".rows.outsideAgents[].pullRequests[].state",
+      ".rows.outsideAgents[].sandboxState",
+      ".rows.outsideAgents[].source.kind"
+    ],
+    "inboxItems": [
+      ".rows.messages[].ask.fields[].type",
+      ".rows.messages[].ask.options[].media[].type",
+      ".rows.messages[].ask.type"
+    ],
+    "inboxOlder": [
+      ".rows.messages[].ask.fields[].type",
+      ".rows.messages[].ask.options[].media[].type",
+      ".rows.messages[].ask.type",
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "inboxSearch": [
+      ".rows.messages[].ask.fields[].type",
+      ".rows.messages[].ask.options[].media[].type",
+      ".rows.messages[].ask.type",
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "installedSkills": [
+      ".rows.skills[].scope",
+      ".rows.skills[].source.mac.app",
+      ".rows.skills[].source.type"
+    ],
+    "integrationStatuses": [
+      ".rows.connections[].provider",
+      ".rows.connections[].status"
+    ],
+    "macCommands": [
+      ".rows.commands[].kind"
+    ],
+    "managerChat": [
+      ".rows.messages[].authorKind"
+    ],
+    "managerThreads": [
+      ".rows.messages[].authorKind"
+    ],
+    "personPage": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
     "pullRequestChapters": [
       ".runsOn.provider",
-      ".runsOnChoices[].provider"
+      ".runsOnChoices[].provider",
+      ".rows.chapters[].chapters[].keyChanges[].lineRefs[].side",
+      ".rows.chapters[].chapters[].kind",
+      ".rows.chapters[].chapters[].risk",
+      ".rows.chapters[].failureKind",
+      ".rows.chapters[].status"
     ],
     "repositoryPullRequestChapters": [
       ".runsOn.provider",
-      ".runsOnChoices[].provider"
+      ".runsOnChoices[].provider",
+      ".rows.chapters[].chapters[].keyChanges[].lineRefs[].side",
+      ".rows.chapters[].chapters[].kind",
+      ".rows.chapters[].chapters[].risk",
+      ".rows.chapters[].failureKind",
+      ".rows.chapters[].status"
+    ],
+    "sidebar": [
+      ".rows.sections[].icon.color",
+      ".rows.sections[].icon.kind"
+    ],
+    "taskBrowserTabs": [
+      ".rows.tabs[].cursorKind",
+      ".rows.tabs[].openedBy"
+    ],
+    "taskComments": [
+      ".rows.threads[].scope",
+      ".rows.threads[].status",
+      ".rows.entries[].actor",
+      ".rows.entries[].askedActor",
+      ".rows.entries[].kind"
+    ],
+    "taskHistory": [
+      ".rows.revisions[].actor"
+    ],
+    "taskInbox": [
+      ".rows.messages[].ask.fields[].type",
+      ".rows.messages[].ask.options[].media[].type",
+      ".rows.messages[].ask.type"
+    ],
+    "taskPage": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "taskPages": [
+      ".rows.pages[].shownBy.kind"
+    ],
+    "taskRelations": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "taskRows": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "tasks": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
+    ],
+    "taskSearch": [
+      ".rows.tasks[].mode",
+      ".rows.agents[].archivedBy.by",
+      ".rows.agents[].bootPhase",
+      ".rows.agents[].published.checks",
+      ".rows.agents[].published.state",
+      ".rows.agents[].pullRequests[].checks",
+      ".rows.agents[].pullRequests[].state",
+      ".rows.agents[].sandboxState",
+      ".rows.agents[].source.kind"
     ]
   },
   "machineCommands": {

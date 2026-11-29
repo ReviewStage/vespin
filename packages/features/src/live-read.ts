@@ -36,6 +36,7 @@
  * Postgres orders them.
  */
 
+import { defineMeta } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Option, Schema, SchemaTransformation } from "effect";
@@ -476,6 +477,17 @@ export function liveRead<
 }
 
 /**
+ * Each part's rows, carried on the read's procedure. Note that its answer
+ * holds the rows as JSON text, which no walk of the output reaches, so the
+ * repository check that every answer a client decodes reads its closed sets
+ * tolerantly reads the rows here (`scripts/strict-read-sets.ts`).
+ */
+export const [liveRowsMeta, getLiveRows] = defineMeta(
+  "liveRows",
+  (incoming: LiveParts, _current: LiveParts | undefined) => incoming,
+);
+
+/**
  * The read's procedure in the live contract: a GET at its path, its query
  * the declared params and the mode's poll fields, its output its answer
  * flipped (`packages/service/src/orpc/base.ts`), and the refusals it names.
@@ -487,6 +499,7 @@ export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
       read.errors as Read["errors"],
     )
     .meta(openapi({ method: HTTP_METHOD.GET, path: read.path }))
+    .meta(liveRowsMeta(read.parts))
     .input(
       // SAFETY: a query's fields decode with no services, so it is the codec from its `Encoded` to its `Type`.
       read.input as Schema.Codec<Read["input"]["Type"], Read["input"]["Encoded"]>,

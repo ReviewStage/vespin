@@ -4,10 +4,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { argv, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { ProcedureContract, type RouterContract } from "@orpc/contract";
-import { strictReadSets } from "@repo/wire";
+import { arrayReadingKnown, strictReadSets } from "@repo/wire";
 import { Schema } from "effect";
 import { hostedContract } from "../src/contract/index.js";
 import { procedureOutputWire } from "../src/contract/output-wire.js";
+import { type AnyLiveRows, getLiveRows } from "../src/live-read.js";
 
 /**
  * A released desktop, host, CLI, or iOS build reads the service's answers
@@ -41,6 +42,18 @@ const readSetTreeSchema: Schema.Codec<ReadSetTree> = Schema.Record(
   ]),
 );
 
+/**
+ * A live read's strict sets in its rows, which its answer carries as JSON
+ * text, each under `.rows.<part>`. A reader leaves out a row it cannot read
+ * (`rowsReading`), as `arrayReadingKnown` leaves out an item, so a row's
+ * kind is excused as an item's is.
+ */
+function rowSets(parts: Readonly<Record<string, AnyLiveRows>> | undefined): ReadonlyArray<string> {
+  return Object.entries(parts ?? {}).flatMap(([part, rows]) =>
+    strictReadSets(arrayReadingKnown(rows.row)).map((path) => `.rows.${part}${path}`),
+  );
+}
+
 /** Each procedure's strict sets beneath a node of the contract, leaving out a procedure that has none. */
 function strictSetsBeneath(router: RouterContract): ReadSetTree {
   const tree: Record<string, ReadSetTree | ReadonlyArray<string>> = {};
@@ -50,7 +63,11 @@ function strictSetsBeneath(router: RouterContract): ReadSetTree {
   for (const [key, child] of Object.entries(router).toSorted(([a], [b]) => a.localeCompare(b))) {
     if (child instanceof ProcedureContract) {
       const wire = procedureOutputWire(child);
-      const sets = wire === undefined ? [] : strictReadSets(wire);
+
+      const sets = [
+        ...(wire === undefined ? [] : strictReadSets(wire)),
+        ...rowSets(getLiveRows(child)),
+      ];
 
       if (sets.length > 0) tree[key] = sets;
     } else {

@@ -75,8 +75,19 @@ describe("strictReadSets", () => {
       marked: arrayReadingKnown(
         Schema.Struct({ kind: itemKind(statusSchema), status: statusSchema }),
       ),
+      shared: arrayReadingKnown(
+        Schema.Union([
+          Schema.Struct({ kind: Schema.Literal("circle"), status: statusSchema }),
+          Schema.Struct({ kind: Schema.Literal("square"), status: statusSchema }),
+        ]),
+      ),
     });
 
-    expect(strictReadSets(answer)).toEqual([".figures[].status", ".marked[].status", ".status"]);
+    expect(strictReadSets(answer)).toEqual([
+      ".figures[].status",
+      ".marked[].status",
+      ".shared[].status",
+      ".status",
+    ]);
   });
 });

@@ -224,17 +224,41 @@ function topMembers(ast: SchemaAST.AST): TopMembers {
   };
 }
 
-/** The keys that tell top records apart: a set in every record of several, one record's single word, or a set marked as an item's kind. */
+/** The words a closed set holds. */
+function wordsOf(ast: SchemaAST.AST): ReadonlyArray<unknown> {
+  if (SchemaAST.isLiteral(ast)) return [ast.literal];
+
+  if (SchemaAST.isEnum(ast)) return ast.enums.map(([, value]) => value);
+
+  return SchemaAST.isUnion(ast) ? ast.types.flatMap(wordsOf) : [];
+}
+
+/**
+ * The keys that tell top records apart: a set in every record of several
+ * whose words no two records share, one record's single word, or a set
+ * marked as an item's kind. Note that a set every record holds alike, such
+ * as a status each of them has, tells none apart, so it is no kind and
+ * still reads through a reader of its own.
+ */
 function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<PropertyKey> {
   const [first] = records;
 
-  const setIn = (record: SchemaAST.Objects, name: PropertyKey) =>
-    record.propertySignatures.some(
-      (property) =>
-        property.name === name &&
-        isClosedSet(property.type) &&
-        (records.length > 1 || SchemaAST.isLiteral(property.type)),
-    );
+  const setOf = (record: SchemaAST.Objects, name: PropertyKey) =>
+    record.propertySignatures.find(
+      (property) => property.name === name && isClosedSet(property.type),
+    )?.type;
+
+  const tellsApart = (name: PropertyKey) => {
+    const sets = records.map((record) => setOf(record, name));
+    const words = sets.flatMap((set) => (set === undefined ? [] : wordsOf(set)));
+
+    if (sets.some((set) => set === undefined)) return false;
+
+    if (records.length === 1)
+      return sets.every((set) => set !== undefined && SchemaAST.isLiteral(set));
+
+    return new Set(words).size === words.length;
+  };
 
   const marked = records.flatMap((record) =>
     record.propertySignatures
@@ -244,9 +268,7 @@ function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<Proper
 
   return new Set([
     ...marked,
-    ...(first?.propertySignatures ?? [])
-      .map((property) => property.name)
-      .filter((name) => records.every((record) => setIn(record, name))),
+    ...(first?.propertySignatures ?? []).map((property) => property.name).filter(tellsApart),
   ]);
 }
 
