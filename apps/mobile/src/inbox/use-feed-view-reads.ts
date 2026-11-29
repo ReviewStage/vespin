@@ -64,8 +64,8 @@ export function useFeedViewReads(
 
       const { agentId, rootId } = entry.thread;
 
-      // Note that a thread's reminder stands due until its mark is read past it, so a thread whose reminder came due keeps its mark, and its reminder, until the reader lets it go.
-      if (!entry.due) {
+      // Note that a thread's own reminder stands due until its mark is read past it, so a thread whose reminder came due keeps its mark, and its reminder, until the reader lets it go; an ask's reminder is the ask's own, which the mark leaves.
+      if (!entry.threadDue) {
         acts[ACT_KIND.AGENTS_MARK_READ]({
           agentId,
           readMark: READ_MARK.READ,
