@@ -28,7 +28,7 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage, menuActContent } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
-import { NewAbovePill, useNewAbove } from "./new-above.js";
+import { NewAbovePill, NewAboveTop, useNewAbove } from "./new-above.js";
 import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
@@ -89,9 +89,12 @@ export function FeedList<Entry>({
   card,
   onRefresh,
   empty,
+  narrowing,
 }: {
   /** The entries in the order they stand: the same array until they change. */
   readonly entries: readonly Entry[];
+  /** Whether the entries are narrowed, as Unreads narrows them; a turn of it brings in no entry counted as new. */
+  readonly narrowing?: boolean | undefined;
   /** Each entry's key, unique in the feed. */
   readonly keyOf: (entry: Entry) => string;
   /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
@@ -103,7 +106,7 @@ export function FeedList<Entry>({
   const keyExtractor = useCallback((entry: Entry) => keyOf(entry), [keyOf]);
   const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
-  const { scroll, ...newAbove } = useNewAbove(keys);
+  const { scroll, ...newAbove } = useNewAbove(keys, narrowing === true);
 
   return (
     <PictureSetProvider>
@@ -122,9 +125,11 @@ export function FeedList<Entry>({
               scrollTargetLayout(),
               frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
               frame({ maxWidth: Number.POSITIVE_INFINITY }),
-              padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
+              padding({ bottom: SPACE.PAGE }),
             ]}
           >
+            {/* Note that the top's target stands first, so the scroll's position says when the reader stands at the very top. */}
+            <NewAboveTop />
             {empty !== undefined && empty !== null ? (
               <InsidePageScroll>{empty}</InsidePageScroll>
             ) : (

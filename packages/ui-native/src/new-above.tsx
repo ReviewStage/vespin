@@ -1,11 +1,13 @@
 // new-above.tsx -- a feed's scroll held on the entry the reader reads as entries land above it, and the "↑ N new" pill that counts them, over SwiftUI's scroll position.
 
-import { HStack, Image, Button as SwiftUIButton, useNativeState } from "@expo/ui/swift-ui";
+import { HStack, Image, Spacer, Button as SwiftUIButton, useNativeState } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityLabel,
   buttonStyle,
   controlSize,
+  frame,
+  id,
   type ModifierConfig,
   padding,
   scrollPosition,
@@ -27,6 +29,9 @@ function newWords(count: number): string {
   return `${count} new`;
 }
 
+/** The scroll target standing over a feed's first entry, which leads only while the very top of the feed is in view; no entry's key takes it. */
+const TOP = "new-above-top";
+
 /** What a feed's place keeping answers: the scroll's modifier, how many entries landed above the reader, the way up to them, and the way to let the count go. */
 export interface NewAbove {
   readonly scroll: ModifierConfig;
@@ -36,50 +41,56 @@ export interface NewAbove {
 }
 
 /**
+ * The point-high target a feed stands over its first entry, inside its
+ * `scrollTargetLayout` stack, so its scroll position says when the reader
+ * stands at the very top rather than partway down a tall first entry.
+ */
+export function NewAboveTop() {
+  return <Spacer modifiers={[frame({ height: 1 }), id(TOP)]} />;
+}
+
+/**
  * Keeps the reader on the entry they read as `keys`, first to last, change.
  * SwiftUI's scroll position (`scroll`, on the feed's scroll, its stack
- * marked `scrollTargetLayout`) holds the leading entry by its identity as
- * entries land above it, and says which leads as the reader scrolls; each
- * change of the keys counts what came to stand above it
- * (`@repo/features/new-above-model`). A reader at the top, its first entry
- * leading, is taken to the new first, so an entry landing there is seen at
- * the top with nothing counted, and the count lets go once the first
- * leads again.
+ * marked `scrollTargetLayout` and headed by `NewAboveTop`) holds the
+ * leading entry by its identity as entries land above it, and says which
+ * leads as the reader scrolls; each change of the keys counts what came to
+ * stand above it (`@repo/features/new-above-model`). A reader at the very
+ * top leads with `NewAboveTop`, which stays first, so an entry landing
+ * there is seen at the top with nothing counted, and the count lets go once
+ * they are back there. A turn of whether the keys are narrowed (`narrowing`,
+ * as Unreads turned on or off) counts nothing and starts the count over.
  */
-export function useNewAbove(keys: readonly string[]): NewAbove {
+export function useNewAbove(keys: readonly string[], narrowing: boolean): NewAbove {
   const leading = useNativeState<string | null>(null);
   const [held, setHeld] = useState<string | null>(null);
-  const before = useRef(keys);
+  const before = useRef({ keys, narrowing });
   const [counted, setCounted] = useState(NONE);
 
-  // The count lets go once the reader leads with the first entry again.
+  // The count lets go once the reader stands at the top again.
   useEffect(() => {
-    if (held !== null && held === before.current[0]) setCounted(NONE);
+    if (held === null || held === TOP) setCounted(NONE);
   }, [held]);
 
   useEffect(() => {
     const was = before.current;
-    before.current = keys;
-    const at = held;
-    const first = keys[0];
+    before.current = { keys, narrowing };
 
-    if (was === keys) return;
+    if (was.keys === keys && was.narrowing === narrowing) return;
 
-    // Note that a reader at the top is taken to the new first entry, since SwiftUI would hold the one they led with below it.
-    if (at === null || at === was[0]) {
-      if (first !== undefined && first !== was[0]) leading.value = first;
+    if (was.narrowing !== narrowing) {
+      setCounted(NONE);
 
       return;
     }
 
-    setCounted((count) => landedAbove(count, was, keys, at));
-  }, [keys, held, leading]);
+    if (held !== null && held !== TOP)
+      setCounted((count) => landedAbove(count, was.keys, keys, held));
+  }, [keys, narrowing, held]);
 
   const onShow = useCallback(() => {
-    const first = before.current[0];
     setCounted(NONE);
-
-    if (first !== undefined) leading.value = first;
+    leading.value = TOP;
   }, [leading]);
 
   const onDismiss = useCallback(() => setCounted(NONE), []);
