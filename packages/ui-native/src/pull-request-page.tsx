@@ -442,6 +442,10 @@ export function PullRequestHead({
     </Text>
   );
 
+  const pickerChips = pickers.map((picker) => (
+    <FieldChip key={picker.label} label={picker.label} symbol={GLYPH.ADD} menu={picker.menu} />
+  ));
+
   const chips = (
     <>
       <FieldChip
@@ -527,17 +531,12 @@ export function PullRequestHead({
         </ScrollView>
       )}
       {/* Note that the pickers stand together on a line of their own under who opened it and its labels, a plus before each word, as the panel's header stands "+ Reviewer" and "+ Label" after what they edit. */}
-      {pickers.length === 0 ? null : (
-        <HStack spacing={SPACE.TIGHT + 2}>
-          {pickers.map((picker) => (
-            <FieldChip
-              key={picker.label}
-              label={picker.label}
-              symbol={GLYPH.ADD}
-              menu={picker.menu}
-            />
-          ))}
-        </HStack>
+      {pickers.length === 0 ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
+          {pickerChips}
+        </VStack>
+      ) : (
+        <HStack spacing={SPACE.TIGHT + 2}>{pickerChips}</HStack>
       )}
       {branches === undefined && reading ? (
         <HStack spacing={SPACE.TIGHT + 2} modifiers={[redacted(), accessibilityHidden()]}>
