@@ -47,6 +47,7 @@ import {
   noticeCleared,
   noticeGone,
   noticeOnline,
+  noticeWithdrawn,
   type ShownNotice,
 } from "./failure-notice-model.js";
 import { BAR_GLASS } from "./glass-bar.js";
@@ -113,8 +114,8 @@ const styles = StyleSheet.create({
 
 /** What a screen asks of the notice. */
 export interface FailureNotices {
-  /** Shows a notice in place of any standing, unless it says the phone is offline and that was said already while it has been. */
-  readonly say: (asked: NoticeAsk) => void;
+  /** Shows a notice in place of any standing, unless it says the phone is offline and that was said already while it has been; answers how to withdraw it, which lets go of it only while it still stands. */
+  readonly say: (asked: NoticeAsk) => () => void;
   /** Says the phone is online again: the offline notice goes, and the next time it is offline is said anew. */
   readonly online: () => void;
   /** Lets every notice go, its Try again or Undo with it, as the account it was said for is signed out or changed. */
@@ -390,7 +391,11 @@ export function FailureNoticeProvider({ children }: { readonly children: ReactNo
 
   const notices = useMemo<FailureNotices>(
     () => ({
-      say: (asked) => setState((was) => noticeAsked(was, asked)),
+      say: (asked) => {
+        setState((was) => noticeAsked(was, asked));
+
+        return () => setState((was) => noticeWithdrawn(was, asked));
+      },
       online: () => setState(noticeOnline),
       clear: () => setState(noticeCleared),
     }),

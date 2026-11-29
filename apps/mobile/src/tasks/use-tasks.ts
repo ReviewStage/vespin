@@ -449,19 +449,21 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
+      // Note that the delete says so with its Undo as it is pressed, since the host draws the section gone at once, and the notice is withdrawn where the delete did not go.
+      const withdraw = notices.say({
+        kind: NOTICE_KIND.DONE,
+        words: SECTION_DELETED,
+        undo: () => {
+          void sendSections(
+            undeleteWrites(before, current.current, section, Date.now()),
+            section.id,
+          );
+        },
+      });
+
       void sendSections([{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }], section.id).then(
         (landed) => {
-          if (!landed) return;
-          notices.say({
-            kind: NOTICE_KIND.DONE,
-            words: SECTION_DELETED,
-            undo: () => {
-              void sendSections(
-                undeleteWrites(before, current.current, section, Date.now()),
-                section.id,
-              );
-            },
-          });
+          if (!landed) withdraw();
         },
       );
     };

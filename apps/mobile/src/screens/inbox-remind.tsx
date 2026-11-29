@@ -161,29 +161,43 @@ export function useRemind(): UseRemindResult {
 
   const itemMenu = useCallback((item: InboxFields) => menu([item]), [menu]);
 
-  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared once it went, so the time picked, or Clear, is the card's alone.
+  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared with it, so the time picked, or Clear, is the card's alone.
   const threadMenu = useCallback(
     ({ agentId, rootId, remindAt, asks }: ChatThreadReminder): RemindMenu => {
-      const reminded = asks.filter(hasReminder).map((item) => item.id);
+      const reminded = asks.filter(hasReminder);
 
-      // Note that the asks' reminders are cleared only once the thread's went, its Try again's included, so a pick that did not go never leaves the card with no reminder at all.
-      return menuOf(
-        (until) =>
-          void write(
-            () => acts[ACT_KIND.AGENTS_REMIND_THREAD]({ agentId, thread: rootId, until }),
-            {
-              refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
-              retry: true,
-              subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
-              done: () => {
-                if (reminded.length > 0) remindMany(reminded, null);
-              },
-            },
-          ),
-        { has: remindAt !== undefined || reminded.length > 0, many: false },
-      );
+      // Note that the asks' reminders are cleared as the time is picked, so the card says it in the press's own frame, and put back where the thread's did not go, so a pick that did not go never leaves the card with no reminder at all; a Try again that goes clears them again.
+      const sendAt = (until: number | null) => {
+        const clear = () => {
+          if (reminded.length > 0)
+            remindMany(
+              reminded.map((item) => item.id),
+              null,
+            );
+        };
+
+        let putBack = false;
+        clear();
+
+        void write(() => acts[ACT_KIND.AGENTS_REMIND_THREAD]({ agentId, thread: rootId, until }), {
+          refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
+          done: () => {
+            if (putBack) clear();
+            putBack = false;
+          },
+        }).then((went) => {
+          if (went || reminded.length === 0) return;
+          putBack = true;
+
+          for (const item of reminded) remind(item.id, item.remindAt ?? null);
+        });
+      };
+
+      return menuOf(sendAt, { has: remindAt !== undefined || reminded.length > 0, many: false });
     },
-    [menuOf, acts, write, remindMany],
+    [menuOf, acts, write, remind, remindMany],
   );
 
   const openedAt = held?.at ?? Date.now();
