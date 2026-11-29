@@ -67,6 +67,8 @@ export const CHAT_THREAD_WORDS = {
   REPLIED_TO: "replied to a thread:",
   /** The box in a thread offers to post its reply to the chat too. */
   ALSO_SEND: "Also send to chat",
+  /** What a reply posted to the chat too says under its words in its thread, as Slack's does. */
+  ALSO_SENT: "Also sent to the chat",
 } as const;
 
 /** What the rule over the first message after the reader's mark of the chat says, on every client, as Slack's New line does. */
@@ -95,6 +97,8 @@ export interface ManagerChatLine {
   readonly work?: string;
   /** The thread it answers: set on a reply posted to the chat too, in `top` alone, whose root is among the rows read; none otherwise. */
   readonly repliedTo?: ChatRepliedTo;
+  /** Whether it is a reply posted to the chat too, as its thread draws it: set in `threads` alone; none otherwise. */
+  readonly alsoSent?: true;
 }
 
 /** One of the reader's messages on its way to the chat, as the run its row will stand in reads it: the key it went under, the person who sent it and when, and the thread it replies in, where it does. */
@@ -433,10 +437,13 @@ export function managerChatView(
     ]);
   }
 
+  // Note that a reply posted to the chat too says so in its thread, as its copy at the top names the thread.
   const threads = new Map(
     [...replies].map(([root, thread]) => [
       root,
-      linesOf(thread, sending.channel, repliesGoing.get(root)),
+      linesOf(thread, sending.channel, repliesGoing.get(root)).map(
+        (line): ManagerChatLine => (line.message.broadcast ? { ...line, alsoSent: true } : line),
+      ),
     ]),
   );
 
