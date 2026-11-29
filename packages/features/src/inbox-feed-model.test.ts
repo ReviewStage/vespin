@@ -247,6 +247,16 @@ describe("feedNeedsYouCount", () => {
   });
 });
 
+describe("a Manager thread's mention", () => {
+  it("is the service's word where it says one, whichever reply mentions the reader, past the replies the row carries", () => {
+    const entryOf = (each: ManagerThreadView) =>
+      inboxFeedEntries({ groups: [], threads: [each], agents: [], readerId: READER, now: NOW })[0];
+
+    expect(entryOf(thread({ unread: true, mentionsUnread: true }))?.need).toBe(FEED_NEED.MENTION);
+    expect(entryOf(thread({ unread: true, mentionsUnread: false }))?.need).toBeUndefined();
+  });
+});
+
 describe("feedOrder", () => {
   const entry = (key: string, activityAt: number, due = false) => ({
     key,

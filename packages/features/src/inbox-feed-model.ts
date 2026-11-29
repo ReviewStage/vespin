@@ -36,7 +36,9 @@
  * Inbox's count and the cards it marks are the same entries
  * (`feedNeedsYouCount`): an open ask waiting on them, a task thread's or one
  * folded into a Manager thread, while no reminder of theirs puts it off; an
- * unread message someone else wrote that mentions them by their person link;
+ * unread message someone else wrote that mentions them by their person link
+ * (a Manager thread's by the service's `mentionsUnread`, else the replies its
+ * row carries);
  * and a reminder of theirs come due. Each entry counts once, whatever of it
  * needs them. A plain unread reply, a notice that asks nothing, and an
  * agent's failure read unread and are counted by Unreads alone.
@@ -386,11 +388,13 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
 
   const remindAt = ahead.length === 0 ? undefined : Math.min(...ahead);
 
+  // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.
   const mention =
     readerId !== undefined &&
-    [thread.root, ...thread.replies].some((message) =>
-      threadMessageMentions(message, thread.readThrough, readerId),
-    );
+    (thread.mentionsUnread ??
+      [thread.root, ...thread.replies].some((message) =>
+        threadMessageMentions(message, thread.readThrough, readerId),
+      ));
 
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
