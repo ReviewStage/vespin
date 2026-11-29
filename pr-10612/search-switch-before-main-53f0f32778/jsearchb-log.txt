@@ -1,0 +1,31 @@
+-- jsearchb: main pinned to 53f0f32778: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to af05fabe23
+== bundle PJjsearchb base af05fabe23
+  built af05fabe23 base app Vmain21.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+  sb-run1 cold: Maestro tap -> 'Search Vespin' seen 2820 ms; tap -> first changed frame (recording) 712 ms
+  sb-run1 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run1: no tab-switch.json records
+sb-run1: f1 FAILED Tap on "Inbox"... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 3527601 bytes
+  sb-run2 cold: Maestro tap -> 'Search Vespin' seen 2590 ms; tap -> first changed frame (recording) 942 ms
+  sb-run2 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) 24982 ms
+  sb-run2: no tab-switch.json records
+sb-run2: f1 FAILED Tap on "Inbox"... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 4320807 bytes
+  sb-run3 cold: Maestro tap -> 'Search Vespin' seen 2632 ms; tap -> first changed frame (recording) 868 ms
+  sb-run3 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run3: no tab-switch.json records
+sb-run3: f1 FAILED Tap on "Inbox"... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 3523962 bytes
+  sb-run4 cold: Maestro tap -> 'Search Vespin' seen 2590 ms; tap -> first changed frame (recording) 873 ms
+  sb-run4 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run4: no tab-switch.json records
+sb-run4: f1 FAILED Tap on "Inbox"... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 3282856 bytes
+  sb-run5 cold: Maestro tap -> 'Search Vespin' seen 2518 ms; tap -> first changed frame (recording) 832 ms
+  sb-run5 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run5: no tab-switch.json records
+  sb-run5 trace: cold: 2518 ms window, JS running 629 ms, holds over 50 ms: 2 totalling 447 ms, longest 269 ms
+  sb-run5 trace: return: no window
+  sb-run5 trace: behind: 30160 ms window, JS running 5316 ms, holds over 50 ms: 10 totalling 3377 ms, longest 860 ms
+sb-run5: f1 FAILED Tap on "Inbox"... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 4352725 bytes
