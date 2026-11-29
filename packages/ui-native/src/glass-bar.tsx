@@ -10,7 +10,14 @@ import {
   padding,
   scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import {
   Keyboard,
   type LayoutChangeEvent,
@@ -21,13 +28,26 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { READING_WIDTH, SPACE } from "./tokens/space.js";
+import { PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
 const DOCK_ROOM_UNMEASURED = 72;
 
+/**
+ * The room each kind of bar last took, by the component the dock was handed
+ * as its bar, such as an agent's composer, kept for the app's life, so a dock
+ * opened again lays its content out against the bar as it last stood from its
+ * first frame, rather than against a guess corrected once the bar's SwiftUI
+ * has sized its host, which moved a transcript up under the reader as the
+ * page slid in.
+ */
+const KEPT_ROOMS = new Map<unknown, number>();
+
 /** The room the dock a screen's content stands in takes at its foot, above the bottom safe area, in points; none outside a dock. */
 const DockRoom = createContext(0);
+
+/** Whether the room the dock takes is its bar's own, measured now or kept from its last open, rather than a guess; always so outside a dock, which takes none. */
+const DockRoomKnown = createContext(true);
 
 /** How far the system's keyboard stands over the dock a screen's content stands in, in points; none while it is down or outside a dock. */
 const DockKeyboard = createContext(0);
@@ -183,10 +203,15 @@ function DockedFoot({ children }: { readonly children: ReactNode }) {
   // Note that the foot pads by the bottom safe area the dock tells, the one its lift is less by, rather than one React Native reads for itself, since on a page presented full screen, such as New task, the two differed by the home indicator and the bar stood that far short of the keyboard.
   const told = inset !== undefined;
 
+  // Note that a foot shorter than one press is a bar whose SwiftUI host has not yet sized itself, which stands at no height until then, so it tells the dock nothing.
   const onLayout =
     measure === undefined
       ? undefined
-      : (event: LayoutChangeEvent) => measure(event.nativeEvent.layout.height + SPACE.ROW);
+      : (event: LayoutChangeEvent) => {
+          const { height } = event.nativeEvent.layout;
+
+          if (height >= PRESS_SIZE) measure(height + SPACE.ROW);
+        };
 
   // Note that the sides of the safe area are kept, so the bar stops short of a tab rail beside it, as the folded iPhone Duo stands one. The native dock lifts the bar only as far past the bottom safe area as the keyboard stands, so the bar keeps it throughout, and a drag that pulls the keyboard down lowers the bar without a jump at its end.
   return (
@@ -330,7 +355,14 @@ function DockColumn({
 export function GlassDock({ children, bar }: DockProps) {
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState(DOCK_ROOM_UNMEASURED);
+  // Note that the bar's kind is the component it is drawn by, so an agent's composer keeps its own room apart from a thread's and from an archived agent's bar.
+  const kind = isValidElement(bar) ? bar.type : undefined;
+  const [room, setRoom] = useState(() => KEPT_ROOMS.get(kind));
+
+  const measure = (measured: number) => {
+    KEPT_ROOMS.set(kind, measured);
+    setRoom(measured);
+  };
 
   // Note that the content's Jump to latest is handed to the bar through the dock (`DockLatestProvider`), so it stands in the row of capsules over the composer.
   return (
@@ -343,12 +375,14 @@ export function GlassDock({ children, bar }: DockProps) {
         }}
       >
         <DockKeyboard value={overlap}>
-          <DockRoom value={room}>{children}</DockRoom>
+          <DockRoom value={room ?? DOCK_ROOM_UNMEASURED}>
+            <DockRoomKnown value={room !== undefined}>{children}</DockRoomKnown>
+          </DockRoom>
         </DockKeyboard>
         {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
         <View style={styles.docked} collapsable={false}>
           <DockInset value={inset}>
-            <DockColumn bar={bar} onRoom={setRoom} />
+            <DockColumn bar={bar} onRoom={measure} />
           </DockInset>
         </View>
       </KeyboardDockArea>
@@ -359,6 +393,11 @@ export function GlassDock({ children, bar }: DockProps) {
 /** The room the dock a screen's content stands in takes at its foot, above the bottom safe area, which the content leaves under its last row so it scrolls clear of the bar; none outside a dock. */
 export function useDockRoom(): number {
   return useContext(DockRoom);
+}
+
+/** Whether the room the dock a screen's content stands in takes is its bar's own, measured or kept from its last open, rather than a guess, so content that must stand right from its first frame, such as a transcript opening at its end, waits for it; always so outside a dock. */
+export function useDockRoomKnown(): boolean {
+  return useContext(DockRoomKnown);
 }
 
 /** How far the system's keyboard stands over the dock a screen's content stands in, which the dock's bar is lifted by, so the content keeps its foot clear of it; none while it is down or outside a dock. */
