@@ -1183,8 +1183,14 @@ function useKeptNewTask(
 
   // Note that each file's marker is left out of the words kept, because the pictures it names outlast no relaunch, and the field places a held picture's marker again as it opens.
   const words = wordsWithoutMarkers(prompt).trim();
-  // Note that the words the field opened on are not kept again, so an empty field opening never lets go the draft it is about to be filled with.
-  const kept = useRef({ words, repository: chosen });
+  // Note that what is kept starts as the draft saved, so the words the field opened on are not kept again and an empty field opening never lets go the draft it is about to be filled with, while a repository the sheet opened on apart from the saved one, as a repository header's + opens it, is kept at once.
+  const stored = workspaceId === undefined ? undefined : savedNewTaskDraft(workspaceId);
+
+  const kept = useRef(
+    stored === undefined
+      ? { words, repository: chosen }
+      : { words: stored.words, repository: stored.repository },
+  );
 
   useEffect(() => {
     if (workspaceId === undefined) return;
