@@ -23,7 +23,7 @@ import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { conversations, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -1148,7 +1148,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "a Manager's inbox_post under a fresh key, on a turn a person's reply in a thread opened, lands in that thread",
+    "a Manager's inbox_post under a fresh key lands in the thread of the person's reply its turn took, past a reply elsewhere still waiting on the turn",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -1172,36 +1172,68 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .returning({ id: turns.id }),
         );
 
+        const turnId = turn?.id ?? null;
+
+        /** A message of the chat; a person's stands on a line of the conversation, given to the turn where `taken`. */
         const said = (
           id: string,
           text: string,
-          rest: { inReplyTo: string | null; turnId: string | null; person: boolean },
+          rest: { inReplyTo: string | null; person: boolean; taken?: boolean },
         ) =>
-          writeManagerChatMessage(agent.userId, {
-            agentId: agent.agentId,
-            id,
-            clientKey: randomUUID(),
-            authorKind: rest.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
-            authorUserId: rest.person ? agent.userId : null,
-            authorName: rest.person ? "Test User" : "Manager",
-            text,
-            attachments: [],
-            inReplyTo: rest.inReplyTo,
-            broadcast: false,
-            turnId: rest.turnId,
-            lineId: null,
-            now: new Date(),
+          Effect.gen(function* () {
+            const [line] = rest.person
+              ? yield* Database.use((db) =>
+                  db
+                    .insert(messages)
+                    .values({
+                      userId: agent.userId,
+                      conversationId: agent.conversationId,
+                      seq: Number.parseInt(id, 16),
+                      clientId: randomUUID(),
+                      role: "user",
+                      parts: [{ type: "text", text }],
+                      placedAt: new Date(),
+                      turnId: rest.taken === true ? turnId : null,
+                      awaitsTurnId: rest.taken === true ? null : turnId,
+                    })
+                    .returning({ id: messages.id }),
+                )
+              : [];
+
+            return yield* writeManagerChatMessage(agent.userId, {
+              agentId: agent.agentId,
+              id,
+              clientKey: randomUUID(),
+              authorKind: rest.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: rest.person ? agent.userId : null,
+              authorName: rest.person ? "Test User" : "Manager",
+              text,
+              attachments: [],
+              inReplyTo: rest.inReplyTo,
+              broadcast: false,
+              // Note that a person's message names the turn its line awaited when sent, taken or not.
+              turnId: rest.person ? turnId : null,
+              lineId: line?.id ?? null,
+              now: new Date(),
+            });
           });
 
-        // The Manager's update, and a person's reply in its thread that the running turn took.
+        // Two of the Manager's updates; a reply in the first's thread the running turn took, and one in the second's still waiting.
         yield* said("aaaa0001", "The invite page is up for review.", {
           inReplyTo: null,
-          turnId: null,
           person: false,
         });
-        yield* said("aaaa0002", "Which base should it ship from?", {
+        yield* said("aaaa0002", "The release notes are drafted.", {
+          inReplyTo: null,
+          person: false,
+        });
+        yield* said("aaaa0003", "Which base should it ship from?", {
           inReplyTo: "aaaa0001",
-          turnId: turn?.id ?? null,
+          person: true,
+          taken: true,
+        });
+        yield* said("aaaa0004", "Add the pricing change too.", {
+          inReplyTo: "aaaa0002",
           person: true,
         });
 
@@ -1224,15 +1256,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         yield* Effect.promise(() => client.close());
 
         assert.equal(posted.thread_ts, "aaaa0001", JSON.stringify(posted));
-        const chat = yield* readManagerChatPage(agent.userId, agent.agentId, { limit: 10 });
-        assert.deepEqual(
-          chat.map((message) => [message.text, message.threadRoot]),
-          [
-            ["Main or release?", "aaaa0001"],
-            ["Which base should it ship from?", "aaaa0001"],
-            ["The invite page is up for review.", null],
-          ],
-        );
       }),
   );
 

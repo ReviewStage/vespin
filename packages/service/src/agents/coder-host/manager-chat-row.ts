@@ -114,7 +114,9 @@ export function writeManagerSaid(
 
 /**
  * The thread the Manager's running turn answers: the one thread every
- * person's message the turn took stands in, by its root's id. None where no
+ * person's message the turn took in stands in, by its root's id, read off
+ * the lines the turn took rather than the turn a message awaited when sent,
+ * since a message sent mid-turn may wait on the next run. None where no
  * turn runs, the turn took no person's message, or it took one at the
  * chat's top or messages of two threads, since then no one thread is the
  * turn's.
@@ -128,15 +130,11 @@ export function turnThreadOf(
     if (turnId === null) return undefined;
 
     const taken = yield* queryManagerChat(manager.userId, manager.id, {
-      turnId,
+      takenBy: turnId,
       limit: TURN_MESSAGES,
     });
 
-    const places = new Set(
-      taken
-        .filter((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON)
-        .map((message) => message.threadRoot),
-    );
+    const places = new Set(taken.map((message) => message.threadRoot));
 
     const [place] = places;
 

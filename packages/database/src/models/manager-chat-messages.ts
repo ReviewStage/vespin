@@ -36,6 +36,7 @@ import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { managerChatMessage } from "../schemas/manager-chat-message.js";
+import { messages } from "../schemas/storage.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -635,15 +636,15 @@ export function readManagerChatPage(
   return findMessages({ userId, agentId, limit: page.limit, before: page.before });
 }
 
-/** Which of a chat's messages a filtered read takes, each where named: at the chat's top or in a thread, the Manager's or a named person's, holding every word, standing with a turn, sent inside a window, and before or after a `seq`; newest first unless `oldestFirst`, at most `limit`. */
+/** Which of a chat's messages a filtered read takes, each where named: at the chat's top or in a thread, the Manager's or a named person's, holding every word, taken in by a turn, sent inside a window, and before or after a `seq`; newest first unless `oldestFirst`, at most `limit`. */
 export interface ManagerChatQuery {
   /** The messages at the chat's top, a reply posted to the chat among them (true), or the thread replies alone (false). */
   readonly top?: boolean;
   /** The Manager's own messages, or a person's whose name holds these words, whatever their case. */
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
   readonly words?: readonly string[];
-  /** The messages a turn took or sent alone, by its id. */
-  readonly turnId?: string;
+  /** The person's messages whose lines this turn took in, by its id: those it read, never one only waiting on it. */
+  readonly takenBy?: string;
   readonly sentAfter?: Date;
   readonly sentBefore?: Date;
   readonly beforeSeq?: number;
@@ -661,7 +662,7 @@ const findQueried = SqlSchema.findAll({
     manager: Schema.optionalKey(Schema.Boolean),
     name: Schema.optionalKey(Schema.String),
     words: Schema.Array(Schema.String),
-    turnId: Schema.optionalKey(Schema.String),
+    takenBy: Schema.optionalKey(Schema.String),
     sentAfter: Schema.optionalKey(Schema.Date),
     sentBefore: Schema.optionalKey(Schema.Date),
     beforeSeq: Schema.optionalKey(Schema.Number),
@@ -703,7 +704,20 @@ const findQueried = SqlSchema.findAll({
               ? undefined
               : sql`${managerChatMessage.authorName} ilike ${containing(query.name)}`,
             ...query.words.map((word) => sql`${managerChatMessage.text} ilike ${containing(word)}`),
-            query.turnId === undefined ? undefined : eq(managerChatMessage.turnId, query.turnId),
+            // Note that a message's own turn is the one its line awaited when it was sent, so what a turn took is read off the line, which the take gives its turn.
+            query.takenBy === undefined
+              ? undefined
+              : exists(
+                  queryBuilder
+                    .select({ one: messages.id })
+                    .from(messages)
+                    .where(
+                      and(
+                        eq(messages.id, managerChatMessage.lineId),
+                        eq(messages.turnId, query.takenBy),
+                      ),
+                    ),
+                ),
             query.sentAfter === undefined
               ? undefined
               : sql`${managerChatMessage.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,
