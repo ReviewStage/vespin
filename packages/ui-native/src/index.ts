@@ -114,6 +114,8 @@ export {
   wordsHandedBack,
 } from "./composer.js";
 
+export { ComposerCheck } from "./composer-check.js";
+
 export {
   type AttachedPicture,
   AttachedPictures,

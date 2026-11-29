@@ -32,6 +32,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { markersAsNames } from "./file-marker.js";
 import {
   isOfferedReaction,
   MANAGER_CHAT_AUTHOR,
@@ -40,6 +41,7 @@ import {
   type ManagerChatReaction,
   type ManagerChatReactionCount,
 } from "./manager-chat-live.js";
+import { plainWords } from "./plain-words.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
 import { countWords } from "./words.js";
@@ -61,6 +63,10 @@ export const CHAT_THREAD_WORDS = {
   TITLE: "Thread",
   /** What a thread's page says once the message it hung on is gone from the chat, as a rewind drops it. */
   GONE: "This thread is no longer in the chat.",
+  /** What a reply posted to the chat too says over its words at the chat's top, before its root's words, as Slack's does. */
+  REPLIED_TO: "replied to a thread:",
+  /** The box in a thread offers to post its reply to the chat too. */
+  ALSO_SEND: "Also send to chat",
 } as const;
 
 /** What the rule over the first message after the reader's mark of the chat says, on every client, as Slack's New line does. */
@@ -75,12 +81,20 @@ export interface ChatRunPlace {
   readonly closes: boolean;
 }
 
-/** One message of the chat as a page draws it: the row, where it stands in its run, and the turn whose work it opens, where it opens one. */
+/** The thread a reply posted to the chat too answers, as its row at the chat's top names it: its root's id, and the root's words on one line. */
+export interface ChatRepliedTo {
+  readonly root: string;
+  readonly excerpt: string;
+}
+
+/** One message of the chat as a page draws it: the row, where it stands in its run, the turn whose work it opens, where it opens one, and the thread it answers, where it is a reply drawn at the chat's top. */
 export interface ManagerChatLine {
   readonly message: ManagerChatLiveMessage;
   readonly place: ChatRunPlace;
   /** The turn whose work stands folded over the message: set on the Manager's first message of each turn that has ended and did work; none otherwise. */
   readonly work?: string;
+  /** The thread it answers: set on a reply posted to the chat too, in `top` alone, whose root is among the rows read; none otherwise. */
+  readonly repliedTo?: ChatRepliedTo;
 }
 
 /** One of the reader's messages on its way to the chat, as the run its row will stand in reads it: the key it went under, the person who sent it and when, and the thread it replies in, where it does. */
@@ -126,6 +140,11 @@ function isWork(part: AgentPart): boolean {
   if (part.kind === AGENT_PART.STEP_START || part.kind === AGENT_PART.ARRIVED) return false;
 
   return !(part.kind === AGENT_PART.TOOL && (isChatSendTool(part.tool) || isShownSet(part)));
+}
+
+/** A thread's root's words as the line over a reply posted to the chat too quotes them: plain words on one line, its files' markers named. */
+export function chatRootExcerpt(text: string): string {
+  return plainWords(markersAsNames(text));
 }
 
 /** The place of a message that stands in a run of its own. */
@@ -427,10 +446,34 @@ export function managerChatView(
   }
 
   const topGoing = going.filter((message) => message.threadRoot === undefined);
+  const roots = new Map(ordered.map((message) => [message.id, message]));
+
+  // Note that a reply at the top names the thread it answers only where its root is read, since its words are what the line quotes.
+  const repliedTo = (message: ManagerChatLiveMessage): ChatRepliedTo | undefined => {
+    const root = message.threadRoot === null ? undefined : roots.get(message.threadRoot);
+
+    return root === undefined ? undefined : { root: root.id, excerpt: chatRootExcerpt(root.text) };
+  };
+
+  // Note that a reply at the top opens a run of its own under its sender's name, and closes the one before it, so the line naming its thread heads it, as Slack's does.
+  const topLines = linesOf(top, sending.channel, topGoing).map(
+    (line, index, lines): ManagerChatLine => {
+      const answers = repliedTo(line.message);
+      const next = lines[index + 1];
+
+      const closes =
+        line.place.closes || (next !== undefined && repliedTo(next.message) !== undefined);
+
+      if (answers === undefined)
+        return closes === line.place.closes ? line : { ...line, place: { ...line.place, closes } };
+
+      return { ...line, place: { opens: true, closes }, repliedTo: answers };
+    },
+  );
 
   return {
     messages: linesOf(ordered, sending.messages, going),
-    top: linesOf(top, sending.channel, topGoing),
+    top: topLines,
     threads,
     sending,
     work,

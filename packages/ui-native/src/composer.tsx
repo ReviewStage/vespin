@@ -293,6 +293,8 @@ type ComposerProps = {
   readonly stopping?: boolean | undefined;
   /** What stands over the field inside the same glass: the pictures attached, and what a send that did not go said. */
   readonly head?: ReactNode;
+  /** SwiftUI standing under the field inside the same glass, such as a Manager thread's Also send to chat (`ComposerCheck`), under a box's row where the box has one; nothing where none is given. */
+  readonly foot?: ReactNode;
   /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. Where none is given, the row standing there holds the dock's Jump to latest alone while its content offers it (`DockChips`). */
   readonly above?: ReactNode;
   /** A queued message's words being edited in the field: Send stands as Save, and, where it may steer, held it offers Steer, as the panel's held Send steers an edit. */
@@ -1314,7 +1316,16 @@ export function Composer(props: ComposerProps) {
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
-      foot={box ? <ComposerRow props={props} parts={parts} /> : undefined}
+      foot={
+        box ? (
+          <>
+            <ComposerRow props={props} parts={parts} />
+            {props.foot}
+          </>
+        ) : (
+          props.foot
+        )
+      }
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
@@ -1372,6 +1383,7 @@ function GlassComposer({
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
           <FieldLine props={props} parts={parts} />
           {box ? <ComposerRow props={props} parts={parts} /> : null}
+          {props.foot ?? null}
         </VStack>
       </VStack>
     </VStack>
