@@ -1,0 +1,8 @@
+P1-1x (1x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, Tasks flow pass , stub cpu  ms
+  P1-1x holds 60-180 s:  | per minute: 
+  P1-1x hprof: 
+  P1-1x app-ready:  | launch stages: 
+P1-3x (3x, 190 s, main 62c8eae291 on Vprof-main): rc 1, profile via the script's --hermes-profile (#11536): MISSING, trace MISSING, Tasks flow pass , stub cpu  ms
+  P1-3x holds 60-180 s:  | per minute: 
+  P1-3x hprof: 
+  P1-3x app-ready:  | launch stages: 
