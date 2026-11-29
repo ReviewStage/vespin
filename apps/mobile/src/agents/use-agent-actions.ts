@@ -13,7 +13,8 @@
  * Undo to offer after, and once the agent is archived the page goes back to
  * where it was opened from, since the agent leaves its task's list.
  * Unarchive brings an archived agent back at once, as the panel's does,
- * since it stops nothing, its press busy until the service answers.
+ * since it stops nothing: the page takes its composer back in the press's
+ * own frame, and its bar stands again with why where the service refuses.
  * Permanently delete (`AGENTS_DELETE`) always asks, in the panel's words
  * (`deleteAgentWords`), since nothing brings the agent back, and goes back
  * the same way once the service took it; a refusal is said over the
@@ -81,7 +82,7 @@ export interface ArchiveAsk {
   readonly question: ArchiveQuestion;
   /** Raises the question on where the list holds the agent `agentId` names, or reads one it doesn't hold afresh, and answers whether the question may stand: false where a later ask overtook this one. */
   readonly ask: (agentId: string) => Promise<boolean>;
-  /** The question's act pressed: runs `archive` where the agent was asked about at work; where it was asked about at rest, reads it afresh and runs `archive` where it still rests, or asks again as Stop and archive (`present`) where it works or the read failed, unless a later ask began or the screen was left since. */
+  /** The question's act pressed: runs `archive` where the agent was asked about at work; where it was asked about at rest, looks again and runs `archive` where it still rests, or asks again as Stop and archive (`present`) where it works or a fresh read failed, unless a later ask began or the screen was left since. */
   readonly answered: (archive: () => void, present: () => void) => void;
 }
 
@@ -93,9 +94,11 @@ export interface ArchiveAsk {
  * works, or where a fresh read failed, because one that started a turn
  * since would otherwise be stopped without a word of it, while a needless
  * Stop and archive costs only its words. The question keeps the words it
- * was raised with while it stands, and an agent asked about at rest is read
- * afresh as the act is pressed and asked about again, as Stop and archive,
- * where it started a turn since, for the same reason.
+ * was raised with while it stands, and an agent asked about at rest is
+ * looked at again as the act is pressed and asked about again, as Stop and
+ * archive, where it started a turn since, for the same reason: on the list
+ * as it holds the agent then, which the host keeps live, so the archive goes
+ * in the press's own frame, and afresh only where the list doesn't hold it.
  * Only the latest ask answers, so a slow read for one agent never stands
  * its question over another's, and leaving the screen lets go of an ask
  * still reading, so its question never comes up over another screen. Note
@@ -162,7 +165,22 @@ export function useArchiveAsk(agentId: string): ArchiveAsk {
         return;
       }
 
-      // Note that an agent asked about at rest is read again as the act is pressed, since a turn begun since may not have reached the list yet.
+      // Note that an agent asked about at rest is looked at again as the act is pressed, since it may have begun a turn since; the list holds where it stands now without a round trip to the service, which the press would otherwise wait on.
+      const held = heldWorks(agentId);
+
+      if (held === false) {
+        archive();
+
+        return;
+      }
+
+      if (held === true) {
+        setAskedWorking(true);
+        present();
+
+        return;
+      }
+
       const pressed = latest.current;
 
       void works(agentId).then((working) => {
@@ -196,8 +214,8 @@ export interface AgentActions {
   readonly archive: (onArchived: () => void) => void;
   /** Brings the archived agent back, its refusal said over its bar. */
   readonly unarchive: () => void;
-  /** Whether the Unarchive is out, which holds its press busy. */
-  readonly unarchiving: boolean;
+  /** Whether Unarchive was pressed here and not refused, so the page stands the agent back at once, before the service's read of it says so. */
+  readonly broughtBack: boolean;
   /** What Permanently delete asks first of the agent, named as its page names it `name`. */
   readonly deleteQuestion: (name: string) => StopAgentsWords;
   /** Deletes the agent for good, the question answered, and calls `onDeleted` once the service took it. */
@@ -215,7 +233,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const select = useMemo(() => selectAgentPinned(agentId), [agentId]);
   const { data: pinned = false } = useQuery({ ...appStateQuery, select });
   const [note, setNote] = useState<string | undefined>(undefined);
-  const [unarchiving, setUnarchiving] = useState(false);
+  const [broughtBack, setBroughtBack] = useState(false);
   const archiveAsk = useArchiveAsk(agentId);
 
   /** Sends an act, saying `failed` where the service refused it or never answered, and buzzing as it lands. */
@@ -275,17 +293,21 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       onArchived();
     },
     unarchive: () => {
-      if (unarchiving) return;
+      if (broughtBack) return;
       setNote(undefined);
-      setUnarchiving(true);
+      // Note that the agent stands back at once, since the page reads an archived agent from a one-off read the service answers, which would hold the bar until then; a refusal stands the bar again with why.
+      setBroughtBack(true);
       void write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
         refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
         unanswered: UNARCHIVE_FAILED,
-        inPlace: setNote,
+        inPlace: (words) => {
+          setBroughtBack(false);
+          setNote(words);
+        },
         went: BUZZ.SUCCESS,
-      }).finally(() => setUnarchiving(false));
+      });
     },
-    unarchiving,
+    broughtBack,
     deleteQuestion: (name) => deleteAgentWords(name, agent?.archivedAt !== undefined),
     remove: (onDeleted) =>
       send(
