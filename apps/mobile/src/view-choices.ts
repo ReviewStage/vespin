@@ -4,10 +4,11 @@
  * The account's choices are followed while a screen reads one
  * (`VIEW_CHOICES_FOLLOW`), each declared once with the Schema its value
  * reads through (`@repo/features/view-choice-wire`'s `VIEW_CHOICE`). A
- * choice made is drawn at once over the host's read (`VIEW_CHOICE_WRITE`),
- * under the id of the row standing in its place or one minted here, and a
- * write that did not go says so in the failure notice in the screen's own
- * words.
+ * choice made is drawn in the press's own frame, held here for every screen
+ * reading it until the service answers (`PENDING`), and the host draws it
+ * over its read as well (`VIEW_CHOICE_WRITE`), under the id of the row
+ * standing in its place or one minted here; a write that did not go says so
+ * in the failure notice in the screen's own words.
  *
  * A choice an earlier build kept in this device's `NSUserDefaults` moves up
  * once (`useDeviceKeptMovedUp`), as the panel's `useKeptMovedUp` moves a
@@ -19,9 +20,13 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
+  NO_PENDING_VIEW_CHOICES,
+  pendingViewChoice,
   type ViewChoiceLiveRow,
+  viewChoiceDrawn,
   viewChoiceOf,
-  viewChoiceWrite,
+  viewChoiceSent,
+  viewChoiceSettled,
 } from "@repo/features/view-choice-live";
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -40,6 +45,15 @@ import { useWrite } from "./use-write.js";
 
 /** No choices, one list for every draw. */
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
+
+/**
+ * The choices made on this phone the service has not answered, one book for
+ * every screen, so a choice pressed on one is drawn on all. Note that a
+ * choice is drawn from here rather than from the host's read, because the
+ * read reaches a screen only on the host's next delivery, which waits behind
+ * whatever else the host is drawing on the one JavaScript thread.
+ */
+const PENDING = heldValue(NO_PENDING_VIEW_CHOICES);
 
 /** The account's view choices the host holds, as a `select`; none until read. */
 function heldChoices(accountId: string) {
@@ -87,22 +101,40 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   }).data;
 
   const rows = heldRows ?? NO_CHOICES;
+  const pending = useHeldValue(PENDING);
+  const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
+  // Note that the choice is drawn at once and let go once the service answers, kept or refused: the host drew it over its read before sending it, so the read carries it, or has taken it back, by then.
   const choose = (value: ViewChoiceValue<Key> | null): Promise<boolean> => {
     if (workspaceId === undefined) return Promise.resolve(false);
 
-    const chosen = viewChoiceWrite(rows, key, workspaceId, value, randomUUID());
+    const { pending: made, sent } = viewChoiceSent(
+      PENDING.read(),
+      rows,
+      key,
+      workspaceId,
+      value,
+      randomUUID(),
+    );
 
-    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](chosen), {
+    PENDING.set(made);
+
+    return write(() => acts[ACT_KIND.VIEW_CHOICE_WRITE](sent.write), {
       refused: (answer) => ("failure" in answer ? refused : undefined),
+    }).then((went) => {
+      PENDING.set(viewChoiceSettled(PENDING.read(), sent));
+
+      return went;
     });
   };
 
-  // Note that the value is decoded once for the rows read, so a record or a list stands as one object across draws until the rows move, and an effect over it runs only then.
-  const value = useMemo(
+  // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
+  const stored = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
     [rows, key, workspaceId],
   );
+
+  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
 
   return {
     value,
