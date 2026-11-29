@@ -1,0 +1,35 @@
+app V107pv.app, tree 03f13aaf97 (main at pv start + #11331 #11155 #11384)
+tf-light-inbox: fails 0 shots 3 
+  tf-light-inbox shots: inbox-list.png inbox-more.png inbox-thread.png 
+tf-light-answer: fails 0 shots 1 
+  tf-light-answer shots: answer-decide.png 
+tf-light-agent: fails 0 shots 19 
+  tf-light-agent shots: agent-allowed.png agent-call.png agent-deny-why.png agent-fold.png agent-held.png agent-jump.png agent-latest.png agent-menu.png agent-model-menu.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pull-request.png agent-recording.png 
+tf-light-new-task: fails 0 shots 3 
+  tf-light-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-light-tasks: fails 0 shots 1 
+  tf-light-tasks shots: tasks-list.png 
+send-light-agent: fails 1 shots 8 Tap on id: composer-field... FAILED
+  send-light-agent shots: agent-call.png agent-held.png agent-latest.png agent-page-card.png agent-page.png send-agent-empty.png 
+send-light-new-task: fails 0 shots 3 
+  send-light-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-dark-inbox: fails 0 shots 3 
+  tf-dark-inbox shots: inbox-list.png inbox-more.png inbox-thread.png 
+tf-dark-answer: fails 0 shots 1 
+  tf-dark-answer shots: answer-decide.png 
+tf-dark-agent: fails 0 shots 19 
+  tf-dark-agent shots: agent-allowed.png agent-call.png agent-deny-why.png agent-fold.png agent-held.png agent-jump.png agent-latest.png agent-menu.png agent-model-menu.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pull-request.png agent-recording.png 
+tf-dark-new-task: fails 0 shots 3 
+  tf-dark-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-dark-tasks: fails 0 shots 1 
+  tf-dark-tasks shots: tasks-list.png 
+send-dark-agent: fails 1 shots 8 Tap on id: composer-field... FAILED
+  send-dark-agent shots: agent-call.png agent-held.png agent-latest.png agent-page-card.png agent-page.png send-agent-empty.png 
+send-dark-new-task: fails 0 shots 3 
+  send-dark-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-light-search-inbox: fails 0 shots 1 
+  tf-light-search-inbox shots: search-activity.png 
+tf-light-search-tasks: fails 0 shots 1 
+  tf-light-search-tasks shots: search-tasks.png 
+tf-light-tasks-search-rested: fails 2 shots 4   Assert that "Weekly digest email" is visible... FAILED
+  tf-light-tasks-search-rested shots: tasks-search-rested.png tasks-search-typed-again.png 
