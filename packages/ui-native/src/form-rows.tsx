@@ -1,4 +1,4 @@
-// form-rows.tsx -- the rows a sheet's Form holds: the words to send, the pictures attached to them, a choice among many in the system's menu picker, and a day or a time of day in the system's compact date picker; and the words on a page written whole, such as a description's.
+// form-rows.tsx -- the rows a sheet's Form holds: the words to send, the pictures attached to them, a choice among many in the system's menu picker, and a day or a time of day in the system's compact date picker.
 
 import {
   Button,
@@ -70,7 +70,7 @@ type WordsFieldProps = {
   readonly disabled?: boolean | undefined;
   /** Whether the words are taken as typed, such as a command or a name, with no correction, capital, or smart dash or quote. */
   readonly verbatim?: boolean | undefined;
-  /** Where the words stand: a Form's row, a row of one line, or the sheet's own page. */
+  /** Where the words stand: a Form's row, a row of one line, or a row of one line kept from sight (`WORDS_LOOK`). */
   readonly look?: WordsLook | undefined;
   /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
@@ -81,8 +81,8 @@ type WordsFieldProps = {
 /**
  * The words a sheet sends, as a row of the system's own multi-line field on
  * the surface: a few lines tall before anything is typed, growing with its
- * words; or, on a page of its own, the field alone on the page's ground,
- * growing with no bound while the page scrolls. The field keeps its
+ * words; or a row of one line, such as a name or a secret kept from sight.
+ * The field keeps its
  * own words, as a composer's does, and hands each change to its holder,
  * taking the holder's back only where they moved apart from what was typed.
  */

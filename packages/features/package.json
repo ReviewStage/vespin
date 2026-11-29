@@ -319,6 +319,7 @@
     "./listening-ports-wire": "./src/listening-ports-wire.js",
     "./workspace-invitation-wire": "./src/workspace-invitation-wire.js",
     "./sidebar-live": "./src/sidebar-live.js",
+    "./sidebar-writes-drawn": "./src/sidebar-writes-drawn.js",
     "./workspace-live": "./src/workspace-live.js",
     "./workspace-machine-live": "./src/workspace-machine-live.js",
     "./workspace-machine-wire": "./src/workspace-machine-wire.js",

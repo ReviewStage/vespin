@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-inbox-feed.test.ts -- the window's Inbox as one feed (`EXPERIMENT.INBOX_FEED`): a Manager's chat thread and a task's Inbox thread listed by their latest activity, in an order that holds while the Inbox stands.
+ * desktop-inbox-feed.test.ts -- the window's Inbox as one feed (`EXPERIMENT.INBOX_FEED`): a Manager's chat thread and a task's Inbox thread listed by their latest activity, in an order that holds while the Inbox stands, and a long feed drawn a page at a time, a box only in the cards near the screen.
  */
 
 import assert from "node:assert/strict";
@@ -12,15 +12,28 @@ import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/man
 import { EXPERIMENT } from "@repo/settings";
 import { experimentsOn } from "@repo/settings/testing";
 import { act } from "react";
-import { beforeAll, beforeEach, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { handState, readExperiments } from "../testing/app-state.js";
-import { BILLING, mount, READER, settle, THRESHOLD, world } from "../testing/desktop-inbox.js";
+import {
+  BILLING,
+  item,
+  mount,
+  READER,
+  settle,
+  THRESHOLD,
+  world,
+} from "../testing/desktop-inbox.js";
 
 const FEED_ON = experimentsOn(EXPERIMENT.INBOX_FEED);
 
 beforeAll(() => readExperiments(FEED_ON));
 
 beforeEach(() => handState(FEED_ON));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const MANAGER_ID = "4e5f6a7b-0000-4000-8000-000000000001";
 const ROOT = "0a1b2c3d";
@@ -103,4 +116,84 @@ test("lists a Manager's thread and a task's thread by latest activity, and keeps
   act(() => world.setInboxOpen(true));
   await settle();
   assert.deepEqual(cardPlaces(page), [BILLING.name, "Release manager"]);
+});
+
+/** What an intersection observer is told of an element, as far as the feed reads it. */
+type Seen = (entries: readonly Partial<IntersectionObserverEntry>[]) => void;
+
+/** Every element an intersection observer watches, with its callback, as the window would report one coming near. */
+const watched = new Map<Element, Seen>();
+
+/** An intersection observer that reports nothing of its own, since the layout below stands still, until `comeNear` says an element came near. */
+class StandInIntersectionObserver {
+  readonly #seen: Seen;
+  constructor(seen: Seen) {
+    this.#seen = seen;
+  }
+  observe(target: Element): void {
+    watched.set(target, this.#seen);
+  }
+  disconnect(): void {
+    for (const [target, seen] of watched) if (seen === this.#seen) watched.delete(target);
+  }
+}
+
+/** Reports `element` near the screen, as the window does once the reader scrolls to it. */
+function comeNear(element: Element): void {
+  const seen = watched.get(element);
+  assert.ok(seen, "the element is watched");
+  act(() => seen([{ isIntersecting: true, boundingClientRect: new DOMRect() }]));
+}
+
+/** How tall each of the feed's cards stands, against jsdom's window, 768 tall: the first four stand within a screenful of it, the rest further down. */
+const CARD_TALL = 400;
+
+/** Where an element stands as the window lays the feed out: inside the `n`th card, `n` cards down; outside every card, at the top. */
+function laidOut(this: Element): DOMRect {
+  const card = this.closest("[data-feed-key]");
+  const at = card === null ? 0 : [...document.querySelectorAll("[data-feed-key]")].indexOf(card);
+
+  return new DOMRect(0, at * CARD_TALL, 800, CARD_TALL);
+}
+
+/** The feed's cards as drawn, first to last. */
+function cardsOf(page: HTMLElement): HTMLElement[] {
+  return [...page.querySelectorAll<HTMLElement>("[data-feed-key]")];
+}
+
+/** Whether a card holds its box, which offers Send. */
+function boxed(card: HTMLElement | undefined): boolean {
+  return card !== undefined && card.querySelector('button[aria-label="Send"]') !== null;
+}
+
+test("a long feed draws its first cards and a box only in those near the screen, counts every card unread, and draws more as the last drawn comes near", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(laidOut);
+  const held = 30;
+
+  const threads = Array.from({ length: held }, (_, n) => ({
+    ...item(`a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`, `Thread ${n}`, 9_000 - n),
+    unread: true,
+  }));
+
+  world.inboxes = new Map([[BILLING.id, threads]]);
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+
+  const first = cardsOf(page);
+  assert.ok(first.length < held, `${first.length} of ${held} cards are drawn`);
+  assert.equal(boxed(first[0]), true, "the card on screen holds its box");
+  assert.equal(boxed(first.at(-1)), false, "a card far down the feed holds none");
+
+  const unreads = [...page.querySelectorAll("button")].find((button) =>
+    (button.textContent ?? "").startsWith("Unreads"),
+  );
+
+  assert.equal(unreads?.textContent, `Unreads${held}`, "Unreads counts every card, drawn or not");
+
+  const last = first.at(-1);
+  assert.ok(last);
+  comeNear(last);
+  await settle();
+  assert.ok(cardsOf(page).length > first.length, "the next cards are drawn");
 });

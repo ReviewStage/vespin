@@ -1,4 +1,4 @@
-// asks.tsx -- the questions an act asks first, as the system asks them: one a row's act raises standing by that row, UIKit's own action sheet in a compact window, centered as iOS 26 stands one no view raised, its alert in a regular one, SwiftUI's alert where words must be typed, and the alert that asks for words, such as a rename or an address.
+// asks.tsx -- the questions an act asks first, as the system asks them: one a row's act raises standing by that row, UIKit's own action sheet in a compact window, centered as iOS 26 stands one no view raised, its alert in a regular one, and SwiftUI's alert where words must be typed.
 
 import {
   Alert,

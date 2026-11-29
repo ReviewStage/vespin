@@ -104,6 +104,7 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
+  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -175,10 +176,13 @@ export {
 
 export {
   earlierRepliesWords,
+  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
+  type FeedFoot,
   type FeedThread,
   feedCardBody,
+  feedFootOf,
 } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";

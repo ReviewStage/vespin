@@ -38,16 +38,14 @@ import {
   type StopAgentsWords,
 } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAgentPinned } from "@repo/host/app-state-reads";
 import { BUZZ, buzz } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
+import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
 import { useFollowedAgent, useReadAgent } from "./use-agent.js";
 
 /** Why each act did not take, said over the composer. */
@@ -230,8 +228,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const acts = useHostActs();
   const write = useWrite();
   const agent = useFollowedAgent(agentId);
-  const select = useMemo(() => selectAgentPinned(agentId), [agentId]);
-  const { data: pinned = false } = useQuery({ ...appStateQuery, select });
+  const pinned = useAgentPinned(agentId);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [broughtBack, setBroughtBack] = useState(false);
   const listedBack = agent !== undefined && agent.archivedAt === undefined;
@@ -284,7 +281,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     },
     pin: () =>
       send(
-        () => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned: !pinned }),
+        () => sendAgentPin(acts, agentId, agent?.taskId ?? null, !pinned),
         pinned ? PIN_FAILED.UNPIN : PIN_FAILED.PIN,
       ),
     archiveAsk,

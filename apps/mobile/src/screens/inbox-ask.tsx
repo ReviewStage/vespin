@@ -71,6 +71,7 @@ import {
   type ChoiceMedia,
   Composer,
   ComposerFoot,
+  ComposerInCard,
   GLYPH,
   MentionSuggestions,
   ResolvableAsk,
@@ -300,8 +301,8 @@ function OpenAskControls({
  * the reply rather than sending it, and each press or pick taking it off
  * again pressed again, the box's Send sending it with the note: a decide's
  * options to pick, the recommended tagged, or its two presses where it is a
- * yes or no in other words (`decideButtons`), the first going ahead and the
- * second holding back; a do's steps to tick, each with its code under it,
+ * yes or no in other words (`decideButtons`) and they fit on one line, the
+ * first going ahead and the second holding back; a do's steps to tick, each with its code under it,
  * then Mark done, which ticks every one, and Couldn't do it; or an answer's
  * fields to fill, a text field stopping at the panel's most.
  */
@@ -318,33 +319,14 @@ function AskControls({
 }): ReactNode {
   const { draft, onDraft } = answer;
 
-  if (ask.type === INBOX_ASK.DECIDE && decideButtons(ask)) {
-    const recommended = recommendedLabels(ask);
-
-    return (
-      <AskActs
-        acts={ask.options.map((option, at) => {
-          const picked = draft.choices.includes(option.label);
-
-          return {
-            label: option.label,
-            symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
-            pressed: picked,
-            recommended: recommended.includes(option.label),
-            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
-          };
-        })}
-      />
-    );
-  }
-
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
+    const recommended = recommendedLabels(ask);
 
-    return (
+    const rows = (
       <ChoiceList
         choices={ask.options.map((option) => cardChoice(option, doors))}
-        recommended={recommendedLabels(ask)}
+        recommended={recommended}
         picked={draft.choices}
         multiple={ask.multiple === true}
         // Note that a pick of several says so over its options, in the panel's words, since its round marks read as a pick of one until something is picked.
@@ -361,6 +343,26 @@ function AskControls({
               }
             : undefined
         }
+      />
+    );
+
+    if (!decideButtons(ask)) return rows;
+
+    // Note that a yes or no stands as its two presses only where they fit on one line, and as the same rows as any decide where they don't (`AskActs`).
+    return (
+      <AskActs
+        rows={rows}
+        acts={ask.options.map((option, at) => {
+          const picked = draft.choices.includes(option.label);
+
+          return {
+            label: option.label,
+            symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
+            pressed: picked,
+            recommended: recommended.includes(option.label),
+            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
+          };
+        })}
       />
     );
   }
@@ -487,6 +489,12 @@ export function HeldAskCard({
   );
 }
 
+/** How a flow finds a feed card's box, apart from the thread page's own. */
+const CARD_TEST_IDS = {
+  field: "feed-card-composer-field",
+  add: "feed-card-composer-attach",
+} as const;
+
 /** A notice's empty Send, as the panel's reads Got it. */
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
@@ -518,13 +526,15 @@ const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as co
  * list so the list stands alone over the field, and under them what the
  * last send, the picker, or a bound said, right over the words it is about.
  * The head scrolls in place past a share of the window (`BarHead`), so a
- * long ask leaves the thread over it in reach.
+ * long ask leaves the thread over it in reach. On an Inbox feed card it
+ * stands at the card's foot (`ComposerInCard`), the same box.
  */
 export function ThreadComposer({
   item,
   answer,
   agentName,
   inColumn,
+  inCard,
   place,
   doors,
   replies,
@@ -544,6 +554,8 @@ export function ThreadComposer({
   readonly agentName: string;
   /** Whether it stands at a SwiftUI column's foot, a split view's detail, rather than docked over the screen. */
   readonly inColumn?: boolean | undefined;
+  /** Whether it stands at an Inbox feed card's foot, inside the feed's SwiftUI list, rather than docked over the screen. */
+  readonly inCard?: boolean | undefined;
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
@@ -645,6 +657,9 @@ export function ThreadComposer({
       ],
     },
   };
+
+  // Note that a card's box goes by names of its own, since many cards stand beside a thread's page on an iPad.
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
 

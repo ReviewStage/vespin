@@ -189,7 +189,7 @@ export type RowPicking = {
 
 type RowListProps = {
   readonly look: ListLook;
-  /** The id of the row drawn selected, in a sidebar. */
+  /** The id of the row drawn selected, such as the thread a split view's detail shows. */
   readonly selected?: string | undefined;
   /** Called with the id of the row a person picked. */
   readonly onSelect?: ((id: string) => void) | undefined;

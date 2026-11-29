@@ -5,7 +5,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 /**
  * Whether a face stands at rest or at work, the word its picture's name
  * carries: `@repo/ui`'s `ManagerFace` smiles at rest and turns excited while
- * its Manager works, and `scripts/native-manager-faces.ts` writes each
+ * its Manager works, and `packages/ui/scripts/native-manager-faces.ts` writes each
  * character in both moods under these words.
  */
 const MANAGER_FACE_STATE = {

@@ -43,24 +43,23 @@ export function LineClamp({
   const [runsOver, setRunsOver] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
-  // Note that we measure only while the words are stopped, because whole words have nothing to run past; a resize can make them fit or run over again.
+  // Note that we measure only while the words are stopped, because whole words have nothing to run past, and only as the box resizes or its words change, never after each draw, because a measure lays out the whole window, which a feed of many clamps cannot pay once for each.
   useLayoutEffect(() => {
     const element = box.current;
 
     if (element === null || whole) return undefined;
-    const watching = new ResizeObserver(() => setRunsOver(runsPast(element)));
-    watching.observe(element);
+    const measure = () => setRunsOver(runsPast(element));
+    const resized = new ResizeObserver(measure);
+    // New words under the same clamped box resize nothing the resize observer sees.
+    const rewritten = new MutationObserver(measure);
+    resized.observe(element);
+    rewritten.observe(element, { childList: true, subtree: true, characterData: true });
 
-    return () => watching.disconnect();
+    return () => {
+      resized.disconnect();
+      rewritten.disconnect();
+    };
   }, [whole]);
-
-  // Note that we measure again after every draw too, because new words under the same clamped box resize nothing the observer sees.
-  useLayoutEffect(() => {
-    const element = box.current;
-
-    if (element === null || whole) return;
-    setRunsOver(runsPast(element));
-  });
 
   return (
     <div className="ui-line-clamp flex min-w-0 flex-col items-start">
