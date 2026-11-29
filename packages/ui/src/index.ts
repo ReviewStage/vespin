@@ -274,6 +274,8 @@ export * from "./components/name-value-rows/name-value-rows.js";
 
 export * from "./components/nav-item/nav-item.js";
 
+export * from "./components/new-above/new-above.js";
+
 export * from "./components/note-line/note-line.js";
 
 export * from "./components/one-line/one-line.js";

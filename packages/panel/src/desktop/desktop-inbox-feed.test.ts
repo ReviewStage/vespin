@@ -218,15 +218,15 @@ const CARD_TALL = 400;
 
 /** Where an element stands as the window lays the feed out: inside the `n`th card, `n` cards down; outside every card, at the top. */
 function laidOut(this: Element): DOMRect {
-  const card = this.closest("[data-feed-key]");
-  const at = card === null ? 0 : [...document.querySelectorAll("[data-feed-key]")].indexOf(card);
+  const card = this.closest("[data-place-key]");
+  const at = card === null ? 0 : [...document.querySelectorAll("[data-place-key]")].indexOf(card);
 
   return new DOMRect(0, at * CARD_TALL, 800, CARD_TALL);
 }
 
 /** The feed's cards as drawn, first to last. */
 function cardsOf(page: HTMLElement): HTMLElement[] {
-  return [...page.querySelectorAll<HTMLElement>("[data-feed-key]")];
+  return [...page.querySelectorAll<HTMLElement>("[data-place-key]")];
 }
 
 /** Whether a card holds its box, which offers Send. */
@@ -287,7 +287,7 @@ test("a link to a card far down the feed draws the cards down to it, and the nex
 
   const first = cardsOf(page);
   assert.equal(
-    first.at(-1)?.dataset.feedKey,
+    first.at(-1)?.dataset.placeKey,
     asked.id,
     "the cards are drawn down to the one asked for",
   );
@@ -326,12 +326,12 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   const { sent, answer } = gatedAnswers();
 
   // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
-  press(page.querySelector("[data-feed-key]") ?? assert.fail("the card"), "View thread");
+  press(page.querySelector("[data-place-key]") ?? assert.fail("the card"), "View thread");
   await settle();
   press(page, "Unreads");
   await settle();
   assert.equal(
-    page.querySelectorAll("[data-feed-key]").length,
+    page.querySelectorAll("[data-place-key]").length,
     0,
     "Unreads leaves the read card out",
   );
@@ -350,7 +350,7 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   assert.equal(page.querySelector(".side-panel-content"), null);
   press(page, "Unreads");
   await settle();
-  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card back");
+  const card = page.querySelector<HTMLElement>("[data-place-key]") ?? assert.fail("the card back");
   await reply(card, "Second");
   await settle();
   assert.equal(sent.length, 1, "the card's reply waits behind the tab's answer");
@@ -380,7 +380,7 @@ test("a reply from a card stands at once as its thread's last message, under the
   const { page } = mount({ drawnWhileOpen: true });
   await settle();
   const { sent, answer } = gatedAnswers();
-  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card");
+  const card = page.querySelector<HTMLElement>("[data-place-key]") ?? assert.fail("the card");
 
   await reply(card, "Raise it to 90%");
   await settle();

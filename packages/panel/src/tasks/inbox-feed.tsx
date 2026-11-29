@@ -48,6 +48,12 @@
  * (`@repo/ui`'s `useNearView`). Unreads' count and Mark all as read still
  * read every card the feed holds, drawn or not, and a card a link asks for
  * is drawn however far down it stands.
+ *
+ * A card that lands above a reader scrolled down the feed, new to it or
+ * moved first by its reminder, leaves the card they read where it stood,
+ * whatever the cards above it draw as they come near, and "↑ N new" floats
+ * over the feed's top until they go up (`@repo/ui`'s `useNewAbove`); a
+ * reader at the top sees it land there.
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
@@ -116,6 +122,7 @@ import {
   IconButton,
   LineClamp,
   type MenuAction,
+  NewAbovePill,
   NewMessagesRule,
   QuietWords,
   SKELETON_KIND,
@@ -128,6 +135,7 @@ import {
   useMenu,
   useMinute,
   useNearView,
+  useNewAbove,
 } from "@repo/ui";
 import { ACTOR_KIND } from "@repo/ui/actor-model";
 import {
@@ -1658,7 +1666,7 @@ const FeedSlot = memo(function FeedSlot({
   }, [near, onNear]);
 
   return (
-    <div ref={place} data-feed-key={entry.key}>
+    <div ref={place} data-place-key={entry.key}>
       <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} />
     </div>
   );
@@ -1896,11 +1904,23 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  const feedFrame = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
+  const centering = useRef(false);
+  const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
+
+  // Note that a card landing above the reader leaves the card they read where it stood, and says so in the pill over the feed, Unreads turned on or off counting none.
+  const newAbove = useNewAbove({
+    scroller: stream,
+    keys: drawnKeys,
+    narrowing: unreadsOnly,
+    holding: centering,
+  });
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
     const lines = stream.current;
+    const ear = feedFrame.current;
     const content = lines?.firstElementChild;
 
     if (
@@ -1908,6 +1928,7 @@ function OpenedFeed({
       focusKey === undefined ||
       focused.current === focusKey ||
       lines === null ||
+      ear === null ||
       content === null ||
       content === undefined
     ) {
@@ -1915,8 +1936,8 @@ function OpenedFeed({
     }
 
     const center = () => {
-      const card = [...lines.querySelectorAll<HTMLElement>("[data-feed-key]")].find(
-        (each) => each.dataset.feedKey === focusKey,
+      const card = [...lines.querySelectorAll<HTMLElement>("[data-place-key]")].find(
+        (each) => each.dataset.placeKey === focusKey,
       );
 
       if (card === undefined) return;
@@ -1924,17 +1945,20 @@ function OpenedFeed({
       centerWithin(lines, card);
     };
 
+    centering.current = true;
     center();
     const heard = new ResizeObserver(center);
     heard.observe(content, { box: "border-box" });
 
     const letGo = () => {
+      centering.current = false;
       heard.disconnect();
 
-      for (const kind of READER_SCROLLS) lines.removeEventListener(kind, letGo);
+      for (const kind of READER_SCROLLS) ear.removeEventListener(kind, letGo);
     };
 
-    for (const kind of READER_SCROLLS) lines.addEventListener(kind, letGo, { passive: true });
+    // Note that the reader is heard over the whole frame, so a press on the pill over the cards lets go too, before it goes up to them.
+    for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
   }, [landed, focusKey]);
@@ -1952,46 +1976,49 @@ function OpenedFeed({
       ) : (
         head(headActions)
       )}
-      <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
-        {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
-        <div
-          className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
-        >
-          {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
-          {readFailed ? (
-            <ReplayUnmask>
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
-                onRetry={onRetry}
-                placement={ERROR_STATE_PLACEMENT.ROWS}
-              >
-                {INBOX_NOT_READ}
-              </ErrorState>
-            </ReplayUnmask>
-          ) : null}
-          {waiting && !readFailed ? (
-            <InboxFeedSkeleton />
-          ) : cards.length === 0 ? (
-            readFailed ? null : (
-              <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
-                {unreadsOnly ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-              </EmptyState>
-            )
-          ) : (
-            <FeedCards>
-              {drawn.map((entry, at) => (
-                <FeedSlot
-                  key={entry.key}
-                  entry={entry}
-                  whole={whole}
-                  doors={doors}
-                  onNear={
-                    at === drawn.length - 1 && drawn.length < cards.length ? nextPage : undefined
-                  }
-                />
-              ))}
-            </FeedCards>
-          )}
+      <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
+        <NewAbovePill {...newAbove} />
+        <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
+          {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
+          <div
+            className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
+          >
+            {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
+            {readFailed ? (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={onRetry}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {INBOX_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
+            ) : null}
+            {waiting && !readFailed ? (
+              <InboxFeedSkeleton />
+            ) : cards.length === 0 ? (
+              readFailed ? null : (
+                <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+                  {unreadsOnly ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
+                </EmptyState>
+              )
+            ) : (
+              <FeedCards>
+                {drawn.map((entry, at) => (
+                  <FeedSlot
+                    key={entry.key}
+                    entry={entry}
+                    whole={whole}
+                    doors={doors}
+                    onNear={
+                      at === drawn.length - 1 && drawn.length < cards.length ? nextPage : undefined
+                    }
+                  />
+                ))}
+              </FeedCards>
+            )}
+          </div>
         </div>
       </div>
     </div>
