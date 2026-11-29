@@ -59,6 +59,7 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ArchivedNote,
   AskActs,
   AskNote,
   type AskStep,
@@ -84,7 +85,7 @@ import {
 import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
-import { useFollowedAgent } from "../agents/use-agent.js";
+import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
@@ -577,6 +578,8 @@ export function ThreadComposer({
   const [reads, setReads] = useState(0);
   // What the composer reads off the thread's agent, read as the agent's page reads it, so the two stand alike.
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
+  // Note that a thread whose agent is archived keeps its field, Unarchive standing in its head over it, as the panel's thread box says it.
+  const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
   // Note that the pictures picked are named and bounded against the draft as it stands when the picker answers, since a refused send may have put words and pictures back while it stood open.
   const take = (picked: Awaited<ReturnType<typeof pickPictures>>) => {
@@ -660,12 +663,14 @@ export function ThreadComposer({
   // Note that the box's head holds the open ask's controls or what an `@` offers, then the newest refusal, right over the field.
   const head =
     !asks &&
+    onUnarchive === undefined &&
     skills === undefined &&
     mentions === undefined &&
     said === undefined &&
     replies === undefined ? undefined : (
       <>
         {replies}
+        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
         {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
         {skills === undefined ? null : (
           <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />

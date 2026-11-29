@@ -595,3 +595,34 @@ export function inboxShownTicks(
 
   return shownTicks(ask, draft);
 }
+
+/** The words and files a reader typed in one of a thread's boxes, carried to the other as the box standing there swaps, as a Manager chat thread's box gives way to the Inbox's while its ask waits on the reader, and back once it no longer does. */
+export interface CarriedDraft {
+  readonly words: string;
+  readonly files: readonly AgentAttachment[];
+}
+
+/** One box of a swap: what takes the words and files it holds out of it, none where it holds none, and what lays carried ones in where it holds none of its own, answering whether it did. */
+export interface DraftEnd {
+  readonly take: () => CarriedDraft | undefined;
+  readonly lay: (draft: CarriedDraft) => boolean;
+}
+
+/**
+ * Carries what the box `from` holds to the box `to` as one gives way to the
+ * other, and lays it back in `from` where `to` already holds words of its
+ * own, so a swap never drops what was typed nor writes over it.
+ */
+export function carryDraft(from: DraftEnd, to: DraftEnd): void {
+  const carried = from.take();
+
+  if (carried === undefined || to.lay(carried)) return;
+  from.lay(carried);
+}
+
+/** What a draft carries to the other box: its words and files, none where it holds neither; an ask's picks stay with its thread. */
+export function inboxDraftCarried(draft: InboxDraft): CarriedDraft | undefined {
+  return draft.note === "" && draft.attachments.length === 0
+    ? undefined
+    : { words: draft.note, files: draft.attachments };
+}

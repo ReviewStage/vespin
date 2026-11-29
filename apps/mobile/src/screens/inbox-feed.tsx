@@ -46,6 +46,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
+import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -161,11 +162,19 @@ function ManagerAskCardBox({
   readonly press: ReactNode;
 }) {
   const { listed, readerId } = useInboxThread(askItemId);
+  const asks = listed !== undefined && chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER;
+
+  // Note that what the reader typed in the chat's box comes into the Inbox's as it takes its place, and goes back with the chat's (`ChatThreadBox`), so a swap drops nothing typed.
+  useThreadBoxCarry(
+    agentId,
+    root,
+    asks ? { box: THREAD_BOX.INBOX, itemId: listed.item.id } : undefined,
+    undefined,
+  );
 
   if (listed === undefined) return press;
 
-  if (chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
-    return <ChatThreadBox agentId={agentId} root={root} />;
+  if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
 
   return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
