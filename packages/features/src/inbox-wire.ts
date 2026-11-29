@@ -1064,21 +1064,52 @@ export const inboxAnswersSchema = EffectSchema.Struct({
 
 export type InboxAnswers = typeof inboxAnswersSchema.Type;
 
+/** A picture's side in pixels, as its header states it. */
+export const inboxPictureSideSchema = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
+
 /**
  * One file the developer's answer carried, as an item names it: the
  * attachment the service keeps it as, which the desktop fetches under the
- * account, its own name, and the media type it traveled as. Note that the
- * type is read as words rather than one of the types a message carries,
- * because a newer service that takes one more type must not leave a
- * desktop behind it unable to read the whole inbox.
+ * account, its own name, the media type it traveled as, and, for a
+ * picture whose header states it, its size in pixels, so a reader stands
+ * it at its shape before its bytes arrive. Note that the type is read as
+ * words rather than one of the types a message carries, because a newer
+ * service that takes one more type must not leave a desktop behind it
+ * unable to read the whole inbox; and that the size is absent for any
+ * other file and for a picture kept before the service kept its size.
  */
 export const inboxAnswerFileSchema = EffectSchema.Struct({
   attachmentId: wireUuidSchema,
   name: EffectSchema.String,
   mediaType: EffectSchema.String,
+  width: EffectSchema.optionalKey(inboxPictureSideSchema),
+  height: EffectSchema.optionalKey(inboxPictureSideSchema),
 });
 
 type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
+
+/** A file as a row of the service's holds it, its size null where it is unknown. */
+interface InboxFileRow {
+  readonly attachmentId: string;
+  readonly name: string;
+  readonly mediaType: string;
+  readonly width?: number | null | undefined;
+  readonly height?: number | null | undefined;
+}
+
+/** A file as an item names it, from its row: its size carried only where both sides are known, so a reader never stands a picture on half a size. */
+export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
+  const { attachmentId, name, mediaType, width, height } = row;
+
+  return {
+    attachmentId,
+    name,
+    mediaType,
+    ...(width === undefined || width === null || height === undefined || height === null
+      ? undefined
+      : { width, height }),
+  };
+}
 
 /** Who wrote a message on an item's thread: a member of the item's workspace, or the item's own agent. */
 export const INBOX_MESSAGE_AUTHOR = {

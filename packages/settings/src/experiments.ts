@@ -109,8 +109,7 @@ export const EXPERIMENTS = [
   {
     key: EXPERIMENT.INBOX_FEED,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
-    // Note that the feed is unlisted until the panel draws it (the Inbox feed's panel PR).
-    listed: false,
+    listed: true,
     name: "Inbox feed",
     detail:
       "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",

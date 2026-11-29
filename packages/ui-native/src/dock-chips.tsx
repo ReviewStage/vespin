@@ -4,6 +4,7 @@ import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo
 import {
   accessibilityHidden,
   accessibilityHint,
+  accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
@@ -23,7 +24,7 @@ import { BAR_MARGIN } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What a capsule whose subject is at work now is heard to stand as. */
@@ -70,6 +71,8 @@ export type DockChip = {
   readonly hint: string;
   /** Whether what it holds stands open under the row, for a capsule that opens in place; none for one that goes elsewhere. */
   readonly open?: boolean | undefined;
+  /** The name a flow finds it by; none where no flow presses it. */
+  readonly testId?: string | undefined;
   readonly onPress: () => void;
 };
 
@@ -93,9 +96,10 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
           ? [accessibilityValue(chip.open === true ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED)]
           : []),
         accessibilityHint(chip.hint),
+        ...(chip.testId === undefined ? [] : [accessibilityIdentifier(chip.testId)]),
       ]}
     >
-      <HStack spacing={ROW_GAP}>
+      <HStack spacing={GLYPH_GAP.REGULAR}>
         {/* Note that SwiftUI reads a picture from a file alone, so one held as any other address stands as the glyph. */}
         {chip.icon?.startsWith(FILE_ADDRESS) === true ? (
           <Image

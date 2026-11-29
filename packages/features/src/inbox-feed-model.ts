@@ -93,6 +93,8 @@ export interface FeedManagerThread<Holder extends InboxAnyHolder, Item extends I
   readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
   readonly thread: ManagerThreadView;
   readonly asks: readonly FeedItem<Holder, Item>[];
+  /** The asks among them whose reminder came due, by id, which reading the entry lets go of (the module's head). */
+  readonly dueAsks: readonly string[];
 }
 
 /** What the feed reads of an agent the task list carries. */
@@ -228,6 +230,7 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxFields>(
     ...reminderFields({ activityAt, due, ...(remindAt === undefined ? undefined : { remindAt }) }),
     thread,
     asks: asks.map(({ holder, item }) => ({ holder, item: inboxItemAtNow(item, now) })),
+    dueAsks: asks.flatMap(({ item }, at) => (asked[at]?.due === true ? [item.id] : [])),
   };
 }
 

@@ -143,7 +143,7 @@ import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
-import { type KeptEarlier, useAccountChoice } from "../view-choices.js";
+import { useAccountChoice, useDeviceFold } from "../view-choices.js";
 import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import { type MenuAction, type MenuEntry, rowMenu } from "./action-menu.js";
@@ -231,11 +231,11 @@ const UNREAD_LINE = "The automations could not be read.";
 /** Which of the list's groups stand folded until the reader folds or opens one: Finished alone. */
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
 
-/** Nothing kept in this window before the account kept the folds, since the folds were kept on the account from the first. */
-const NOTHING_KEPT_EARLIER: KeptEarlier<readonly AutomationListGroup[]> = [
-  undefined,
-  () => undefined,
-];
+/** Where this device keeps which of the list's groups stand folded. */
+const KEPT_FOLDS = keptKey(
+  "app.automationsFolded",
+  Schema.fromJsonString(Schema.Array(Schema.Literals(Object.values(AUTOMATION_LIST_GROUP)))),
+);
 
 /** What the Runs tab says where its runs could not be read, and while they are first read. */
 const RUNS_UNREAD_LINE = "The runs could not be read.";
@@ -784,10 +784,10 @@ function AutomationGroupRows({
  * sidebar's groups wear, led by its owner's picture, the workspace's tile or
  * the reader's own, and Finished by its glyph, and folds on a press, counting
  * its rows while folded, and at rest on a phone, as the sidebar's and the iOS
- * app's do. Which groups stand folded is one of the account's view choices
- * (`VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED`), so it follows the reader to every
- * device, Finished folded until opened, since nothing more of it is due; a
- * fixture run folds and keeps nothing.
+ * app's do. Which groups stand folded is kept on this device
+ * (`useDeviceFold`), starting from the account's where it kept them
+ * (`VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED`), Finished folded until opened,
+ * since nothing more of it is due; a fixture run folds and keeps nothing.
  */
 function AutomationList({
   groups,
@@ -800,12 +800,11 @@ function AutomationList({
   const coarse = useCoarsePointer();
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
 
-  const folds = useAccountChoice(
+  const folds = useDeviceFold(
     VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED,
-    null,
+    KEPT_FOLDS,
     FOLDED_AT_FIRST,
     staged,
-    NOTHING_KEPT_EARLIER,
   );
 
   // Note that a press folds or opens the group as the folds stand as it is pressed, so a fold another device made since is kept.

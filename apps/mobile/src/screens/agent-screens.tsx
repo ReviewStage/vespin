@@ -145,7 +145,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAgentBox } from "../agents/agent-box.js";
+import { type AgentPortsDock, useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentThreadsDock,
   type AppsDock,
@@ -508,8 +508,8 @@ function AgentComposerBar({
   note,
   call,
   otherCall,
-  tools,
   trailing,
+  ports,
   dictation,
   threads,
   pullRequest,
@@ -527,10 +527,10 @@ function AgentComposerBar({
   readonly call: ComposerCall | undefined;
   /** The way back to a call into another agent, which stands over the field since the tab bar steps aside here. */
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
-  /** What leads the row under the field after the +: where the agent works. */
-  readonly tools: ReactNode;
-  /** What stands at the end of the row under the field, before Send: the model chip. */
+  /** What stands after the field, before Send: the model chip, on a coding agent's page alone. */
   readonly trailing: ReactNode;
+  /** A cloud agent's listening ports, which the row over the field stands as a capsule; none for an agent on a device. */
+  readonly ports: AgentPortsDock | undefined;
   /** Dictate before Send, and its strip while a dictation stands. */
   readonly dictation: ComposerDictation;
   /** The agent's threads line and its press, while it has posted threads. */
@@ -559,6 +559,7 @@ function AgentComposerBar({
       pullRequest,
       onOpenPullRequest,
       apps,
+      ports,
     },
     picking,
   );
@@ -609,7 +610,6 @@ function AgentComposerBar({
     sendable: composer.sendable,
     onSend: composer.send,
     addMenu,
-    tools,
     trailing,
     dictation,
     onDropPictures: composer.dropPictures,
@@ -652,8 +652,8 @@ function AgentComposerArea({
   note,
   call,
   otherCall,
-  tools,
   trailing,
+  ports,
   onOpenInbox,
   pullRequest,
   onOpenPullRequest,
@@ -669,15 +669,15 @@ function AgentComposerArea({
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
-  /** The + menu's MCP servers › (`useAgentBox`). */
+  /** The + menu's Machine › and MCP servers › (`useAgentBox`). */
   readonly submenus: readonly BarMenu[];
   readonly note: string | undefined;
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
-  /** What leads the row under the field after the +: where the agent works. */
-  readonly tools: ReactNode;
-  /** What stands at the end of the row under the field, before Send: the model chip. */
+  /** What stands after the field, before Send: the model chip, on a coding agent's page alone. */
   readonly trailing: ReactNode;
+  /** A cloud agent's listening ports, for the row over the field; none for an agent on a device. */
+  readonly ports: AgentPortsDock | undefined;
   /** Opens the agent's own Inbox, its threads alone, which the row's threads capsule opens. */
   readonly onOpenInbox: () => void;
   /** The pull request the agent opened, which the row over the field opens; none before it opened one. */
@@ -707,8 +707,8 @@ function AgentComposerArea({
         note={said}
         call={call}
         otherCall={otherCall}
-        tools={tools}
         trailing={trailing}
+        ports={ports}
         dictation={dictated.dictation}
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
@@ -723,9 +723,9 @@ function AgentComposerArea({
 
 /**
  * What the composer's + opens, as the desktop composer's + does: Photos,
- * then the agent's MCP servers › (`useAgentBox`). The model, its effort,
- * Fast and the permission mode stand once, in the model chip's choices at
- * the row's end, as the desktop's model chip holds them.
+ * then where the agent works and its MCP servers › (`useAgentBox`). The
+ * model, its effort, Fast and the permission mode stand once, in the model
+ * chip's choices before Send, as the desktop's model chip holds them.
  */
 function agentAddMenu(composer: AgentComposer, submenus: readonly BarMenu[]): ComposerMenu {
   return {
@@ -1491,8 +1491,8 @@ const AgentConversation = memo(function AgentConversation({
     router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
   };
 
-  // Note that an archived agent takes no message until it is brought back, so its bar stands in the composer's place, as the panel's note stands in its box's.
-  const archived = shown?.archivedAt !== undefined;
+  // Note that an archived agent takes no message until it is brought back, so its bar stands in the composer's place, as the panel's note stands in its box's; one brought back here stands back at once.
+  const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
   const continueAgent = () =>
     router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
@@ -1514,7 +1514,7 @@ const AgentConversation = memo(function AgentConversation({
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   const composerBar = archived ? (
-    <ArchivedBar unarchiving={actions.unarchiving} note={note} onUnarchive={actions.unarchive} />
+    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
       id={id}
@@ -1539,8 +1539,9 @@ const AgentConversation = memo(function AgentConversation({
       note={note}
       call={talk.call}
       otherCall={otherCall}
-      tools={box.tools}
-      trailing={box.trailing}
+      // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
+      trailing={chat ? undefined : box.trailing}
+      ports={box.ports}
     />
   );
 

@@ -779,7 +779,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "a picture a message carries is kept with the size its header states, and any other file with none",
+    "a picture a message carries is read with the size its header states, in the item read and the live read alike, and any other file with none",
     () =>
       Effect.gen(function* () {
         const { agent, workspaceId } = yield* openAgentIn;
@@ -796,15 +796,32 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           yield* answerDone(teammate, posted, randomUUID(), files),
         );
 
-        const ids = (answeringOf(answered)?.files ?? []).map((file) => file.attachmentId);
+        const statements = Option.getOrThrow(
+          taskInboxRead.statements({ userId: teammate, id: agent.taskId ?? "" }),
+        );
+
         const sql = yield* SqlClient.SqlClient;
 
-        const rows = yield* sql<{ id: string; width: number | null; height: number | null }>`
-          select id, width, height from attachment where id in ${sql.in(ids)}`;
+        const rows = yield* Effect.all({
+          items: sql.unsafe(statements.items.sql, [...statements.items.params]),
+          messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
+          files: sql.unsafe(statements.files.sql, [...statements.files.params]),
+        });
 
-        const sizeOf = (id: string | undefined) => rows.find((row) => row.id === id);
-        assert.deepEqual(sizeOf(ids[0]), { id: ids[0], width: null, height: null });
-        assert.deepEqual(sizeOf(ids[1]), { id: ids[1], width: 3, height: 2 });
+        const live = inboxOfLiveRows(yield* Schema.decodeUnknownEffect(TASK_INBOX_READ.rows)(rows));
+
+        const sizesOf = (item: Pick<InboxItem, "thread"> | undefined) =>
+          (item === undefined ? undefined : answeringOf(item))?.files?.map(
+            ({ name, width, height }) => ({ name, width, height }),
+          );
+
+        const expected = [
+          { name: "trace.txt", width: undefined, height: undefined },
+          { name: "after.png", width: 3, height: 2 },
+        ];
+
+        assert.deepStrictEqual(sizesOf(answered), expected);
+        assert.deepStrictEqual(sizesOf(live.find((item) => item.id === posted.id)), expected);
       }),
   );
 

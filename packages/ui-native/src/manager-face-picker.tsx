@@ -22,7 +22,6 @@ const WORDS = {
   NONE: "No faces match.",
 } as const;
 
-/** Whether two faces are one. */
 function sameFace(one: ManagerFace | undefined, other: ManagerFace): boolean {
   return one?.character === other.character && one.color === other.color;
 }
@@ -44,7 +43,7 @@ function faceChoice(face: ManagerFace, standing: ManagerFace | undefined) {
 
 /**
  * A Manager's face as the panel picks it, in the app's one icon picker: all
- * thirty-six faces under each character's name, each in every color, named
+ * the faces under each character's name, each in every color, named
  * by its color and character ("Purple cat"), a search finding the faces
  * whose name holds every word typed (`@repo/features/manager-face`'s
  * `managerFacesFound`), the face standing ringed. A pick hands the face on

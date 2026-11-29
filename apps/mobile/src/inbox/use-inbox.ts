@@ -14,11 +14,9 @@ import {
   type AgentCallFailure,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
-import { base64Bytes } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { sizeLabel } from "@repo/features/attachment-model";
-import { base64PictureSize, type ImageDimensions } from "@repo/features/image-signature";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import type { ImageDimensions } from "@repo/features/image-signature";
+import { type InboxFields, type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   agentInboxGroups,
   INBOX_MEDIA,
@@ -35,6 +33,7 @@ import {
   inboxAtNow,
   inboxCounts,
   inboxGroup,
+  inboxKeptSearchWordsOf,
   inboxList,
   inboxPinnedRuns,
   inboxSearchWordsOf,
@@ -44,6 +43,7 @@ import {
   settledOnRead,
   taskHolder,
 } from "@repo/features/inbox-list-model";
+import { INBOX_SEARCH_PLACE, type InboxSearchPlace } from "@repo/features/inbox-service-search";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -61,19 +61,21 @@ import {
 import type { InboxHeldFile } from "@repo/features/inbox-writes";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { formatBytes } from "@repo/features/number-format";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import { MP4_TYPE } from "@repo/features/video-signature";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
   answerKeeper,
   INBOX_FEED,
   type InboxFeed,
   inboxFeedHolds,
   inboxOlderItem,
+  selectInboxBeyondFeed,
   selectInboxFeed,
+  selectInboxHeldBeyondFeed,
   selectInboxHoldings,
   selectInboxOlder,
   selectInboxReader,
@@ -87,33 +89,32 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
-import { BUZZ, heldValue, useHeldValue } from "@repo/ui-native";
+import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  cachedFile,
-  cachedPicture,
-  cachedPlayed,
-  KEPT_MEDIA,
-  type KeptMedia,
-  keptMedia,
-  keptPictureSize,
-} from "../cached-media.js";
+import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
-import { usePictureShownCount } from "../picture-shown.js";
+import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
+import { usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { useInboxGroupsRead, useInboxWaiting, useInboxWholeGroupsIn } from "./inbox-groups.js";
+import {
+  useInboxGroupsRead,
+  useInboxThreadRowRead,
+  useInboxWaiting,
+  useInboxWholeGroupsIn,
+} from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
+import { useInboxServiceSearch } from "./use-inbox-service-search.js";
 import {
   refusedWords,
   SETTLE,
@@ -143,7 +144,7 @@ const CLOSE_WENT = {
 type UseChosenInboxResult = {
   /** Every holder's items as the list reads them, each as its row, the reader's sends drawn on them. */
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
-  /** The holders as the reach lists them, the older items All read past the feed beside the feed's, the reader's sends drawn on them; the very `groups` where none stands. Nothing counts them. */
+  /** The holders as the reach lists them, the older items All read past the feed and those `place`'s search found beside the feed's, the reader's sends drawn on them; the very `groups` where none stands. Nothing counts them. */
   readonly listed: readonly InboxGroup<InboxAnyHolder>[];
   /** The same holders' whole items, the reader's sends drawn on them, which a search reads every word of, where the document holds them; none where the phone keeps them on disk. */
   readonly whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[];
@@ -158,9 +159,13 @@ type UseChosenInboxResult = {
  * panel's Inbox lists the chosen workspace's alone, heard anew as another is
  * chosen; every workspace's before the account's workspaces are read. With
  * them, the workspace chosen and how many the account has, which the Inbox
- * widget names (`inbox-widget/`).
+ * widget names (`inbox-widget/`). Where `place` names a search asking the
+ * service, All lists the items it found too.
  */
-export function useChosenInbox(reach: InboxReach = INBOX_ATTENTION): UseChosenInboxResult {
+export function useChosenInbox(
+  reach: InboxReach = INBOX_ATTENTION,
+  place?: InboxSearchPlace | undefined,
+): UseChosenInboxResult {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
@@ -168,7 +173,7 @@ export function useChosenInbox(reach: InboxReach = INBOX_ATTENTION): UseChosenIn
     groups: read,
     listed: readListed,
     read: answered,
-  } = useInboxGroupsRead(chosen?.id, reach);
+  } = useInboxGroupsRead(chosen?.id, reach, place);
 
   // Note that the reader's sends are drawn once, over every row listed, the older ones among them, and the rows counted are the same drawn rows but the older ones.
   const listed = useSendsDrawnOnRows(readListed);
@@ -218,6 +223,13 @@ export interface InboxListing {
   readonly wordsOf: (row: InboxRow) => readonly string[];
   /** The paging of the account's older items past the feed, which All's last row tells as it comes and goes; none under any other scope. */
   readonly olderPages: InboxOlderPages | undefined;
+  /** Whether the service is still asked for the items the search finds past what the phone holds, which may add to what it found, so a screen never says it found nothing before the service looked. */
+  readonly searching: boolean;
+}
+
+/** Every item the host holds past the feed, All's older items and each place's found ones, which a thread opened by its id is read from; the older items alone where none stands. */
+function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
+  return selectInboxHeldBeyondFeed(state) ?? selectInboxOlder(state);
 }
 
 /** No run folded, for a listing whose pinned tasks' threads do not stand first. */
@@ -231,9 +243,15 @@ const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
  * shows. Where `pinnedFirst` asks it, as the Inbox tab's list and its steps
  * do, the pinned tasks' threads stand first under Pinned and the rest under
  * Everything else, as the panel's Inbox stands them, and a run the reader
- * folded (`useInboxRunFolds`) draws none of its rows. Note that a reminder is
- * weighed on the clock as the list is drawn, so an item comes back the next
- * time the document moves after it comes due.
+ * folded (`useInboxRunFolds`) draws none of its rows. Where `searchPlace`
+ * names where the search is typed, as the Inbox tab's field and the Search
+ * tab do, its words are asked of the service too once typing pauses
+ * (`use-inbox-service-search.ts`), under All alone, since an item past what
+ * the phone holds is settled long ago and no other scope lists one; the
+ * items it finds are listed beside the rest, never counted, and found by the
+ * listing's own search as every other is. Note that a reminder is weighed
+ * on the clock as the list is drawn, so an item comes back the next time
+ * the document moves after it comes due.
  */
 export function useInboxListing(view: {
   readonly show: InboxShow;
@@ -246,6 +264,8 @@ export function useInboxListing(view: {
   readonly agent?: string | undefined;
   /** Whether the listing reads the account's older items a page at a time under All, as the Inbox tab's own list does; a listing that draws no list of its own, such as an open thread's steps, lists those read already and reads none. */
   readonly readsOlder?: boolean | undefined;
+  /** Where the search is typed, which asks the service for what it finds past what the phone holds; none for a listing whose search is the screen's alone, such as an open thread's steps. Read once, as the listing is first drawn. */
+  readonly searchPlace?: InboxSearchPlace | undefined;
 }): InboxListing {
   // Note that only All lists a settled thread the reader read, so only All reads every item kept; another scope reads the chosen thread beside what asks for attention, since the list keeps it once it is settled and read. An agent's Inbox reads every thread that agent posted, which the scope then narrows as it narrows the whole Inbox.
   const reach = useMemo(
@@ -260,7 +280,17 @@ export function useInboxListing(view: {
     [view.agent, view.show, view.chosen],
   );
 
-  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach);
+  // Note that the search is asked of the service only under All, which alone lists an item past the feed, and only where it is typed into a place; the items found are listed with the feed's from then on (`inbox-groups.tsx`).
+  const service = useInboxServiceSearch(
+    view.searchPlace ?? INBOX_SEARCH_PLACE.INBOX,
+    view.search,
+    view.searchPlace !== undefined && view.show === INBOX_SHOW.ALL,
+  );
+
+  const place = service.asks ? view.searchPlace : undefined;
+
+  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
+
   const { agent } = view;
 
   // Note that an agent's Inbox narrows what the read answered to the threads that agent posted, by the rule its line and the panel's tab count them by, since a read is not bound to hold its reach alone.
@@ -297,23 +327,26 @@ export function useInboxListing(view: {
   const stored = told?.stored === true;
   const searched = useSearchedWords(stored ? tokens : NO_TOKENS);
 
-  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxOlder });
+  // What lies past the feed that the list may list: the older items All read, and the items the search found beside them while it asks.
+  const beyondShown = useCallback(
+    (state: AppStateSnapshot) =>
+      place === undefined
+        ? selectInboxOlder(state)
+        : (selectInboxBeyondFeed(state, { older: true, place }) ?? selectInboxOlder(state)),
+    [place],
+  );
 
-  // Note that the search reads every word of each thread: where the phone keeps them on disk, its title and the words typed its kept messages say, or an older item's whole words, which no kept message holds; and otherwise its whole item's, by the row's id, as the panel's Inbox searches it, the older items All lists among them.
+  const { data: beyond } = useQuery({ ...appStateQuery, select: beyondShown });
+
+  // Note that the search reads every word of each thread: where the phone keeps them on disk, its title and the words typed its kept messages say, or the whole words of an item past the feed, which no kept message holds (`inboxKeptSearchWordsOf`); and otherwise its whole item's, by the row's id, as the panel's Inbox searches it, the items past the feed among them.
   const wordsOf = useMemo(() => {
-    if (stored) {
-      const olderWords = inboxSearchWordsOf((itemId) => inboxOlderItem(older, itemId));
+    const beyondItem = (itemId: string) => inboxOlderItem(beyond, itemId);
 
-      return (row: InboxRow) =>
-        inboxOlderItem(older, row.id) === undefined
-          ? [row.title, ...(searched.get(row.id) ?? NO_WORDS)]
-          : olderWords(row);
-    }
-
+    if (stored) return inboxKeptSearchWordsOf(searched, beyondItem);
     const byId = new Map(whole.flatMap(({ items }) => items.map((item) => [item.id, item])));
 
-    return inboxSearchWordsOf((itemId) => byId.get(itemId));
-  }, [stored, searched, whole, older]);
+    return inboxSearchWordsOf((itemId) => byId.get(itemId) ?? beyondItem(itemId));
+  }, [stored, searched, whole, beyond]);
 
   const folds = useInboxRunFolds();
   const folded = pinnedFirst ? folds.folded : NO_FOLDS;
@@ -323,7 +356,7 @@ export function useInboxListing(view: {
   const listing = useMemo(() => {
     const now = Date.now();
     const standing = inboxAtNow(groups, now);
-    // What the list lists: what stands, and under All the older items beside it, which nothing counts.
+    // What the list lists: what stands, and under All the older items and those the search found beside it, which nothing counts.
     const listedStanding = listedGroups === groups ? standing : inboxAtNow(listedGroups, now);
 
     const list = inboxList(listedStanding, {
@@ -346,6 +379,7 @@ export function useInboxListing(view: {
       readerId,
       wordsOf,
       olderPages,
+      searching: service.searching,
     });
   }, [
     keep,
@@ -362,6 +396,7 @@ export function useInboxListing(view: {
     whose,
     folded,
     olderPages,
+    service.searching,
   ]);
 
   // Note that All drawing no row, as a filter leaving out every item read so far, reads the next older page, since an empty run has no last row to come on screen; a search drawing none reads none, as the service's search finds what the pages do not.
@@ -379,7 +414,7 @@ export function useInboxListing(view: {
 export interface InboxThreadHeld {
   readonly holder: InboxAnyHolder;
   readonly item: InboxItem;
-  /** Where the phone keeps the Inbox on disk, that the thread's messages are still being read, so its thread stands empty until they load. */
+  /** Where the phone keeps the Inbox on disk, that the thread's messages are still being read, so its thread stands with only the messages its row carries until they load. */
   readonly reading?: true;
 }
 
@@ -502,15 +537,19 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   );
 
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxOlder });
-  const read = useInboxGroupsRead(undefined, reach);
+  const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
+  const own = useInboxGroupsRead(undefined, reach);
+  const keyed = useInboxThreadRowRead(id, reach);
+  // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
+  const keyedHolds = keyed.listed.some((group) => group.items.some((item) => item.id === id));
+  const read = !own.read && keyedHolds ? keyed : own;
   const wholeRead = useInboxWholeGroupsIn(undefined, reach);
   const messages = useThreadMessages(id);
   const stored = told?.stored === true;
-  // The thread's whole older copy, where All read it past the feed and the feed holds none of it, which no kept message holds.
+  // The thread's whole copy past the feed, where All read it or a search found it and the feed holds none of it, which no kept message holds.
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
 
-  // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with none until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
+  // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with the messages its row carries until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
   const threaded = useMemo(
     () =>
       !stored
@@ -529,7 +568,31 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
     [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
   );
 
-  const groups = useSendsDrawn(threaded);
+  const sent = useSendsDrawn(threaded);
+
+  // The digest of the thread's row, while the messages kept for it are still read.
+  const digest = useMemo(
+    () =>
+      !stored || messages !== undefined
+        ? undefined
+        : read.listed.flatMap((group) => group.items).find((item) => item.id === id)?.digest,
+    [stored, messages, read.listed, id],
+  );
+
+  // Note that the messages the row's digest carries stand on the thread until its kept messages load, laid in under the reader's sends rather than before them, so a send's own reply, its files with it, is the one drawn under its key.
+  const groups = useMemo(
+    () =>
+      digest === undefined
+        ? sent
+        : sent.map((group) => ({
+            ...group,
+            items: group.items.map((item) =>
+              item.id === id ? { ...item, thread: inboxThreadOfRow(digest, item.thread) } : item,
+            ),
+          })),
+    [sent, digest, id],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const { data: answered = INBOX_FEED.READING } = useQuery({
@@ -550,7 +613,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   // Note that the feed is answered for this thread only once the screen's own read of the items kept on disk answered too, so a thread still loading is neither looked for nor missing.
   const reads = {
     feed: answered,
-    rowsRead: read.read,
+    rowsRead: own.read,
     held,
     tasks: tasksRead,
     inFeed: inFeed !== undefined,
@@ -598,9 +661,6 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
 
 /** No word typed. */
 const NO_TOKENS: readonly string[] = [];
-
-/** No word typed that a thread's kept messages say. */
-const NO_WORDS: readonly string[] = [];
 
 /** No message read yet of a thread kept on disk. */
 const NO_MESSAGES: readonly InboxMessage[] = [];
@@ -892,13 +952,19 @@ export function useInboxActs(): {
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
-        write(
-          () =>
-            acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place.
+        const withdraw = settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        let sends = 0;
+        void write(
+          () => {
+            sends += 1;
+
+            return acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
               itemId: item.id,
               revision: item.revision,
               clientKey,
-            }),
+            });
+          },
           {
             refused: (answer) =>
               "failure" in answer
@@ -910,10 +976,14 @@ export function useInboxActs(): {
             // Note that a thread answered or resolved already offers no Try again, which could never take.
             retry: (answer) => "failure" in answer,
             went: BUZZ.SUCCESS,
-            // Note that a Try again that went offers Undo as the first send's would.
-            done: () => settled([{ item, key: clientKey }], SETTLE.RESOLVE),
+            // Note that a Try again that went offers Undo again, as the refusal's notice took the press's place.
+            done: () => {
+              if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+            },
           },
-        );
+        ).then((went) => {
+          if (!went) withdraw();
+        });
       },
       markAll: (items) => {
         nodRead(items);
@@ -1084,8 +1154,15 @@ interface ThreadMediaRead {
 
 /** A thread's files as read, and what reads one that failed again. */
 export interface ThreadFiles extends ThreadMediaRead {
+  /** What a file is drawn from, by its attachment: a picture or a recording the service keeps by its id, which it reads where it is drawn under the thread's `PicturesProvider`, or any other file's address once read, `null` once its read failed, and none while it is on its way. */
+  readonly sourceOf: (attachmentId: string) => PictureRef | null | undefined;
   /** Reads a file whose read failed again, by its attachment, standing it on its way meanwhile. */
   readonly retry: (attachmentId: string) => void;
+}
+
+/** Whether a thread's file is drawn or played from the service's address, as a picture or a recording is, rather than read through the host. */
+function addressed(each: InboxMessageMedia): boolean {
+  return each.kind === INBOX_MEDIA.PICTURE || each.kind === INBOX_MEDIA.VIDEO;
 }
 
 /** What a file of the thread is read into, by its kind: its address under the app's caches, or a picture's `data:` address where no file can be named for its type. */
@@ -1119,21 +1196,6 @@ async function sourceOf(
   }
 }
 
-/** A kept picture's size in pixels, as its file's header states it; none for any other kind of file. */
-function keptPictureSizeOf(
-  each: InboxMessageMedia,
-  kept: KeptMedia,
-): Promise<ImageDimensions | undefined> {
-  return each.kind === INBOX_MEDIA.PICTURE && kept.kind === KEPT_MEDIA.PICTURE
-    ? keptPictureSize(kept.uri)
-    : Promise.resolve(undefined);
-}
-
-/** A picture's size in pixels, as its header states it, read from a file the service answered; none for any other kind of file. */
-function readPictureSize(each: InboxMessageMedia, base64: string): ImageDimensions | undefined {
-  return each.kind === INBOX_MEDIA.PICTURE ? base64PictureSize(base64) : undefined;
-}
-
 /** The files read with one more landed: what it is drawn from, its size in words, and a picture's size in pixels, as its header states it. */
 function withRead(
   held: ThreadMediaRead,
@@ -1153,22 +1215,20 @@ function withRead(
 }
 
 /**
- * What each of a thread's files is drawn from, by its attachment, read once
- * through the host as the panel reads one (`AGENTS_INBOX_ATTACHMENT`): a
- * picture as a `data:` address, a video or a sound clip, asked for as its
- * MP4 copy, as a file of the app's caches, since the system's player reads a
- * file, which an older recording with no copy answers as a WebM the player
- * cannot play, and an Ogg clip before the service keeps its copy as the Ogg,
- * and
- * any other file, such as a PDF, as a file of the app's caches under its own
- * name, which its viewer and the share sheet read; with each one's size in
- * words, which a file's chip says. One still on its way is absent, and one
- * that could not be read is `null` until `retry` reads it again. Note that each file is asked for once while
- * the thread stands, whatever `media` list names it, because the thread's
- * item is made anew on every change to it, its read mark as it opens among
- * them, and each read carries the whole file; one whose read failed is asked
- * for again only by its Try again, since the thread's next change, such as
- * its read mark, would otherwise read the whole file again unseen.
+ * What each of a thread's files is drawn from, by its attachment: a picture
+ * or a recording the service keeps by its id, which it reads where it is
+ * drawn and expo-image or expo-video loads from the service's address
+ * (`usePictures`); a sound clip, as its M4A copy where the service keeps
+ * one, and any other file, such as a PDF, downloaded once under the app's
+ * caches with the header its read carries (`serviceFile`), which the
+ * system's audio strip, Quick Look, and the share sheet read; and a reply's
+ * file still on its way, from the reply's own bytes. Each comes with its
+ * size in words, which a file's chip says. One still on its way is absent,
+ * and one that could not be read is `null` until `retry` reads it again.
+ * Note that each file is asked for once while the thread stands, whatever
+ * `media` list names it, because the thread's item is made anew on every
+ * change to it, its read mark as it opens among them; one whose read failed
+ * is asked for again only by its Try again.
  */
 export function useThreadMedia(
   itemId: string | undefined,
@@ -1176,7 +1236,6 @@ export function useThreadMedia(
   pending?: (itemId: string, attachmentId: string) => InboxHeldFile | undefined,
 ): ThreadFiles {
   const acts = useHostActs();
-  const shown = usePictureShownCount(PRODUCT_PICTURE_KIND.INBOX);
   const [read, setRead] = useState<ThreadMediaRead>(NOTHING_READ);
   // How many times a file was read again, which asks the effect to read what was let go.
   const [retries, setRetries] = useState(0);
@@ -1215,6 +1274,9 @@ export function useThreadMedia(
       // Note that a file of a reply still on its way is drawn from the reply's own bytes, since the service names its files only once a read carries the reply.
       const held = pending?.(itemId, each.attachmentId);
 
+      // Note that a picture or a recording the service keeps is drawn from its address where it stands, never read here.
+      if (held === undefined && addressed(each)) continue;
+
       if (held !== undefined) {
         void sourceOf(each, held)
           .then((source) => {
@@ -1225,61 +1287,20 @@ export function useThreadMedia(
         continue;
       }
 
-      const askedAt = performance.now();
-
-      // Note that a picture, a video, or a clip shown before draws from the file its first read wrote, asking the host nothing; a file such as a PDF stands under its own name, so it is read as before.
-      const kept =
-        each.kind === INBOX_MEDIA.FILE
-          ? undefined
-          : keptMedia(INBOX_MEDIA_PREFIX, each.attachmentId);
-
-      if (kept !== undefined) {
-        void keptPictureSizeOf(each, kept)
-          .then((pictureSize) => {
-            if (asked.current.itemId !== itemId) return;
-            setRead((was) => withRead(was, each, kept.uri, formatBytes(kept.bytes), pictureSize));
-
-            if (kept.kind === KEPT_MEDIA.PICTURE) {
-              shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
-            }
-          })
-          .catch(failed);
-        continue;
-      }
-
-      // A video or a sound clip is asked for as the MP4 copy iOS's player plays, which only a recording or an Ogg clip is kept with: one kept without it, an older recording's WebM or any other clip, is answered as it is.
-      const played = each.kind === INBOX_MEDIA.VIDEO || each.kind === INBOX_MEDIA.AUDIO;
-      const playable = played ? ({ playable: MP4_TYPE } as const) : {};
-      acts[ACT_KIND.AGENTS_INBOX_ATTACHMENT]({
-        itemId,
-        attachmentId: each.attachmentId,
-        ...playable,
-      })
-        .then(async (answer) => {
+      // Note that a clip or a file is downloaded once under the app's caches with the header its read carries, its M4A copy where the service keeps one, and found there on its next read (`serviceFile`).
+      serviceFile(
+        acts,
+        { owner: PICTURE_OWNER.INBOX, itemId, attachmentId: each.attachmentId },
+        each.name,
+      )
+        .then((file) => {
           // A read that lands once another thread stands is that thread's no longer.
           if (asked.current.itemId !== itemId) return;
-
-          if (!("base64" in answer)) throw new Error(`The file was not read: ${answer.failure}.`);
-          const source = await sourceOf(each, answer);
-
-          if (asked.current.itemId !== itemId) return;
-          setRead((held) =>
-            withRead(
-              held,
-              each,
-              source,
-              sizeLabel(answer.base64),
-              readPictureSize(each, answer.base64),
-            ),
-          );
-
-          if (each.kind === INBOX_MEDIA.PICTURE) {
-            shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(answer.base64));
-          }
+          setRead((held) => withRead(held, each, file.uri, formatBytes(file.bytes), undefined));
         })
         .catch(failed);
     }
-  }, [acts, itemId, media, retries, pending, shown]);
+  }, [acts, itemId, media, retries, pending]);
 
   const retry = useCallback((attachmentId: string) => {
     asked.current.ids.delete(attachmentId);
@@ -1316,5 +1337,40 @@ export function useThreadMedia(
     [itemId, media, pending, read],
   );
 
-  return { ...drawn, retry };
+  // Note that the pictures and recordings the service keeps are read ahead by their ids, which nothing here listens to, so one landing draws that file alone.
+  const addressedIds = useMemo(
+    () =>
+      itemId === undefined
+        ? []
+        : media.flatMap((each) =>
+            addressed(each) && pending?.(itemId, each.attachmentId) === undefined
+              ? [each.attachmentId]
+              : [],
+          ),
+    [itemId, media, pending],
+  );
+
+  const pictures = usePictures(PICTURE_OWNER.INBOX, itemId ?? "", addressedIds);
+  const refs = useMemo(() => new Set(addressedIds), [addressedIds]);
+
+  const sourceAt = useCallback(
+    (attachmentId: string): PictureRef | null | undefined => {
+      if (drawn.sources.has(attachmentId)) return drawn.sources.get(attachmentId);
+
+      return refs.has(attachmentId) ? pictures.refOf(attachmentId) : undefined;
+    },
+    [drawn, pictures, refs],
+  );
+
+  const retryAny = useCallback(
+    (attachmentId: string) => {
+      // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
+      retry(attachmentId);
+
+      if (refs.has(attachmentId)) pictures.retry(attachmentId);
+    },
+    [pictures, refs, retry],
+  );
+
+  return { ...drawn, sourceOf: sourceAt, retry: retryAny };
 }

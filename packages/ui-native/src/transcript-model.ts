@@ -241,13 +241,13 @@ export const TRANSCRIPT_ITEM = {
   WORKING: "working",
   /** The rule under a Manager chat thread's message that counts the replies after it. */
   RULE: "rule",
-  /** A quiet notice kept between stretches of work: the conversation compacted, a new session, a move, a lost connection, or a move of the goal. */
+  /** A quiet notice kept between stretches of work: the conversation compacted, a new session, a move, a lost connection, a move of the goal, or a usage limit. */
   NOTICE: "notice",
   /** The line the transcript ends on once its turn was stopped or failed, and the press that goes on from it. */
   END: "end",
 } as const;
 
-/** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, or the card a goal's verdict folds its reason in. */
+/** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, the card a goal's verdict folds its reason in, or a usage limit's card. */
 export const TRANSCRIPT_NOTICE = {
   LINE: "line",
   CONNECTION_LOST: "connection-lost",
@@ -304,7 +304,7 @@ export type TranscriptNotice =
       readonly pause: boolean;
     };
 
-/** Which piece of a row an item draws: its line, the page it showed, or what it showed. */
+/** Which piece of a row an item draws: its line, or what stands with it. */
 export const TRANSCRIPT_PIECE = {
   LINE: "line",
   PAGE: "page",
@@ -354,7 +354,6 @@ export const CALL_STANDING = {
 
 export type CallStanding = (typeof CALL_STANDING)[keyof typeof CALL_STANDING];
 
-/** One block of an open call's body, as its card draws it: its title, its words, and whether they are code. */
 interface CallBodyBlock {
   readonly title: string;
   readonly text: string;
@@ -2975,7 +2974,7 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
   });
 }
 
-/** The ids of every picture and recording the items show, an open call's body's among them, which the list reads the bytes of. */
+/** The ids of every picture, recording, and sound clip the items show, an open call's body's among them, which the list reads the bytes of. */
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return keptIds(item.media);

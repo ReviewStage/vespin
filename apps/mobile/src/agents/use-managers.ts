@@ -26,7 +26,6 @@ import {
   sectionEntries,
   sectionedTasks,
 } from "@repo/features/task-sections-model";
-import type { TaskAgentPin } from "@repo/features/task-wire";
 import {
   type PlacedManager,
   pinnedManagersOf,
@@ -44,16 +43,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
-
-/** No pin of an agent, the same array every render. */
-const NO_AGENT_PINS: readonly TaskAgentPin[] = [];
 
 /** Says on the console a look the host refused, which the next delivery of the document corrects. */
 function lookRefused(cause: unknown): void {
@@ -161,15 +159,16 @@ export function usePlacedManagers(
   managers: readonly ListedAgent[],
   workspaceId: string | undefined,
 ): PlacedManagers {
-  const { data: pins = NO_AGENT_PINS } = useQuery({
-    ...appStateQuery,
-    select: (snapshot) => snapshot.tasks.taskAgentPins ?? NO_AGENT_PINS,
-  });
+  // Note that a Manager pinned or unpinned here moves in the press's own frame (`agent-pins-drawn.ts`).
+  const pins = useDrawnAgentPins();
 
-  const { data: sections = NO_TASK_SECTIONS } = useQuery({
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
+
+  // Note that a Manager moved into a section stands there in the press's own frame (`sidebar-drawn.ts`).
+  const sections = useDrawnSections(readSections);
 
   return useMemo(() => {
     const pinned = pinnedManagersOf(managers, pins);

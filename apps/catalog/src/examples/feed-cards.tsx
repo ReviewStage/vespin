@@ -9,8 +9,11 @@ import {
   BUTTON_SIZE,
   ChannelMessage,
   FeedCard,
+  FeedCardSkeleton,
   IconButton,
   LineClamp,
+  SKELETON_KIND,
+  Skeleton,
   Text,
   ThreadReplies,
   ThreadRule,
@@ -56,6 +59,22 @@ function Actions({ unread }: { unread: boolean }): React.JSX.Element {
         />
       ) : null}
     </>
+  );
+}
+
+/** A card being read: its place's block over a message's sender, time, and two lines, in the card's own frame. */
+function ReadCardSkeleton(): React.JSX.Element {
+  return (
+    <FeedCardSkeleton place="120px">
+      <ChannelMessage
+        avatar={<Skeleton kind={SKELETON_KIND.CIRCLE} width="var(--spacing-channel-avatar)" />}
+        name={<Skeleton width="112px" />}
+        at={<Skeleton width="40px" />}
+      >
+        <Skeleton width="92%" />
+        <Skeleton width="64%" />
+      </ChannelMessage>
+    </FeedCardSkeleton>
   );
 }
 
@@ -128,6 +147,11 @@ function FeedCards(): React.JSX.Element {
               />
             </div>
           </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="feed-card-skeleton" title="Being read, in the card's own frame">
+        <div className="catalog-frame">
+          <ReadCardSkeleton />
         </div>
       </CatalogSection>
     </>

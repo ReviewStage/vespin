@@ -2,7 +2,7 @@
 
 /** Gaps between the pieces of a row or a block, in points. */
 export const SPACE = {
-  /** Between a mark and the words it leads. */
+  /** The least gap: between two pieces that read as one, such as a count's two halves or a line under another. */
   TIGHT: 4,
   /** Between a row's columns. */
   ROW: 10,
@@ -12,6 +12,24 @@ export const SPACE = {
   PAGE: 20,
   /** Above a group's head (`SECTION_LOOK.GROUP`), between the rows of the group before and its hairline, as Slack's Home parts its sections. */
   SECTION: 22,
+} as const;
+
+/**
+ * Between a glyph, a mark, a face, or a picture and the words it leads,
+ * wherever a view of ours stands the two side by side, stepped by the size
+ * the pair stands at, as the panel's gap steps by its component's size: the
+ * smaller the words, the closer their mark. Its largest step is iOS's system
+ * spacing between siblings (UIKit's `NSLayoutConstraint.systemSpacing`,
+ * SwiftUI's default stack spacing), where a native `Label` in a row stands
+ * its icon. A system menu or a button's own `Label` lays its own out.
+ */
+export const GLYPH_GAP = {
+  /** A compact chip or badge, and a row's small meta line in the footnote or subheadline style: runs-on, a pull request's number, a comment count, a time, an Inbox row's ask line. */
+  COMPACT: 4,
+  /** A regular piece in the body style: a button, a capsule, a path, a group header. */
+  REGULAR: 6,
+  /** A row's words beside the mark or face that leads them. */
+  ROW: 8,
 } as const;
 
 /**
@@ -63,6 +81,9 @@ export const MARK_SIZE = {
 
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
+
+/** How tall a bar of glass at a screen's foot stands holding one line, such as the composer's pill: a press (`PRESS_SIZE`) with a hair of glass around it, as Messages' field stands. */
+export const BAR_HEIGHT = 48;
 
 /** How round the bordered pieces stand: a card, such as an ask's or a pull request's, and a tag. */
 export const RADIUS = {

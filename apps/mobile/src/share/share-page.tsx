@@ -38,6 +38,7 @@ import {
   AGENT_ROW_STATE,
   AgentRow,
   AskNote,
+  COMPOSER_LOOK,
   Composer,
   type ComposerPills,
   EmptyState,
@@ -264,6 +265,7 @@ export function SharePage(props: SharePageProps) {
       <GlassDock
         bar={
           <Composer
+            look={COMPOSER_LOOK.BOX}
             placeholder={SHARE_PAGE_WORDS.PLACEHOLDER}
             words={words}
             onWords={onWords}

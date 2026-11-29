@@ -10,6 +10,7 @@ import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
+import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
   type ComponentRef,
@@ -262,7 +263,9 @@ interface Drawing {
   readonly lineWidth: number;
   readonly openLink: (address: string) => void;
   /** The address a picture is drawn from, by the address its words name it by; none while it is on its way. */
-  readonly pictureSource: (written: string) => string | null | undefined;
+  readonly pictureSource: (written: string) => PictureRef | null | undefined;
+  /** The size a picture stands at before its bytes land, by the address its words name it by; none where it is not known. */
+  readonly pictureSize: (written: string) => MediaSize | undefined;
   /** Reads a picture that could not be read again, by the address its words name it by; none offers nothing. */
   readonly onRetryPicture: ((written: string) => void) | undefined;
   /** The video a picture's address names, played in its place; none where the address names a picture. */
@@ -828,7 +831,6 @@ function runText(run: MarkdownRun, drawing: Drawing): string {
   }
 }
 
-/** Runs' plain words, joined. */
 function runsText(runs: readonly MarkdownRun[], drawing: Drawing): string {
   return runs.map((run) => runText(run, drawing)).join("");
 }
@@ -1567,6 +1569,7 @@ function PictureBlock({
       <Picture
         source={drawing.pictureSource(source)}
         alt={alt}
+        size={drawing.pictureSize(source)}
         onRetry={retry === undefined ? undefined : () => retry(source)}
       />
     );
@@ -1575,7 +1578,10 @@ function PictureBlock({
   const label = alt.trim() === "" ? video.label : alt;
 
   if (video.audio === true) {
-    return <AudioClip source={video.source} label={label} onRetry={video.onRetry} />;
+    // Note that a clip plays from a file alone.
+    const played = video.source == null || Predicate.isString(video.source) ? video.source : null;
+
+    return <AudioClip source={played} label={label} onRetry={video.onRetry} />;
   }
 
   return (
@@ -1588,7 +1594,7 @@ function PictureBlock({
   );
 }
 
-/** A picture's block over the caption its Markdown's title gives it, as the panel's stands one; the block alone where it gives none, so it stands as it did. */
+/** A picture's block over the caption its Markdown's title gives it, as the panel's stands one; the block alone where it gives none. */
 function CaptionedMedia({
   caption,
   children,
@@ -1860,7 +1866,9 @@ type MarkdownProps = {
   /** Whether the words are GitHub's, whose raw HTML is read as GitHub's page draws it (a picture, a table, a folded section), every other tag unseen; it is drawn as written where none is given. */
   readonly githubWords?: boolean | undefined;
   /** The address a picture is drawn from, by the address its words name it by, such as a `data:` address of a thread's own file; none while it is on its way, and `null` where it could not be read. Each is drawn from the address it names where none is given. */
-  readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
+  /** The size a picture stands at before its bytes land, by the address its words name it by, such as the size a thread's file row carries; each stands at the size its bytes report where none is given. */
+  readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   /** Reads a picture that could not be read again, by the address its words name it by; a picture that could not be read offers nothing where none is given. */
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   /** The video a picture's address names, such as a recording a thread carried, played in its place; every address names a picture where none is given. */
@@ -1895,7 +1903,8 @@ export interface MarkdownWordPicture {
 
 /** A video or a sound clip the words name as a picture, played in its place: the file it plays from, none while it is on its way and `null` where it could not be read, its name, whether it is a sound clip, where a video opens where the player cannot read it, and what reads it again. */
 export interface MarkdownVideo {
-  readonly source: string | null | undefined;
+  /** A clip's file, or a recording's file or one kept by its id that it reads where it is drawn. */
+  readonly source: PictureRef | null | undefined;
   readonly label: string;
   /** Whether it is a sound clip, played in its strip (`AudioClip`) rather than a film's player. */
   readonly audio?: boolean | undefined;
@@ -1915,27 +1924,26 @@ function namedSource(written: string): string {
   return written;
 }
 
-/** No standing read for any page. */
+function noPictureSize(): undefined {
+  return undefined;
+}
+
 function noStanding(): undefined {
   return undefined;
 }
 
-/** No suggestion standing for any link. */
 function noSuggestion(): undefined {
   return undefined;
 }
 
-/** No address naming a video. */
 function noVideo(): undefined {
   return undefined;
 }
 
-/** No address naming a file. */
 function noFile(): undefined {
   return undefined;
 }
 
-/** No picture named by a marker. */
 function noWordPicture(): undefined {
   return undefined;
 }
@@ -1959,6 +1967,7 @@ export function Markdown({
   typed,
   githubWords,
   pictureSource = namedSource,
+  pictureSize = noPictureSize,
   onRetryPicture,
   videoAt = noVideo,
   fileAt = noFile,
@@ -2030,6 +2039,7 @@ export function Markdown({
     lineWidth: measured ?? known ?? width - SPACE.PAGE * 2,
     openLink: onOpenLink,
     pictureSource,
+    pictureSize,
     onRetryPicture,
     videoAt,
     fileAt,

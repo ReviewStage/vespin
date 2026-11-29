@@ -84,7 +84,6 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Exit, Predicate, Scope } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
@@ -94,8 +93,12 @@ import {
   OWN_TRANSCRIPT,
 } from "../app-state.js";
 import { type AccountAsksClient, composeAccountAsks } from "../compose-account-asks.js";
-import { type AgentClient, composeAgents, type PullRequestClient } from "../compose-agents.js";
-import type { FileDownloadSeam } from "../effect/seams.js";
+import {
+  type AgentClient,
+  composeAgents,
+  type KeptModels,
+  type PullRequestClient,
+} from "../compose-agents.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
@@ -321,6 +324,8 @@ function fakeService() {
 
   /** The models the account is offered, as the service answers them; the one Claude model from the start. */
   let offeredModels: readonly CatalogModel[] = MODELS;
+  /** What each read of the models waits on before the service answers it. */
+  let modelsGate: Effect.Effect<void> = Effect.void;
   /** The account's provider keys, as the service answers them; the one Claude key from the start. */
   let keptKeys: readonly ProviderKeySummary[] = [KEPT];
   // Each page read at once, in turn; the last stands once the others are read.
@@ -467,11 +472,13 @@ function fakeService() {
 
   const client: AgentClient & AccountAsksClient = {
     models: () =>
-      Effect.sync(() => {
-        asked.push("models");
-
-        return { models: offeredModels };
-      }),
+      Effect.andThen(
+        Effect.sync(() => void asked.push("models")),
+        Effect.andThen(
+          modelsGate,
+          Effect.sync(() => ({ models: offeredModels })),
+        ),
+      ),
     writeDefault: (choice) =>
       Effect.sync(() => {
         asked.push(`default:${choice.model}:${choice.effort}`);
@@ -977,19 +984,6 @@ function fakeService() {
 
         return { contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" };
       }),
-    // Note that the picture is carried by whatever client the read is handed, as the real one is, so a case sees which client carried it.
-    agentPictureFile: (agentId, pictureId, callId) =>
-      Effect.sync(() => asked.push(`picture-file:${agentId}:${pictureId}:${callId ?? ""}`)).pipe(
-        Effect.andThen(
-          HttpClient.get(`https://vespin.dev/api/agents/${agentId}/pictures/${pictureId}`),
-        ),
-        Effect.map((response) =>
-          response.headers["content-type"] === INBOX_IMAGE_TYPE.PNG
-            ? { contentType: INBOX_IMAGE_TYPE.PNG }
-            : { failure: AGENT_CALL_FAILURE.UNANSWERED },
-        ),
-        Effect.orElseSucceed(() => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })),
-      ),
     agentPart: (agentId, messageId, index, callId) =>
       Effect.sync(() => {
         asked.push(`part:${agentId}:${messageId}:${index}:${callId ?? ""}`);
@@ -1265,6 +1259,10 @@ function fakeService() {
     answerPresence: (next: DevicePresenceAnswerView) => {
       presence = Effect.succeed(next);
     },
+    /** What each read of the models waits on before the service answers it, from now on. */
+    holdModels: (gate: Effect.Effect<void>) => {
+      modelsGate = gate;
+    },
     /** The account's provider keys and the models it is offered as the service answers them from now on. */
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
@@ -1514,9 +1512,9 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    fileDownload?: FileDownloadSeam;
     inboxKeeping?: InboxKeeping;
     keptWords?: KeptWords;
+    keptModels?: KeptModels;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
   } = {},
@@ -1547,6 +1545,7 @@ export function subject(
       kernel,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
+      ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1564,7 +1563,6 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      ...(options.fileDownload === undefined ? undefined : { fileDownload: options.fileDownload }),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1651,6 +1649,7 @@ export function subject(
       answerPresence: service.answerPresence,
       holdCommandAdds: service.holdCommandAdds,
       answerKeys: service.answerKeys,
+      holdModels: service.holdModels,
       markKeys: service.markKeys,
       answerMarks: service.answerMarks,
       failPresence: service.failPresence,
