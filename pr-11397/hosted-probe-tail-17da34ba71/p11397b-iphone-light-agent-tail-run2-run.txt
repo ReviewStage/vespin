@@ -1,0 +1,94 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow zagenttail
+  > On Flow Complete
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
+Assert that "Keep the old link working until the new one is sent." is visible... COMPLETED
+Long press on "Keep the old link working until the new one is sent."... COMPLETED
+Assert that "Copy message" is visible... COMPLETED
+Assert that "Edit" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-line-menu... COMPLETED
+Tap on "Edit"... COMPLETED
+Assert that "Editing message" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-edit... COMPLETED
+Tap on "Cancel"... COMPLETED
+Assert that "Editing message" is not visible... COMPLETED
+Run flow when ${FLOATING_TABS != 'true'} is true...
+  Swipe from (50%, 25%) to (50%, 92%) in 600 ms... COMPLETED
+Run flow when true is true... COMPLETED
+Run flow when ${FLOATING_TABS == 'true'} is true...
+Run flow when false is true... SKIPPED
+Wait for animation to end within 5000 ms... COMPLETED
+Run subflows/scroll-to.yaml...
+  Run flow when ${BELOW != '' && BESIDE != 'true'} is true...
+    Repeat while "${ELEMENT}", Below id: ${BELOW} is not visible (up to 40 times)...
+    Repeat while "${ELEMENT}", Below id: ${BELOW} is not visible (up to 40 times)... SKIPPED
+    Swipe from (50%, 40%) to (50%, 54%) in 1500 ms... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${BELOW != '' && BESIDE == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE != ''} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end within 5000 ms... COMPLETED
+Run subflows/scroll-to.yaml... COMPLETED
+Tap on "More", Below ".*71 of the 120 invites sent were accepted.*"... COMPLETED
+Assert that "Fork to new agent" is visible... COMPLETED
+Assert that "Rewind conversation to here" is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-turn-more... COMPLETED
+Tap on "Rewind conversation to here"... COMPLETED
+Assert that "Rewind conversation to this message.*" is visible... COMPLETED
+Assert that "Rewind conversation" is visible... COMPLETED
+Run flow when ${FLOATING_TABS != 'true'} is true...
+  Assert that "Cancel", Below "Rewind conversation" is visible... COMPLETED
+Run flow when true is true... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-rewind-ask... COMPLETED
+Run subflows/dismiss-ask.yaml...
+  Run flow when "Cancel" is not visible...
+  Run flow when "Cancel" is not visible... SKIPPED
+  Run flow when "Cancel" is visible...
+    Tap on "Cancel"... COMPLETED
+  Run flow when "Cancel" is visible... COMPLETED
+  Wait for animation to end... COMPLETED
+  Assert that "${QUESTION}" is not visible... COMPLETED
+Run subflows/dismiss-ask.yaml... COMPLETED
+Assert that "The digest should count pending invites separately from members." is visible... COMPLETED
+Tap on "More", Below ".*71 of the 120 invites sent were accepted.*"... COMPLETED
+Tap on "Fork to new agent"... COMPLETED
+Assert that "Fork of .* at .*71 of the 120.*" is visible... COMPLETED
+Assert that "Ask to make changes" is visible... COMPLETED
+Run subflows/lower-keyboard.yaml...
+  Swipe from (50%, 50%) to (50%, 40%) in 400 ms... COMPLETED
+  Wait for animation to end... COMPLETED
+Run subflows/lower-keyboard.yaml... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-fork... COMPLETED
+Tap on "Send"... COMPLETED
+Assert that "Fork of .*" is not visible... COMPLETED
+Assert that id: ask-note is not visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-fork-started... COMPLETED
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=00000000-0000-4000-8000-000000000000})... COMPLETED
+Assert that "Reading the transcript|No messages yet|The transcript could not be read\." is visible... COMPLETED
+Wait for animation to end within 5000 ms... COMPLETED
+Take screenshot agent-empty... COMPLETED
+Set orientation PORTRAIT... COMPLETED

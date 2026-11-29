@@ -1,0 +1,93 @@
+built main cd7d6c3046 + #11397 head (on its own base, main acebb59270 or later) #hvp 17da34ba71 as 17da34ba71
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 21:29:19 25453 MB
+curve 21:29:49 25601 MB
+curve 21:30:19 24180 MB
+curve 21:30:49 23286 MB
+curve 21:31:19 23128 MB
+curve 21:31:49 23112 MB
+curve 21:32:19 23048 MB
+curve 21:32:50 23043 MB
+curve 21:33:20 22963 MB
+curve 21:33:50 22530 MB
+curve 21:34:20 23121 MB
+curve 21:34:50 23046 MB
+curve 21:35:21 23033 MB
+curve 21:35:51 22983 MB
+curve 21:36:21 22882 MB
+curve 21:36:51 22758 MB
+curve 21:37:21 22736 MB
+curve 21:37:52 22707 MB
+curve 21:38:22 22643 MB
+curve 21:38:52 22638 MB
+curve 21:39:22 22631 MB
+curve 21:39:53 22595 MB
+curve 21:40:23 22578 MB
+curve 21:40:53 22571 MB
+curve 21:41:23 22552 MB
+curve 21:41:53 22625 MB
+curve 21:42:24 22603 MB
+curve 21:42:54 22594 MB
+curve 21:43:24 22566 MB
+curve 21:43:54 22551 MB
+curve 21:44:24 22391 MB
+curve 21:44:54 22377 MB
+curve 21:45:25 22342 MB
+curve 21:45:55 22309 MB
+curve 21:46:25 22187 MB
+curve 21:46:55 22152 MB
+curve 21:47:25 22106 MB
+curve 21:47:56 22077 MB
+curve 21:48:26 22063 MB
+curve 21:48:56 22040 MB
+curve 21:49:26 22010 MB
+curve 21:49:57 21965 MB
+curve 21:50:27 21929 MB
+curve 21:50:57 21825 MB
+curve 21:51:27 21284 MB
+curve 21:51:57 21040 MB
+curve 21:52:28 20936 MB
+curve 21:52:58 20736 MB
+curve 21:53:28 20661 MB
+curve 21:53:58 20570 MB
+curve 21:54:29 20516 MB
+curve 21:54:59 20366 MB
+curve 21:55:29 20316 MB
+curve 21:55:59 20186 MB
+curve 21:56:29 20162 MB
+curve 21:57:00 20087 MB
+curve 21:57:30 20044 MB
+curve 21:58:00 20030 MB
+curve 21:58:30 20006 MB
+curve 21:59:00 19984 MB
+curve 21:59:31 20004 MB
+curve 22:00:01 19980 MB
+curve 22:00:31 19959 MB
+curve 22:01:01 19932 MB
+curve 22:01:31 19812 MB
+curve 22:02:02 19820 MB
+curve 22:02:32 20291 MB
+curve 22:03:02 20461 MB
+curve 22:03:32 20425 MB
+curve 22:04:02 20398 MB
+BUILD EXIT 0 22:04:33
+sizes: Assets.car 25460792 bytes (main Vmain20.app 25460152), .app 129120 KB (main 128224 KB), zipped .app 48713650 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11397b.app: replacing existing signature
+keep: #11375 head 0ab1ea3b1d at job start (0d111784f0 unless a7405ae5 pushed its placement fix), no settle added,      195 lines
+description-comment: #11387 b8026aa46f (first comment drawn below the sheet bar's Resolve before the long press, no settle),      138 lines
+agenttail: header 1-21, then from the relaunch at line 501 (long press at 509) to the end
+p11397b-iphone-light-agent-tail-run1: fails 0 shots 7 
+p11397b-iphone-light-agent-tail-run2: fails 0 shots 7 
+p11397b-iphone-light-agent-tail-run3: fails 0 shots 7 
+p11397b-iphone-light-keep-run1: fails 0 shots 5 
+p11397b-iphone-light-keep-run2: fails 0 shots 5 
+p11397b-iphone-light-keep-run3: fails 0 shots 5 
+p11397b-iphone-light-description-comment-run1: fails 1 shots 9 Assert that "Copy link" is visible... FAILED
+p11397b-iphone-light-description-comment-run2: fails 1 shots 9 Assert that "Copy link" is visible... FAILED
+p11397b-iphone-light-description-comment-run3: fails 1 shots 9 Assert that "Copy link" is visible... FAILED
+p11397b-iphone-light-description-scroll-945f7b4fae: fails 0 shots 1 
