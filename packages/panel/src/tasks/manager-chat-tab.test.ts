@@ -434,10 +434,14 @@ function messageMore(message: Element): HTMLButtonElement {
   );
 }
 
-test("a message's bar offers its reactions, Reply in thread, Copy link, which copies the message's link, and a ⋯ opening the menu its right-click opens", async () => {
+test("a message's bar offers its reactions, Reply in thread, Copy link, which copies the message's link, Mark as unread, which marks the chat unread from it, Edit on the reader's own alone, and a ⋯ opening the menu its right-click opens", async () => {
   const copied: string[] = [];
   const restore = fakeAppPlatform(copyingInto(copied));
-  const { container } = await drawChat([row("first", 1, "On it.")], { linkedUnder: "acme" });
+
+  const { container, marks } = await drawChat(
+    [row("first", 1, "On it."), row("mine", 2, "Thanks.", DEAN)],
+    { linkedUnder: "acme" },
+  );
 
   const message =
     container.querySelector('[data-message-id="first"]') ?? assert.fail("the message stands");
@@ -446,10 +450,17 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
 
   const bar = message.querySelector(".ui-channel-message-actions") ?? assert.fail("its bar stands");
 
-  assert.deepEqual(
-    [...bar.querySelectorAll("button")].map((each) => each.getAttribute("aria-label")),
-    ["Thumbs up", "Thumbs down", "Reply in thread", "Copy link", "Message actions"],
-  );
+  const labels = (scope: Element) =>
+    [...scope.querySelectorAll("button")].map((each) => each.getAttribute("aria-label"));
+
+  assert.deepEqual(labels(bar), [
+    "Thumbs up",
+    "Thumbs down",
+    "Reply in thread",
+    "Copy link",
+    "Mark as unread",
+    "Message actions",
+  ]);
 
   await act(async () => button(bar, "Copy link").click());
   assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
@@ -472,6 +483,19 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
   });
   assert.deepEqual(fromMore, items());
   assert.deepEqual(fromMore.slice(0, 3), ["Reply in thread", "Copy", "Copy link"]);
+
+  await act(async () => button(bar, "Mark as unread").click());
+  await settleQueries();
+  assert.deepEqual(marks.at(-1)?.unreadFrom, { messageId: "first", sentAt: 1_000 });
+
+  const mine =
+    container.querySelector('[data-message-id="mine"]') ?? assert.fail("the reader's message");
+
+  pointerCross(document.body, mine);
+  assert.deepEqual(labels(mine.querySelector(".ui-channel-message-actions") ?? mine).slice(-2), [
+    "Edit",
+    "Message actions",
+  ]);
   restore();
 });
 
