@@ -15,7 +15,8 @@
  * leave on its own secret the same way (`removeAccountHost`). The apps each
  * of the account's machines always allow are read for an agent's `@` where
  * it is typed off that machine, and only while the reader has Computer use
- * on. Each of the account's machines, enrolled or one whose app only
+ * on, as is an app's icon a chip off the Mac draws, kept as the account's
+ * own Macs answered for it (`mac-app-icon.ts`). Each of the account's machines, enrolled or one whose app only
  * joined to take commands, has its own settings for agents' commands and
  * apps changed from any device of the member's, which the machine follows
  * live, and is removed the same way, as a host where it runs agents. An
@@ -86,6 +87,7 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
+import { macAppIconFor } from "./mac-app-icon.js";
 
 export interface HostsProcedureSeams {
   /** The account behind a request: its bearer, or a browser's session cookie (`accountMiddleware`). */
@@ -252,6 +254,16 @@ export function hostsProcedures(seams: HostsProcedureSeams) {
       if (!on) return { machines: [] };
 
       return { machines: yield* hostedStoreOrUnavailable(allowedAppsOf(context.userId)) };
+    }),
+    // Note that a reader with Computer use off is answered no icon, and no Mac of theirs is asked, as the apps they allow are not listed.
+    appIcon: hosts.appIcon.effect(function* ({ context, input }) {
+      const on = yield* hostedStoreOrUnavailable(
+        accountExperimentOn(context.userId, EXPERIMENT.COMPUTER_USE),
+      );
+
+      if (!on) return {};
+
+      return yield* hostedStoreOrUnavailable(macAppIconFor(context.userId, input.app));
     }),
     remove: hosts.remove.effect(function* ({ context, input }) {
       return yield* removedOrNotFound(yield* removeAccountHost(context.userId, input.id));

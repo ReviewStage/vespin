@@ -82,6 +82,7 @@ import {
   type InboxStatus,
   inboxAnswersRefusal,
   inboxAnswersSchema,
+  inboxFileOfRow,
   inboxReadAskSchema,
   knownAsk,
   standingAsk,
@@ -333,8 +334,8 @@ const MESSAGE = {
   createdAt: qualified(inboxMessage, inboxMessage.createdAt),
 };
 
-/** The files one message of the thread carried, in the order they were attached, each named as an answer's file is. */
-const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
+/** The files one message of the thread carried, in the order they were attached, each named as an answer's file is, with a picture's size where it was kept. */
+const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
 
 /** As many messages as a read carries. */
 const MESSAGES_READ = sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ));
@@ -532,6 +533,8 @@ const FileRowSchema = Schema.Struct({
   attachmentId: Schema.String,
   name: Schema.String,
   mediaType: Schema.String,
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
 });
 
 const MessageRowSchema = Schema.Struct({
@@ -564,7 +567,9 @@ function storedMessage(
       ? undefined
       : { member: { userId: row.userId, name: row.name } }),
     text: row.text,
-    ...(row.files.length === 0 ? undefined : { files: row.files }),
+    ...(row.files.length === 0
+      ? undefined
+      : { files: row.files.map((file) => inboxFileOfRow(file)) }),
     ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, item) }),
     ...(row.answers === null ? undefined : { answers: row.answers }),
     ...(row.addresseeId === null || row.addresseeName === null
@@ -1842,6 +1847,8 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
         messageId: attachment.inboxMessageId,
         name: columnAs<string>(attachment.name),
         mediaType: attachment.contentType,
+        width: attachment.width,
+        height: attachment.height,
         position: attachment.position,
       },
     },
@@ -3353,8 +3360,8 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
   );
 }
 
-/** Whether the item is open, an ask not answered or a notice not acknowledged, waits on the reader, and is not its agent's turn (`AGENTS_TURN`): what a to-do count counts. */
-function waitingOnReader(userId: string): SQL<boolean> {
+/** Whether the item is open, an ask not answered or a notice not acknowledged, waits on the reader, and is not its agent's turn (`AGENTS_TURN`): what a to-do count counts, and what puts the reader in the Manager chat thread an item is keyed by (`manager-threads.ts`). */
+export function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 

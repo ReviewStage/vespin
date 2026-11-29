@@ -360,7 +360,13 @@ const summaryOf = ({
   repository: _repository,
   settledAt: _settledAt,
   ...agent
-}: ListedAgent) => agent;
+}: ListedAgent) => {
+  // Note that the list carries a coder's read mark beside its summary, which the held list leaves out (`listedAgentOf`).
+  if (agent.kind === AGENT_KIND.MANAGER) return agent;
+  const { readThrough: _readThrough, markedUnread: _markedUnread, ...summary } = agent;
+
+  return summary;
+};
 
 /** The statuses of a plan's agents as the desktop reads them from the live rows at `now`, the archived left out, those at work first. */
 const liveStatusesOf = (userId: string, taskId: string, now: number) =>

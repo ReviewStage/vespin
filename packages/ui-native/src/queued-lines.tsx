@@ -138,7 +138,7 @@ function QueuedActs({
   );
 }
 
-/** A queued line's long press: Steer, Move Up where a line stands above it, Move Down where one stands below, and Delete, each where it is offered. */
+/** A queued line's long press: Steer, Edit, Move Up where a line stands above it, Move Down where one stands below, and Delete, each where it is offered; Cancel alone while it is edited. */
 function heldActs(
   line: QueuedLine,
   place: number,

@@ -10,6 +10,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { fakeAppPlatform } from "../testing/app-platform.js";
+import { browserOwner } from "../testing/browser-owner.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import type { BrowserLiveListener } from "./cloud-browser-live.js";
 import { CloudBrowserPane } from "./cloud-browser-pane.js";
@@ -94,7 +95,7 @@ async function paneOf(tab: AgentBrowserTab): Promise<{
     withQueryClient(
       createElement(CloudBrowserPane, {
         tab: shown,
-        owner: { name: "Vespin", icon: createElement("span") },
+        owner: browserOwner("Vespin"),
         shown: true,
         memberName: () => undefined,
       }),

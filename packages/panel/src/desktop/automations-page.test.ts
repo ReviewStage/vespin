@@ -905,6 +905,15 @@ test("a personal automation another member made is not called Only you, in its r
   assert.equal(picked(editor, "Owner"), "Personal");
 });
 
+test("the personal group's head wears the reader's own picture while it holds a teammate's personal automation beside theirs", async () => {
+  world.standing = [DIGEST, { ...DIGEST, id: automation(9).id, name: "Their digest", mine: false }];
+  const page = mount();
+  await settle();
+
+  const head = page.querySelector(".automation-group h2") ?? assert.fail("no personal head");
+  assert.equal(head.querySelector(".actor-mark")?.getAttribute("data-kind"), "person");
+});
+
 test("a new agent's MCP servers are a field chip saying how many of the owner's connected ones are on, the row naming the few off, and a switch saves with the task", async () => {
   world.standing = [{ ...SWEEP, mine: true }];
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });

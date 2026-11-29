@@ -110,12 +110,12 @@ function AuthFoot({
  * the title in the system's title type in the middle,
  * and the buttons a person signs in with at the foot, in the thumb's reach,
  * as Apple's own first screens stand them, with a line under them where the
- * last attempt went wrong. At an accessibility size, or on a short window, the page scrolls, its
- * parts one after another, so nothing is cut off on a short window. It stands
+ * last attempt went wrong. At an accessibility size, or on a window too
+ * short for it, such as a landscape iPhone's or the folded Duo's, the page
+ * scrolls, its parts one after another, so its foot is never cut off. It stands
  * inside a `Screen`.
  */
 export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
-  // Note that the page scrolls at an accessibility size and on a window too short for it, such as a landscape iPhone's or the folded Duo's, so its foot is never cut off.
   const { width, height } = useWindowDimensions();
   const large = useAccessibilitySize() || height < SHORT_WINDOW;
   useAnnounced(error);

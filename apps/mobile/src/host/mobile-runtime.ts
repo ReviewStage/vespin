@@ -7,42 +7,36 @@
  * Nothing else in the app runs an Effect.
  */
 
-import type { RunProfile } from "@repo/host/app-state";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
-  type DeviceSeams,
   type MobileHost,
+  type MobileHostOptions,
   MobileHostTag,
 } from "./compose-mobile.js";
 
-/** What the app's root hands the start: the device as the host reads it, and what this launch is. */
-export interface MobileHostStartOptions {
-  /** The profile a fixture run stands on; none for a live run. */
-  readonly fixture: RunProfile | undefined;
-  /** Whether a fixture run stands as the service's refusal of an old build leaves it; never in a live run. */
-  readonly fixtureUpdateNeeded?: boolean | undefined;
-  /** Whether a fixture run holds a machine's ask for an agent's command; never in a live run. */
-  readonly fixtureMachineAsk?: boolean | undefined;
-  readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureInboxOff?: boolean | undefined;
-  /** Whether a fixture run refuses the writes a flow presses; never in a live run. */
-  readonly fixtureRefusesWrites?: boolean | undefined;
-  /** Where a fixture run's agent recording is served over HTTP on the rig; never in a live run. */
-  readonly fixtureMediaOrigin?: string | undefined;
-  /** This build's version, as the app's config names it. */
-  readonly appVersion: string;
-  /** Where the host keeps its files. */
-  readonly stateRoot: string;
-  readonly device: DeviceSeams;
+/**
+ * What the app's root hands the start: what this launch is, every fixture
+ * option `composeMobile` reads among it, the device as the host reads it,
+ * and the client and reporters it stands on. Note that it is `composeMobile`'s
+ * own options but for what the start makes itself, and is handed on whole,
+ * because a launch option forwarded by name was dropped here once
+ * (`-resetCredits`), so its fixture stood without the plan it asked for.
+ */
+export type MobileHostStartOptions = Omit<
+  MobileHostOptions,
+  "httpClient" | "fork" | "watchServiceCalls"
+> & {
   /** The client every service call goes out on; the device's fetch where none is given. */
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   /** Effect's reporters the host's runtime stands on, Sentry's among them; Effect's own where none is given. */
   readonly errorReporting?: Layer.Layer<never>;
-}
+};
 
 /** A stream the screens hold open on the act port, such as a transcript's follow, until the stop handed back is called. */
 export type HostFollow = <View>(
@@ -56,6 +50,33 @@ export interface StandingMobileHost extends MobileHost {
   readonly close: () => Promise<void>;
 }
 
+/** Whether a request's address is the Inbox's items read, its query aside. */
+function readsInboxItems(url: string): boolean {
+  return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
+}
+
+/**
+ * `client`, noting when the launch's first Inbox items read went out and
+ * when its answer's headers came back (`LAUNCH_PHASE.INBOX_SENT`,
+ * `INBOX_ANSWERED`), over the socket or HTTP alike, so `app:ready` says how
+ * much of its wait was the service's. Note that only the path is read, and
+ * nothing of the request or its answer is kept.
+ */
+function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+  return client.pipe(
+    HttpClient.tapRequest((request) =>
+      Effect.sync(() => {
+        if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+      }),
+    ),
+    HttpClient.tap((response) =>
+      Effect.sync(() => {
+        if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+      }),
+    ),
+  );
+}
+
 /**
  * Composes the host and reads what stands once every composer has started
  * and the first bootstrap is in the document. A host that cannot stand
@@ -64,7 +85,8 @@ export interface StandingMobileHost extends MobileHost {
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const { errorReporting, httpClient: given, ...launch } = options;
+  const httpClient = given ?? FetchHttpClient.layer;
   // Note that a count is forked only once the host stands, by which time the runtime is set.
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
 
@@ -76,21 +98,8 @@ export async function startMobileHost(
   // The reporters stand beneath the host, so every fiber it forks and every act reports through them.
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
-      composeMobile({
-        httpClient,
-        fork,
-        fixture: options.fixture,
-        fixtureUpdateNeeded: options.fixtureUpdateNeeded,
-        fixtureMachineAsk: options.fixtureMachineAsk,
-        fixtureSetupOwed: options.fixtureSetupOwed,
-        fixtureInboxOff: options.fixtureInboxOff,
-        fixtureRefusesWrites: options.fixtureRefusesWrites,
-        fixtureMediaOrigin: options.fixtureMediaOrigin,
-        appVersion: options.appVersion,
-        stateRoot: options.stateRoot,
-        device: options.device,
-      }),
-      options.errorReporting ?? Layer.empty,
+      composeMobile({ ...launch, httpClient, watchServiceCalls: notingInboxRead, fork }),
+      errorReporting ?? Layer.empty,
     ),
   );
 
@@ -110,6 +119,7 @@ export async function startMobileHost(
       bridge: host.bridge,
       acts: host.acts,
       inboxRows: host.inboxRows,
+      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

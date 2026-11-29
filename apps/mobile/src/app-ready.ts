@@ -5,6 +5,7 @@ import {
   PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
+  type ProductLaunchSeconds,
   type ProductReadState,
   productLaunchSeconds,
   productSessionCountBucket,
@@ -19,6 +20,7 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
@@ -66,8 +68,45 @@ let stopWatching: () => void = () => undefined;
 /** Where a busy-account launch also writes its `app:ready` rungs, beside the answers it was served, for the rig to read. */
 const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
 
+/**
+ * When React Native's own start was, in epoch milliseconds, from one reading
+ * of the wall clock taken beside the monotonic time since that start, as this
+ * module is first evaluated; none where the runtime keeps no start. Note that
+ * it's read once, early, rather than when the launch counts, because a step
+ * of the wall clock in between would otherwise pass straight into a time
+ * measured from the process's start.
+ */
+const LAUNCH_STARTED_AT = (() => {
+  const since = sinceLaunch();
+
+  return since === undefined ? undefined : Date.now() - since;
+})();
+
 /** The build number this build was released as (`CFBundleVersion`), which a rung of the launch is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+
+/**
+ * The launch's stages between its local copy and its Inbox's first grouping,
+ * each on the rung `rung` gives where it was reached: the kept collections
+ * opened, the document first telling the Inbox kept, the kept rows first
+ * read, and the first Inbox items read sent and answered, so both counts say
+ * whether a slow Inbox waited on the disk, the host, or the service.
+ */
+function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
+  const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
+  const keptTold = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_TOLD));
+  const keptRows = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_ROWS));
+  const inboxSent = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_SENT));
+  const inboxAnswered = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_ANSWERED));
+
+  return {
+    ...(kept === undefined ? undefined : { kept_seconds: kept }),
+    ...(keptTold === undefined ? undefined : { kept_told_seconds: keptTold }),
+    ...(keptRows === undefined ? undefined : { kept_rows_seconds: keptRows }),
+    ...(inboxSent === undefined ? undefined : { inbox_sent_seconds: inboxSent }),
+    ...(inboxAnswered === undefined ? undefined : { inbox_answered_seconds: inboxAnswered }),
+  };
+}
 
 /** Where the Inbox's first read stands in `state`: its rows drawn from what the phone kept, the service's answer, failed, or none yet. */
 function inboxReadOf(state: AppStateSnapshot): ProductReadState {
@@ -100,6 +139,28 @@ function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
   if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
 
   return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+/**
+ * How long after this process started a moment `ms` after React Native's own
+ * start was, in milliseconds; none where the process's start can't be read,
+ * as in a build whose native half predates `processStartedAt`. Note that
+ * React Native marks its start just before Hermes runs the bundle
+ * (`sinceLaunch`), seconds into a cold launch a person already waited
+ * through, so the kernel's start of the process is added in front of it.
+ */
+function sinceProcessStart(ms: number): number | undefined {
+  const startedAt = LAUNCH_STARTED_AT;
+
+  try {
+    const processAt = crashReportsModule.processStartedAt();
+
+    return startedAt === undefined || processAt === null
+      ? undefined
+      : ms + Math.max(0, startedAt - processAt);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -227,7 +288,18 @@ export function useAppReadyCount(shown: boolean): void {
     const started = phase(LAUNCH_PHASE.STARTED);
     const screens = phase(LAUNCH_PHASE.SCREENS);
     const inbox = phase(LAUNCH_PHASE.INBOX);
+
+    const stages = stageRungs((ms) => {
+      const since = sinceFront(ms);
+
+      return since === undefined ? undefined : productLaunchSeconds(since);
+    });
+
     const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
+
+    // Note that a launch that waited in front is also timed from its process's start, which React Native's own start comes seconds after.
+    const fromProcess =
+      after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
 
     // Note that only a launch that waited in front ends its trace, since one timed from the front or a sign-in waited from elsewhere.
     if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
@@ -237,6 +309,7 @@ export function useAppReadyCount(shown: boolean): void {
       new File(RIG_READY_FILE).writeSync(
         JSON.stringify({
           launch_ms: elapsed,
+          process_ms: fromProcess,
           local_ms: local,
           started_ms: started,
           screens_ms: screens,
@@ -249,6 +322,9 @@ export function useAppReadyCount(shown: boolean): void {
 
     count(PRODUCT_SURFACE_EVENT.APP_READY, {
       launch_seconds: productLaunchSeconds(elapsed),
+      ...(fromProcess === undefined
+        ? undefined
+        : { process_seconds: productLaunchSeconds(fromProcess) }),
       ...(evaluated === undefined
         ? undefined
         : { evaluated_seconds: productLaunchSeconds(evaluated) }),
@@ -257,6 +333,7 @@ export function useAppReadyCount(shown: boolean): void {
       ...(started === undefined ? undefined : { started_seconds: productLaunchSeconds(started) }),
       ...(screens === undefined ? undefined : { screens_seconds: productLaunchSeconds(screens) }),
       ...(inbox === undefined ? undefined : { inbox_seconds: productLaunchSeconds(inbox) }),
+      ...stages,
       ...(activeAt === undefined ? undefined : { active_seconds: productLaunchSeconds(activeAt) }),
       ...(after === PRODUCT_READY_AFTER.SIGN_IN
         ? undefined
@@ -310,6 +387,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
       const started = rung(launchPhaseMs(LAUNCH_PHASE.STARTED));
       const screens = rung(launchPhaseMs(LAUNCH_PHASE.SCREENS));
       const inbox = rung(launchPhaseMs(LAUNCH_PHASE.INBOX));
+      const stages = stageRungs(rung);
       const activeAt = rung(launchActiveAt());
 
       count(PRODUCT_SURFACE_EVENT.APP_NOT_READY, {
@@ -320,6 +398,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         ...(started === undefined ? undefined : { started_seconds: started }),
         ...(screens === undefined ? undefined : { screens_seconds: screens }),
         ...(inbox === undefined ? undefined : { inbox_seconds: inbox }),
+        ...stages,
         ...(activeAt === undefined ? undefined : { active_seconds: activeAt }),
         deliveries: productSessionCountBucket(launchDelivered()),
         ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),

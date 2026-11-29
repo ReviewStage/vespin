@@ -16,7 +16,6 @@ import {
   type PullRequestState,
   REVIEW_DECISION,
   REVIEW_STATE,
-  type ReactionGroup,
   type ReviewState,
   type ReviewThread,
 } from "./agent-wire.js";
@@ -31,6 +30,7 @@ import {
   REACTION,
   type Reaction,
 } from "./pull-request-write-wire.js";
+import { andList } from "./words.js";
 
 /**
  * pull-request-model.ts -- an agent's pull request as every client's Pull request surface reads it: where it stands in a word, what its merge control offers and says, how its checks went, and who reviewed it.
@@ -96,6 +96,35 @@ export function pullRequestMarkLabel(pullRequest: {
 /** How a pull request the merge queue holds is said where its place is known: "Queued #3", else "Queued". */
 export function queuedLabel(position: number | undefined): string {
   return position === undefined ? QUEUED_LABEL : `${QUEUED_LABEL} #${position}`;
+}
+
+/* ----- The stack ----- */
+
+/** What a pull request's Stack chip and its menu say, the panel's and the iPhone's alike. */
+export const STACK_WORDS = {
+  CHIP: "Stack",
+  MENU: "Pull requests in the stack",
+} as const;
+
+/** Where a pull request stands in the stack it is part of: its place counted from the base, the base being 1, and how many the stack holds. */
+export interface StackPlace {
+  readonly at: number;
+  readonly of: number;
+}
+
+/** Where the pull request numbered `number` stands in `stack`, listed base first as the service lists it; none where the stack holds fewer than two or not that one, since a stack of one says nothing. */
+export function stackPlaceOf(
+  stack: readonly { readonly number: number }[],
+  number: number,
+): StackPlace | undefined {
+  const index = stack.findIndex((entry) => entry.number === number);
+
+  return stack.length > 1 && index !== -1 ? { at: index + 1, of: stack.length } : undefined;
+}
+
+/** How a stack chip is heard: "Stack, 2 of 4". */
+export function stackHeard(place: StackPlace): string {
+  return `${STACK_WORDS.CHIP}, ${place.at} of ${place.of}`;
 }
 
 /** Where a pull request in a merge queue stands, as the Merge queue page's badge says it. */
@@ -490,14 +519,22 @@ export const REACTION_FACES = {
   { readonly emoji: string; readonly name: string; readonly item: string }
 >;
 
+/** What a review thread says of the replies a read left on GitHub, which open there: "2 more replies on GitHub". */
+export function moreRepliesWords(count: number): string {
+  return `${count} more ${count === 1 ? "reply" : "replies"} on GitHub`;
+}
+
 /** The menu's name for giving a reaction, as GitHub's own smiley names it. */
 export const ADD_REACTION_WORDS = "Add reaction";
 
-/** The reactions a comment wears as one line, each emoji by how many gave it, in GitHub's order: "👍 2  ❤️ 1"; none where it wears none. */
-export function reactionsLine(reactions: readonly ReactionGroup[]): string | undefined {
-  if (reactions.length === 0) return undefined;
+/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: who did, as many as the read named, the rest counted ("ada, grace, and 2 more reacted with thumbs up"). */
+export function reactedWords(names: readonly string[], count: number, name: string): string {
+  const others = count - names.length;
 
-  return reactions.map((each) => `${REACTION_FACES[each.content].emoji} ${each.count}`).join("  ");
+  if (names.length === 0) return `${count} reacted with ${name}`;
+  const who = others > 0 ? [...names, `${others} more`] : names;
+
+  return `${andList(who)} reacted with ${name}`;
 }
 
 /* ----- The checks ----- */

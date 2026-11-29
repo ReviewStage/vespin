@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -6,6 +6,7 @@ import {
   type ModifierConfig,
 } from "@expo/ui/swift-ui/modifiers";
 import { flow, Option, Schema } from "effect";
+import { ROW_INSET } from "./tokens/space.js";
 
 /** The names the native module registers each modifier under, which its Swift names too. */
 const MODIFIER = {
@@ -14,6 +15,7 @@ const MODIFIER = {
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
   SIDE_MARGINS: "vespinSideMargins",
+  HOLDS_PLACE: "vespinHoldsPlace",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -54,10 +56,12 @@ export function barSubtitle(
     leading,
     title: titleMark?.title ?? "",
     titleMark: titleMark?.asset ?? "",
+    // Mail's gap between a row's mark and its words.
+    titleGap: ROW_INSET.GUTTER,
   });
 }
 
-/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, and the title it leads. */
+/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads. */
 export type BarTitleMark = { readonly title: string; readonly asset: string };
 
 /**
@@ -74,6 +78,19 @@ export function stackScrollEdge(): ModifierConfig {
 /** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */
 export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
+}
+
+/**
+ * A list whose rows stand still on the screen as rows land above them, as
+ * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
+ * scrolled to its very top, a new row shows there as before. Note that it is
+ * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
+ * but never a `List`, and it leaves the list as the system scrolls it under
+ * the reader's finger, on an iOS it was not proven on, or where it finds no
+ * one collection view.
+ */
+export function holdsPlace(): ModifierConfig {
+  return createModifier(MODIFIER.HOLDS_PLACE, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

@@ -15,12 +15,16 @@ import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-s
 import {
   MANAGER_CHAT_OUTCOME,
   managerChatIdsOf,
+  readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Option } from "effect";
+import { logStoreFailure } from "../../http/store-failure.js";
 
 /** What the Manager says in one message: its words, the files it shows, and the message whose thread it replies in, posted to the chat too where `broadcast`. */
 export interface ManagerChatSaid {
@@ -102,4 +106,30 @@ export function writeManagerSaid(
 
     return { kind: MANAGER_SAID.UNKEPT } as const;
   });
+}
+
+/**
+ * What a Manager is told after a member's words on the thread of an ask it
+ * made on a message of its chat (`chat_send`'s `ask`), whose key is that
+ * message's id: to reply in that message's thread, since it posts on no
+ * Inbox thread. Nothing for a coding agent's thread, or a Manager's older
+ * one under a key of its own, which names no message of its chat; nor where
+ * the chat cannot be read, logged, since the member's words reach the
+ * Manager all the same.
+ */
+export function chatThreadNote(
+  agent: Agent,
+  key: string,
+): Effect.Effect<string, never, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed("");
+
+  return readManagerChatMessage(agent.userId, agent.id, key).pipe(
+    Effect.map((message) =>
+      Option.isSome(message)
+        ? `\n\nThis ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread_ts ${key}.`
+        : "",
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ""),
+  );
 }

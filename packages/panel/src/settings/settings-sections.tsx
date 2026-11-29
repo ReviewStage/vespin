@@ -2,6 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import {
@@ -105,7 +106,7 @@ type SectionDeclaration = HeadSection | RowsSection | PageSection;
 const CLOUD_WORDS = "cloud sandbox";
 
 /** The words Experimental's group for everyone in a workspace is named by, before the workspace's own name. */
-const EXPERIMENTS_WORKSPACE_LABEL = "For everyone in ";
+const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
 
 /** Whether the workspace Settings shows is drawn on, as every workspace page's sections need. */
 function workspaceShown(input: SettingsSearchInput): boolean {
@@ -362,7 +363,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.EXPERIMENTS_ACCOUNT]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.EXPERIMENTAL,
-    head: "Just for you",
+    head: EXPERIMENTAL_WORDS.ACCOUNT_TITLE,
     words: "personal only me mine account experiments",
     drawn: accountDrawn,
   },

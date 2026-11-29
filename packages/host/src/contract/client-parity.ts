@@ -14,17 +14,18 @@
  * holds the iOS column to the platform kinds the iOS host refuses.
  */
 
+import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
-/** Why a client does not offer an act. */
-const CLIENT_GAP = {
+/** Why a client does not offer an act, or an experiment's feature. */
+export const CLIENT_GAP = {
   /** Not built in that client yet: the screen that offers it would replace the gap. */
   NOT_YET: "not-yet",
   /** The platform has no place for it, or offers it another way than the act. */
   BY_DESIGN: "by-design",
 } as const;
 
-type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
+export type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
 
 /** A client offers the act. */
 const YES = { offered: true } as const;
@@ -130,7 +131,6 @@ const IOS = {
   HOSTS_STANDING: byDesign(
     "iOS reads where a machine stands from the hosts read (hostStanding), as the panel's Machines page does",
   ),
-  PINNED_TABS: byDesign("iOS pins no tab to a sidebar, so no pinned tab's task is read for one"),
   VIEW_CHOICES_RETRY: notYet(
     "iOS follows the account's view choices, but doesn't read them again after a failed read yet; a sort stands at its default meanwhile",
   ),
@@ -159,16 +159,13 @@ const IOS = {
   PRESENCE: byDesign("The phone isn't a desk; presence comes from the desktop and the web only"),
   SETTINGS: byDesign("iOS's Settings opens this page on vespin.dev in Safari"),
   AGENT_KEYS: notYet(
-    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its reset credits are the desktop's and the web's for now",
+    "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
   TASKS: notYet("iOS v1's Tasks tab and task page don't offer this yet"),
-  INBOX_OLDER: notYet(
-    "iOS's Inbox All lists the items its feed holds; reading older ones at its end comes with its own screen",
-  ),
-  INBOX_SEARCH: notYet(
-    "iOS's Inbox and Search tabs search the items the phone holds; asking the service for more comes with its own screens",
+  SETTLED_TASKS: byDesign(
+    "iOS's Tasks tab is the Mac sidebar, which lists no finished task; its search reaches every task (TASKS_SEARCH)",
   ),
   ACTIVE_TASK: byDesign(
     "iOS follows each open task's description by its id (TASKS_HELD_FOLLOW), so it has no one active task to select or leave",
@@ -196,11 +193,6 @@ const PHONE_PUSH = byDesign("Only a phone takes pushes; a desktop or web client 
 
 /** Offered by the iOS app alone, the desktop and the web having no place for it. */
 const PHONE_ONLY: ClientParityRow = { desktop: PHONE_PUSH, web: PHONE_PUSH, ios: YES };
-
-/** A window draws a picture from the bytes the host hands it; only the phone's host downloads one straight into a file (`PlatformFileDownload`). */
-const PICTURE_BYTES = byDesign(
-  "The desktop and the web draw a picture from its bytes (AGENTS_PICTURE); only the phone downloads one straight into a file",
-);
 
 /** A window apart from the host's process never holds the account's header; it draws a picture from the bytes the host reads (AGENTS_PICTURE). */
 const PICTURE_HEADER = byDesign(
@@ -244,7 +236,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.PROVIDER_KEYS_SAVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_FOR_AGENTS]: panel(IOS.AGENT_KEYS),
-  [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: panel(IOS.AGENT_KEYS),
+  [PORT_ACT_KIND.PROVIDER_KEYS_USE_RESET_CREDIT]: EVERYWHERE,
   [PORT_ACT_KIND.PROVIDER_KEYS_REFRESH_USAGE]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTION_RENAME]: panel(IOS.AGENT_KEYS),
   [PORT_ACT_KIND.SUBSCRIPTIONS_REORDER]: panel(IOS.AGENT_KEYS),
@@ -304,6 +296,7 @@ export const CLIENT_PARITY = {
     byDesign("Runs agents on the Mac the app is on, which a phone is not"),
   ),
   [PORT_ACT_KIND.HOSTS_ALLOWED_APPS]: panel(IOS.MENTION_APPS),
+  [PORT_ACT_KIND.HOSTS_APP_ICON]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_READ]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_DENY]: EVERYWHERE,
@@ -319,6 +312,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: panel(IOS.MANAGER_CHAT_REACTIONS),
@@ -355,6 +350,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_ARCHIVE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PIN]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MARK_READ]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_REMIND_THREAD]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_DELETE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_SHOWN]: panel(IOS.AGENT_TAB_DOT),
   [PORT_ACT_KIND.AGENTS_SEEN]: panel(IOS.AGENT_TAB_DOT),
@@ -379,12 +375,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_READ_STATE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_REMIND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ITEM_HOME]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: panel(IOS.INBOX_OLDER),
-  [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: panel(IOS.INBOX_SEARCH),
+  [PORT_ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_SEARCH]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_PICTURE_FILE]: { desktop: PICTURE_BYTES, web: PICTURE_BYTES, ios: YES },
 
   [PORT_ACT_KIND.AUTOMATIONS_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_CHANGE]: EVERYWHERE,
@@ -458,7 +453,7 @@ export const CLIENT_PARITY = {
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,
   [PORT_ACT_KIND.SETTINGS_RESET]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.EXPERIMENT_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.EXPERIMENT_SET]: EVERYWHERE,
 
   [PORT_ACT_KIND.TASKS_REFRESH]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
@@ -503,10 +498,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW]: panel(IOS.DESK_TOOLS),
   [PORT_ACT_KIND.TASKS_COLOR_CODE]: panel(IOS.CODE_COLOR),
   [PORT_ACT_KIND.TASKS_FIND]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: panel(IOS.HOVER),
+  [PORT_ACT_KIND.TASKS_RELATIONS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
-  [PORT_ACT_KIND.TASKS_LOAD]: panel(IOS.PINNED_TABS),
-  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.TASKS),
+  // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
+  [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
+  [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
   [PORT_ACT_KIND.TASKS_REVISIONS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_REVISION]: EVERYWHERE,
@@ -570,7 +566,7 @@ export const CLIENT_PARITY = {
 
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITATION_CANCEL]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: EVERYWHERE,
@@ -617,3 +613,46 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;
+
+/**
+ * Each experiment's row: whether each client offers its feature once it is
+ * on, and why where one does not. Every client lists every experiment in
+ * Settings › Experimental, since a choice reaches the account or the
+ * workspace on every client; a client that does not offer the feature says
+ * so under its row (`iosExperimentGap`). An experiment added
+ * without a row does not build, so its author chooses each client's share.
+ */
+const EXPERIMENT_CLIENT_PARITY = {
+  [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
+  [EXPERIMENT.MANAGERS]: EVERYWHERE,
+  [EXPERIMENT.CURSOR]: panel(
+    notYet(
+      "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
+    ),
+  ),
+  [EXPERIMENT.MOVE_AGENTS]: EVERYWHERE,
+  [EXPERIMENT.GOALS]: EVERYWHERE,
+  [EXPERIMENT.MERGE_QUEUE]: EVERYWHERE,
+  [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
+  [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
+  [EXPERIMENT.REWIND_FILES]: panel(
+    byDesign(
+      "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
+    ),
+  ),
+  [EXPERIMENT.COMPUTER_USE]: {
+    desktop: YES,
+    web: WEB.COMPUTER_USE,
+    ios: YES,
+  },
+  [EXPERIMENT.DESCRIPTIONS]: EVERYWHERE,
+  [EXPERIMENT.SKILLS]: EVERYWHERE,
+  [EXPERIMENT.MEMORY]: EVERYWHERE,
+} as const satisfies Record<Experiment, ClientParityRow>;
+
+/** Why the iOS app does not offer an experiment's feature once it is on; none where it does. */
+export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {
+  const cell: ClientCell = EXPERIMENT_CLIENT_PARITY[experiment].ios;
+
+  return cell.offered ? undefined : cell.gap;
+}

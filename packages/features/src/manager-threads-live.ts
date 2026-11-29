@@ -1,0 +1,166 @@
+/**
+ * manager-threads-live.ts -- the Manager chat threads a member is in, across every Manager they reach, one page of them, followed over the service's held poll: the rows its statements deliver, and the page as a reader draws it.
+ *
+ * A thread is a root message of a Manager's chat (`manager-chat-live.ts`)
+ * with at least one reply. The reader is in one where they wrote its root
+ * or a reply, where its words mention them by their person link
+ * (`/person/<userId>)`), or where an Inbox ask keyed by one of its messages
+ * stands open and waits on them. A page holds the threads the latest active
+ * first, by the `seq` of each one's newest reply, which orders every chat
+ * at once: the newest where the query names no `before`, else those last
+ * active before the `seq` it names, so a reader holding a page asks the
+ * next older one by the oldest `latestSeq` it holds. The statement reads
+ * one thread past the page, which says an older page stands.
+ *
+ * Each thread carries its Manager's title and face, its reply count, when
+ * it was last active, whether it is unread for the reader, and the reader's
+ * mark on it (`thread_read`) as stored: how far they read it, whether they
+ * marked it unread, and their reminder, which the reader weighs against
+ * its own clock, as an Inbox item's. A thread they never marked reads
+ * through their mark of the whole chat (`agent_read`), else the agent's
+ * start. Its root and latest replies come as a second part, the chat
+ * read's message rows with their Manager beside them, so the reader zips
+ * reactions the way the chat does (`managerChatMessageOf`).
+ */
+
+import { Schema as EffectSchema } from "effect";
+import { LIVE_MODE, LIVE_PARAM, type LiveRowOf, liveRead, liveRows, ORDER } from "./live-read.js";
+import { LIVE_USER_QUERY } from "./live-wire.js";
+import {
+  type ManagerChatLiveMessage,
+  managerChatMessageOf,
+  managerChatMessageRowFields,
+} from "./manager-chat-live.js";
+import { type ManagerFace, managerFaceSchema } from "./manager-face.js";
+import { HOSTED_SERVICE_PATH } from "./service-paths.js";
+import { countedNumber } from "./service-wire.js";
+
+/** How many threads one page holds. */
+export const MANAGER_THREADS_PAGE = 50;
+
+/** How many of a thread's replies its row carries, the latest. */
+export const MANAGER_THREAD_REPLIES_SHOWN = 3;
+
+/**
+ * One thread as its row delivers it: its Manager and root by id, the root's
+ * `seq`, which keys it, the `seq` of its newest reply, which orders the
+ * page, how many replies it holds, when it was last active and whether that
+ * is unread for the reader, and the reader's own mark on it, each instant in
+ * epoch milliseconds. `readThrough` is the thread's own mark, else the
+ * reader's mark of the whole chat, and null where they made neither.
+ */
+const THREADS = liveRows({
+  row: EffectSchema.Struct({
+    agentId: EffectSchema.String,
+    rootId: EffectSchema.String,
+    rootSeq: countedNumber,
+    latestSeq: countedNumber,
+    replyCount: countedNumber,
+    managerTitle: EffectSchema.NullOr(EffectSchema.String),
+    managerFace: EffectSchema.NullOr(managerFaceSchema),
+    lastActivityAt: countedNumber,
+    unread: EffectSchema.Boolean,
+    readThrough: EffectSchema.NullOr(countedNumber),
+    markedUnread: EffectSchema.Boolean,
+    remindAt: EffectSchema.NullOr(countedNumber),
+    remindThrough: EffectSchema.NullOr(countedNumber),
+  }),
+  key: "rootSeq",
+  order: [["latestSeq", ORDER.DESC]],
+});
+
+/** The roots and latest replies of the page's threads, each a chat message's row with its Manager beside it, keyed by its `seq`, which no two messages of any chat share. */
+const MESSAGES = liveRows({
+  row: EffectSchema.Struct({ agentId: EffectSchema.String, ...managerChatMessageRowFields }),
+  key: "seq",
+  order: [["seq", ORDER.DESC]],
+});
+
+/**
+ * One page of the Manager chat threads the reader is in, before the `seq`
+ * its query names under `?before=`, the newest where it names none: the
+ * threads, and their roots' and latest replies' messages. A `before` that
+ * spells no whole number reads none.
+ */
+export const MANAGER_THREADS_READ = liveRead({
+  name: "managerThreads",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_THREADS,
+  params: {
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: { threads: THREADS, messages: MESSAGES },
+});
+
+/** A thread's row as the statement delivers it. */
+type ManagerThreadRow = LiveRowOf<typeof THREADS>;
+
+/** A message of a thread as a reader draws it: the chat's message, its Manager beside it. */
+export type ManagerThreadMessage = ManagerChatLiveMessage & { readonly agentId: string };
+
+/** One thread as a reader draws it: its row, its root, and its latest replies, the oldest first. */
+export interface ManagerThreadView extends Omit<ManagerThreadRow, "managerFace"> {
+  readonly managerFace: ManagerFace | null;
+  readonly root: ManagerThreadMessage;
+  readonly replies: readonly ManagerThreadMessage[];
+}
+
+/** One page of the threads as a reader draws it: the threads, the latest active first, and the `seq` to ask the next older page before, absent where the page reaches the oldest. */
+export interface ManagerThreadsPageView {
+  readonly threads: readonly ManagerThreadView[];
+  readonly before?: number;
+}
+
+/** A message's thread within its Manager's chat: its own id for a root, else the root it replies in. */
+function threadOf(message: ManagerThreadMessage): string {
+  return message.threadRoot ?? message.id;
+}
+
+/** The messages by Manager, then by thread, each thread's the oldest first; a thread's id is unique within its Manager alone. */
+function messagesByThread(
+  rows: typeof MANAGER_THREADS_READ.rows.Type,
+): Map<string, Map<string, ManagerThreadMessage[]>> {
+  const index = new Map<string, Map<string, ManagerThreadMessage[]>>();
+  const oldestFirst = rows.messages.toSorted((a, b) => a.seq - b.seq);
+
+  for (const row of oldestFirst) {
+    const message = managerChatMessageOf(row);
+    const byThread = index.get(message.agentId) ?? new Map<string, ManagerThreadMessage[]>();
+    const thread = byThread.get(threadOf(message)) ?? [];
+
+    thread.push(message);
+    byThread.set(threadOf(message), thread);
+    index.set(message.agentId, byThread);
+  }
+
+  return index;
+}
+
+/**
+ * A page of the threads from its rows: at most a page of them, the latest
+ * active first, each with its root and its latest replies, and where the
+ * next older page stands before, where the statement read past the page. A
+ * thread whose root the rows do not carry is left out.
+ */
+export function managerThreadsPageOf(
+  rows: typeof MANAGER_THREADS_READ.rows.Type,
+): ManagerThreadsPageView {
+  const messages = messagesByThread(rows);
+  const ordered = rows.threads.toSorted((a, b) => b.latestSeq - a.latestSeq);
+
+  const threads = ordered.slice(0, MANAGER_THREADS_PAGE).flatMap((row): ManagerThreadView[] => {
+    const held = messages.get(row.agentId)?.get(row.rootId) ?? [];
+    const [root, ...replies] = held;
+
+    if (root === undefined || root.id !== row.rootId) return [];
+
+    return [{ ...row, root, replies: replies.slice(-MANAGER_THREAD_REPLIES_SHOWN) }];
+  });
+
+  const oldest = ordered.slice(0, MANAGER_THREADS_PAGE).at(-1);
+
+  return ordered.length > MANAGER_THREADS_PAGE && oldest !== undefined
+    ? { threads, before: oldest.latestSeq }
+    : { threads };
+}

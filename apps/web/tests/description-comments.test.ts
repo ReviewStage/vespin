@@ -16,7 +16,11 @@ import {
   joinWorkspace,
   openWorkspace,
 } from "@repo/database/testing";
-import { AGENT_PAYER, MAXIMUM_ATTACHMENTS_BODY_BYTES } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_PAYER,
+  MAXIMUM_ATTACHMENTS_BODY_BYTES,
+} from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -49,6 +53,7 @@ import type { WebServices } from "@repo/service/runtime";
 import { descriptionCommentsProcedures } from "@repo/service/tasks/description-comments-procedures";
 import { tasksProcedures } from "@repo/service/tasks/tasks-procedures";
 import { connectAgentApiKeys } from "@repo/service/testing/agent-credentials";
+import { memoryBlobStore } from "@repo/service/testing/blob-store-fake";
 import { announcingClock, driven } from "@repo/service/testing/clock-driven";
 import { NO_GITHUB } from "@repo/service/testing/github-app-fake";
 import {
@@ -118,6 +123,15 @@ const resolveUserId = (incoming: Request) =>
   );
 
 /** Every message the fake agent sessions were asked to open a session with, in order. */
+/** The Blob store the suite's comments keep their files in and their hand-overs read them from. */
+const BLOBS = memoryBlobStore();
+
+/** A PNG whose header states its size, 2 by 1, as a conversation keeps a picture: a page comment's picture of its element. */
+const ELEMENT_PNG = Uint8Array.from([
+  ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13],
+  ...[0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0],
+]);
+
 const opened: SessionMessage[] = [];
 
 /** The agent sessions as the routes reach them under the member's bearer: every open accepted and written down, no other call made. */
@@ -159,6 +173,7 @@ const servicesOver = (clock: Clock.Clock, after: Layer.Layer<AfterResponse> | un
   Effect.gen(function* () {
     return Layer.mergeAll(
       after ?? Layer.empty,
+      BLOBS.layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, clock),
@@ -596,7 +611,7 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
   );
 
   it.effect(
-    "a comment on a page is answered first, then hands the thread to the agent that showed it, mentioned or not, naming the page and its version, Descriptions on or off, and one whose agent was archived is said back as not sent",
+    "a comment on a page is answered first, then hands the thread to the agent that showed it, mentioned or not, naming the page and its version, its picture of the element handed with it, Descriptions on or off, and one whose agent was archived is said back as not sent",
     () =>
       Effect.gen(function* () {
         const { owner, teammate, taskId } = yield* openSharedTask;
@@ -627,6 +642,13 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
                 page: { id: page.id, version: page.version },
                 element: { path: "body > p", quote: "12 sent", section: "Invites" },
                 words: "Is this a week's worth?",
+                attachments: [
+                  {
+                    name: "element.png",
+                    mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+                    data: Buffer.from(ELEMENT_PNG).toString("base64"),
+                  },
+                ],
               },
             ),
             yield* Clock.Clock,
@@ -643,6 +665,7 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
         assert.ok(words.includes('the page \\"Invite funnel\\"'), words);
         assert.ok(words.includes(`version 1 of page ${page.id}`), words);
         assert.ok(words.includes(thread.id));
+        assert.ok(words.includes("element.png"), "the comment's picture went with its words");
 
         yield* archiveAgent(owner, agentId, true);
 

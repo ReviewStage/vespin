@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dateOfText } from "@repo/features/time-format";
 import { SIGNED_OUT_WORDS } from "@repo/features/words";
@@ -8,14 +7,15 @@ import {
   type WorkspaceExperimentChoice,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { type ExperimentChoices, type ExperimentEntry, experimentOn } from "@repo/settings";
 import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  type ExperimentEntry,
-  experimentOn,
-  isWorkspaceExperiment,
-  type WorkspaceExperiment,
-} from "@repo/settings";
+  EXPERIMENTAL_WORDS,
+  experimentChangedLine,
+  experimentFlipAsk,
+  experimentGroups,
+  experimentTurnedWords,
+  type WorkspaceExperimentEntry,
+} from "@repo/settings/experimental-page";
 import { EXPERIMENT_ANCHOR } from "@repo/settings/settings-anchors";
 import {
   CONFIRM_LOSS,
@@ -76,77 +76,17 @@ import { SwitchRow } from "./switch-row.js";
  * nothing.
  */
 
-/** What the empty page says. */
-const NO_EXPERIMENTS_LINE = "No experiments.";
-
 /** Why a signed-out page holds no switches: experiments are a workspace's or an account's. */
 const SIGN_IN_NOTE = SIGNED_OUT_WORDS;
 
-/** The words of the page's groups and rows. */
-const WORDS = {
-  ACCOUNT_TITLE: "Just for you",
-  WORKSPACE_TITLE: "For everyone in ",
-  WORKSPACE_CAPTION: "Only admins can change these.",
-  LOCKED: "Only an admin can change this",
-  SEND_FEEDBACK: "Send feedback",
-  NOTHING_DELETED: "Nothing is deleted; turning it back on brings it all back.",
-  KEPT_WHEN_OFF: "Turning it off later deletes nothing.",
-} as const;
-
-/** What turning each workspace experiment on or off changes for everyone in `workspace`, as its question says it. */
-const FLIP_WORDS = {
-  [EXPERIMENT.MANAGERS]: {
-    on: (workspace: string) =>
-      `Lets everyone in ${workspace} start Managers, long-lived agents that delegate work across the workspace to agents they start and follow.`,
-    off: (workspace: string) =>
-      `Hides Managers for everyone in ${workspace} and stops anyone from starting a new one.`,
-  },
-  [EXPERIMENT.REPLY_BUTTONS]: {
-    on: (workspace: string) =>
-      `Lets agents in ${workspace} put suggestions in their replies, each of a new agent or a message to a running one, which someone opens filled in, edits, and sends.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
-  },
-  [EXPERIMENT.DESCRIPTIONS]: {
-    on: (workspace: string) =>
-      `Shows each task's description, its comments and version history to everyone in ${workspace}, and has agents keep descriptions current as they work.`,
-    off: (workspace: string) =>
-      `Hides task descriptions, their comments and version history for everyone in ${workspace}, and stops agents from reading or writing them.`,
-  },
-  [EXPERIMENT.MEMORY]: {
-    on: (workspace: string) =>
-      `Lets agents in ${workspace} keep settled facts about how your team works and recall them in later work, reviewed in Settings › Memory.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from keeping or recalling memories, and hides Settings › Memory for everyone.`,
-  },
-} as const satisfies Record<
-  WorkspaceExperiment,
-  { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }
->;
-
-/** Whom a flip reaches, by how many members the workspace holds where the list says. */
-function reachWords(workspace: Pick<Workspace, "name" | "memberCount">): string {
-  const { name, memberCount } = workspace;
-
-  return memberCount === undefined || memberCount < 2
-    ? `This changes ${PRODUCT_NAME} for everyone in ${name} and their agents.`
-    : `This changes ${PRODUCT_NAME} for all ${memberCount} members of ${name} and their agents.`;
-}
-
-/** The question a flip of `entry` to `on` asks for everyone in `workspace`. */
+/** The question a flip of `entry` to `on` asks for everyone in `workspace`, as the dialog asks it. */
 function flipQuestion(
-  entry: ExperimentEntry & { readonly key: WorkspaceExperiment },
+  entry: WorkspaceExperimentEntry,
   on: boolean,
   workspace: Pick<Workspace, "name" | "memberCount">,
 ): DialogQuestion {
-  const changes = FLIP_WORDS[entry.key][on ? "on" : "off"](workspace.name);
-  const kept = on ? WORDS.KEPT_WHEN_OFF : WORDS.NOTHING_DELETED;
-
   return {
-    title: `Turn ${on ? "on" : "off"} ${entry.name} for everyone in ${workspace.name}?`,
-    body: `${reachWords(workspace)} ${changes} ${kept}`,
-    verb: on ? "Turn on for everyone" : "Turn off for everyone",
-    running: on ? "Turning on…" : "Turning off…",
+    ...experimentFlipAsk(entry, on, workspace),
     loss: CONFIRM_LOSS.AFFECTS_OTHERS,
     replayUnmasked: true,
     titleReplayMasked: true,
@@ -165,7 +105,7 @@ function ExperimentDetail({ entry }: { entry: ExperimentEntry }): React.JSX.Elem
     <>
       {`${entry.detail} `}
       <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => openFeedback(entry.key)}>
-        {WORDS.SEND_FEEDBACK}
+        {EXPERIMENTAL_WORDS.SEND_FEEDBACK}
       </TextButton>
     </>
   );
@@ -180,18 +120,15 @@ function ChangedLine({ choice }: { choice: WorkspaceExperimentChoice }): React.J
     changedBy === null ? undefined : { userId: changedBy.id, name: changedBy.name },
   );
 
-  const turned = choice.on ? "Turned on" : "Turned off";
-  const day = dateOfText(choice.changedAt, now);
-
   return (
     <SettingsRowStateLine block wrap>
       {changedBy === null ? (
-        `${turned} ${day}`
+        experimentChangedLine(choice, now)
       ) : (
         <ActorLine>
-          {`${turned} by `}
+          {`${experimentTurnedWords(choice)} by `}
           <ActorRef actor={person} sentence />
-          {` on ${day}`}
+          {` on ${dateOfText(choice.changedAt, now)}`}
         </ActorLine>
       )}
     </SettingsRowStateLine>
@@ -206,7 +143,7 @@ function WorkspaceExperimentRow({
   entry,
   workspace,
 }: {
-  entry: ExperimentEntry & { readonly key: WorkspaceExperiment };
+  entry: WorkspaceExperimentEntry;
   workspace: Workspace;
 }): React.JSX.Element {
   const choice = workspace.experiments?.find((each) => each.experiment === entry.key);
@@ -246,7 +183,7 @@ function WorkspaceExperimentRow({
           </>
         }
         checked={on}
-        locked={admin ? undefined : WORDS.LOCKED}
+        locked={admin ? undefined : EXPERIMENTAL_WORDS.LOCKED}
         onChange={(next) => {
           setAsked(next);
           confirm.ask();
@@ -290,18 +227,6 @@ function AccountExperimentRow({
   );
 }
 
-/** Two entries by name, alphabetically: the order each group lists them in. */
-function byName(one: ExperimentEntry, other: ExperimentEntry): number {
-  return one.name.localeCompare(other.name, "en");
-}
-
-/** Whether an entry is a workspace experiment's, which narrows its key to one. */
-function isWorkspaceEntry(
-  entry: ExperimentEntry,
-): entry is ExperimentEntry & { readonly key: WorkspaceExperiment } {
-  return isWorkspaceExperiment(entry.key);
-}
-
 /** The page: the workspace's experiments and the account's own, each in its group, or the empty state while none stands; a note while signed out. */
 export function ExperimentalPage({
   entries,
@@ -331,16 +256,12 @@ export function ExperimentalPage({
   if (entries.length === 0) {
     return (
       <EmptyState icon={<FlaskConicalIcon />} replayUnmasked>
-        {NO_EXPERIMENTS_LINE}
+        {EXPERIMENTAL_WORDS.NO_EXPERIMENTS}
       </EmptyState>
     );
   }
 
-  const workspaceEntries = entries.filter(isWorkspaceEntry).toSorted(byName);
-
-  const accountEntries = entries
-    .filter((entry) => !isWorkspaceExperiment(entry.key))
-    .toSorted(byName);
+  const { workspace: workspaceEntries, account: accountEntries } = experimentGroups(entries);
 
   return (
     <>
@@ -348,7 +269,7 @@ export function ExperimentalPage({
         <MemberDirectory workspace={workspace} readerId={readerId}>
           <SettingsSection
             {...settingsSectionHead(SECTION.EXPERIMENTS_WORKSPACE, { workspace })}
-            caption={WORDS.WORKSPACE_CAPTION}
+            caption={EXPERIMENTAL_WORDS.WORKSPACE_CAPTION}
           >
             {workspaceEntries.map((entry) => (
               <WorkspaceExperimentRow key={entry.key} entry={entry} workspace={workspace} />

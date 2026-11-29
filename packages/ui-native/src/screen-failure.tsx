@@ -5,7 +5,7 @@ import { EmptyState } from "./empty-state.js";
 import { GLYPH } from "./glyph.js";
 import { Screen } from "./screen.js";
 
-/** What the failure says, and its one act. */
+/** What the failure says; its Try again is `EmptyState`'s own. */
 const FAILURE_WORDS = {
   TITLE: "Something went wrong",
   DESCRIPTION: "This screen could not be drawn.",

@@ -1,0 +1,61 @@
+# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; and its ⋯ holding Unreads and Mark all as read.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture with `-inboxFeed true`, which stands
+# the account with the Inbox feed experiment on (`fixture-host.ts`'s
+# `withInboxFeed`); the fixture holds the release Manager's one chat thread
+# as the threads read carries it (`@repo/host/fixture-inbox`'s
+# `MANAGER_THREADS`), so no server is reached.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxFeed: "true"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed
+# The ⋯ menu holds Unreads, counting what is unread, and Mark all as read.
+- tapOn: "More"
+- assertVisible: "Unreads.*"
+- assertVisible: "Mark all as read"
+- takeScreenshot: inbox-feed-more
+- runFlow:
+    file: subflows/dismiss.yaml
+# The Manager's ask on its chat message stands as a card of its own, since
+# no one replied to that message yet, its foot the thread's own box with the
+# ask's options over its field, as the thread's page holds them. It is the
+# newer of the two Manager cards, so it stands above the thread's.
+- scrollUntilVisible:
+    element: "The Resend button lands today.*"
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Ship without it"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Hold for the audit log"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-ask
+# The release Manager's thread: the message the account answered, their
+# question, New, and the Manager's answer after it, which the account has
+# not read. Note that every card stands its box, so the card is scrolled to
+# the middle of the screen, clear of the tab bar.
+- scrollUntilVisible:
+    element: "#128, Invite a teammate by email.*"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- assertVisible: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "New"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-manager-thread

@@ -21,7 +21,7 @@
  * hand-off that fails takes the write back. The member's own read state,
  * a thread marked read or unread, every thread marked read, and a
  * reminder, is theirs alone and tells no agent (`markReadAsMember`,
- * `markInboxRead`, and `remindAsMember`). Each is made under a key of its own, since an outside agent
+ * `markInboxAndThreadsRead`, and `remindAsMember`). Each is made under a key of its own, since an outside agent
  * names none, so a call made again is a second answer, which an ask no
  * longer open refuses, or a second message. A refusal is told in words the
  * outside agent can act on: an answer that does not fit its ask in the
@@ -66,12 +66,8 @@ import {
   remindAsMember,
   startAsMember,
 } from "../inbox/inbox-procedures.js";
-import {
-  INBOX_ASK_ANSWER,
-  markInboxRead,
-  readInboxItem,
-  workspaceInboxItems,
-} from "../inbox/inbox-store.js";
+import { INBOX_ASK_ANSWER, readInboxItem, workspaceInboxItems } from "../inbox/inbox-store.js";
+import { markInboxAndThreadsRead } from "../inbox/manager-threads.js";
 import { settledTaskRefusal } from "../tasks/task-finish.js";
 
 /** The inbox tools by name, each the name a model calls it by. */
@@ -432,7 +428,7 @@ export function markThreadReadAsMember(
 export function markInboxReadAsMember(userId: string, workspaceId: string) {
   return orStoreRefusal(
     Effect.map(
-      markInboxRead(userId, workspaceId),
+      markInboxAndThreadsRead(userId, workspaceId),
       ({ marked }): WireRecord => ({ status: ACTION_RESULT_STATUS.ACCEPTED, marked }),
     ),
   );

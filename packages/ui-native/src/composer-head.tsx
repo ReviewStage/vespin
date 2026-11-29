@@ -1,4 +1,4 @@
-// composer-head.tsx -- what stands over a composer's field inside its glass: the pictures attached to the message as thumbnails and its pasted text files as chips by name and lines, each taken off by its ×, the skills a `/` offers, the line saying the field holds a sent message's words to send in its place.
+// composer-head.tsx -- what stands over a composer's field inside its glass: the pictures attached to the message as thumbnails and its pasted text files as chips by name and lines, each taken off by its ×, the skills a `/` offers, the line saying the field holds a sent message's words to send in its place, and a note of what a send does, such as denying a call waiting.
 
 import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -19,7 +19,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { Avatar, AvatarPhoto, HarnessMark, MANAGER_FACE_SEAT, ManagerFace } from "./marks.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** A picture's thumbnail over a composer's field, as Messages draws one: a square cropped from it, its corners rounded as a card's; a pasted text file stands as a tile of the same size. */
@@ -351,15 +351,17 @@ function MentionCrumbRow({ crumb }: { readonly crumb: MentionCrumb }) {
         ]}
       >
         <Image {...glyphImage(GLYPH.BACK)} size={size} color={colors.TEXT_MUTED} />
-        <Image {...glyphImage(crumb.glyph)} size={size} color={colors.TEXT_MUTED} />
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT),
-          ]}
-        >
-          {crumb.name}
-        </Text>
+        <HStack spacing={GLYPH_GAP.REGULAR}>
+          <Image {...glyphImage(crumb.glyph)} size={size} color={colors.TEXT_MUTED} />
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+              foregroundStyle(colors.TEXT),
+            ]}
+          >
+            {crumb.name}
+          </Text>
+        </HStack>
       </HStack>
     </Button>
   );
@@ -527,6 +529,28 @@ export function SkillSuggestions({
   );
 }
 
+/**
+ * A note over the field of what a message sent now does, in the muted ink,
+ * as the panel's box says it in a line over its field: "Sending a message
+ * denies the waiting approval." Note that it is no refusal, so it is never
+ * drawn as a problem (`AskNote`), and VoiceOver reads it where it stands.
+ */
+export function HeadNote({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE }),
+        foregroundStyle(colors.TEXT_MUTED),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      {words}
+    </Text>
+  );
+}
+
 /** What the line over a field holding a sent message's words says, and its Cancel. */
 const EDITING_WORDS = { LINE: "Editing message", CANCEL: "Cancel" } as const;
 
@@ -542,7 +566,7 @@ export function EditingLine({ onCancel }: { readonly onCancel: () => void }) {
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <HStack spacing={SPACE.TIGHT * 2}>
+    <HStack spacing={GLYPH_GAP.ROW}>
       <Image {...glyphImage(GLYPH.EDIT_MESSAGE)} size={glyph} color={colors.TEXT_MUTED} />
       <Text
         modifiers={[

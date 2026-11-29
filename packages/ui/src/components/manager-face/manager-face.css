@@ -1,4 +1,4 @@
-/* manager-face.css -- a Manager's face sized to its seat: its emoji, and the typing bubble at its corner while it works.
+/* manager-face.css -- a Manager's face sized to its seat: its emoji, its glyph, and the typing bubble at its corner while it works.
 
    Every length here is a share of the face's side (--ui-manager-face-side,
    its seat's token), so an emoji and the bubble keep their proportions at a
@@ -52,6 +52,12 @@
     display: block;
     font-size: calc(var(--ui-manager-face-side) * 0.64);
     line-height: 1;
+  }
+
+  /* A glyph, bare, as wide as its seat, so Lucide's own margin is the face's. */
+  .ui-manager-face-glyph > svg {
+    width: var(--ui-manager-face-side);
+    height: var(--ui-manager-face-side);
   }
 
   /* The typing bubble: the ground in a hairline ring, its tail corner toward the face. */

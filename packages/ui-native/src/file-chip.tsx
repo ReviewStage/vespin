@@ -90,7 +90,7 @@ const READS_AGAIN = "Reads the file again";
  * A file's chip after a message's words, as the panel stands a file's chip:
  * its glyph, its name on one line, cut in its middle so its extension
  * stays, and its kind and its size under it as muted words apart, on
- * `SURFACE` inside a hairline. A press opens it full screen in the
+ * `CARD` inside a hairline. A press opens it full screen in the
  * system's Quick Look, which draws a PDF, a text file,
  * a spreadsheet or any other kind the system reads, and whose share button
  * opens it in another app; a file Quick Look can't read opens the share
