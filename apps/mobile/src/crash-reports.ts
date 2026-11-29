@@ -291,6 +291,9 @@ function nameTap(span: Span): void {
 /** Whether this launch traces its screens already, which it starts once and keeps across every start of the SDK (`tracing`). */
 let screensTraced = false;
 
+/** The account Sentry's user names now, kept so a restart of the SDK names it again (`shareCrashReports`). */
+let namedAccountId: string | undefined;
+
 /**
  * Traces each screen change from now on, through Expo Router's navigation,
  * with the time to each screen's first frame, once a launch, and profiles
@@ -375,6 +378,8 @@ function shareCrashReports(shares: boolean): void {
 
   if (shares) {
     init(sentryOptions(true, false));
+    // Note that the native half starts again on a fresh scope, so the account is named on it again.
+    setUser(sentryUser(namedAccountId));
     traceScreens();
   } else void close();
 }
@@ -401,7 +406,10 @@ export function useCrashReportAccount(): void {
     select: (state) => signedInAccountId(state.account),
   });
 
-  useEffect(() => setUser(sentryUser(accountId)), [accountId]);
+  useEffect(() => {
+    namedAccountId = accountId;
+    setUser(sentryUser(accountId));
+  }, [accountId]);
 }
 
 /**
