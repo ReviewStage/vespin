@@ -23,6 +23,7 @@ import { type TaskListRows, useTaskListRows } from "./task-list-collections.js";
 import { stripTabLink } from "./tasks/strip-tab-kinds.js";
 import type { SidePanelTab } from "./tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type RoutedViews, useRoutedViews } from "./workspace-routes.js";
 
 /**

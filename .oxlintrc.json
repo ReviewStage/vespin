@@ -16,6 +16,7 @@
     "tools/oxlint/anti-slop/**",
     "tools/oxlint/vespin/**"
   ],
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
   "jsPlugins": [
     {
       "name": "anti-slop",
@@ -32,6 +33,7 @@
   ],
   "rules": {
     "unicorn/no-useless-spread": "off",
+    "import/no-cycle": "error",
     "no-restricted-imports": [
       "error",
       {
