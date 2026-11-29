@@ -76,7 +76,7 @@ export function useReaderAuthor(readerId: string | undefined): MessageAuthor | u
  * the Inbox's thread keeps one: "Not delivered" and the mark whose menu
  * says why and offers Retry, Edit, and Delete, wherever the reply stands.
  */
-export function UndeliveredMark({
+function UndeliveredMark({
   inbox,
   item,
   reply,
