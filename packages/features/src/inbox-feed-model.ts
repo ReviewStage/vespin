@@ -95,7 +95,7 @@ export type FeedNeed = (typeof FEED_NEED)[keyof typeof FEED_NEED];
 
 /** What a card that needs the reader is marked with, on every client, by why. */
 export const FEED_NEED_WORDS = {
-  [FEED_NEED.ASK]: "Waiting on you",
+  [FEED_NEED.ASK]: "Asked you",
   [FEED_NEED.MENTION]: "Mentioned you",
   [FEED_NEED.REMINDER]: "Reminder",
 } as const satisfies Record<FeedNeed, string>;
@@ -117,7 +117,6 @@ export type ThreadAskStanding =
 
 /** What a thread's mark says of where its asks stand, on every client. */
 export const THREAD_ASK_WORDS = {
-  NEEDS_YOU: FEED_NEED_WORDS[FEED_NEED.ASK],
   ANSWERED: "Answered",
 } as const;
 
@@ -369,6 +368,48 @@ function threadsByMessage(
   return byAgent;
 }
 
+/** What of a Manager thread needs the reader at `now`: its asks (`threadAskStanding`), a mention of them, and a reminder come due, the thread's own or an ask's; the thread's row is none where the threads read holds none of it. */
+function managerThreadNeeds(
+  thread: ManagerThreadView | undefined,
+  asks: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): { readonly ask: boolean; readonly mention: boolean; readonly due: boolean } {
+  const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
+
+  // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.
+  const mention =
+    thread !== undefined &&
+    readerId !== undefined &&
+    (thread.mentionsUnread ??
+      [thread.root, ...thread.replies].some((message) =>
+        threadMessageMentions(message, thread.readThrough, readerId),
+      ));
+
+  const due =
+    (thread !== undefined && threadReminder(thread, now).due) ||
+    asks.some((item) => itemReminder(item, now).due);
+
+  return { ask, mention, due };
+}
+
+/**
+ * Why a Manager thread needs the reader at `now`, as the feed's card of it
+ * says and the Inbox counts it: an ask of it waiting on them, a mention of
+ * them, a reminder come due, the first that holds; none where nothing of it
+ * does. A Manager's chat marks its thread by it too, so the chat and the
+ * feed agree. `thread` is the thread's row as the threads read holds it,
+ * none where it holds none of it, which leaves its asks alone to read.
+ */
+export function managerThreadNeed(
+  thread: ManagerThreadView | undefined,
+  asks: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): FeedNeed | undefined {
+  return needFields(managerThreadNeeds(thread, asks, readerId, now)).need;
+}
+
 /** A Manager thread's entry, its asks folded in: active and unread as the thread or any of its asks is. */
 function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
   thread: ManagerThreadView,
@@ -388,30 +429,20 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
 
   const remindAt = ahead.length === 0 ? undefined : Math.min(...ahead);
 
-  // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.
-  const mention =
-    readerId !== undefined &&
-    (thread.mentionsUnread ??
-      [thread.root, ...thread.replies].some((message) =>
-        threadMessageMentions(message, thread.readThrough, readerId),
-      ));
-
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
     unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({ activityAt, due, ...(remindAt === undefined ? undefined : { remindAt }) }),
-    ...needFields({
-      ask:
-        threadAskStanding(
-          asks.map(({ item }) => item),
-          readerId,
-          now,
-        )?.kind === THREAD_ASK.NEEDS_YOU,
-      mention,
-      due,
-    }),
+    ...needFields(
+      managerThreadNeeds(
+        thread,
+        asks.map(({ item }) => item),
+        readerId,
+        now,
+      ),
+    ),
     thread,
     asks: asks.map(({ holder, item }) => ({ holder, item: inboxItemAtNow(item, now) })),
     dueAsks: asks.flatMap(({ item }, at) => (asked[at]?.due === true ? [item.id] : [])),

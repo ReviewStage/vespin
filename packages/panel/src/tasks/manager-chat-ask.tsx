@@ -22,6 +22,11 @@ import type { AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
+  FEED_NEED_WORDS,
+  type FeedNeed,
+  managerThreadNeed,
+  THREAD_ASK,
+  THREAD_ASK_WORDS,
   type ThreadAskStanding,
   threadAskStanding,
   waitingOnWords,
@@ -42,7 +47,9 @@ import {
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   MessageFailedMark,
+  type MetaReasonValue,
   QuietWords,
+  STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -50,6 +57,7 @@ import {
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
   createContext,
@@ -62,6 +70,7 @@ import {
 } from "react";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import { failureShown } from "../failure-report.js";
+import { managerThreadsQuery } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -122,16 +131,43 @@ function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem
     .find((item) => item !== undefined);
 }
 
+/** A Manager thread's mark as its summary and its rule say it: why it needs the reader, in the attention ink, else where its asks stand, muted; none where it needs nothing and asks nothing. */
+function threadMarkOf(
+  need: FeedNeed | undefined,
+  standing: ThreadAskStanding | undefined,
+): MetaReasonValue | undefined {
+  if (need !== undefined) return { words: FEED_NEED_WORDS[need], tone: STATUS_TONE.ATTENTION };
+
+  switch (standing?.kind) {
+    case THREAD_ASK.WAITING_ON:
+      return { words: waitingOnWords(standing.waitsOn.name), tone: STATUS_TONE.NEUTRAL };
+    case THREAD_ASK.ANSWERED:
+      return { words: THREAD_ASK_WORDS.ANSWERED, tone: STATUS_TONE.NEUTRAL };
+    default:
+      return undefined;
+  }
+}
+
 /**
- * Where the asks of a Manager's thread stand for the reader, those its
- * `messages` carry, root and replies alike, by the feed's own rule
- * (`threadAskStanding`), so the chat marks a thread exactly where the
- * Inbox counts it; none where none of them asks, or outside a Manager's
- * page.
+ * The mark of the Manager `agentId`'s thread whose `messages` the chat
+ * holds, its root first: why it needs the reader by the feed's own rule
+ * (`managerThreadNeed`), an ask of it, a mention of them, or a reminder
+ * come due, read off its asks and its row of the threads read, so the chat
+ * marks a thread exactly where the Inbox counts it; else where its asks
+ * stand. None outside a Manager's page.
  */
-export function useThreadAskStanding(messages: readonly string[]): ThreadAskStanding | undefined {
+export function useThreadMark(
+  agentId: string,
+  messages: readonly string[],
+): MetaReasonValue | undefined {
   const asks = useContext(ManagerAsksContext);
   const now = useMinute();
+  const root = messages[0];
+
+  const { data: thread } = useQuery({
+    ...managerThreadsQuery(asks?.readerId),
+    select: (page) => page.threads.find((each) => each.agentId === agentId && each.rootId === root),
+  });
 
   if (asks === undefined) return undefined;
 
@@ -141,7 +177,9 @@ export function useThreadAskStanding(messages: readonly string[]): ThreadAskStan
     return item === undefined ? [] : [inboxRowOf(item)];
   });
 
-  return items.length === 0 ? undefined : threadAskStanding(items, asks.readerId, now);
+  const standing = items.length === 0 ? undefined : threadAskStanding(items, asks.readerId, now);
+
+  return threadMarkOf(managerThreadNeed(thread, items, asks.readerId, now), standing);
 }
 
 /** The ask the chat message `messageId` carries, where it stands for the reader; none for a message that asks nothing. */

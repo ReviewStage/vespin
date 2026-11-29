@@ -140,8 +140,12 @@ test("the sidebar's Inbox counts the cards that need the reader, an ask waiting 
   );
 
   await settle();
-  const marked = [...page.querySelectorAll(".ui-feed-card-need")].map((each) => each.textContent);
-  assert.deepEqual(marked.toSorted(), ["Mentioned you", "Waiting on you"]);
+
+  const marked = [...page.querySelectorAll(".ui-feed-card-place .ui-meta-reason")].map(
+    (each) => each.textContent,
+  );
+
+  assert.deepEqual(marked.toSorted(), ["·Asked you", "·Mentioned you"]);
   assert.equal(sidebarInboxCount(page), 2);
 });
 

@@ -225,6 +225,7 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
     open: thread.open === root,
     summary: (
       <ThreadSummary
+        agentId={doors.agentId}
         root={root}
         replies={thread.replies.get(root)}
         face={doors.manager.face}
@@ -1503,7 +1504,8 @@ export function ManagerThreadTab({
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
 
-    if (row.kind === CHAT_ROW.RULE) return <ThreadAskRule count={row.count} messages={threadIds} />;
+    if (row.kind === CHAT_ROW.RULE)
+      return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
     if (row.kind === CHAT_ROW.GREETING) return null;
 

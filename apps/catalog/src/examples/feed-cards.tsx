@@ -83,14 +83,14 @@ function FeedCards(): React.JSX.Element {
     <>
       <CatalogSection
         id="feed-card-unread"
-        title="An unread card that needs the reader: its place's name as a pill in the emphasis weight, why it needs them in the needs-you tone, Remind me and Mark as read at the head's end, the earlier replies folded and the amber New line"
+        title="An unread card that needs the reader: its place's name as a pill in the emphasis weight, why it needs them after it in the attention ink, Remind me and Mark as read at the head's end, the earlier replies folded and the amber New line"
       >
         <div className="catalog-frame">
           <FeedCard
             place="Release manager"
             onOpenPlace={() => {}}
             unread
-            need="Waiting on you"
+            need="Asked you"
             actions={<Actions unread />}
           >
             <ChannelMessage

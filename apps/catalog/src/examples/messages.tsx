@@ -26,6 +26,7 @@ import {
   MessageHead,
   MessageLine,
   MessageNotSent,
+  MetaReason,
   NewMessagesRule,
   RetryIcon,
   STATUS_TONE,
@@ -344,13 +345,26 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-asks"
-        title="A thread holding an ask, marked beside its summary and its rule: Waiting on you in the needs-you tone, and quietly once it waits on someone else or was answered"
+        title="Why a thread needs the reader after its summary and its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says it beside Reply in thread"
       >
         <div className="catalog-frame">
           <ThreadReplies
             count={2}
             faces={[]}
-            mark={{ words: "Waiting on you", tone: STATUS_TONE.ATTENTION }}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
+            label="Reply in thread"
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={4}
+            faces={[]}
+            mark={{ words: "Mentioned you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
           <ThreadReplies
@@ -360,6 +374,7 @@ function Messages(): React.JSX.Element {
             onOpen={() => {}}
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
+          <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
     </>

@@ -569,7 +569,7 @@ test("a Manager's page on a phone stands on its chat, a message's thread summed 
   assert.equal(page.querySelector("[role='tablist']"), null, "no row of views stands");
 });
 
-test("a Manager's chat marks the summary of a thread whose ask waits on the reader Waiting on you, and leaves a plain thread's unmarked", async () => {
+test("a Manager's chat says Asked you after the summary of a thread whose ask waits on the reader, and nothing after a plain thread's", async () => {
   const reader = { userId: "user-reader", name: "Dana Reyes" };
 
   const asking = {
@@ -624,7 +624,7 @@ test("a Manager's chat marks the summary of a thread whose ask waits on the read
 
   assert.deepEqual(summaries, [
     ["1 reply", null],
-    ["1 reply", "Waiting on you"],
+    ["1 reply", "·Asked you"],
   ]);
 });
 

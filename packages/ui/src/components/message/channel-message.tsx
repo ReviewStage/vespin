@@ -24,11 +24,11 @@
  *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
- * accent's ink, which opens the thread. Where the thread holds an ask, the
- * summary says where it stands after it (`mark`), as a badge: in the
- * needs-you tone while it waits on the reader, so a thread asking them is
- * told from one that does not, and quiet once answered or while it waits
- * on someone else. The thread stands in a tab of the
+ * accent's ink, which opens the thread. Where the thread needs the reader
+ * or holds an ask, the summary says why after it (`mark`, a `MetaReason`):
+ * in the attention ink while it needs them ("2 replies · Asked you"), so a
+ * thread asking them is told from one that does not, and muted once
+ * answered or while it waits on someone else. The thread stands in a tab of the
  * side panel beside the channel: the message it answers, then the replies
  * under a rule that counts them (`ThreadRule`). The first message after
  * the reader's mark of the channel stands under a rule in the accent's ink
@@ -46,26 +46,10 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { CHAT_EDIT_WORDS, CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { ReplayUnmask } from "../../session-replay-marks.js";
-import type { StatusTone } from "../../status-tone.js";
-import { Badge } from "../badge/badge.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
+import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { MessageActions, MessageFrame } from "./message.js";
-
-/** Where a thread's ask stands, as its summary and its rule mark it: the words, in the needs-you tone while it waits on the reader and the neutral one otherwise. */
-export interface ThreadMark {
-  readonly words: string;
-  readonly tone: StatusTone;
-}
-
-/** Where a thread's ask stands, as a badge beside its summary or its rule. */
-function ThreadMarkBadge({ mark }: { mark: ThreadMark }): React.JSX.Element {
-  return (
-    <span className="ui-thread-mark flex flex-none items-center">
-      <Badge tone={mark.tone}>{mark.words}</Badge>
-    </span>
-  );
-}
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
@@ -175,7 +159,7 @@ export function ThreadReplies({
 }: {
   count: number;
   /** Where the thread's ask stands, as a badge after the summary: its words, in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
-  mark?: ThreadMark | undefined;
+  mark?: MetaReasonValue | undefined;
   /** Words of its own in the count's place, such as "12 earlier replies"; the count's where none is given. */
   label?: string | undefined;
   /** One face to each replier, the first to answer first. */
@@ -209,9 +193,9 @@ export function ThreadReplies({
   if (mark === undefined) return summary;
 
   return (
-    <span className="ui-thread-replies-marked flex min-w-0 items-center gap-icon-gap">
+    <span className="ui-thread-replies-marked flex min-w-0 items-center gap-icon-gap-compact">
       {summary}
-      <ThreadMarkBadge mark={mark} />
+      <MetaReason reason={mark} />
     </span>
   );
 }
@@ -226,14 +210,14 @@ export function ThreadRule({
   /** Words of its own in the count's place; the count's where none is given. */
   label?: string | undefined;
   /** Where the thread's ask stands, as a badge after the words; none where it asks nothing. */
-  mark?: ThreadMark | undefined;
+  mark?: MetaReasonValue | undefined;
 }): React.JSX.Element | null {
   if (count === 0) return null;
 
   return (
     <div className="ui-thread-rule flex items-center gap-ui-8 py-ui-6 text-caption text-muted-foreground">
       <span className="flex-none">{label ?? repliesWords(count)}</span>
-      {mark === undefined ? null : <ThreadMarkBadge mark={mark} />}
+      {mark === undefined ? null : <MetaReason reason={mark} />}
       <span className="h-px flex-1 bg-border" />
     </div>
   );
