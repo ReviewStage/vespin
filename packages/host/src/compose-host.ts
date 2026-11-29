@@ -74,7 +74,6 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
-  PlatformFileDownload,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -577,9 +576,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
-    // Note that a download straight into a file is the phone's alone, so a picture is read as bytes where this process offers none.
-    const fileDownload = yield* Effect.serviceOption(PlatformFileDownload);
-
     const agents = yield* served(
       composeAgents({
         kernel,
@@ -587,7 +583,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
-        fileDownload: Option.getOrUndefined(fileDownload),
         account,
         accountId,
         recordProductEvent: settings.recordProductEvent,
