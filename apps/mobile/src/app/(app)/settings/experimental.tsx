@@ -1,4 +1,4 @@
-// experimental.tsx -- Settings' Experimental page, the desktop's drawn natively: the experiments the workspace the app works in turns on for everyone in it, which only its admins switch, each flip asked first, then the account's own, each switch written at once, and under any whose feature the phone lacks, that it does.
+// experimental.tsx -- Settings' Experimental page, the desktop's drawn natively: the experiments the workspace the app works in turns on for everyone in it, which only its admins switch, each flip asked first, then the account's own, each switch written at once, under any whose feature the phone lacks, that it does, and under each, Send feedback about it.
 
 import { readingWords } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
@@ -32,10 +32,12 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -65,6 +67,17 @@ function detailOf(entry: ExperimentEntry, changed: string | undefined): string {
     .join("\n");
 }
 
+/** An experiment row's Send feedback, opening Send feedback about that experiment, as the panel's row opens its dialog about it. */
+function useFeedbackLink(entry: ExperimentEntry) {
+  const router = useRouter();
+
+  return {
+    label: EXPERIMENTAL_WORDS.SEND_FEEDBACK,
+    onPress: () =>
+      router.push({ pathname: SETTINGS_ROUTE.FEEDBACK, params: { experiment: entry.key } }),
+  };
+}
+
 /** One workspace experiment's switch, dimmed for a member who is no owner or admin; a flip asks first, through the page's one question. */
 function WorkspaceExperimentRow({
   entry,
@@ -79,6 +92,7 @@ function WorkspaceExperimentRow({
   readonly onAsk: (asked: AskedFlip) => void;
 }) {
   const now = useMinute();
+  const link = useFeedbackLink(entry);
   const choice = workspace.experiments?.find((each) => each.experiment === entry.key);
 
   return (
@@ -92,6 +106,7 @@ function WorkspaceExperimentRow({
       on={choice?.on === true}
       disabled={workspace.role === WORKSPACE_ROLE.MEMBER}
       onChange={(on) => onAsk({ entry, on, workspace })}
+      link={link}
     />
   );
 }
@@ -106,6 +121,7 @@ function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntr
   const write = useWrite();
   const on = useQuery({ ...appStateQuery, select: selectExperiment(entry.key) }).data === true;
   const [round, setRound] = useState(0);
+  const link = useFeedbackLink(entry);
 
   const turn = (next: boolean) =>
     void write(() => acts[ACT_KIND.EXPERIMENT_SET]({ experiment: entry.key, on: next }), {
@@ -121,6 +137,7 @@ function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntr
       detail={detailOf(entry, undefined)}
       on={on}
       onChange={turn}
+      link={link}
     />
   );
 }
