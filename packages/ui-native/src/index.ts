@@ -381,6 +381,7 @@ export {
 export {
   BotTag,
   githubFace,
+  type HeadPicker,
   type HeadReviewer,
   type HeadStack,
   MarkRow,
