@@ -954,6 +954,7 @@ export function PagePane({
 
   // The comment being started, its card's element, which a press in the page reads before letting it go.
   const startingCard = useRef<HTMLDivElement>(null);
+
   const framed = useFrameComments(frame, {
     picking: commenting.picking,
     shown,
