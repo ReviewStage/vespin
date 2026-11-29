@@ -1,4 +1,4 @@
-# ask-shot.yaml -- launches the asks Inbox fresh at the default text size, or at AX5 where `SIZE` is `ax5`, opens the thread whose id ends in `ITEM` by its link, waits on its title `ROW`, and shoots its open ask in the box under it as `SHOT`.
+# ask-shot.yaml -- launches the asks Inbox fresh at the default text size, or at AX5 where `SIZE` is `ax5`, opens the thread whose id ends in `ITEM` by its link, waits on its message's words `SAYS`, and shoots its open ask in the box under it as `SHOT`.
 #
 # Note that each thread is opened from a fresh launch, as `answer.yaml`
 # opens its own, so a compact window's pushed thread and a regular window's
@@ -39,8 +39,11 @@ appId: dev.vespin.ios
     file: open-link.yaml
     env:
       LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-${ITEM}"
+# Note that the thread is known by its message's words, which only the
+# opened thread shows, never its title, which the Inbox's list also shows,
+# beside the thread on an iPad.
 - extendedWaitUntil:
-    visible: "${ROW}"
+    visible: "${SAYS}"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
