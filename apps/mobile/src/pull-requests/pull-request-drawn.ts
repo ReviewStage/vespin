@@ -8,7 +8,8 @@ import {
   productOpenMilliseconds,
 } from "@repo/features/analytics";
 import Constants from "expo-constants";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "../host/host-provider.js";
 
@@ -41,8 +42,9 @@ function rungOf(at: number | undefined): ProductOpenMilliseconds | undefined {
  * once from the task list's line (`headingFromRow` as the page first
  * rendered) or waited on its own read, as `pull_request:drawn`: never which
  * pull request or what it holds. It counts once all three have drawn, or as
- * the page goes with those that had, a part that never drew left off; and
- * nothing where the app is not in front as it counts, since its times would
+ * the page goes or a page is pushed over it with those that had, a part
+ * that never drew left off, since one landing behind a page in front drew
+ * for nobody; and nothing where the app is not in front as it counts, since its times would
  * hold a wait nobody sat through.
  */
 export function usePullRequestDrawnCount(
@@ -97,5 +99,7 @@ export function usePullRequestDrawnCount(
     }
   }, [pullRequest, checks, conversation, renderedAt]);
 
+  // Note that a page pushed over this one leaves it mounted, its reads still landing (`COVERED_SCREENS_REST` in `tab-stack.tsx`), so its losing focus counts it as its going does.
+  useFocusEffect(useCallback(() => () => countOnce.current(), []));
   useLayoutEffect(() => () => countOnce.current(), []);
 }
