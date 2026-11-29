@@ -1045,7 +1045,9 @@ function useManagerChatBox({
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
     readonly talks?: boolean | undefined;
-    /** The thread whose words the box stands Reply over, quoting them in, and keeps its field while the Manager stands archived, as every thread's box does; none for the chat's own box. */
+    /** Whether the box replies in one of the chat's threads, which keeps its field while the Manager stands archived, as the Inbox's box does; not the chat's own box. */
+    readonly inThread?: boolean | undefined;
+    /** The thread's words the box stands Reply over, quoting them in, once they are drawn; none for the chat's own box, or while the thread's log is not drawn yet, since Reply listens on the words as it mounts. */
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
   }) => (
@@ -1069,7 +1071,7 @@ function useManagerChatBox({
         wording={wiring.wording}
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
-        archivedField={wiring.replyScope !== undefined}
+        archivedField={wiring.inThread === true}
         replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
       />
       {/* Note that Reply over the thread stands while the box takes words, archived or not, and never once another agent continued the Manager. */}
@@ -1532,6 +1534,9 @@ export function ManagerThreadTab({
   };
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
+  // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
+  const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+
   const log = read.isError ? (
     <TranscriptReadFailed
       failedWith={read.error}
@@ -1592,7 +1597,8 @@ export function ManagerThreadTab({
                 queue: undefined,
                 wording: THREAD_BOX_WORDS,
                 talks: false,
-                replyScope: list,
+                inThread: true,
+                replyScope: logDrawn ? list : undefined,
               })}
             />
           </AgentTabFoot>
@@ -1663,6 +1669,7 @@ export function ManagerThreadBox({
             queue: undefined,
             wording: THREAD_BOX_WORDS,
             talks: false,
+            inThread: true,
             replyScope,
             // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
             takesFocus: false,

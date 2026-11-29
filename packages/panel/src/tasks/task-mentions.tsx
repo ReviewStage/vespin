@@ -441,21 +441,19 @@ function TaskPlaceMentions({
     () =>
       shared === undefined
         ? undefined
-        : {
-            ...heldTaskMentions(
-              task,
-              shared.slugOf(task.workspaceId),
-              text,
-              {
-                pages: undefined,
-                agents: listedTaskAgents(collections, task.id, shared.models, shared.me),
-                // Note that the shared reader reads one workspace's agents, so a task of another offers none rather than the wrong ones.
-                readAgents: shared.workspaceId === task.workspaceId ? shared.readAgents : undefined,
-              },
-              { onOpenTask: shared.onOpenTask, onOpenFile: undefined },
-            ),
-            askText: asked ? undefined : askText,
-          },
+        : heldTaskMentions(
+            task,
+            shared.slugOf(task.workspaceId),
+            text,
+            {
+              pages: undefined,
+              agents: listedTaskAgents(collections, task.id, shared.models, shared.me),
+              // Note that the shared reader reads one workspace's agents, so a task of another offers none rather than the wrong ones.
+              readAgents: shared.workspaceId === task.workspaceId ? shared.readAgents : undefined,
+            },
+            { onOpenTask: shared.onOpenTask, onOpenFile: undefined },
+            asked ? undefined : askText,
+          ),
     [shared, collections, task, text, asked, askText],
   );
 
@@ -509,7 +507,9 @@ interface TaskHolding {
  * thread of the task does: the description and its sections, read off `text`, its
  * saved words; the pages agents showed on it; its standing agents, offered
  * first; the workspace's, through `readAgents`; and the pull requests its
- * agents published. Note that while `text` is unread no chip of the
+ * agents published; `askText` where the words are read only once asked
+ * for. Note that the value is built with getters, so it is never spread,
+ * which would read them. While `text` is unread no chip of the
  * thread is judged against the description's sections, since none would be found
  * and each would be drawn gone.
  */
@@ -522,6 +522,7 @@ function heldTaskMentions(
     MentionDoors,
     "onOpenTask" | "onOpenFile" | "onOpenTurnChanges" | "agentOf" | "pullRequestOf"
   >,
+  askText?: () => void,
 ): TaskMentionsValue {
   const holder = { taskId: task.id };
   const { repository } = task;
@@ -532,6 +533,7 @@ function heldTaskMentions(
     workspace,
     repository,
     text: () => text ?? "",
+    askText,
     pages,
     // Note that the agents and their pull requests are read as an `@` list reads them, so a step of a turn hands the place no new value.
     get agents() {

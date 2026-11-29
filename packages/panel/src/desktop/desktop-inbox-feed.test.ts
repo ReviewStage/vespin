@@ -465,6 +465,26 @@ test("an archived Manager's thread card keeps its box's field, its note saying s
     "the box's one note offers Unarchive",
   );
   assert.ok(notes[0]?.textContent?.startsWith("This agent is archived."));
+
+  // An ask landing on the thread swaps in the Inbox's box, which says the same before any send.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000002", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  act(() => pushAgain());
+  await settle();
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  assert.deepEqual(
+    [...card.querySelectorAll(".ui-composer-foot-note")].map(
+      (note) => note.querySelector("button")?.textContent,
+    ),
+    ["Unarchive"],
+    "the ask's box offers Unarchive too",
+  );
 });
 
 test("words selected in a Manager thread's card stand Reply over them, which quotes them into the card's box", async () => {

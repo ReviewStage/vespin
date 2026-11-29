@@ -252,7 +252,8 @@ function AnswerCard({
   onQuoted,
   onUnarchiveAgent,
   newThread,
-}: Omit<AnswerBoxProps, "agents" | "threadReply"> & { agentBox: AgentBox }): React.JSX.Element {
+  threadReply,
+}: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
   // Why the last thread start did not go, until the next send.
@@ -420,6 +421,12 @@ function AnswerCard({
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
+        // Note that a reply in a Manager's thread says its Manager is archived before any send, as the thread's own box does, unless a refused send already says so.
+        onUnarchive={
+          threadReply === true && agent?.archivedAt !== undefined && noted?.unarchive !== true
+            ? unarchive
+            : undefined
+        }
         answer={{
           question: asks ? controls : undefined,
           under:
@@ -471,13 +478,14 @@ export function InboxAnswerBox(props: AnswerBoxProps): React.JSX.Element {
  * agent is read here, around the card that reads the words, so a word typed
  * hands the card's chips the very same agent and draws none of them again.
  */
-function ItemAnswerBox({
-  agents,
-  threadReply = false,
-  ...props
-}: AnswerBoxProps): React.JSX.Element {
+function ItemAnswerBox({ agents, ...props }: AnswerBoxProps): React.JSX.Element {
   const agentBox = useAgentBox({ agentId: props.item.agentId, agent: props.agent, agents });
 
   // Note that a reply in a Manager's thread leaves out what acts on the Manager itself, as the thread's own box does, whether or not an ask waits.
-  return <AnswerCard {...props} agentBox={threadReply ? threadReplyBox(agentBox) : agentBox} />;
+  return (
+    <AnswerCard
+      {...props}
+      agentBox={props.threadReply === true ? threadReplyBox(agentBox) : agentBox}
+    />
+  );
 }
