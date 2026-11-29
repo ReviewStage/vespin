@@ -2,6 +2,8 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
+import type { AccountPreferencesAnswerWire } from "@repo/features/account-wire";
 import { AGENT_ATTACHMENT_TYPE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import { INBOX_SHOW } from "@repo/features/inbox-list-model";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -19,6 +21,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { QueryClient } from "@tanstack/react-query";
 import { Context, Effect, Layer, Option } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vitest";
 import { followAppStateInto } from "./app-state-query.js";
 import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
@@ -512,5 +515,63 @@ it.effect(
         expect(shared.at(-1)).toBeUndefined();
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
+  },
+);
+
+it.effect(
+  "a live run reads the account's experiments from the service, so the Inbox feed stands where the answer has it on, and not where it names none",
+  () => {
+    // The experiments the service answers the account's preferences with; none names no part at all.
+    let named: Readonly<Record<string, boolean>> | undefined;
+
+    // The account's preferences as the service answers them, then the stub's own for the rest.
+    const answering: typeof globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+
+      if (new URL(request.url).pathname !== HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES) {
+        return stubAuthFetch(request);
+      }
+
+      const answer: AccountPreferencesAnswerWire =
+        named === undefined ? { preferences: {} } : { preferences: {}, experiments: named };
+
+      return Promise.resolve(Response.json(answer));
+    };
+
+    // Whether the Inbox feed stands once a launch signed in has read the account's preferences.
+    const feedOnceRead = Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, undefined, stubDevice);
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]({ provider: ACCOUNT_PROVIDER.GITHUB }),
+        );
+
+        // Note that the preferences are read from a fiber of their own once the account signs in, so the host is given turns until it has read them.
+        const read = yield* Effect.promise(() => bridge.requestAppState()).pipe(
+          Effect.tap(() => Effect.yieldNow),
+          Effect.repeat({ until: (state) => state.settings?.accountRead === true, times: 500 }),
+        );
+
+        expect(read.settings?.accountRead).toBe(true);
+
+        return selectExperiment(EXPERIMENT.INBOX_FEED)(read);
+      }),
+    ).pipe(
+      // Note that Effect keeps the first global `fetch` it read as the default for every later call, which an earlier test's stands for, so the host is handed this test's.
+      Effect.provideService(FetchHttpClient.Fetch, answering),
+    );
+
+    return Effect.gen(function* () {
+      // Note that the stub stands as the global `fetch` too, as the app stands it, because the session's renewal reads the global.
+      vi.spyOn(globalThis, "fetch").mockImplementation(answering);
+
+      named = { [EXPERIMENT.INBOX_FEED]: true };
+      expect(yield* feedOnceRead).toBe(true);
+
+      named = undefined;
+      expect(yield* feedOnceRead).toBe(false);
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
   },
 );

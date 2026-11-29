@@ -1659,6 +1659,13 @@ const FIXTURE_WORKSPACE: Workspace = {
       changedBy: { id: ADA.userId, name: ADA.name },
       changedAt: LANDED - 30 * DAY,
     },
+    // Note that the app's Settings lists Memory only while the workspace has it on, as the panel's sidebar does, and the Memory flows open it there.
+    {
+      experiment: EXPERIMENT.MEMORY,
+      on: true,
+      changedBy: { id: ADA.userId, name: ADA.name },
+      changedAt: LANDED - 30 * DAY,
+    },
   ],
 };
 

@@ -157,6 +157,7 @@ export const GLYPH = {
   // Settings' pages, each the glyph the panel's Settings sidebar leads it with, and About's rows.
   NOTIFICATIONS: system("bell"),
   ENVIRONMENT: lucide(LUCIDE_SYMBOL.CLOUD_COG),
+  EXPERIMENTAL: lucide(LUCIDE_SYMBOL.FLASK_CONICAL),
   WHATS_NEW: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   HELP: system("questionmark.circle"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
