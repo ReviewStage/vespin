@@ -32,7 +32,7 @@ import {
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -49,10 +49,11 @@ const GAP_WORDS = {
   [CLIENT_GAP.NOT_YET]: "Not on iPhone and iPad yet.",
 } as const satisfies Record<ClientGap, string>;
 
-/** A workspace experiment's flip the reader asked for, which its question names until it is answered or let go. */
+/** A workspace experiment's flip the reader asked for, in the workspace it was asked in, which its question names until it is answered or let go. */
 interface AskedFlip {
   readonly entry: WorkspaceExperimentEntry;
   readonly on: boolean;
+  readonly workspace: Workspace;
 }
 
 /** A row's lines under its name: what it brings, who last changed it where that is known, and where the phone lacks its feature. */
@@ -90,7 +91,7 @@ function WorkspaceExperimentRow({
       )}
       on={choice?.on === true}
       disabled={workspace.role === WORKSPACE_ROLE.MEMBER}
-      onChange={(on) => onAsk({ entry, on })}
+      onChange={(on) => onAsk({ entry, on, workspace })}
     />
   );
 }
@@ -141,6 +142,12 @@ export default function ExperimentalScreen() {
   const [asked, setAsked] = useState<AskedFlip | undefined>(undefined);
   const [round, setRound] = useState(0);
 
+  // Note that a question whose workspace stopped being shown is let go, so coming back to that workspace never raises it again.
+  const chosenId = chosen?.id;
+  useEffect(() => {
+    setAsked((held) => (held === undefined || held.workspace.id === chosenId ? held : undefined));
+  }, [chosenId]);
+
   if (GROUPS.workspace.length === 0 && GROUPS.account.length === 0) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -149,16 +156,17 @@ export default function ExperimentalScreen() {
     );
   }
 
-  const question =
-    asked === undefined || chosen === undefined
-      ? undefined
-      : experimentFlipAsk(asked.entry, asked.on, chosen);
+  // Note that a question stands only while its workspace is still the one shown, so a flip asked in one never lands in another the page fell back to.
+  const asking = asked !== undefined && asked.workspace.id === chosen?.id ? asked : undefined;
 
-  const flip = (flipped: AskedFlip, workspace: Workspace) =>
+  const question =
+    asking === undefined ? undefined : experimentFlipAsk(asking.entry, asking.on, asking.workspace);
+
+  const flip = (flipped: AskedFlip) =>
     void write(
       () =>
         acts[ACT_KIND.WORKSPACE_EXPERIMENT_SET]({
-          workspaceId: workspace.id,
+          workspaceId: flipped.workspace.id,
           experiment: flipped.entry.key,
           on: flipped.on,
         }),
@@ -208,10 +216,10 @@ export default function ExperimentalScreen() {
           setRound((last) => last + 1);
         }}
         onAct={() => {
-          if (asked === undefined || chosen === undefined) return;
-          const flipped = asked;
+          if (asking === undefined) return;
+          const flipped = asking;
           setAsked(undefined);
-          flip(flipped, chosen);
+          flip(flipped);
         }}
       />
     </>
