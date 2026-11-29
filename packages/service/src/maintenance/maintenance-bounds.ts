@@ -17,6 +17,9 @@ export const WORKSPACE_DRIVE_CLEANUP_PATH = "/api/maintenance/workspace-drives";
 /** The rotation's rewrap of every stored provider key (`provider-key-rewrap.ts`), asked by hand under the same secret. */
 export const MAINTENANCE_PROVIDER_KEYS_REWRAP_PATH = "/api/maintenance/provider-keys-rewrap";
 
+/** Where Vercel's scheduler calls the one-off backfill of Manager chat messages' pictures (`chat-picture-backfill.ts`), removed once it has run. */
+export const CHAT_PICTURE_BACKFILL_PATH = "/api/maintenance/chat-picture-backfill";
+
 export const CRON_ENVIRONMENT = {
   /**
    * Vercel sends this as the bearer on every scheduled call once it is set.
