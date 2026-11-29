@@ -1,7 +1,6 @@
 // inbox-screens.tsx -- the Inbox's list and its thread: the Stack's two screens in a compact window, one split view in a regular one.
 
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
-import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
@@ -10,6 +9,7 @@ import {
   inboxRowOf,
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
+import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
 import {
   ANSWER_TONE,
   EVERYONES,
@@ -65,10 +65,12 @@ import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
+import { READ_MARK } from "@repo/features/read-mark";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -170,7 +172,9 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
+import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
+import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
   type ThreadAnswer,
@@ -213,13 +217,17 @@ import {
   HeldAskCard,
   NO_THREAD_ACTS,
   type OptionMediaDoors,
-  openAskFiles,
+  openAskMedia,
   SettledAskCard,
   ThreadComposer,
   threadActs,
   threadMenu,
 } from "./inbox-ask.js";
+import { clearDue, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
+
+/** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
+const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
 /** The Inbox's name, Activity, at its head and on its back button, as its tab and its sidebar place name it. */
 const INBOX_TITLE = "Activity";
@@ -298,13 +306,6 @@ const handedOrders = new Map<string, readonly string[]>();
 
 /** What an agent is called where the task list does not hold it, as the panel's tab names one it cannot find. */
 const UNLISTED_AGENT = "Agent";
-
-/** How an open ask's option file is read beside the thread's own: a recording, a sound clip, or a picture. */
-function askFileKind(mediaType: string) {
-  if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
-
-  return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
-}
 
 /** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
 function newerAskMessages(item: InboxItem): ReadonlySet<string> {
@@ -1026,12 +1027,7 @@ function ThreadDetail({
           mediaType: "",
         })),
       ]),
-      ...openAskFiles(item).map((file) => ({
-        kind: askFileKind(file.mediaType),
-        attachmentId: file.attachmentId,
-        name: "",
-        mediaType: file.mediaType,
-      })),
+      ...openAskMedia(item),
     ],
     [messages, item],
   );
@@ -1516,6 +1512,9 @@ type InboxHeld = {
   readonly setSearch: (search: string) => void;
   readonly remind: ReturnType<typeof useRemind>;
   readonly scope: InboxScope;
+  /** Whether the feed lists its unread threads alone (Unreads), held above the layouts so a rotation keeps it. */
+  readonly unreadsOnly: boolean;
+  readonly setUnreadsOnly: (on: boolean) => void;
 };
 
 /** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */
@@ -1914,6 +1913,227 @@ function InboxSplitScreen({
   );
 }
 
+/** What the feed's Unreads choice is called, as the panel's feed names it. */
+const UNREADS = "Unreads";
+
+/** What the feed says while it lists nothing: all of it, or under Unreads. */
+const FEED_EMPTY = {
+  ALL: "No activity yet",
+  UNREADS: "No unread threads",
+} as const;
+
+/**
+ * What the feed's screens share: the feed as it stands, its ⋯ menu (Unreads,
+ * a choice counting what is unread, then Mark all as read), and what marks
+ * every entry read: the Inbox's items as one write, each with a reminder
+ * come due cleared, and each Manager thread and failed agent by its own mark,
+ * quietly, as the panel's Mark all as read sends them.
+ */
+function useInboxFeedScreen(held: InboxHeld) {
+  const { unreadsOnly, setUnreadsOnly } = held;
+  const shown = useInboxFeed(unreadsOnly);
+  const acts = useInboxActs();
+  const hostActs = useHostActs();
+
+  useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
+
+  const markAll = () => {
+    const items = shown.unread.flatMap((entry) =>
+      entry.kind === FEED_ENTRY.TASK_THREAD
+        ? [entry.item]
+        : entry.kind === FEED_ENTRY.MANAGER_THREAD
+          ? entry.asks.map(({ item }) => item)
+          : [],
+    );
+
+    acts.markAll(items);
+    clearDue(items, acts.remind);
+
+    for (const entry of shown.unread) {
+      const marked =
+        entry.kind === FEED_ENTRY.MANAGER_THREAD
+          ? { agentId: entry.thread.agentId, readMark: READ_MARK.READ, thread: entry.thread.rootId }
+          : entry.kind === FEED_ENTRY.AGENT_FAILED
+            ? { agentId: entry.agent.id, readMark: READ_MARK.READ }
+            : undefined;
+
+      if (marked !== undefined)
+        hostActs[ACT_KIND.AGENTS_MARK_READ](marked).catch((cause: unknown) =>
+          console.error("A feed entry was not marked read.", cause),
+        );
+    }
+  };
+
+  const menu: BarMenu = {
+    ...MORE,
+    choices: [
+      {
+        label: shown.unreads === 0 ? UNREADS : `${UNREADS} ${shown.unreads}`,
+        on: unreadsOnly,
+        onPress: () => setUnreadsOnly(!unreadsOnly),
+      },
+    ],
+    actions: [
+      {
+        label: MARK_ALL_READ,
+        symbol: GLYPH.MARK_ALL_READ,
+        disabled: shown.unread.length === 0,
+        onPress: markAll,
+      },
+    ],
+  };
+
+  return { shown, menu, refresh: acts.refresh };
+}
+
+/** What the feed stands where it lists nothing: still reading, failed with Try again, or empty, under Unreads or not. */
+function FeedEmpty({
+  screen,
+  unreadsOnly,
+}: {
+  readonly screen: ReturnType<typeof useInboxFeedScreen>;
+  readonly unreadsOnly: boolean;
+}) {
+  const { feed, read } = screen.shown;
+
+  const words = LIST_WORDS.ACTIVITY;
+
+  if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
+    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
+
+  if (feed === INBOX_FEED.FAILED) {
+    return (
+      <EmptyState
+        title={words.notRead}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN,
+          onPress: () => void screen.refresh(),
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
+  return (
+    <EmptyState title={unreadsOnly ? FEED_EMPTY.UNREADS : FEED_EMPTY.ALL} symbol={words.glyph} />
+  );
+}
+
+/** The feed's cards for a screen, each thread opened by `onOpenItem`. */
+function feedView(
+  screen: ReturnType<typeof useInboxFeedScreen>,
+  held: InboxHeld,
+  onOpenItem: (id: string) => void,
+) {
+  const { shown } = screen;
+
+  return (
+    <InboxFeedList
+      entries={shown.entries}
+      readerId={shown.readerId}
+      workspaceId={shown.workspaceId}
+      remind={held.remind}
+      onOpenItem={onOpenItem}
+      onRefresh={screen.refresh}
+      empty={
+        shown.entries.length === 0 ? (
+          <FeedEmpty screen={screen} unreadsOnly={held.unreadsOnly} />
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** The feed as a regular window's list column draws it: its cards under the column's title and its ⋯. */
+function inboxFeedColumn(
+  screen: ReturnType<typeof useInboxFeedScreen>,
+  held: InboxHeld,
+  select: (id: string) => void,
+) {
+  return {
+    chosen: false,
+    view: feedView(screen, held, select),
+    bar: { title: INBOX_TITLE, menu: screen.menu },
+  };
+}
+
+/**
+ * The Inbox feed in a compact window, as the panel's feed stands on a
+ * phone: its cards under the large title, the account's photo and the
+ * workspace switcher leading the bar, and its ⋯ (Unreads and Mark all as
+ * read) and compose at its trailing edge; a card's thread pushed as the
+ * Stack's next screen, a Manager's chat thread on the tab's stack.
+ */
+function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const switcher = useWorkspaceSwitcher();
+  const compose = useComposeAction();
+  const screen = useInboxFeedScreen(held);
+
+  const open = (id: string) =>
+    router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
+
+  return (
+    <>
+      <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
+      <SettingsBarButton switcher={switcher} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.View>
+          <StackBarMenu menu={screen.menu} />
+        </Stack.Toolbar.View>
+        <Stack.Toolbar.Button
+          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+          accessibilityLabel={compose.label}
+          onPress={compose.onPress}
+        >
+          {compose.label}
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      <Screen>{feedView(screen, held, open)}</Screen>
+    </>
+  );
+}
+
+/** The Inbox feed in a regular window: its cards in the list column, the thread a card opened beside it, as the list's split view stands it. */
+function InboxFeedSplitScreen({
+  selected,
+  select,
+  held,
+}: {
+  readonly selected: string | undefined;
+  readonly select: (id: string) => void;
+  readonly held: InboxHeld;
+}) {
+  const screen = useInboxFeedScreen(held);
+  const { remind } = held;
+
+  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
+
+  const list = inboxFeedColumn(screen, held, select);
+
+  const detail =
+    selected === undefined ? (
+      <NoSelection title={noSelectionWords(TERM.INBOX_ITEM)} />
+    ) : (
+      <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
+    );
+
+  const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
+  const first = useListColumn({ ...list, chosen: selected !== undefined });
+  const firstDetailBar = useDetailColumnBar(detailBar);
+  const build = useSplitBuild();
+
+  return (
+    <>
+      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: INBOX_TITLE }} />}
+      <TabColumns build={build} {...first} detail={detail} detailBar={firstDetailBar} />
+    </>
+  );
+}
+
 /**
  * The threads either side of an open one: in the order handed to it as it
  * opened, which it keeps while it stands, or, for one handed none or one that
@@ -1965,25 +2185,31 @@ function InboxOwnRoot() {
   );
 }
 
-/** The Inbox's root laid out by the window's size class. */
+/** The Inbox's root laid out by the window's size class: the feed where the account has it on (`EXPERIMENT.INBOX_FEED`), else the list. */
 function InboxLayouts({ held }: { readonly held: InboxHeld }) {
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX);
+  const feedOn = useInboxFeedOn();
 
-  return sizeClass === WINDOW_SIZE_CLASS.REGULAR ? (
-    <InboxSplitScreen selected={selected} select={select} held={held} />
-  ) : (
-    <InboxStackList {...held} />
-  );
+  if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
+    return feedOn ? (
+      <InboxFeedSplitScreen selected={selected} select={select} held={held} />
+    ) : (
+      <InboxSplitScreen selected={selected} select={select} held={held} />
+    );
+  }
+
+  return feedOn ? <InboxFeedStack held={held} /> : <InboxStackList {...held} />;
 }
 
 /** What the Inbox's root keeps across its layouts: its search, its scope, and Remind me's sheet, and the agent its list holds alone, for an agent's Inbox. */
 function useInboxHeld(agent?: string): InboxHeld {
   const [search, setSearch] = useState("");
+  const [unreadsOnly, setUnreadsOnly] = useState(false);
   const remind = useRemind();
   const scope = useInboxScope();
 
-  return { agent, search, setSearch, remind, scope };
+  return { agent, search, setSearch, remind, scope, unreadsOnly, setUnreadsOnly };
 }
 
 /**
@@ -2037,19 +2263,102 @@ export function InboxListColumn() {
 
   if (held === undefined) throw new Error("An iPad's Inbox list stands under InboxHeldProvider.");
 
+  return useInboxFeedOn() ? (
+    <InboxFeedColumn held={held} pick={pick} />
+  ) : (
+    <InboxRowsColumn held={held} selected={selected} pick={pick} />
+  );
+}
+
+/** The Inbox's rows in an iPad's middle column, the thread picked standing selected. */
+function InboxRowsColumn({
+  held,
+  selected,
+  pick,
+}: {
+  readonly held: InboxHeld;
+  readonly selected: string | undefined;
+  readonly pick: (id: string) => void;
+}) {
   const list = inboxListColumn(useInboxScreen(held, selected), selected, pick);
 
   return <ListColumn view={list.view} bar={list.bar} />;
 }
 
-/** The Inbox's pushed screen: one thread, named by the route's `id`, its path small in the bar over its heading. */
+/** The Inbox feed in an iPad's middle column, a thread's card picking it beside the column. */
+function InboxFeedColumn({
+  held,
+  pick,
+}: {
+  readonly held: InboxHeld;
+  readonly pick: (id: string) => void;
+}) {
+  const list = inboxFeedColumn(useInboxFeedScreen(held), held, pick);
+
+  return <ListColumn view={list.view} bar={list.bar} />;
+}
+
+/** Where a thread of a Manager's ask on one of its chat's messages opens instead: the Manager, the message, and the root of the chat thread it stands in, where the threads read holds it. */
+type ChatAskPlace = {
+  readonly agentId: string;
+  readonly message: string;
+  readonly root: string | undefined;
+  /** Whether the Manager threads read answered, so the root it holds, or its lack, is known. */
+  readonly known: boolean;
+};
+
+/**
+ * Where a thread of a Manager's ask on one of its chat's messages opens
+ * instead of the Inbox (`managerAskMessage`), as the panel's row lands it:
+ * the chat's thread the message stands in, by its root where the Manager
+ * threads read holds it, else by the message itself, whose thread's page
+ * finds the thread a reply stands in; none for any other thread, and while
+ * its agent is not yet listed.
+ */
+function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
+  const agent = useAgentRow(item?.agentId ?? "");
+  const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
+  const { page, failed } = useManagerThreads(message !== undefined);
+
+  if (item === undefined || message === undefined) return undefined;
+
+  return {
+    agentId: item.agentId,
+    message,
+    root: threadRootOf(page, item.agentId, message),
+    known: page !== undefined || failed,
+  };
+}
+
+/** The Inbox's pushed screen: one thread, named by the route's `id`, its path small in the bar over its heading; a Manager's ask on its chat opens in the chat's thread in its place (`useChatAskPlace`), a push's tap among them. */
 export function InboxThreadScreen() {
   const params = useLocalSearchParams<{ id: string; [STAYS_PAGE.PARAM]?: string }>();
   const { id } = params;
   const { listed, readerId, feed, retry } = useInboxThread(id);
   const steps = useThreadSteps(id);
-  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in.
-  const handing = params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE ? undefined : id;
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const chat = useChatAskPlace(listed?.item);
+  const chatAgent = chat?.agentId;
+  const chatMessage = chat?.message;
+  const chatRoot = chat?.root;
+  const chatKnown = chat?.known === true;
+
+  // Note that the thread steps aside for its chat's thread in its place, so Back leads where the reader came from.
+  useEffect(() => {
+    if (chatAgent === undefined || chatMessage === undefined || !chatKnown) return;
+
+    // Note that a message the threads read holds no thread of, a root no one answered yet or an older reply, opens as the root itself, whose page finds the thread a reply stands in.
+    router.replace({
+      pathname: onOwnTab(MANAGER_THREAD_ROUTE),
+      params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
+    });
+  }, [chatAgent, chatMessage, chatRoot, chatKnown]);
+
+  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in; a Manager's ask is handed nowhere, since it opens its chat's thread.
+  const handing =
+    params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined ? undefined : id;
+
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);

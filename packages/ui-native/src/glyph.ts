@@ -239,6 +239,8 @@ export const GLYPH = {
   /** A Slack draft's header, where the panel draws Slack's own mark, which no glyph set holds: a message's bubble, the nearest. */
   DRAFT_SLACK: system("bubble.left"),
   MARK_ALL_READ: system("envelope.open"),
+  /** Reply, as Mail's and Messages' reply stands: a feed card's press into its thread's box. */
+  REPLY: system("arrowshape.turn.up.left"),
   SELECT: system("checkmark.circle"),
   ARCHIVE: system("archivebox"),
   UNARCHIVE: system("tray.and.arrow.up"),

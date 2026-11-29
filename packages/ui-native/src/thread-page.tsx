@@ -511,8 +511,24 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
   );
 }
 
+/** What a message's words and files are drawn with, wherever a message of a thread stands: a thread's page, or a card of the Inbox feed. */
+export type ThreadDrawing = Pick<
+  ThreadPageProps,
+  | "repository"
+  | "githubWords"
+  | "onOpenLink"
+  | "pictureSource"
+  | "onRetryPicture"
+  | "videoAt"
+  | "linkStanding"
+  | "now"
+>;
+
+/** How far a message's words stand in from the page's edge, where a fold or a rule under a message lines up with them. */
+export const THREAD_WORDS_INSET = WORDS_INSET;
+
 /** One message, flat on the page: the writer's face or tile, name in the row line's style, semibold, and time where it leads its run, and under them its words and files. */
-function MessageView({
+export function MessageView({
   message,
   head,
   repository,
@@ -523,20 +539,7 @@ function MessageView({
   videoAt,
   linkStanding,
   now,
-}: Omit<
-  ThreadPageProps,
-  | "path"
-  | "status"
-  | "manager"
-  | "pathActions"
-  | "pathInHead"
-  | "title"
-  | "messages"
-  | "excerpt"
-  | "more"
-  | "menu"
-  | "foot"
-> & {
+}: ThreadDrawing & {
   readonly message: ThreadMessage;
   /** Whether it leads its run, which names who wrote it and when; the messages after it stand under that head with none of their own. */
   readonly head: boolean;

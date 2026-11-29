@@ -41,7 +41,9 @@ export {
   Button,
   type ButtonLook,
   type ButtonSize,
+  CHIP_LOOK,
   Chip,
+  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -161,6 +163,22 @@ export {
 } from "./failure-notice.js";
 
 export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
+
+export {
+  FeedCard,
+  type FeedCardThread,
+  FeedList,
+  FeedNotice,
+  FeedReplyPress,
+} from "./feed-card.js";
+
+export {
+  earlierRepliesWords,
+  FEED_REPLIES_SHOWN,
+  type FeedCardBody,
+  type FeedThread,
+  feedCardBody,
+} from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -547,6 +565,7 @@ export {
 
 export {
   THREAD_MEDIA,
+  type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,

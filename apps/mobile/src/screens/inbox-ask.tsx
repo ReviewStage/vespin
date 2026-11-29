@@ -24,6 +24,7 @@ import {
 } from "@repo/features/inbox-draft";
 import {
   decideButtons,
+  INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxKnownAsk,
   isUnread,
@@ -224,6 +225,23 @@ export function openAskFiles(item: InboxItem) {
       piece.type === INBOX_OPTION_MEDIA.FILE ? [piece] : [],
     ),
   );
+}
+
+/** How an open ask's option file is read beside the thread's own: a recording, a sound clip, or a picture. */
+function askFileKind(mediaType: string) {
+  if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
+
+  return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
+}
+
+/** The files an open ask's options carry as the thread's files are read (`useThreadMedia`), each by its kind. */
+export function openAskMedia(item: InboxItem) {
+  return openAskFiles(item).map((file) => ({
+    kind: askFileKind(file.mediaType),
+    attachmentId: file.attachmentId,
+    name: "",
+    mediaType: file.mediaType,
+  }));
 }
 
 /** The thread's open ask, where it stands open and this build knows it; none otherwise. */
