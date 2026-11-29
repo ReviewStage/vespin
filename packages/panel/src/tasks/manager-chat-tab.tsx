@@ -320,6 +320,26 @@ function fileChipsOf(
   });
 }
 
+/**
+ * A chat message's files away from its chat, as the Inbox feed's card draws
+ * them under the message (`inbox-feed.tsx`): a Manager's pictures kept with
+ * their size as the set it showed, and every other file as a chip, read
+ * through the pictures the card stands in (`AgentPicturesProvider`).
+ */
+export function ChatMessageFiles({ message }: { message: ManagerChatLiveMessage }): ReactNode {
+  const shown = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? shownOf(message) : NONE_SHOWN;
+  const files = fileChipsOf(message, shown);
+
+  if (shown.length === 0 && files.length === 0) return null;
+
+  return (
+    <div data-shown-set="">
+      <KeptShownSet shown={shown} />
+      {files.length === 0 ? null : <KeptFileChips files={files} />}
+    </div>
+  );
+}
+
 /** The Manager's greeting, drawn as its first message though no one sent it and nothing stores it (`@repo/features/manager-greeting`). */
 function ManagerGreeting({
   manager,

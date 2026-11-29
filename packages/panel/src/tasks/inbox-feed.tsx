@@ -121,13 +121,16 @@ import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
+import { centerWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
+  useManagerWorkspaces,
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
 } from "../task-list-collections.js";
 import { agentName } from "./agent-model.js";
+import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
   AnsweredCard,
@@ -139,8 +142,13 @@ import {
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
-import { ChatMessageAsk, type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
-import { ManagerThreadBox } from "./manager-chat-tab.js";
+import {
+  AskSends,
+  ChatMessageAsk,
+  type ManagerAsks,
+  ManagerAsksProvider,
+} from "./manager-chat-ask.js";
+import { ChatMessageFiles, ManagerThreadBox } from "./manager-chat-tab.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks } from "./use-inbox-read-marks.js";
@@ -651,6 +659,7 @@ function TaskThreadCard({
               </div>
             ))}
             <div ref={pane} className="min-w-0">
+              <AskSends inbox={inbox} item={item} />
               <InboxAnswerBox
                 item={item}
                 readerId={readerId}
@@ -710,12 +719,19 @@ function ThreadMessageLine({
       name={message.authorName}
       at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
       actions={<MessageActs onView={onView} onMarkUnread={onMarkUnread} />}
-      under={<ChatMessageAsk messageId={message.id} />}
+      under={
+        <>
+          <ChatMessageFiles message={message} />
+          <ChatMessageAsk messageId={message.id} />
+        </>
+      }
       edited={message.editedAt !== null}
     >
-      <LineClamp>
-        <TranscriptWords text={message.text} />
-      </LineClamp>
+      {message.text === "" ? null : (
+        <LineClamp>
+          <TranscriptWords text={message.text} />
+        </LineClamp>
+      )}
     </ChannelMessage>
   );
 }
@@ -739,6 +755,7 @@ function ManagerThreadCard({
   const { agents: listed } = useTaskListCollections();
   const manager = useTaskListRow(listed, thread.agentId);
   const scope = useRef<HTMLDivElement>(null);
+  const pictures = useAgentPictureDoor(thread.agentId);
 
   // Note that the Manager's items are read off the account's feed, as its page reads them, so an answer here moves them there too.
   const inbox = useTaskInbox({
@@ -766,8 +783,10 @@ function ManagerThreadCard({
     [manager, open, settled, thread.agentId, inbox, agents, readerId],
   );
 
+  // Note that the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
     readEntry(entry, acts);
+    tasks.agentView.onOpen(thread.agentId);
     tasks.onRevealMessage(
       { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: thread.rootId },
       true,
@@ -818,16 +837,19 @@ function ManagerThreadCard({
       }
     >
       <ManagerAsksProvider value={asks}>
-        <div ref={scope} className="contents">
-          {line(thread.root)}
-          <EarlierFold count={earlier} onOpen={viewThread} />
-          {thread.replies.map((reply, at) => (
-            <div key={reply.id} className="contents">
-              {at === newAt ? <NewRule /> : null}
-              {line(reply)}
-            </div>
-          ))}
-        </div>
+        {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
+        <AgentPicturesProvider value={pictures}>
+          <div ref={scope} className="contents">
+            {line(thread.root)}
+            <EarlierFold count={earlier} onOpen={viewThread} />
+            {thread.replies.map((reply, at) => (
+              <div key={reply.id} className="contents">
+                {at === newAt ? <NewRule /> : null}
+                {line(reply)}
+              </div>
+            ))}
+          </div>
+        </AgentPicturesProvider>
         {manager === undefined ? null : (
           <ManagerThreadBox
             agent={manager}
@@ -892,6 +914,19 @@ function AgentFailedCard({
         <QuietWords>{FEED_WORDS.AGENT_FAILED}</QuietWords>
       </ChannelMessage>
     </FeedCard>
+  );
+}
+
+/** The entry an item stands in: its own thread's card, or the Manager thread it is folded into; none where the feed holds it nowhere. */
+function entryHolding(
+  entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
+  itemId: string,
+): FeedEntry<InboxAnyHolder, InboxRow, ListedAgent> | undefined {
+  return entries.find(
+    (entry) =>
+      (entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === itemId) ||
+      (entry.kind === FEED_ENTRY.MANAGER_THREAD &&
+        entry.asks.some(({ item }) => item.id === itemId)),
   );
 }
 
@@ -979,6 +1014,10 @@ export interface InboxFeedProps {
   shown: boolean;
   /** The Manager the feed is narrowed to, as its page's Inbox tab draws it; none narrows nothing. */
   managerId?: string | undefined;
+  /** The item a link asked the Inbox for, whose card the feed brings into view once it has landed; none asks for none. */
+  focus?: string | undefined;
+  /** The workspace the Inbox lists, whose Managers' threads and agents' failures alone the feed lists, as it lists that workspace's tasks' items alone; none keeps to none. */
+  workspaceId?: string | undefined;
   /** Draws the head Unreads and Mark all as read stand in, at its end; none draws them in a row of their own over the cards. */
   head?: ((actions: ReactNode) => ReactNode) | undefined;
   /** Whether the head is a phone's, whose corners fit glyphs alone: Unreads is a glyph toggle named with its count. */
@@ -1001,15 +1040,35 @@ function OpenedFeed({
   marks,
   reading,
   managerId,
+  workspaceId,
+  focus,
   head,
   phone = false,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
   const threadsRead = useQuery(managerThreadsQuery(readerId));
-  const threads = threadsRead.data?.threads ?? NO_THREADS;
-  const failed = useFailedAgents();
+  const managerWorkspaces = useManagerWorkspaces();
+  const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
+  const allThreads = threadsRead.data?.threads ?? NO_THREADS;
+
+  // Note that the threads and failures are the account's, every workspace's, so they are kept to the one the Inbox lists, as its items are.
+  const threads = useMemo(
+    () =>
+      workspaceId === undefined
+        ? allThreads
+        : allThreads.filter((thread) => managerWorkspaces.get(thread.agentId) === workspaceId),
+    [allThreads, managerWorkspaces, workspaceId],
+  );
+
+  const failed = useMemo(
+    () =>
+      workspaceId === undefined
+        ? allFailed
+        : allFailed.filter((agent) => agent.workspaceId === workspaceId),
+    [allFailed, workspaceId],
+  );
 
   const entries = useMemo(
     () => inboxFeedEntries({ groups, threads, agents: failed, readerId, now, managerId }),
@@ -1102,6 +1161,24 @@ function OpenedFeed({
   );
 
   const doors: CardDoors = { tasks, agents, acts, now };
+  const stream = useRef<HTMLDivElement>(null);
+  const focusKey = focus === undefined ? undefined : entryHolding(cards, focus)?.key;
+  const focused = useRef<string | undefined>(undefined);
+
+  // Note that the card a link asked for is brought to the middle of the feed's own scroller once, as it lands, so the reader meets the item the link named.
+  useLayoutEffect(() => {
+    const lines = stream.current;
+
+    if (!landed || focusKey === undefined || focused.current === focusKey || lines === null) return;
+
+    const card = [...lines.querySelectorAll<HTMLElement>("[data-feed-key]")].find(
+      (each) => each.dataset.feedKey === focusKey,
+    );
+
+    if (card === undefined) return;
+    focused.current = focusKey;
+    centerWithin(lines, card);
+  });
   const waiting = !landed && cards.length === 0;
 
   return (
@@ -1115,7 +1192,7 @@ function OpenedFeed({
       ) : (
         head(headActions)
       )}
-      <div className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
+      <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset">
           {waiting ? (
             <InboxFeedSkeleton />
@@ -1126,7 +1203,9 @@ function OpenedFeed({
           ) : (
             <FeedCards>
               {cards.map((entry) => (
-                <FeedEntryCard key={entry.key} entry={entry} whole={whole} doors={doors} />
+                <div key={entry.key} data-feed-key={entry.key}>
+                  <FeedEntryCard entry={entry} whole={whole} doors={doors} />
+                </div>
               ))}
             </FeedCards>
           )}

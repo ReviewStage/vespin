@@ -6,7 +6,7 @@
  * is the panel's React over them, bound to the panel's own React.
  */
 
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
   renamedTask,
@@ -330,6 +330,24 @@ export function useFailedAgents(): readonly ListedAgent[] {
       }),
     [data, collections.agents],
   );
+}
+
+/**
+ * Each Manager the task list holds by its id, its workspace beside it, which
+ * the Inbox feed keeps a workspace's threads to. The query selects those
+ * alone, so a delivery moving a turn leaves the map as it was.
+ */
+export function useManagerWorkspaces(): ReadonlyMap<string, string> {
+  const collections = useTaskListCollections();
+
+  const { data } = useLiveQuery((q) =>
+    q
+      .from({ agent: collections.agents })
+      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
+      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
+  );
+
+  return useMemo(() => new Map(data.map((row) => [row.id, row.workspaceId])), [data]);
 }
 
 /**

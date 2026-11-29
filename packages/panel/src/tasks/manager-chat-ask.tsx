@@ -185,9 +185,11 @@ const SENDING = "Sending";
  * over the box, since the box lets go of an answer as it is sent and the
  * thread above is the chat's: each its words, "Sending" while it goes, or
  * "Not delivered" and the mark whose menu says why and offers Retry, Edit,
- * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`).
+ * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`). An Inbox
+ * feed's card draws an item's replies the same way (`inbox-feed.tsx`),
+ * since it draws only the item's thread as the service holds it.
  */
-function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
+export function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
   const pending = pendingRepliesOn(inbox.pendingReplies, item);
   const undelivered = undeliveredRepliesOn(inbox, item);
 
