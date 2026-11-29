@@ -267,14 +267,19 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     }
   }
 
-  /// Note that the tap recognizes beside Live Text's own, which stands over the whole picture once it found words, so a tap on a screenshot still shows or hides the bars.
+  /// Whether `gesture` is one of Live Text's, which stand on the views it lays inside the image view rather than on the image view itself.
+  private func isLiveText(_ gesture: UIGestureRecognizer) -> Bool {
+    gesture.view?.isDescendant(of: imageView) ?? false
+  }
+
+  /// Note that the tap recognizes beside Live Text's own, which stands over the whole picture once it found words, so a tap on a screenshot still shows or hides the bars, the first after Live Text joins among them, which Live Text's own tap otherwise took.
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-    gesture === tap && other.view === imageView
+    gesture === tap && isLiveText(other)
   }
 
   /// Note that Live Text's taps wait for the double tap to fail, so a double tap on words zooms, as Photos' does, rather than selecting a word; its long press and drags, which select words, never wait.
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-    gesture === doubleTap && other.view === imageView && !(other is UILongPressGestureRecognizer) && !(other is UIPanGestureRecognizer)
+    gesture === doubleTap && isLiveText(other) && !(other is UILongPressGestureRecognizer) && !(other is UIPanGestureRecognizer)
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
