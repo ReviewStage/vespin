@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { act, createElement, type ReactNode, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import "../../testing/resize-observer.js";
+import { relayout } from "../../testing/resize-observer.js";
 import { NewAbovePill, useNewAbove } from "./new-above.js";
 
 declare global {
@@ -55,13 +55,15 @@ function Feed({ keys }: { keys: readonly string[] }): ReactNode {
   );
 }
 
-/** A drawn feed: its scroller, and a way to hand it new keys. */
+/** A drawn feed: its scroller, each card's height by its key, a way to hand it new keys, and a card's box by its key. */
 interface DrawnFeed {
   readonly box: HTMLElement;
+  readonly heights: Map<string, number>;
   readonly draw: (keys: readonly string[]) => void;
+  readonly card: (key: string) => HTMLElement;
 }
 
-/** Draws a feed of `keys`, each card `CARD` tall in a `VIEW`-tall scroller laid out as jsdom will not. */
+/** Draws a feed of `keys`, each card `CARD` tall unless `heights` says otherwise, in a `VIEW`-tall scroller laid out as jsdom will not. */
 function drawFeed(keys: readonly string[]): DrawnFeed {
   const host = document.createElement("div");
   document.body.append(host);
@@ -69,13 +71,16 @@ function drawFeed(keys: readonly string[]): DrawnFeed {
   roots.push(root);
   act(() => root.render(createElement(Feed, { keys })));
   const box = host.querySelector<HTMLElement>("[data-scroller]") ?? assert.fail("the scroller");
+  const heights = new Map<string, number>();
+  const cards = () => [...box.querySelectorAll<HTMLElement>("[data-place-key]")];
+  const height = (card: HTMLElement) => heights.get(card.dataset.placeKey ?? "") ?? CARD;
   let top = 0;
 
   Object.defineProperty(box, "scrollTop", {
     configurable: true,
     get: () => top,
     set: (to: number) => {
-      const length = box.querySelectorAll("[data-place-key]").length * CARD;
+      const length = cards().reduce((sum, card) => sum + height(card), 0);
       top = Math.max(0, Math.min(to, length - VIEW));
     },
   });
@@ -85,15 +90,16 @@ function drawFeed(keys: readonly string[]): DrawnFeed {
     this: HTMLElement,
   ) {
     if (this === box) return rect(0, VIEW);
+    const before = cards().slice(0, cards().indexOf(this));
 
-    const at = [...box.querySelectorAll("[data-place-key]")].indexOf(this);
-
-    return rect(at * CARD - top, CARD);
+    return rect(before.reduce((sum, card) => sum + height(card), 0) - top, height(this));
   });
 
   return {
     box,
+    heights,
     draw: (next) => act(() => root.render(createElement(Feed, { keys: next }))),
+    card: (key) => cards().find((card) => card.dataset.placeKey === key) ?? assert.fail(key),
   };
 }
 
@@ -127,6 +133,18 @@ test("cards landing above the reader leave the card they read where it stood and
 
   assert.equal(feed.box.scrollTop, 0);
   assert.equal(pill(), undefined);
+});
+
+test("a card above growing as one below lets its box go, the whole the same height, leaves the card read where it stood", () => {
+  const feed = drawFeed(["a", "b", "c", "d", "e"]);
+
+  // The reader reads "c", 50px above the top of the view; "a" grows by 88px as "e" shrinks by as much.
+  scrollTo(feed.box, 450);
+  feed.heights.set("a", CARD + 88);
+  feed.heights.set("e", CARD - 88);
+  act(() => relayout([feed.card("a"), feed.card("e")]));
+
+  assert.equal(feed.box.scrollTop, 450 + 88);
 });
 
 test("a card landing while the reader stands at the top is seen there, with no pill", () => {

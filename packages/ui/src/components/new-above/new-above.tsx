@@ -8,7 +8,8 @@
  * its scroller's top, and its offset there, read again as the reader
  * scrolls; and, before the screen is drawn, it puts that entry back at that
  * offset each time the entries change or anything inside the scroller
- * changes size, as an entry above taking its full height does. A reader at
+ * changes size, each entry heard on its own, as an entry above taking its
+ * full height does while another lets its box go. A reader at
  * the very top is held on nothing, so an entry landing there is simply seen
  * at the top. Note that the browser's own scroll anchoring is turned off on
  * the scroller, because Chromium's would correct the same move a second
@@ -126,6 +127,7 @@ export function useNewAbove({
   holding?: RefObject<boolean> | undefined;
 }): NewAbove {
   const held = useRef<Held | undefined>(undefined);
+  const heard = useRef<ResizeObserver | undefined>(undefined);
   const before = useRef({ keys, narrowing });
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -172,13 +174,18 @@ export function useNewAbove({
 
     read();
     box.addEventListener("scroll", read, { passive: true });
-    const heard = new ResizeObserver(keepPlace);
-    heard.observe(box, { box: "border-box" });
+    const sizes = new ResizeObserver(keepPlace);
+    heard.current = sizes;
+    sizes.observe(box, { box: "border-box" });
 
-    if (content !== null && content !== undefined) heard.observe(content, { box: "border-box" });
+    if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
+
+    // Note that each entry is heard on its own, since one above growing as another shrinks leaves the whole the same height.
+    for (const place of placesIn(box)) sizes.observe(place, { box: "border-box" });
 
     return () => {
-      heard.disconnect();
+      sizes.disconnect();
+      heard.current = undefined;
       box.removeEventListener("scroll", read);
     };
   }, [scroller, keepPlace]);
@@ -209,7 +216,13 @@ export function useNewAbove({
     }
 
     keepPlace();
-  }, [keys, narrowing, keepPlace]);
+
+    const box = scroller.current;
+
+    // Each entry drawn since is heard too; one heard already is heard once.
+    if (box !== null)
+      for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
+  }, [keys, narrowing, keepPlace, scroller]);
 
   const onShow = useCallback(() => {
     const box = scroller.current;

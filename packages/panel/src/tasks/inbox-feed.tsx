@@ -1847,6 +1847,7 @@ function OpenedFeed({
   );
 
   const stream = useRef<HTMLDivElement>(null);
+  const feedFrame = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
   const centering = useRef(false);
   const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
@@ -1862,6 +1863,7 @@ function OpenedFeed({
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
     const lines = stream.current;
+    const ear = feedFrame.current;
     const content = lines?.firstElementChild;
 
     if (
@@ -1869,6 +1871,7 @@ function OpenedFeed({
       focusKey === undefined ||
       focused.current === focusKey ||
       lines === null ||
+      ear === null ||
       content === null ||
       content === undefined
     ) {
@@ -1894,10 +1897,11 @@ function OpenedFeed({
       centering.current = false;
       heard.disconnect();
 
-      for (const kind of READER_SCROLLS) lines.removeEventListener(kind, letGo);
+      for (const kind of READER_SCROLLS) ear.removeEventListener(kind, letGo);
     };
 
-    for (const kind of READER_SCROLLS) lines.addEventListener(kind, letGo, { passive: true });
+    // Note that the reader is heard over the whole frame, so a press on the pill over the cards lets go too, before it goes up to them.
+    for (const kind of READER_SCROLLS) ear.addEventListener(kind, letGo, { passive: true });
 
     return letGo;
   }, [landed, focusKey]);
@@ -1915,7 +1919,7 @@ function OpenedFeed({
       ) : (
         head(headActions)
       )}
-      <div className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
+      <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
         <NewAbovePill {...newAbove} />
         <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
           {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
