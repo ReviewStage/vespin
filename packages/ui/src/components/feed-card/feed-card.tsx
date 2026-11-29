@@ -7,7 +7,11 @@
  * mention's pill (`InlineRef`'s pill look) with no glyph, face, or dot, a
  * press that opens it, its name in the muted ink. While something of the
  * entry is new to the reader (`unread`) the name stands in the emphasis
- * weight and the foreground ink. The entry's acts (Remind me, Mark
+ * weight and the foreground ink. Where the entry needs the reader, an ask
+ * waiting on them or a mention of them, as the Inbox's count counts it,
+ * why stands right after the place's name in words (`need`, a
+ * `MetaReason`), in the attention ink the count is drawn in, so the reader
+ * finds what the count names: "Teammate invitations · Asked you". The entry's acts (Remind me, Mark
  * as read) stand at the head's end, handed in as nodes (`actions`). Under
  * the head stands what the entry holds (`children`), its first message
  * carrying its own sender, so a sender is named once, on its message. A
@@ -18,9 +22,11 @@
  */
 
 import type { ReactNode } from "react";
+import { STATUS_TONE } from "../../status-tone.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { INLINE_REF_LOOK, INLINE_REF_TONE, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 
 /** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in. */
@@ -55,12 +61,14 @@ function FeedCardFrame({
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
  * name), which `onOpenPlace` opens, over `children`, the entry's messages;
- * `actions` at the head's end.
+ * what it needs of the reader (`need`) after the place, and `actions` at the
+ * head's end.
  */
 export function FeedCard({
   place,
   onOpenPlace,
   unread = false,
+  need,
   actions,
   children,
 }: {
@@ -70,6 +78,8 @@ export function FeedCard({
   onOpenPlace: () => void;
   /** Whether something of the entry is new to the reader, which sets its place's name in the emphasis weight. */
   unread?: boolean | undefined;
+  /** Why the entry needs the reader, in words such as "Asked you", said after the place in the attention ink; none where it needs nothing. */
+  need?: string | undefined;
   /** The entry's acts at the head's end, such as Remind me and Mark as read; none where it offers none. */
   actions?: ReactNode;
   /** What the entry holds, its first message naming its own sender. */
@@ -79,7 +89,7 @@ export function FeedCard({
     <FeedCardFrame
       head={
         <>
-          <span className="ui-feed-card-place flex min-w-0 flex-1 items-center text-caption">
+          <span className="ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">
             <InlineRef
               look={INLINE_REF_LOOK.PILL}
               fit={INLINE_REF_FIT.LINE}
@@ -88,6 +98,9 @@ export function FeedCard({
               onPress={onOpenPlace}
               hint={false}
             />
+            {need === undefined ? null : (
+              <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
+            )}
           </span>
           {actions === undefined || actions === null ? null : (
             <span className="ui-feed-card-actions flex flex-none items-center gap-ui-2">
