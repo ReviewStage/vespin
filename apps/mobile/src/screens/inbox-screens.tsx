@@ -184,7 +184,11 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import { useHeldSearchPlacement, useRefilledSearchField } from "../search-field.js";
+import {
+  TAB_ROOT_SEARCH,
+  useHeldSearchPlacement,
+  useRefilledSearchField,
+} from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
@@ -1741,7 +1745,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             ref={field}
             placeholder={words.search}
             placement={placement}
-            allowToolbarIntegration={false}
+            {...TAB_ROOT_SEARCH}
             onChangeText={(event) => setSearch(event.nativeEvent.text)}
             onCancelButtonPress={() => setSearch("")}
           />

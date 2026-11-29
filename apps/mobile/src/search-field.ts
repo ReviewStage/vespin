@@ -3,6 +3,21 @@
 import { type RefObject, useState } from "react";
 import type { SearchBarCommands, SearchBarPlacement } from "react-native-screens";
 
+/**
+ * How a tab root's search field stands in its compact bar, the Inbox's,
+ * Tasks' and Automations': behind the bar's own round button, never moved
+ * into a toolbar, and with the bar kept standing while one searches. Note
+ * that the bar is kept (`hideNavigationBar`), because iOS 26, left to hide it
+ * by context while its field stood in the bar itself, half-hid the large
+ * title under it: Tasks' title fell to the screen's edge, out of line with
+ * its rows, and the Inbox's band stood blank. Kept, the title holds its
+ * large-title inset in search as outside it.
+ */
+export const TAB_ROOT_SEARCH = {
+  allowToolbarIntegration: false,
+  hideNavigationBar: false,
+} as const;
+
 /** The param code opens Search with to have its field focused, such as ⌘F, since the system activates the field only when its tab is tapped. */
 export const SEARCH_FOCUS_PARAM = "focus";
 
