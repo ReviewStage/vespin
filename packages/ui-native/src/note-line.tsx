@@ -1,9 +1,10 @@
 // note-line.tsx -- one quiet line a transcript says among its rows, led by its glyph: where the session was compacted, cleared, or moved, or where its goal moved, as the panel's `NoteLine` step and trail say it.
 
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
+import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";

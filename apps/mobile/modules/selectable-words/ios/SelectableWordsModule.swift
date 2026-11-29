@@ -37,6 +37,18 @@ public final class SelectableWordsModule: Module {
       Prop("color") { (view: SelectableWordsView, color: UIColor?) in
         view.color = color ?? .label
       }
+
+      Prop("fontFamily") { (view: SelectableWordsView, family: String?) in
+        view.fontFamily = family
+      }
+
+      Prop("fontWeight") { (view: SelectableWordsView, weight: Double?) in
+        view.fontWeight = weight
+      }
+
+      Prop("lineHeight") { (view: SelectableWordsView, height: Double?) in
+        view.lineHeight = height.map { CGFloat($0) }
+      }
     }
   }
 }
@@ -72,7 +84,6 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate, UIEditMenuInterac
 
   var words = "" {
     didSet {
-      textView.text = words
       applyLook()
       startIfReady()
     }
@@ -83,6 +94,21 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate, UIEditMenuInterac
   }
 
   var color: UIColor = .label {
+    didSet { applyLook() }
+  }
+
+  /// The family the words stand in, the app's embedded face; the system's where none is named or it is missing.
+  var fontFamily: String? {
+    didSet { applyLook() }
+  }
+
+  /// Their weight as CSS numbers it (400 regular, 500 medium), which Bold Text steps a custom face up by.
+  var fontWeight: Double? {
+    didSet { applyLook() }
+  }
+
+  /// How tall each line stands, in points, as the words drawn before them stood; the face's own where none is named.
+  var lineHeight: CGFloat? {
     didSet { applyLook() }
   }
 
@@ -120,8 +146,40 @@ final class SelectableWordsView: ExpoView, UITextViewDelegate, UIEditMenuInterac
   // MARK: - Selecting
 
   private func applyLook() {
-    textView.font = .systemFont(ofSize: fontSize)
-    textView.textColor = color
+    let font = resolvedFont()
+    // Note that the words are set with the line height the drawn words stood at, centered in it as React Native centers them, so they stand where those stood as the selection starts.
+    var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+    if let lineHeight {
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.minimumLineHeight = lineHeight
+      paragraph.maximumLineHeight = lineHeight
+      attributes[.paragraphStyle] = paragraph
+      attributes[.baselineOffset] = (lineHeight - font.lineHeight) / 2
+    }
+    textView.attributedText = NSAttributedString(string: words, attributes: attributes)
+  }
+
+  /// The family at the size and weight named, or the system's face at that size where none is named or the family is not installed.
+  private func resolvedFont() -> UIFont {
+    let weight = UIFont.Weight(rawValue: fontWeightRaw())
+    guard let fontFamily else { return .systemFont(ofSize: fontSize, weight: weight) }
+    let descriptor = UIFontDescriptor(fontAttributes: [
+      .family: fontFamily,
+      .traits: [UIFontDescriptor.TraitKey.weight: weight.rawValue],
+    ])
+    let font = UIFont(descriptor: descriptor, size: fontSize)
+    return font.familyName == fontFamily ? font : .systemFont(ofSize: fontSize, weight: weight)
+  }
+
+  /// A CSS weight as UIKit's weight scale, regular where none is named.
+  private func fontWeightRaw() -> CGFloat {
+    switch fontWeight ?? 400 {
+    case ..<350: return UIFont.Weight.light.rawValue
+    case ..<450: return UIFont.Weight.regular.rawValue
+    case ..<550: return UIFont.Weight.medium.rawValue
+    case ..<650: return UIFont.Weight.semibold.rawValue
+    default: return UIFont.Weight.bold.rawValue
+    }
   }
 
   /// Selects every word, its handles drawn, and raises the edit menu over them, once the view stands laid out in a window with words to select.

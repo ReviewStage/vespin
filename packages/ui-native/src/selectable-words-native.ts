@@ -11,6 +11,12 @@ interface NativeSelectableWordsProps {
   /** Their size in points, already scaled to the reader's text size, as the words drawn beside it are. */
   readonly fontSize: number;
   readonly color: ColorValue;
+  /** The family they stand in, as the words drawn beside it are; the system's where it is left out. */
+  readonly fontFamily?: string;
+  /** Their weight in CSS's numbers, a step heavier under Bold Text as the words drawn beside it are. */
+  readonly fontWeight?: number;
+  /** How tall each line stands, in points, as the words drawn beside it stand. */
+  readonly lineHeight?: number;
   /** The selection let go: a tap outside it, or another view taking the focus. */
   readonly onEnd: () => void;
 }

@@ -6,11 +6,12 @@ import {
   githubCheckState,
 } from "@repo/features/transcript-lines";
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { GLYPH, glyphSymbol, type MarkLook } from "./glyph.js";
 import { CopyWordsMenu, MessageWords } from "./held-menu.js";
 import { Markdown } from "./markdown.js";
+import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";

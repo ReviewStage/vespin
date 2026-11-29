@@ -3,7 +3,6 @@
 import { HStack, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
-  font,
   foregroundStyle,
   lineLimit,
   monospacedDigit,
@@ -16,6 +15,7 @@ import { agoText } from "@repo/features/time-format";
 import { type ReactElement, useMemo } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type MarkLook } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { useRowInset } from "./layout-margin.js";

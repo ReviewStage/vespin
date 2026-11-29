@@ -8,12 +8,12 @@ import {
   accessibilityValue,
   buttonStyle,
   disabled,
-  font,
   foregroundStyle,
   frame,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";

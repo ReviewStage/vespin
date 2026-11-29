@@ -12,7 +12,6 @@ import {
   animation,
   buttonStyle,
   defaultScrollAnchorForRole,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -34,6 +33,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { FileChip } from "./file-chip.js";
+import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
