@@ -12,8 +12,9 @@
  * picture that does not read stays in the words as written.
  *
  * A call only counts unless its address says `?write=1`, so one whose
- * address lost its query writes nothing. A writing call takes at most
- * `ROWS_PER_CALL` messages that have a picture to carry: it keeps each one
+ * address lost its query writes nothing. A writing call changes at most
+ * `ROWS_PER_CALL` messages that have a picture to carry, passing over one
+ * it fails to change, so that one never holds back the rest: it keeps each one
  * beside the Manager's transcript as a message sent now keeps them
  * (`chatAttachmentsOf`), then writes the message's files and its words in
  * one statement, the words losing exactly the pictures now carried and
@@ -73,7 +74,7 @@ export interface ChatPictureBackfill {
   readonly readable: number;
   /** Of those, the pictures that stay in the words as written. */
   readonly asWords: number;
-  /** Messages with a picture to carry that this call left for the next. */
+  /** Messages with a picture to carry that this call neither changed nor failed, left for the next. */
   readonly left: number;
   /** Messages this call changed, by id, and the pictures it carried onto them. */
   readonly changed: readonly string[];
@@ -169,12 +170,13 @@ export function backfillChatPictures(dry: boolean) {
   return Effect.gen(function* () {
     const read = yield* Effect.forEach(yield* readOldMessages(), readMessage);
     const carrying = read.filter((each) => each.files.length > 0);
-    const batch = dry ? [] : carrying.slice(0, ROWS_PER_CALL);
     const changed: string[] = [];
     const failed: string[] = [];
     let moved = 0;
 
-    for (const each of batch) {
+    // Note that a message that fails, such as one over its Manager's room for pictures, is passed for the next, so it never holds back those after it; a call still changes at most a batch.
+    for (const each of dry ? [] : carrying) {
+      if (changed.length === ROWS_PER_CALL) break;
       const carried = yield* carry(each).pipe(Effect.orElseSucceed(() => -1));
 
       if (carried > 0) {
@@ -196,7 +198,7 @@ export function backfillChatPictures(dry: boolean) {
       pictures,
       readable,
       asWords: pictures - readable,
-      left: carrying.length - batch.length,
+      left: carrying.length - changed.length - failed.length,
       changed,
       moved,
       failed,
