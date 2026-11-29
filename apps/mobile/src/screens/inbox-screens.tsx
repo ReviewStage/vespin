@@ -1458,65 +1458,71 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
-  // Note that each picture and recording of the thread reads its own source where it is drawn, so one landing draws that file alone.
-  const page = (
+  // Note that each picture and recording of the thread reads its own source where it is drawn, under the thread, the open ask's option media in the composer among them, so one landing draws that file alone.
+  const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
       ownerId={item.id}
       kind={PRODUCT_PICTURE_KIND.INBOX}
     >
-      <ThreadPage
-        path={path}
-        status={task?.status}
-        manager={"agent" in holder ? holder.agent.face : undefined}
-        pathActions={pathActions}
-        title={title}
-        messages={drawn}
-        opening={events.get(-1)}
-        repository={holderRepository(holder)}
-        onOpenLink={openLink}
-        pictureSource={pictureSource}
-        pictureSize={pictureSize}
-        onRetryPicture={retryPicture}
-        videoAt={videoAt}
-        linkStanding={linkStanding}
-        standing={
-          item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
-        }
-        {...(inStack
-          ? {}
-          : {
-              pathInHead: true,
-              // Note that an iPad's page column stands the thread's acts and ⋯ in its screen's own header (`StackColumnBar`), and the page none of its own.
-              acts: APP_SIDEBAR ? [] : acts,
-              menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
-              foot: (
-                <ThreadComposer
-                  item={item}
-                  answer={answer}
-                  agentName={agentName}
-                  place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-                  doors={askDoors}
-                  inColumn
-                />
-              ),
-            })}
-      />
+      {node}
     </PicturesProvider>
   );
 
+  const page = (
+    <ThreadPage
+      path={path}
+      status={task?.status}
+      manager={"agent" in holder ? holder.agent.face : undefined}
+      pathActions={pathActions}
+      title={title}
+      messages={drawn}
+      opening={events.get(-1)}
+      repository={holderRepository(holder)}
+      onOpenLink={openLink}
+      pictureSource={pictureSource}
+      pictureSize={pictureSize}
+      onRetryPicture={retryPicture}
+      videoAt={videoAt}
+      linkStanding={linkStanding}
+      standing={
+        item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
+      }
+      {...(inStack
+        ? {}
+        : {
+            pathInHead: true,
+            // Note that an iPad's page column stands the thread's acts and ⋯ in its screen's own header (`StackColumnBar`), and the page none of its own.
+            acts: APP_SIDEBAR ? [] : acts,
+            menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
+            foot: (
+              <ThreadComposer
+                item={item}
+                answer={answer}
+                agentName={agentName}
+                place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+                doors={askDoors}
+                inColumn
+              />
+            ),
+          })}
+    />
+  );
+
   if (!inStack) {
-    return APP_SIDEBAR ? (
-      <>
-        <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} />
-        {page}
-      </>
-    ) : (
-      page
+    return withPictures(
+      APP_SIDEBAR ? (
+        <>
+          <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} />
+          {page}
+        </>
+      ) : (
+        page
+      ),
     );
   }
 
-  return (
+  return withPictures(
     <>
       {/* Note that the stack's bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. */}
       <Stack.Screen
@@ -1549,7 +1555,7 @@ function ThreadDetail({
         <Screen>{page}</Screen>
       </GlassDock>
       {remind.sheet}
-    </>
+    </>,
   );
 }
 

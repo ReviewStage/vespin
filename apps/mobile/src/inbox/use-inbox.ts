@@ -1434,8 +1434,10 @@ export function useThreadMedia(
 
   const retryAny = useCallback(
     (attachmentId: string) => {
+      // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
+      retry(attachmentId);
+
       if (refs.has(attachmentId)) pictures.retry(attachmentId);
-      else retry(attachmentId);
     },
     [pictures, refs, retry],
   );
