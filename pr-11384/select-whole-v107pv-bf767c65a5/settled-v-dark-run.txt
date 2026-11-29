@@ -1,0 +1,26 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow zsel11384v
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5})... COMPLETED
+Run flow when ".*Would Like to Send You Notifications.*" is visible...
+Run flow when ".*Would Like to Send You Notifications.*" is visible... SKIPPED
+Assert that "Keep the old link working until the new one is sent." is visible... COMPLETED
+Tap on (Optional) "Jump to latest"... WARNED
+Wait for animation to end within 5000 ms... COMPLETED
+Long press on "Keep the old link working until the new one is sent."... COMPLETED
+Tap on "Select text"... COMPLETED
+Assert that "Look Up" is visible... COMPLETED
+Assert that "Select text" is not visible... COMPLETED
+Take screenshot selected... COMPLETED
+Tap on "Copy"... COMPLETED
+Take screenshot copied... COMPLETED
+Long press on "Keep the old link working until the new one is sent."... COMPLETED
+Tap on "Select text"... COMPLETED
+Assert that "Look Up" is visible... COMPLETED
+Take screenshot selected-again... COMPLETED
+Tap on point (4%, 55%)... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Assert that "Look Up" is not visible... COMPLETED
+Take screenshot after-outside-tap... COMPLETED
