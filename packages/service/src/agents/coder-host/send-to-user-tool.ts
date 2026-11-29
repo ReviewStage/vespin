@@ -67,6 +67,7 @@ import {
   askWords,
   INBOX_REFUSAL,
   type InboxWriteResult,
+  pictureWords,
   postChatAsk,
   postToInbox,
   readableBodyFiles,
@@ -143,6 +144,7 @@ const SEND_TO_USER_WORDS =
   "would on Slack: several short messages rather than one long one, one point to each, concise " +
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
+  pictureWords({ pdf: false }) +
   CHAT_THREAD_WORDS;
 
 /**
