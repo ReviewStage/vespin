@@ -113,6 +113,7 @@ import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
 import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
+import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 /** What stands while the Tasks page's chunk loads: its frame and title over quiet blocks. */
@@ -417,7 +418,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
  */
 function leaveTitleBar(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
   if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
-  const pane = event.currentTarget.parentElement?.querySelector(".desktop-sidebar");
+  const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
   const to = event.relatedTarget;
 
   if (to instanceof Element) {
@@ -1170,7 +1171,7 @@ export function ShellPlaces(): React.JSX.Element {
   return (
     <div
       ref={shellRef}
-      className="desktop-shell"
+      className="desktop-shell places-shell"
       data-room={room}
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
@@ -1178,9 +1179,10 @@ export function ShellPlaces(): React.JSX.Element {
       data-mobile-bar={String(barShown)}
     >
       <ShellMarks hold={marks.hold}>
+        {/* A wide room stands the sidebar and the work as one panel beside the workspaces' column, under the title bar (`window-frame.tsx`). */}
+        {room === SHELL_ROOM.NARROW ? null : <WorkspaceColumn tasks={tasks} />}
         <DesktopSidebar
           sidebar={placed}
-          history={history}
           tasks={tasks}
           tab={tab}
           onTabChange={onTabChange}
@@ -1238,23 +1240,29 @@ export function ShellPlaces(): React.JSX.Element {
         {room === SHELL_ROOM.NARROW ? (
           <SidebarChord sidebar={sidebar} />
         ) : (
-          <PanePin
-            as={PANE_PIN_ELEMENT.DIV}
-            className="title-bar-controls"
-            onPin={keepOverlay}
-            onPointerLeave={(event) => leaveTitleBar(sidebar, event)}
-          >
-            <SidebarToggle sidebar={sidebar} />
-            {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
-            {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
-              <NewTaskButton tasks={tasks} />
-            ) : null}
-            {sidebar.collapsed ? (
-              <ReplayUnmask>
-                <OfflineMark />
-              </ReplayUnmask>
-            ) : null}
-          </PanePin>
+          <WindowTitleBar
+            history={history}
+            workspaceName={tasks.workspace?.name}
+            lead={
+              <PanePin
+                as={PANE_PIN_ELEMENT.DIV}
+                className="title-bar-controls"
+                onPin={keepOverlay}
+                onPointerLeave={(event) => leaveTitleBar(sidebar, event)}
+              >
+                <SidebarToggle sidebar={sidebar} />
+                {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
+                {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
+                  <NewTaskButton tasks={tasks} />
+                ) : null}
+                {sidebar.collapsed ? (
+                  <ReplayUnmask>
+                    <OfflineMark />
+                  </ReplayUnmask>
+                ) : null}
+              </PanePin>
+            }
+          />
         )}
         {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (

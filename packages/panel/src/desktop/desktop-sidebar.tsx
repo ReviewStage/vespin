@@ -101,7 +101,6 @@ import {
   reachedKey,
   rovingItemIn,
   ScrollArea,
-  SearchIcon,
   SelectionRegion,
   Shortcut,
   SidebarPlaces,
@@ -141,10 +140,8 @@ import {
   useLiveQuery,
 } from "@tanstack/react-db";
 import {
-  createContext,
   Fragment,
   memo,
-  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -152,7 +149,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { runAppCommand, useAppCommand } from "../app-commands.js";
+import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -358,26 +355,6 @@ export function HistoryButtons({
     </div>
   );
 }
-
-/**
- * The window's history as the sidebar's Back and Forward read it, handed
- * past the column rather than through it. Note that the window makes its
- * history afresh on each of its draws, three to a step between tasks, so a
- * column handed it drew every header, place, and dialog again for what only
- * its two buttons show.
- */
-const SidebarHistoryContext = createContext<NavigationHistory | undefined>(undefined);
-
-/** Back and Forward over the history the sidebar is handed (`SidebarHistoryContext`), drawn again only as it moves. */
-const SidebarHistoryButtons = memo(function SidebarHistoryButtons({
-  room,
-}: {
-  room: ShellRoom;
-}): React.JSX.Element | null {
-  const history = use(SidebarHistoryContext);
-
-  return history === undefined ? null : <HistoryButtons history={history} room={room} />;
-});
 
 /** The label of a step the window gave no title. */
 const UNNAMED_STEP = "Earlier page";
@@ -1981,21 +1958,7 @@ function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-/** Search, a second door to the command palette, heading the list. */
-function SidebarSearchRow({ onOpen }: { onOpen: () => void }): React.JSX.Element {
-  return (
-    <NavItem
-      icon={<SearchIcon />}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.COMMAND_PALETTE)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
-      onClick={onOpen}
-    >
-      Search
-    </NavItem>
-  );
-}
-
-/** Home's row, between Search and the Inbox. A press goes to Home from wherever the window stands. */
+/** Home's row, heading the places. A press goes to Home from wherever the window stands. */
 function SidebarHomeRow({
   current,
   disabled,
@@ -2136,7 +2099,6 @@ function SidebarMergeQueueRow({
 // Note that the places' rows and the foot are drawn again only as what they show moves,
 // handed steady doors (`placeDoors`), because the column is drawn again on
 // every step between tasks, which moves none of them.
-const HeldSearchRow = memo(SidebarSearchRow);
 const HeldHomeRow = memo(SidebarHomeRow);
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
@@ -2297,13 +2259,12 @@ function SidebarWalk({
 
 /** What the sidebar is drawn from. */
 interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks"> {
-  history: NavigationHistory;
   tasks: TasksControl;
   /** The plan the window's look names as the shell is drawn (`useTaskLooks`), which its row draws read. */
   watched: string | undefined;
 }
 
-/** What the sidebar's column is drawn from: all but the history, which only its Back and Forward read, and the task opening, which only the parts that show it read (`sidebar-open.tsx`). */
+/** What the sidebar's column is drawn from: all but the task opening, which only the parts that show it read (`sidebar-open.tsx`). */
 interface SidebarColumnProps {
   sidebar: SidebarCollapse;
   tasks: SidebarTasksControl;
@@ -3028,7 +2989,6 @@ function SidebarColumn({
 
   // The places' doors and the foot's, steady across the column's draws, so their rows hold while what they show does.
   const placeDoors = useSteadyDoors({
-    onSearch: chosen(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE)),
     onHome: chosen(goHome),
     onHomeInTab: inTab({ kind: LINK_DESTINATION.HOME }),
     onInbox: chosen(openInbox),
@@ -3047,7 +3007,6 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        <HeldSearchRow onOpen={placeDoors.onSearch} />
         <HeldHomeRow
           current={atHome}
           disabled={!tasks.signedIn}
@@ -3115,8 +3074,6 @@ function SidebarColumn({
       }}
       onKeyDown={overlay.onKeyDown}
     >
-      <div className="desktop-drag-strip" />
-      <SidebarHistoryButtons room={room} />
       <SidebarWalk walked={drawn} listed={listed} onOpen={openTask} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {/* The workspace heads the sidebar once one is read, as everything under it is that
@@ -3435,22 +3392,18 @@ const HeldSidebarColumn = memo(SidebarColumn);
  * by the names their headers say. Its links are written under that
  * workspace, which is every row's.
  *
- * A memo boundary: the shell drawn again over the same tasks, history, and
- * fold, as a setting that moves draws it, leaves the sidebar and every row
- * of it as they were. The column is a second one, so a move of the history
- * alone draws Back and Forward again and nothing else.
+ * A memo boundary: the shell drawn again over the same tasks and fold, as a
+ * setting that moves draws it, leaves the sidebar and every row of it as
+ * they were. Back and Forward stand in the window's title bar
+ * (`window-frame.tsx`), so a move of the history draws none of it.
  */
 export const DesktopSidebar = memo(function DesktopSidebar({
-  history,
   tasks,
   watched,
   onTabChange,
   ...column
 }: DesktopSidebarProps): React.JSX.Element {
   const { workspace } = tasks;
-  // Note that the window makes its history afresh on each of its draws, so Back and Forward are handed only what they read, held while it reads the same.
-  const { canGoBack, canGoForward, onBack, onForward, steps, onGoTo } = history;
-  const buttons = useSteadyDoors({ canGoBack, canGoForward, onBack, onForward, steps, onGoTo });
   // Note that the column is handed the tab held while only the task opening moves, and the window's tab change steady, so an open draws only the parts that show it (`sidebar-open.tsx`).
   const held = useHeldSidebarTasks(tasks);
   const tabChange = useSteadyDoor(onTabChange);
@@ -3458,11 +3411,9 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   return (
     <LinkWorkspaceProvider value={workspace?.slug ?? workspace?.id}>
       <MemberDirectory workspace={workspace} readerId={tasks.me}>
-        <SidebarHistoryContext value={buttons}>
-          <SidebarOpenProvider tasks={tasks} watched={watched}>
-            <HeldSidebarColumn {...column} tasks={held} onTabChange={tabChange} />
-          </SidebarOpenProvider>
-        </SidebarHistoryContext>
+        <SidebarOpenProvider tasks={tasks} watched={watched}>
+          <HeldSidebarColumn {...column} tasks={held} onTabChange={tabChange} />
+        </SidebarOpenProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );

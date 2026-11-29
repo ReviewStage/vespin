@@ -462,9 +462,13 @@ export * from "./components/text-link/text-link.js";
 
 export * from "./components/thumb-strip/thumb-strip.js";
 
+export * from "./components/tile-column/tile-column.js";
+
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
 
