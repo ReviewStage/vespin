@@ -5,25 +5,36 @@
  */
 
 import assert from "node:assert/strict";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import {
+  AGENT_CALL_FAILURE,
+  type AgentChatSendParams,
+  INBOX_SCOPE_KIND,
+} from "@repo/features/agent-view";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { experimentsOn } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { appBridge } from "../app-bridge.js";
 import { SHELL_ROOM } from "../shell-room.js";
+import { type AnyAct, fakeActs, fakeActsAnswer } from "../testing/app-bridge.js";
 import { handState, readExperiments } from "../testing/app-state.js";
 import { composerEditor, pressInComposer, typeInComposer } from "../testing/composer.js";
 import {
+  AGENT,
   BILLING,
   gatedAnswers,
   item,
   mount,
   openOptions,
   READER,
+  SHARED_MEMBERS,
+  SHARED_WORKSPACE,
   settle,
   THRESHOLD,
   world,
@@ -308,3 +319,57 @@ function undeliveredIn(within: HTMLElement): (string | null)[] {
     (mark) => mark.parentElement?.textContent?.replace("Not delivered", "") ?? null,
   );
 }
+
+test("a Manager thread's box in the feed offers the workspace's people at an @, and a person chosen is sent to the thread as their page's link", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedWorkspace = SHARED_WORKSPACE;
+  world.members = SHARED_MEMBERS;
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: AgentChatSendParams[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (request.kind !== ACT_KIND.AGENTS_CHAT_SEND) return previous(request);
+      sent.push(request.payload);
+
+      return Promise.withResolvers<never>().promise;
+    },
+  });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find((each) => each.querySelector('button[aria-label="Send"]') !== null) ??
+    assert.fail("the Manager's card with its box");
+
+  await vi.waitFor(() => composerEditor(card));
+  typeInComposer(card, "Ask @charles");
+  await vi.waitFor(() =>
+    assert.ok(
+      [...card.querySelectorAll('.mention-menu [aria-label="People"] [role="option"]')].some(
+        (row) => row.textContent?.includes("Charles Pan"),
+      ),
+    ),
+  );
+  pressInComposer(card, "Enter");
+  await settle();
+  pressInComposer(card, "Enter");
+  await settle();
+
+  assert.deepEqual(
+    sent.map(({ text, threadRoot }) => ({ text, threadRoot })),
+    [
+      {
+        text: "Ask [@Charles Pan](https://vespin.dev/acme/person/user-teammate)",
+        threadRoot: ROOT,
+      },
+    ],
+  );
+});
