@@ -18,7 +18,7 @@ import { base64Bytes } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { sizeLabel } from "@repo/features/attachment-model";
 import { base64PictureSize, type ImageDimensions } from "@repo/features/image-signature";
-import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
+import { type InboxFields, type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   agentInboxGroups,
   INBOX_MEDIA,
@@ -109,7 +109,12 @@ import { dismissThreadNotifications } from "../notification-task.js";
 import { usePictureShownCount } from "../picture-shown.js";
 import { useTaskRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { useInboxGroupsRead, useInboxWaiting, useInboxWholeGroupsIn } from "./inbox-groups.js";
+import {
+  useInboxGroupsRead,
+  useInboxThreadRowRead,
+  useInboxWaiting,
+  useInboxWholeGroupsIn,
+} from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
@@ -379,7 +384,7 @@ export function useInboxListing(view: {
 export interface InboxThreadHeld {
   readonly holder: InboxAnyHolder;
   readonly item: InboxItem;
-  /** Where the phone keeps the Inbox on disk, that the thread's messages are still being read, so its thread stands empty until they load. */
+  /** Where the phone keeps the Inbox on disk, that the thread's messages are still being read, so its thread stands with only the messages its row carries until they load. */
   readonly reading?: true;
 }
 
@@ -503,14 +508,18 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
 
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const { data: older } = useQuery({ ...appStateQuery, select: selectInboxOlder });
-  const read = useInboxGroupsRead(undefined, reach);
+  const own = useInboxGroupsRead(undefined, reach);
+  const keyed = useInboxThreadRowRead(id, reach);
+  // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
+  const keyedHolds = keyed.listed.some((group) => group.items.some((item) => item.id === id));
+  const read = !own.read && keyedHolds ? keyed : own;
   const wholeRead = useInboxWholeGroupsIn(undefined, reach);
   const messages = useThreadMessages(id);
   const stored = told?.stored === true;
   // The thread's whole older copy, where All read it past the feed and the feed holds none of it, which no kept message holds.
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
 
-  // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with none until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
+  // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with the messages its row carries until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
   const threaded = useMemo(
     () =>
       !stored
@@ -524,7 +533,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
             if (!fed && olderWhole !== undefined)
               return [{ holder: group.holder, items: [olderWhole] }];
 
-            return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
+            return [{ holder: group.holder, items: [wholeOf(row, messages)] }];
           }),
     [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
   );
@@ -550,7 +559,7 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   // Note that the feed is answered for this thread only once the screen's own read of the items kept on disk answered too, so a thread still loading is neither looked for nor missing.
   const reads = {
     feed: answered,
-    rowsRead: read.read,
+    rowsRead: own.read,
     held,
     tasks: tasksRead,
     inFeed: inFeed !== undefined,
@@ -602,14 +611,11 @@ const NO_TOKENS: readonly string[] = [];
 /** No word typed that a thread's kept messages say. */
 const NO_WORDS: readonly string[] = [];
 
-/** No message read yet of a thread kept on disk. */
-const NO_MESSAGES: readonly InboxMessage[] = [];
+/** The whole item a row and its thread's messages make, as a thread's screen draws it: the messages its digest carries, those kept laid in under them once read (`inboxThreadOfRow`). */
+function wholeOf(row: InboxRow, kept: readonly InboxMessage[] | undefined): InboxItem {
+  const { digest, thread: _none, ...fields } = row;
 
-/** The whole item a row and its thread's messages make, as a thread's screen draws it. */
-function wholeOf(row: InboxRow, thread: readonly InboxMessage[]): InboxItem {
-  const { digest: _digest, thread: _none, ...fields } = row;
-
-  return { ...fields, thread };
+  return { ...fields, thread: inboxThreadOfRow(digest, kept) };
 }
 
 /** The thread `id` names among `groups`, with what holds it; none where none holds it. */

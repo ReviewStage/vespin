@@ -164,13 +164,30 @@ export function threadNeedsReader(row: InboxRowWaiting, readerId: string | undef
   );
 }
 
-/** The messages a digest still carries, its open asks and its tail, each once, oldest first: the thread a change is drawn over on a row alone. */
-function carriedThread(digest: InboxDigest): readonly InboxMessage[] {
+/** The messages a digest still carries, its open asks and its tail, each once, oldest first: the thread a change is drawn over on a row alone, and a thread's screen draws before its whole thread is read. */
+export function inboxDigestThread(digest: InboxDigest): readonly InboxMessage[] {
   const byId = new Map(
     [...digest.openAsks, ...digest.tail].map((message) => [message.id, message] as const),
   );
 
   return [...byId.values()].sort(inboxThreadOrder);
+}
+
+/**
+ * The thread a row's screen draws: the messages kept for it, with each the
+ * digest carries that they do not hold yet, by id, oldest first, so a
+ * message never stands twice and one the row already carries never leaves
+ * as the kept ones load; the digest's alone before those are read.
+ */
+export function inboxThreadOfRow(
+  digest: InboxDigest,
+  kept: readonly InboxMessage[] | undefined,
+): readonly InboxMessage[] {
+  if (kept === undefined) return inboxDigestThread(digest);
+  const keptIds = new Set(kept.map((message) => message.id));
+  const missing = inboxDigestThread(digest).filter((message) => !keptIds.has(message.id));
+
+  return missing.length === 0 ? kept : [...kept, ...missing].sort(inboxThreadOrder);
 }
 
 /**
@@ -188,7 +205,7 @@ export function inboxRowDrawn(
   draw: (item: InboxItem) => InboxItem | undefined,
 ): InboxRow | undefined {
   const { digest, thread: _none, ...fields } = row;
-  const carried: InboxItem = { ...fields, thread: carriedThread(digest) };
+  const carried: InboxItem = { ...fields, thread: inboxDigestThread(digest) };
   const changed = draw(carried);
 
   if (changed === undefined || changed === carried) return undefined;

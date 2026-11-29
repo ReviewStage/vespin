@@ -92,6 +92,33 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
 }
 
 /**
+ * The row of the thread `id` names as the kind's collection holds it now,
+ * every write standing drawn over it (`InboxRowsSource.row`), read in the
+ * render itself with no query, so a thread a list drew draws in its screen's
+ * first frame, and read again as the kind or a write over it moves; none
+ * where nothing is named or the collection holds no such row.
+ */
+export function useInboxRow(id: string | undefined): PlacedInboxRow | undefined {
+  const source = useInboxRowsSource();
+  const [moves, moved] = useReducer((count: number) => count + 1, 0);
+
+  // Note that the row is read again once the watch stands, since a move between the render's read and the watch is told nobody.
+  useEffect(() => {
+    if (id === undefined) return;
+    const stop = source.watch(moved);
+    moved();
+
+    return stop;
+  }, [source, id]);
+
+  // Note that `moves` is read only to read the row again each time the rows move.
+  return useMemo(
+    () => (id === undefined || moves < 0 ? undefined : source.row(id)),
+    [source, id, moves],
+  );
+}
+
+/**
  * The messages of the thread `threadId` names, oldest first, read from the
  * kind they are kept in on disk as the thread opens, so a launch never reads
  * a thread it does not show; none where nothing keeps them, as where the

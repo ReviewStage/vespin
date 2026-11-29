@@ -50,6 +50,7 @@ import {
   type InboxReach,
   inboxHoldingsAt,
   inboxHoldingsOfRows,
+  type PlacedInboxRow,
 } from "@repo/host/inbox-rows";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -67,7 +68,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
-import { useInboxRows } from "./inbox-rows.js";
+import { useInboxRow, useInboxRows } from "./inbox-rows.js";
 import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 /** No holder grouped: what a read before the document lands answers. */
@@ -128,9 +129,24 @@ function useGroupsOf(
   reach: InboxReach | undefined,
 ): InboxGroupsRead {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const rows = useInboxRows(told?.stored === true ? reach : undefined);
+
+  return useGroupsOfRows(workspaceId, reach, rows);
+}
+
+/**
+ * The holders `useGroupsOf` groups, of `rows` where the phone keeps the
+ * Inbox on disk and of the document's whole items otherwise; none, and
+ * nothing read, where `reach` is none or the kept rows are not read yet.
+ */
+function useGroupsOfRows(
+  workspaceId: string | undefined,
+  reach: InboxReach | undefined,
+  rows: readonly PlacedInboxRow[] | undefined,
+): InboxGroupsRead {
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const { data: older } = useQuery({ ...appStateQuery, select: selectInboxOlder });
   const stored = told?.stored === true;
-  const rows = useInboxRows(stored ? reach : undefined);
 
   // Note that a kept phone's items are its rows, the older ones laid in as rows too, and a fixture run's the document's whole, each grouped the same way, the older items listed alone and counted nowhere (`inboxHoldingsAt`).
   const kept = useMemo(
@@ -300,6 +316,23 @@ export function useInboxGroupsRead(
   );
 
   return held ?? own;
+}
+
+/**
+ * The holder of the one thread `id` names, grouped as a screen's read of
+ * `reach` groups it (`useInboxGroupsRead`), from its row as the kind's
+ * collection holds it now (`useInboxRow`), so a thread the list drew is
+ * drawn in its screen's first frame rather than once that screen's own read
+ * of `reach` answers; nothing read where the phone keeps no Inbox on disk or
+ * the collection holds no such row, as for a thread a link or a
+ * notification opens that no list loaded.
+ */
+export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach): InboxGroupsRead {
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const row = useInboxRow(told?.stored === true ? id : undefined);
+  const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
+
+  return useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
 }
 
 /**

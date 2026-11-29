@@ -1,9 +1,9 @@
 /**
- * inbox-digest.test.ts -- a write drawn over a thread's row, which carries a digest of its thread rather than the thread: what the row then says it still asks, and its latest words.
+ * inbox-digest.test.ts -- a write drawn over a thread's row, which carries a digest of its thread rather than the thread: what the row then says it still asks, and its latest words; and the thread a row's screen draws from it and the messages kept.
  */
 
 import { describe, expect, it } from "vitest";
-import { inboxRowDrawn, inboxRowOf } from "./inbox-digest.js";
+import { inboxRowDrawn, inboxRowOf, inboxThreadOfRow } from "./inbox-digest.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -133,5 +133,30 @@ describe("inboxRowDrawn over a row whose thread it does not carry whole", () => 
     const drawn = inboxRowDrawn(rowOf([first, asking]), (whole) => ({ ...whole, unread: true }));
 
     expect(drawn?.digest.tail.map((each) => each.id)).toEqual(["a-said", "b-asks"]);
+  });
+});
+
+describe("inboxThreadOfRow", () => {
+  it("draws each message once, a newest one the row carries before the kept messages hold it among them", () => {
+    const thread = [1, 2, 3, 4, 5, 6, 7, 8].map((at) => message(`said-${at}`, at));
+
+    const { digest } = inboxRowOf({
+      id: "item-1",
+      agentId: "agent-1",
+      key: "route",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "Which way?",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread,
+      postedAt: 1,
+      updatedAt: 8,
+    });
+
+    // Note that the kept messages were read before the eighth landed on the row.
+    const drawn = inboxThreadOfRow(digest, thread.slice(0, 7));
+
+    expect(drawn.map((each) => each.id)).toEqual(thread.map((each) => each.id));
   });
 });

@@ -572,7 +572,7 @@ export function useThreadAnswer(
   const store = useHeldValue(threads);
   const { draft, note, asNew = false, nodding } = store.get(itemId) ?? NOTHING_HELD;
   const thread = item.thread ?? [];
-  // Note that a thread whose kept messages are still being read stands with none, so nothing that answers among them goes until they load.
+  // Note that a thread whose kept messages are still being read stands with only the messages its row carries, so nothing that answers among them goes until they load.
   const reading = listed.reading === true;
 
   const onDraft = useCallback(
