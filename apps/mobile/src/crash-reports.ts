@@ -13,8 +13,8 @@
  * (`useCrashReports`). The SDK
  * runs with its default data collection and the desktop renderer's filters:
  * a breadcrumb or an event that names an access token is dropped whole
- * (`@repo/features/sentry-breadcrumbs`), and no event names the account,
- * since the app sets no user (`PRIVACY.md`).
+ * (`@repo/features/sentry-breadcrumbs`), and each event names the account
+ * signed in by its id alone (`@repo/features/sentry-account`).
  *
  * It traces a launch, and after it every screen change and tap, never a
  * request. A launch is Sentry's app start, from the process's start through
@@ -67,8 +67,9 @@
  */
 
 import { RENEWAL_REFUSED } from "@repo/credentials";
-import type { AccountProvider } from "@repo/credentials/snapshot";
+import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
@@ -93,6 +94,7 @@ import {
   reactNativeTracingIntegration,
   type Span,
   setTag,
+  setUser,
   spanToJSON,
   startInactiveSpan,
   withTouchEventBoundary,
@@ -387,6 +389,19 @@ export function useCrashReports(): void {
   useEffect(() => {
     if (shares !== undefined) shareCrashReports(shares);
   }, [shares]);
+}
+
+/**
+ * Names the account signed in as Sentry's user, by its id alone, for as long
+ * as it is, on the native half's scope too, so a native crash names it.
+ */
+export function useCrashReportAccount(): void {
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  useEffect(() => setUser(sentryUser(accountId)), [accountId]);
 }
 
 /**

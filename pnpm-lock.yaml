@@ -865,6 +865,9 @@ importers:
       '@repo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@repo/credentials':
+        specifier: workspace:*
+        version: link:../../packages/credentials
       '@repo/database':
         specifier: workspace:*
         version: link:../../packages/database
