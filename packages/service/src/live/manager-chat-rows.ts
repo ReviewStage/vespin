@@ -89,6 +89,7 @@ export function managerChatMessageColumns(userId: string) {
       broadcast: managerChatMessage.broadcast,
       turnId: sql<string | null>`${managerChatMessage.turnId}`,
       lineId: sql<string | null>`${managerChatMessage.lineId}`,
+      inboxMessageId: sql<string | null>`${managerChatMessage.inboxMessageId}`,
       reactionKinds: reactionListOf<ManagerChatReaction>(userId, REACTION_LIST.KINDS),
       reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
       reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),

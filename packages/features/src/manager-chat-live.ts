@@ -212,6 +212,13 @@ export const managerChatMessageRowFields = {
   broadcast: EffectSchema.Boolean,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
+  /**
+   * The Inbox message whose words it carries: a person's reply on the thread
+   * of an ask that stands on a message of the chat, written to the chat too,
+   * so a reader drawing that Inbox thread beside the chat skips its copy.
+   * Null on every other message, and absent from a service before it.
+   */
+  inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
   editedAt: EffectSchema.NullOr(countedNumber),
   reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),

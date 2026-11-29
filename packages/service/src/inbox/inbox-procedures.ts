@@ -15,6 +15,7 @@
 
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  type Agent,
   readAgent,
   readVisibleAgent,
   readVisibleAgentWorkspace,
@@ -50,6 +51,7 @@ import {
   agentInboxPast,
   taskInboxPast,
 } from "../agents/coder-host/inbox-page.js";
+import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { deploymentTitleModel } from "../agents/coder-host/model.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -614,6 +616,25 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
+ * The chat message a member's plain reply on the item's thread is too,
+ * where the item is a Manager's ask on a message of its chat
+ * (`inboxReplyChat`): the reply as the item's read holds it, found by the
+ * key it was sent under; none where the read holds no such message.
+ */
+function replyChatOf(
+  userId: string,
+  agent: Agent,
+  item: InboxItem,
+  reply: { readonly text: string; readonly clientKey: string },
+) {
+  const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
+
+  return written === undefined
+    ? Effect.succeed(undefined)
+    : inboxReplyChat(userId, agent, item.key, { text: reply.text, inboxMessageId: written.id });
+}
+
+/**
  * Writes a member's message on the thread of one item of the account's
  * workspaces, open or settled, whichever member started its agent, and
  * answers with the item as it then stands. The message is written first,
@@ -635,7 +656,10 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
  * nothing again, so its item keeps the message. A message that carries the
  * answer to the thread's open ask is the reply that answers it, as
  * `answeredByReply` takes one; one without is a plain reply, which never
- * answers, even while an ask stands open.
+ * answers, even while an ask stands open. A plain reply on a Manager's ask
+ * that stands on a message of its chat is written in that message's thread
+ * too, beside its one line (`replyChatOf`), so the chat draws it in order on
+ * every client, and the Manager hears it once.
  *
  * Exported for a caller with no request of its own: our Slack route
  * (`slack/slack-agent-starts.ts`), which posts a member's reply in the Slack
@@ -689,12 +713,14 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
+    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
+      ...(chat === undefined ? undefined : { chat }),
     });
   });
 

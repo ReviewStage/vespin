@@ -129,7 +129,13 @@ export interface QueuedLine {
   readonly adopts?: readonly string[] | undefined;
   /** The message of a Manager's chat it is, written with its line as the queue hands it on (`writer.ts`'s `AwaitingChatMessage`). */
   readonly chat?:
-    | { readonly id: string; readonly threadRoot: string | null; readonly broadcast?: boolean }
+    | {
+        readonly id: string;
+        readonly threadRoot: string | null;
+        readonly broadcast?: boolean;
+        readonly text?: string | undefined;
+        readonly inboxMessageId?: string | undefined;
+      }
     | undefined;
 }
 
