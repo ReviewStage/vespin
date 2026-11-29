@@ -1,4 +1,4 @@
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentAttachment, type AgentSummary } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
@@ -217,7 +217,7 @@ interface AnswerBoxProps {
   onUnarchiveAgent: () => Promise<ActionResult>;
   /** The new thread the checkbox under the card starts instead of a reply; none where the page offers none. */
   newThread?: AnswerNewThread | undefined;
-  /** Whether the box replies in a Manager's thread, which leaves out what acts on the Manager itself (`threadReplyBox`). */
+  /** Whether the box replies in one of a Manager's chat threads, which says the Manager is archived before any send, as the thread's own box does. */
   threadReply?: boolean | undefined;
 }
 
@@ -481,11 +481,11 @@ export function InboxAnswerBox(props: AnswerBoxProps): React.JSX.Element {
 function ItemAnswerBox({ agents, ...props }: AnswerBoxProps): React.JSX.Element {
   const agentBox = useAgentBox({ agentId: props.item.agentId, agent: props.agent, agents });
 
-  // Note that a reply in a Manager's thread leaves out what acts on the Manager itself, as the thread's own box does, whether or not an ask waits.
+  // Note that a Manager's box leaves out what acts on the Manager itself, as its thread's own box does, whether or not its item stands on a chat message.
   return (
     <AnswerCard
       {...props}
-      agentBox={props.threadReply === true ? threadReplyBox(agentBox) : agentBox}
+      agentBox={props.agent?.kind === AGENT_KIND.MANAGER ? threadReplyBox(agentBox) : agentBox}
     />
   );
 }

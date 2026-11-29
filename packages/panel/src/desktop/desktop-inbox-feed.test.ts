@@ -457,6 +457,42 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   assert.equal(composerWords(card), "Half a thought");
 });
 
+test("a Manager's Inbox item that stands on no chat message draws its card's box with no model chip, as its thread's box does", async () => {
+  // The Manager's older ask, posted to the Inbox rather than on a message of its chat.
+  const posted = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000003", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+  };
+
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  world.inboxes.set(MANAGER_ID, [posted]);
+  world.tasklessInboxes.set(MANAGER_ID, [posted]);
+  act(() => pushAgain());
+  await settle();
+
+  const card = await vi.waitFor(
+    () =>
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === AGENT.title,
+      ) ?? assert.fail("the Manager's item's card"),
+  );
+
+  const task =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === BILLING.name,
+    ) ?? assert.fail("the task's card");
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  await vi.waitFor(() => assert.ok(modelChip(task), "a task's box offers its agent's model"));
+  assert.ok(modelChip(card) === undefined, "the Manager's box offers no model");
+});
+
 test("an archived Manager's thread card keeps its box's field, its note saying so beside Unarchive", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   world.listedAgents = [
