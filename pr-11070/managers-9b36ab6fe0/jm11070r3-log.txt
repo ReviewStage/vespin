@@ -1,0 +1,13 @@
+-- jm11070r3: main pinned to 1da0a690d4: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 4e37c86c8f
+== bundle PJjm11070r3 base 4e37c86c8f
+  built 4e37c86c8f base app V11070s.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+rig 4e37c86c8f over V11070s.app; zmanagers11070: 29 shots
+p11070-iphone18pro-light-managers: fails 1 shots 17 Assert that "Gray" is visible... FAILED
+  p11070-iphone18pro-light-managers shots: managers-change-face.png managers-chat.png managers-face-colors.png managers-face-picker.png managers-list-face.png managers-list.png managers-new.png managers-page-face.png managers-pinned-by-swipe.png managers-pinned-order.png managers-placed.png managers-preview.png managers-settings-face.png managers-settings.png managers-swipe-pin.png managers-swipe-unpin.png 
+p11070-iphone18pro-dark-managers: fails 1 shots 17 Assert that "Gray" is visible... FAILED
+  p11070-iphone18pro-dark-managers shots: managers-change-face.png managers-chat.png managers-face-colors.png managers-face-picker.png managers-list-face.png managers-list.png managers-new.png managers-page-face.png managers-pinned-by-swipe.png managers-pinned-order.png managers-placed.png managers-preview.png managers-settings-face.png managers-settings.png managers-swipe-pin.png managers-swipe-unpin.png 
