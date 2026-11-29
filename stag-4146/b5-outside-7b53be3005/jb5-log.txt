@@ -1,0 +1,18 @@
+pinned to 7b53be3005
+== bundle PJjb5 base 7b53be30053
+  built 7b53be30053 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 7b53be3005 changes native files since Vmain23.app (built from 3376fb6e1b): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/expo-module.config.json ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+B-1 (1x, 7b53be30053db652070e00ec1081423e5ddefc9e): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 2373 ms (Maestro line stamps)
+  B-1 holds 0-60 s: JS thread: 9487 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 34, total 7589 ms, longest 846 ms holds over 50 ms (start s after first JS sample, ms): 7.11s 846, 33.14s 826, 26.76s 801, 51.54s 786, 45.17s 769, 15.01s 528, 8.65s 281, 8.95s 245, 9.25s 179, 10.00s 132, 7.99s 129, 44.64s 110 
+  B-1 holds 60-180 s: JS thread: 30716 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 94, total 28683 ms, longest 1528 ms holds over 50 ms (start s after first JS sample, ms): 160.55s 1528, 140.78s 1502, 147.90s 1491, 128.21s 1436, 89.13s 1224, 121.24s 1182, 101.74s 1155, 168.36s 948, 70.08s 907, 63.56s 875, 167.64s 651, 109.30s 603 
+  B-1 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":11012.24499976635,"local_ms":461.9524157047272,"started_ms":612.5161657333374,"screens_ms":1190.7403327226639,"inbox_ms":957.5256247520447,"active_ms":341.4675827026367,"first_rows":"kept"}
+  B-1 coldReads: missing from launch-load.json
+B-3 (3x, 7b53be30053db652070e00ec1081423e5ddefc9e): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1920 ms (Maestro line stamps)
+  B-3 holds 0-60 s: JS thread: 17482 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 36, total 14084 ms, longest 2378 ms holds over 50 ms (start s after first JS sample, ms): 27.68s 2378, 40.21s 1863, 53.46s 1804, 33.76s 1393, 33.10s 581, 35.19s 509, 0.19s 496, 1.06s 403, 32.53s 396, 58.27s 280, 50.62s 276, 46.02s 273 
+  B-3 holds 60-180 s: JS thread: 52301 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 94, total 47567 ms, longest 3039 ms holds over 50 ms (start s after first JS sample, ms): 173.48s 3039, 141.76s 2819, 150.18s 2793, 118.65s 2625, 165.31s 2568, 104.13s 2488, 95.99s 2415, 61.06s 2155, 127.89s 1811, 75.52s 1498, 83.00s 1440, 127.00s 878 
+  B-3 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":31515.37116611004,"local_ms":441.7139581441879,"started_ms":836.6899991035461,"screens_ms":2131.1153330802917,"inbox_ms":882.8524161577225,"active_ms":315.4355411529541,"first_rows":"kept"}
+  B-3 coldReads: missing from launch-load.json

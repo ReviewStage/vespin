@@ -1,0 +1,29 @@
+JS thread: 17482 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 36, total 14084 ms, longest 2378 ms
+holds over 50 ms (start s after first JS sample, ms): 27.68s 2378, 40.21s 1863, 53.46s 1804, 33.76s 1393, 33.10s 581, 35.19s 509, 0.19s 496, 1.06s 403, 32.53s 396, 58.27s 280, 50.62s 276, 46.02s 273
+longest hold at 27.68s, 2378 ms, 2375 samples; top self:
+   1138 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+    107 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<herm
+     74 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     63 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+     48 hermes::vm::JSObject::getNamedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     48 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+     38 hermes::vm::GCScope::~GCScope()
+     33 hermes::vm::toBoolean(hermes::vm::HermesValue)
+     27 hermes::vm::ScopedNativeCallFrame::runtimeCanAllocateFrame(hermes::vm::Runtime&, unsigned int)
+     26 _platform_memmove
+top inclusive (non-runtime first):
+   2375 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+   2375 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+   2375 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+   2375 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+   2375 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+   2375 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+   2375 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+   2375 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+   2375 +[RCTJSThreadManager runRunLoop]
+   2375 hermes::vm::Runtime::drainJobs()
+   2375 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+   2375 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+   2137 hermes::vm::functionPrototypeApply(void*, hermes::vm::Runtime&)
+   2137 hermes::vm::Callable::executeCall(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue
+   2049 hermes::vm::Callable::executeCall2(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
