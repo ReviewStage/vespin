@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
@@ -166,17 +167,19 @@ function boxed(card: HTMLElement | undefined): boolean {
   return card !== undefined && card.querySelector('button[aria-label="Send"]') !== null;
 }
 
+/** `count` unread threads on the Billing task, newest first. */
+function longFeed(count: number): InboxItem[] {
+  return Array.from({ length: count }, (_, n) => ({
+    ...item(`a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`, `Thread ${n}`, 9_000 - n),
+    unread: true,
+  }));
+}
+
 test("a long feed draws its first cards and a box only in those near the screen, counts every card unread, and draws more as the last drawn comes near", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(laidOut);
   const held = 30;
-
-  const threads = Array.from({ length: held }, (_, n) => ({
-    ...item(`a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`, `Thread ${n}`, 9_000 - n),
-    unread: true,
-  }));
-
-  world.inboxes = new Map([[BILLING.id, threads]]);
+  world.inboxes = new Map([[BILLING.id, longFeed(held)]]);
   const { page } = mount({ drawnWhileOpen: true });
   await settle();
 
@@ -196,4 +199,35 @@ test("a long feed draws its first cards and a box only in those near the screen,
   comeNear(last);
   await settle();
   assert.ok(cardsOf(page).length > first.length, "the next cards are drawn");
+});
+
+test("a link to a card far down the feed draws the cards down to it, and the next as the last drawn comes near", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(laidOut);
+  // Note that the card asked for stands past the second page, so the cards drawn down to it reach past the pages counted; drawing some forty cards takes jsdom over a second.
+  const threads = longFeed(45);
+  const asked = threads[40];
+  assert.ok(asked);
+
+  world.inboxes = new Map([[BILLING.id, threads]]);
+
+  const { page } = mount({
+    drawnWhileOpen: true,
+    chosen: { taskId: BILLING.id, itemId: asked.id },
+  });
+
+  await settle();
+
+  const first = cardsOf(page);
+  assert.equal(
+    first.at(-1)?.dataset.feedKey,
+    asked.id,
+    "the cards are drawn down to the one asked for",
+  );
+
+  const last = first.at(-1);
+  assert.ok(last);
+  comeNear(last);
+  await settle();
+  assert.ok(cardsOf(page).length > first.length, "the cards past it are drawn");
 });
