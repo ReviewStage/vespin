@@ -1,10 +1,11 @@
 /**
- * account-inbox.ts -- what waits on the account bound (`ACCOUNT_INBOX_READ`): its statements, the account's own automations' failed runs among them, the tables they read, and the topics that wake it.
+ * account-inbox.ts -- what waits on the account bound (`ACCOUNT_INBOX_READ`): its statements, the account's own automations' failed runs among them and the list's rows of the tasks it names outside the live list, the tables they read, and the topics that wake it.
  *
- * Every part but the failed runs is the inbox store's own live statement
- * (`accountInboxLiveStatements`), beside the held reads it mirrors; the
- * failed runs are written here, as the automation store's held read of them
- * reads them.
+ * Every part but the failed runs and the tasks outside the live list is the
+ * inbox store's own live statement (`accountInboxLiveStatements`), beside
+ * the held reads it mirrors; the failed runs are written here, as the
+ * automation store's held read of them reads them, and the tasks outside
+ * the list are the task list's own statements (`inboxOutsideStatements`).
  */
 
 import { queryBuilder } from "@repo/database/core/query";
@@ -22,13 +23,18 @@ import {
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
 import { ACCOUNT_INBOX_READ } from "@repo/features/inbox-live";
+import { LIVE_POLL } from "@repo/features/live-wire";
+import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TASKLESS_LIVE, tasklessLiveParam } from "../../agents/taskless-reads.js";
-import { accountInboxLiveStatements } from "../../inbox/inbox-store.js";
+import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
+import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { inboxOutsideStatements, TASK_LIST_TABLES } from "./tasks.js";
 
 /**
  * The account's own automations' runs that failed to start, and those of
@@ -90,23 +96,51 @@ function failedRunsStatement(userId: string) {
  * only to a build that reads one (`tasklessLiveParam`).
  * The query's `ACCOUNT_INBOX_REPOSITORYLESS`
  * changes nothing, since it asked only for items of agents with no task.
+ *
+ * To an ask that names `ACCOUNT_INBOX_OUTSIDE` past no digest it carries
+ * the task list's rows of each task it names that the live list holds not
+ * as of `liveSince`, which it binds from the clock as the list does, and
+ * every agent of each (`inboxOutsideStatements`), so the reader draws them
+ * without reading each alone. Every other ask answers them empty, a held
+ * poll among them, since each of its looks would read them again every few
+ * seconds and an Inbox's every move would carry them again; a poll is held
+ * on the parts before them alone (`ACCOUNT_INBOX_READ`'s `heldOn`).
  */
 export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
   reads: [
-    inboxItemSync,
-    inboxItemReadSync,
-    taskSync,
-    agentSync,
-    automationSync,
-    automationRunSync,
-    memberSync,
-    githubPersonalTokenSync,
-    githubRepositoryReadSync,
+    ...new Set([
+      inboxItemSync,
+      inboxItemReadSync,
+      taskSync,
+      agentSync,
+      automationSync,
+      automationRunSync,
+      memberSync,
+      githubPersonalTokenSync,
+      githubRepositoryReadSync,
+      ...TASK_LIST_TABLES,
+    ]),
   ],
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INBOX, userId]],
-  serve: (_params, _query, request) => Effect.succeed({ taskless: tasklessLiveParam(request) }),
-  statements: ({ userId, taskless }) => ({
+  serve: (_params, query, request) =>
+    Effect.map(Clock.currentTimeMillis, (now) => ({
+      taskless: tasklessLiveParam(request),
+      liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),
+      // Note that the param binds the query's word where the ask is carried them, and empty otherwise, as a text the query leaves out is bound.
+      outsideCarried:
+        query[ACCOUNT_INBOX_OUTSIDE.QUERY] === ACCOUNT_INBOX_OUTSIDE.CARRY &&
+        query[LIVE_POLL.AFTER] === undefined
+          ? ACCOUNT_INBOX_OUTSIDE.CARRY
+          : "",
+    })),
+  statements: ({ userId, taskless, liveSince, outsideCarried }) => ({
     ...accountInboxLiveStatements(userId, { taskless: taskless === TASKLESS_LIVE.CARRIED }),
     failedRuns: failedRunsStatement(userId),
+    ...inboxOutsideStatements(
+      userId,
+      accountInboxTaskIds(userId),
+      instantParam(liveSince),
+      outsideCarried === ACCOUNT_INBOX_OUTSIDE.CARRY,
+    ),
   }),
 });

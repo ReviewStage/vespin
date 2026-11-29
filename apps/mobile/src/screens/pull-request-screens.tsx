@@ -62,6 +62,8 @@ import {
   QUEUE_WARNING,
   QUEUED_LABEL,
   queuedLabel,
+  REVIEW_EVENT_WORDS,
+  REVIEW_SUBMIT_WORDS,
   REVIEW_WORDS,
   reviewersOf,
   STACK_WORDS,
@@ -77,6 +79,7 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_BOUNDS,
   type PullRequestActionRequest,
+  REVIEW_EVENT,
 } from "@repo/features/pull-request-write-wire";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
@@ -107,6 +110,7 @@ import {
   PullRequestHead,
   PullRequestHeadSkeleton,
   REVIEW_LOOK,
+  ReviewSheet,
   ROW_ACTION_TONE,
   type RowAction,
   type RowCount,
@@ -484,6 +488,70 @@ interface StateChange {
 /** The heading of a pull request's description, as the task page heads its own. */
 const DESCRIPTION_WORDS = "Description";
 
+/** A review that asks for its words: what it says of the pull request, and the field's prompt. Note that every review the phone sends holds no comments on lines, so GitHub asks words of a Comment as of Request changes. */
+const REVIEW_ASKS = {
+  [REVIEW_EVENT.REQUEST_CHANGES]: { placeholder: REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER },
+  [REVIEW_EVENT.COMMENT]: { placeholder: "Write your review comment" },
+} as const;
+
+/** A review the bottom bar's menu asks words of. */
+type WordedReview = keyof typeof REVIEW_ASKS;
+
+/** A review whose sheet stands: the pull request it was asked on, what it says, which opening it is, which keys the sheet so each opens on an empty field, and the page's note as it stood when it opened, so the sheet says only a refusal of its own send. */
+interface ReviewWriting {
+  readonly on: PullRequestKey;
+  readonly event: WordedReview;
+  readonly opening: number;
+  readonly noteBefore: PullRequestWrites["note"];
+}
+
+/**
+ * The review's press in the bottom bar, as the panel's Review press at the
+ * end of its tabs' row: the system's bordered button "Review", whose menu
+ * offers Approve, which sends at once, as the panel's review sends on its
+ * press, then Request changes… and Comment…, which open the sheet for
+ * their words (`onWords`). It stands at the bar's trailing end, a dimmed
+ * button rather than the menu while a change is out, since the bar's menu
+ * draws no change to its `disabled` once shown.
+ */
+function ReviewBar({
+  busy,
+  onApprove,
+  onWords,
+}: {
+  readonly busy: boolean;
+  readonly onApprove: () => void;
+  readonly onWords: (event: WordedReview) => void;
+}) {
+  return (
+    <Stack.Toolbar placement="bottom">
+      <Stack.Toolbar.Spacer />
+      {busy ? (
+        <Stack.Toolbar.Button
+          disabled
+          accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}
+          onPress={() => undefined}
+        >
+          {REVIEW_SUBMIT_WORDS.REVIEW}
+        </Stack.Toolbar.Button>
+      ) : (
+        <Stack.Toolbar.Menu accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
+          <Stack.Toolbar.Label>{REVIEW_SUBMIT_WORDS.REVIEW}</Stack.Toolbar.Label>
+          <Stack.Toolbar.MenuAction onPress={onApprove}>
+            {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.REQUEST_CHANGES)}>
+            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES]}…`}
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
+            {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
+      )}
+    </Stack.Toolbar>
+  );
+}
+
 /**
  * The bar's one act, the ⋯ menu, as the panel's toolbar ⋯ offers it on the
  * pull request: Copy GitHub link and Open on GitHub. Its title is edited
@@ -564,8 +632,10 @@ function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
  * under the heading in every window, as wide as its words, as the panel's
  * head stands Merge under the title, and as a split button where the
  * repository merges more than one way.
- * The bar's ⋯ menu opens it on GitHub, where its diff and comments are
- * read. Opened from a split view's detail, it is pushed on the tab's own
+ * Its review stands in the bottom bar's Review menu, as the panel's Review
+ * press: Approve sends at once, and Request changes… and Comment… ask
+ * their words in a sheet from the foot. The bar's ⋯ menu opens it on
+ * GitHub, where its diff and comments are read. Opened from a split view's detail, it is pushed on the tab's own
  * stack over the whole window, as a compact window pushes it.
  */
 
@@ -662,6 +732,8 @@ function PullRequestPage({
   const now = useMinute();
   // The merge whose question stands, by what the pull request offered when it was pressed.
   const [asked, setAsked] = useState<AskedPress | undefined>(undefined);
+  // The review whose words its sheet asks for, by the pull request it was asked on.
+  const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
   const pullRequest = landedAnswer(parts.pullRequest)?.pullRequest ?? undefined;
   const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
   const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
@@ -870,6 +942,27 @@ function PullRequestPage({
         }}
       />
       <PullRequestToolbar url={url} />
+      {/* Note that the review stands wherever the pull request is read, as the panel's Review press does, GitHub saying where it takes none. */}
+      {pullRequest === undefined ? null : (
+        <ReviewBar
+          busy={writes.pending !== undefined}
+          onApprove={() =>
+            void writes.write({
+              action: PULL_REQUEST_ACTION.SUBMIT_REVIEW,
+              event: REVIEW_EVENT.APPROVE,
+              body: "",
+            })
+          }
+          onWords={(event) =>
+            setWriting({
+              on: key,
+              event,
+              opening: (writing?.opening ?? 0) + 1,
+              noteBefore: writes.note,
+            })
+          }
+        />
+      )}
     </>
   );
 
@@ -1219,6 +1312,31 @@ function PullRequestPage({
       </ListSection>
     </RowList>,
     <>
+      {writing === undefined || !sameKey(writing.on, key) ? null : (
+        <ReviewSheet
+          key={writing.opening}
+          presented
+          title={REVIEW_EVENT_WORDS[writing.event]}
+          lead={`#${key.number} ${title ?? ""} · ${REVIEW_SUBMIT_WORDS.LEAD}`}
+          placeholder={REVIEW_ASKS[writing.event].placeholder}
+          send={REVIEW_EVENT_WORDS[writing.event]}
+          busy={writes.pending !== undefined}
+          note={
+            // Note that a note left by an earlier change, a merge's or an approval's, stays on the page alone; a send from the sheet clears it first, so one standing new is the sheet's own.
+            writes.note === undefined || writes.note === writing.noteBefore
+              ? undefined
+              : [writes.note.words, writes.note.said].filter((part) => part !== undefined).join(" ")
+          }
+          onSend={(body) =>
+            void writes
+              .write({ action: PULL_REQUEST_ACTION.SUBMIT_REVIEW, event: writing.event, body })
+              .then((went) => {
+                if (went) setWriting(undefined);
+              })
+          }
+          onDismiss={() => setWriting(undefined)}
+        />
+      )}
       <ConfirmAsk
         title={asked?.ask.title ?? MERGE_WORDS.MERGE_QUESTION}
         message={asked?.ask.message ?? `#${key.number} ${title ?? ""}`}

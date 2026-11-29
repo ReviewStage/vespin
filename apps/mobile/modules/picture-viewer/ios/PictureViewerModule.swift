@@ -16,8 +16,8 @@
 // status bar out or in, even over a screenshot's words, the bar names who
 // showed it and when, its caption stands over the foot of the screen above
 // the toolbar and fades with the bars, and Share opens the system's sheet,
-// which holds Copy and Save Image. A swipe sideways steps through the other pictures of the
-// same thread, message, or description, and the text in a picture, such as a
+// which holds Copy and Save Image. A swipe sideways steps through the other
+// pictures of the same thread, message, or description, and the text in a picture, such as a
 // screenshot's, can be selected and copied with Live Text. Files other than
 // pictures still open in Quick Look.
 

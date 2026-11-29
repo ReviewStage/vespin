@@ -58,7 +58,7 @@ export const PRODUCT_EVENT = {
   ROWS_DROPPED: "rows:dropped",
   /** A reply sent on an Inbox thread stood in its thread, counted once a send by how long that took from the press, on a rung, and whether it carried pictures. */
   REPLY_DRAWN: "reply:drawn",
-  /** A page pushed open on the iOS app, a thread, a task, or an agent, counted once an open by how long its push took to start and to stand and how long the JS thread was held by long tasks (50 ms or more) before it started, each on a rung of `productOpenMilliseconds`, its kind, whether it was the first of its kind since launch, and whether its data was held as it first drew; and, for an open a list's row picked, how many row picks reached JavaScript since the last open, on a rung of `productLoadCount`, and how long from the touch that got through to the page's first render, on a rung of `productOpenMilliseconds`: never where a touch landed. */
+  /** A page pushed open on the iOS app, a thread, a task, or an agent, counted once an open by how long its push took to start and to stand and how long the JS thread was held by long tasks (50 ms or more) before it started, each on a rung of `productOpenMilliseconds`, its kind, whether it was the first of its kind since launch, and whether its data was held as it first drew; for an agent's page, how many of a Manager's chat messages and of the transcript's messages the app held as it first drew, each on a rung of `productLoadCount`, never what any of them says; and, for an open a list's row picked, how many row picks reached JavaScript since the last open, on a rung of `productLoadCount`, and how long from the touch that got through to the page's first render, on a rung of `productOpenMilliseconds`: never where a touch landed. */
   OPEN_DRAWN: "open:drawn",
   /** A tab of the iOS app chosen for the first time since launch, Tasks, counted once a launch by how long from the tap that chose it the app took to hear the switch, to draw the tab's first frame, and to draw its rows, each on a rung of `productOpenMilliseconds`, and its kind: never what it shows. */
   TAB_DRAWN: "tab:drawn",
@@ -176,6 +176,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   OPEN_ORDER: "open_order",
   BUSY_MS: "busy_ms",
   PAGE_DATA: "page_data",
+  TRANSCRIPT: "transcript",
   READ_MS: "read_ms",
   SHOWN_MS: "shown_ms",
   PAGE_VERSION: "page_version",
@@ -192,6 +193,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   SIZE_BUCKET: "size_bucket",
   TAP_MS: "tap_ms",
   PRESSES: "presses",
+  CHAT_MESSAGES: "chat_messages",
+  TRANSCRIPT_MESSAGES: "transcript_messages",
   LONGEST_TASK_MS: "longest_task_ms",
   AWAY_SECONDS: "away_seconds",
   PULL_REQUEST_MS: "pull_request_ms",
@@ -976,6 +979,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: ProductOpenOrder;
   [PRODUCT_EVENT_PROPERTY.BUSY_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: ProductPageData;
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: ProductPageData;
   [PRODUCT_EVENT_PROPERTY.READ_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: ProductPageVersion;
@@ -991,6 +995,8 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: ProductAttachmentSize;
   [PRODUCT_EVENT_PROPERTY.TAP_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PRESSES]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: ProductLoadMilliseconds;
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: ProductElapsedSeconds;
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: ProductOpenMilliseconds;
@@ -1042,6 +1048,8 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.COLD_READ_MS
   | typeof PRODUCT_EVENT_PROPERTY.TAP_MS
   | typeof PRODUCT_EVENT_PROPERTY.PRESSES
+  | typeof PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES
+  | typeof PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES
   | typeof PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS
   | typeof PRODUCT_EVENT_PROPERTY.AWAY_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS
@@ -1076,6 +1084,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Object.values(PRODUCT_ROW_KIND),
   [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: Object.values(PRODUCT_OPEN_ORDER),
   [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: Object.values(PRODUCT_PAGE_DATA),
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: Object.values(PRODUCT_PAGE_DATA),
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: Object.values(PRODUCT_PAGE_VERSION),
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: Object.values(PRODUCT_PICTURE_FROM),
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: Object.values(PRODUCT_PICTURE_KIND),
@@ -1236,6 +1245,9 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.BUSY_MS,
     PRODUCT_EVENT_PROPERTY.PAGE_DATA,
+    PRODUCT_EVENT_PROPERTY.TRANSCRIPT,
+    PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES,
+    PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES,
     PRODUCT_EVENT_PROPERTY.TAP_MS,
     PRODUCT_EVENT_PROPERTY.PRESSES,
   ],
@@ -1487,6 +1499,8 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.COLD_READ_MS]: loadMillisecondsReader,
   [PRODUCT_EVENT_PROPERTY.TAP_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.PRESSES]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: loadMillisecondsReader,
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: elapsedReader,
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: openReader,
