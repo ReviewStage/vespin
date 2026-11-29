@@ -2522,3 +2522,29 @@ body,
   > .task-tabs {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
+
+/* The thread ------------------------------------------------------------------
+
+   A Manager's thread stands under the conversation's full-width head, below
+   its one hairline, as a chat app's thread does: its own row first (its name
+   and its close, the close a column's inset from the panel's edge), then its
+   messages and its box on the chat's own insets: words on the content's
+   inset, the box a row's inset outside them, so a column's inset from the
+   thread's edges, and a block's gap from the panel's foot. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .manager-thread-pane
+  .agent-tab-foot
+  .agent-composer {
+  padding-inline: calc(var(--content-inset) - var(--row-inset));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .manager-thread-pane
+  .agent-tab-foot
+  > * {
+  padding-bottom: var(--ui-block-gap);
+}
