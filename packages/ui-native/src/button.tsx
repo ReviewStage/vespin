@@ -422,7 +422,7 @@ export type FieldMenu = {
   readonly actions?: readonly FieldAct[] | undefined;
 };
 
-/** The mark a field's chip leads with: a status ring, a face, a muted glyph, or none. */
+/** The mark a field's chip leads with, the first its props give: a status ring, a priority's bars, a face, no one's mark, a muted glyph, a mark in its tone, or none. */
 function fieldMark(props: FieldChipProps, colors: BrandColors, glyphSize: number): ReactNode {
   if (props.status !== undefined) return <TaskStatusMark status={props.status} />;
 

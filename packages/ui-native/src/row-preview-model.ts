@@ -311,7 +311,7 @@ type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: str
 
 /**
  * One node of a preview's tree, each holding what the native module needs to
- * draw it as the React Native marks drew it, its inks resolved and its sizes
+ * draw it, its inks resolved and its sizes
  * scaled: a column, leading, or a row, centered, of nodes `spacing` apart;
  * words at a text style, cut to `lines`; a glyph at a text style or a size;
  * the working mark's grid; an agent's tile; a person's face, their photo or
@@ -802,8 +802,8 @@ function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode 
 }
 
 /**
- * A preview as the native module draws it when the menu opens, as the React
- * Native previews drew it: on the brand's ground, padded to the screen's
+ * A preview as the native module draws it when the menu opens: on the
+ * brand's ground, padded to the screen's
  * edge, at a phone's width, its nodes in a column, each with its inks
  * resolved and its marks' sizes scaled by the reader's text size.
  */

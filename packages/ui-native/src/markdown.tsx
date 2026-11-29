@@ -830,7 +830,6 @@ function runText(run: MarkdownRun, drawing: Drawing): string {
   }
 }
 
-/** Runs' plain words, joined. */
 function runsText(runs: readonly MarkdownRun[], drawing: Drawing): string {
   return runs.map((run) => runText(run, drawing)).join("");
 }
@@ -1591,7 +1590,7 @@ function PictureBlock({
   );
 }
 
-/** A picture's block over the caption its Markdown's title gives it, as the panel's stands one; the block alone where it gives none, so it stands as it did. */
+/** A picture's block over the caption its Markdown's title gives it, as the panel's stands one; the block alone where it gives none. */
 function CaptionedMedia({
   caption,
   children,
@@ -1920,32 +1919,26 @@ function namedSource(written: string): string {
   return written;
 }
 
-/** No picture's size known before its bytes land. */
 function noPictureSize(): undefined {
   return undefined;
 }
 
-/** No standing read for any page. */
 function noStanding(): undefined {
   return undefined;
 }
 
-/** No suggestion standing for any link. */
 function noSuggestion(): undefined {
   return undefined;
 }
 
-/** No address naming a video. */
 function noVideo(): undefined {
   return undefined;
 }
 
-/** No address naming a file. */
 function noFile(): undefined {
   return undefined;
 }
 
-/** No picture named by a marker. */
 function noWordPicture(): undefined {
   return undefined;
 }

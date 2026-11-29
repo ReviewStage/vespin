@@ -78,7 +78,7 @@ export function menuPhotoFile(address: string): MenuPhotoFile | undefined {
   return address as MenuPhotoFile;
 }
 
-/** What an entity's choice is led by, each drawn as its rows draw it: a task's status, a task's priority, a person, no one, a section's emoji or glyph, or an integration. */
+/** What an entity's choice is led by, each drawn as its rows draw it. */
 export const CHOICE_MARK = {
   STATUS: "status",
   PRIORITY: "priority",
@@ -153,11 +153,7 @@ export function agentLead(
 /** A menu's item as its head is drawn: what leads it, and what it says under its words, where it says anything. */
 type LedItem = MenuLead & { readonly detail?: string | undefined };
 
-/**
- * A choice of a menu, checked where it stands: led by its entity's own mark
- * (`mark`), such as a status or a person, or by a plain glyph (`symbol`),
- * such as Group by's, never both.
- */
+/** A choice of a menu, checked where it stands, led as `MenuLead` says. */
 export type MenuChoice = {
   readonly label: string;
   /** What tells the choice apart where two may share a label, such as two tasks of one name; the label where none is given. */
@@ -348,7 +344,7 @@ export const MENU_NODE = {
   MENU: "menu",
 } as const;
 
-/** How a node's icon is drawn: a glyph, a person's photo from a file on this device, or an integration's own mark. */
+/** How a node's icon is drawn: a glyph, a photo from a file on this device, a mark from the asset catalog such as an integration's, or an emoji. */
 export const MENU_ICON = {
   GLYPH: "glyph",
   PHOTO: "photo",
@@ -501,7 +497,7 @@ function choiceIcon(choice: LedItem, inks: MenuInks): MenuIcon | undefined {
         size: MARK_SIZE.MENU_PHOTO,
         corner: look.corner,
       };
-    // Note that a choice saying more under its words draws its glyph alone, as `menuActContent` drew it, with no faint glyph under it.
+    // Note that a choice saying more under its words draws its glyph alone, as `menuActContent` draws one, with no faint glyph under it.
     case MENU_ICON.GLYPH:
       return glyphIcon(
         look.glyph,
@@ -559,7 +555,6 @@ function submenuNode(
         (choice): MenuNode => ({
           kind: MENU_NODE.CHOICE,
           label: choice.label,
-          // Note that a choice led by an integration's mark or an emoji says nothing under its words (`saysUnder`).
           detail: saysUnder(choice) ? choice.detail : undefined,
           icon: choiceIcon(choice, inks),
           on: choice.on,

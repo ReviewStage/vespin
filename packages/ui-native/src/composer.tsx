@@ -205,9 +205,9 @@ export const ADD_LABEL = "Add";
 
 /**
  * What the + offers where it opens a menu rather than one act, in the
- * menu's order from the +: its acts, such as Photos and Options, then the
- * choices within it, such as Permissions, each a menu of its own with the
- * one on checked, then its switches, such as Fast.
+ * menu's order from the +: its acts, such as Photos, then the menus within
+ * it, such as an agent's Machine and MCP servers, then its switches, such as
+ * an Inbox reply's Send as new.
  */
 export type ComposerMenu = {
   readonly actions: readonly {
@@ -277,7 +277,7 @@ type ComposerProps = {
   readonly sendAs?: ComposerSendAs | undefined;
   /** Opens what the + adds, such as a picture; the + is not drawn where neither this nor `addMenu` is given. */
   readonly onAdd?: (() => void) | undefined;
-  /** What the + opens as a menu in place of `onAdd`'s one act, such as an agent's Photos, Permissions, and Fast. */
+  /** What the + opens as a menu in place of `onAdd`'s one act, such as an agent's Photos, Machine, and MCP servers. */
   readonly addMenu?: ComposerMenu | undefined;
   /** What the composer offers of a voice call into its agent: Talk in Send's place while the field holds nothing to send and no Stop stands, or the call's presses before Send while the call stands; none where it calls no one. */
   readonly call?: ComposerCall | undefined;
@@ -999,7 +999,6 @@ function CapsuleScroll({
 }) {
   const [overflow, setOverflow] = useState<CapsuleOverflow>({ before: false, after: false });
 
-  // Note that an end's state is set only when it turns, so a scroll's frames that change neither redraw nothing.
   const geometry = useScrollGeometryChange((at) => {
     const before = at.contentOffsetX > SCROLL_END_SLACK;
     const after = at.contentOffsetX + at.containerWidth < at.contentWidth - SCROLL_END_SLACK;

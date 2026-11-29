@@ -162,7 +162,6 @@ export type ThreadMedia =
 /** One message of a thread, as its comment draws it. */
 export type ThreadMessage = {
   readonly id: string;
-  /** Who wrote it: a member by their face, their picture where one is known, or the agent by its tile. */
   /** Who wrote it: a member's face, or the agent, whose tile wears its harness's mark where it is known, or a Manager's face in the tile's place. */
   readonly writer: Face & {
     readonly agent: boolean;
@@ -798,7 +797,7 @@ export function ThreadPage(props: ThreadPageProps) {
     />
   );
 
-  // Note that a thread opens at its newest message and keeps to its foot as it grows or the keyboard rises, as Messages does and the panel's board does, while one too short to scroll stands under its heading; the initial anchor holds only because each message's words stand at their own height in the first layout (`useFirstMeasureBound`).
+  // Note that a thread keeps to its foot as it grows or the keyboard rises, while one too short to scroll stands under its heading; the anchor holds only because each message's words stand at their own height in the first layout (`useFirstMeasureBound`).
   // Note that the thread's pictures are one set its viewer swipes through, every message's together.
   return (
     <PictureSetProvider>

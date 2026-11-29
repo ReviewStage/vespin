@@ -1,4 +1,4 @@
-// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the question an act asks first.
+// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the merge's press.
 
 import {
   Circle,
