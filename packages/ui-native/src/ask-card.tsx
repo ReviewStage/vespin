@@ -12,10 +12,12 @@ import {
   ToolbarItem,
   useNativeState,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
+  accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
@@ -25,8 +27,12 @@ import {
   font,
   foregroundStyle,
   frame,
+  hidden,
   keyboardType,
+  layoutPriority,
   lineLimit,
+  minimumScaleFactor,
+  onGeometryChange,
   padding,
   strokeBorder,
   textFieldStyle,
@@ -37,9 +43,10 @@ import { fieldValueWords } from "@repo/features/inbox-wire";
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, Fragment, type ReactNode, useContext, useRef } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
 import { Pressable } from "react-native";
-import { useAccessibilitySize, useAnnounced } from "./accessibility.js";
+import { useAnnounced } from "./accessibility.js";
+import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
@@ -107,7 +114,7 @@ export type AnswerFieldKind = (typeof ANSWER_FIELD)[keyof typeof ANSWER_FIELD];
 export type AnswerField = {
   readonly kind: AnswerFieldKind;
   readonly label: string;
-  /** Whether it must be filled; one that need not be says "Optional" after its label. */
+  /** Whether it must be filled; one that need not be says "Optional" after its label, or as a text or number field's prompt. */
   readonly required: boolean;
   /** A text or number field's words, a select's option, or a boolean's state. */
   readonly value: string | boolean;
@@ -138,6 +145,9 @@ export type AskStep = {
 
 /** How thick the recommended tag's edge is drawn. */
 const TAG_EDGE = 1;
+
+/** The smallest share of its size the recommended tag's word is drawn at where its row is too narrow for it. */
+const TAG_SMALLEST = 0.5;
 
 /**
  * An ask's rows, a hairline between each from where their words start. An
@@ -213,9 +223,10 @@ export function RecommendedTag() {
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
         foregroundStyle(colors.TEXT_MUTED),
-        // Note that the tag keeps its own width, since at the largest sizes the row's column offered it less and SwiftUI broke its word as "Recommend-ed".
+        // Note that the tag's one word stays on one line, never broken as "Recommend-ed", and is drawn smaller where even its whole row is too narrow for it, as on an iPhone at AX5, rather than held at its own width, which ran the composer past the screen there; the tag takes its room before the words beside it.
         lineLimit(1),
-        fixedSize(),
+        minimumScaleFactor(TAG_SMALLEST),
+        layoutPriority(1),
         padding({ horizontal: 5, vertical: 1 }),
         strokeBorder({
           content: colors.CHIP_EDGE,
@@ -238,9 +249,23 @@ export function RecommendedTag() {
  * filled in the accent once pressed, its answer attached to the reply until
  * it is pressed again, VoiceOver hearing it selected. One the agent
  * recommends wears the tag after it, as the panel's press wears its badge.
+ * Note that they stand on one line only where their whole width fits it,
+ * measured from an unseen copy that never cuts, as SwiftUI's ViewThatFits
+ * picks (`askActsLayout`), and as `rows` otherwise, at every text size, or
+ * one under the other where no rows are handed, since SwiftUI squeezed a
+ * press of a line too narrow until its words broke a letter to a line.
  */
-export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
-  const stacked = useAccessibilitySize();
+export function AskActs({
+  acts,
+  rows,
+}: {
+  readonly acts: readonly AskAct[];
+  /** What stands in the presses' place where they don't fit on one line, such as a decide's options as rows. */
+  readonly rows?: ReactNode;
+}) {
+  const [line, setLine] = useState<number | undefined>(undefined);
+  const [room, setRoom] = useState<number | undefined>(undefined);
+  const layout = askActsLayout({ line, room });
 
   const buttons = acts.map((act) => {
     const look =
@@ -271,13 +296,39 @@ export function AskActs({ acts }: { readonly acts: readonly AskAct[] }) {
     );
   });
 
-  // Note that past the accessibility sizes the acts stand one under the other, as a row's end does, because two regular buttons side by side run past an iPhone's width there.
-  return stacked ? (
-    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
-      {buttons}
-    </VStack>
-  ) : (
-    <HStack spacing={SPACE.TIGHT * 2}>{buttons}</HStack>
+  const shown =
+    layout === ASK_ACTS_LAYOUT.LINE ? (
+      // Note that the line keeps each press at its whole width, since it stands only where that fits, and SwiftUI otherwise cut Mark done to "Mark do…" on an iPad.
+      <HStack spacing={SPACE.TIGHT * 2} modifiers={[fixedSize()]}>
+        {buttons}
+      </HStack>
+    ) : (
+      (rows ?? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+          {buttons}
+        </VStack>
+      ))
+    );
+
+  return (
+    <ZStack
+      alignment="topLeading"
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        onGeometryChange(({ width }) => setRoom(width)),
+      ]}
+    >
+      {shown}
+      {/* Note that the copy measuring the line takes no room and is neither seen nor heard. */}
+      <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
+        <HStack
+          spacing={SPACE.TIGHT * 2}
+          modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
+        >
+          {buttons}
+        </HStack>
+      </HStack>
+    </ZStack>
   );
 }
 

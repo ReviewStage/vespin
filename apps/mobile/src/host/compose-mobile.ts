@@ -34,7 +34,7 @@ import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
-import { runModeFor } from "@repo/host";
+import { runModeFor, ServiceCallWatch, type WatchServiceCalls } from "@repo/host";
 import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
@@ -69,7 +69,6 @@ import {
   type DuplicateGatewayMethod,
   type DuplicateHostAct,
   Environment,
-  type FileDownloadSeam,
   HOST_PLATFORM_CONCERN,
   HostAssemblyTag,
   type HostTag,
@@ -82,7 +81,6 @@ import {
   type KeepIssuedToken,
   OAUTH_ACCOUNT_CLIENT,
   oauthVaultAccountSourceLayerFor,
-  PlatformFileDownload,
   PlatformRenewalWindow,
   PlatformScreensInProcess,
   PlatformTokenVault,
@@ -171,14 +169,14 @@ export interface DeviceSeams {
   readonly localDatabaseDriver?: LocalDatabaseDriverSeam;
   /** Where the host's own lines go beside the console: the next crash or error report's trail (`crash-reports.ts`), or nowhere. */
   readonly keepLine?: (message: string) => void;
-  /** How a picture is downloaded straight into a file (`native-download.ts`); a device without one reads a picture as its bytes. */
-  readonly fileDownload?: FileDownloadSeam;
 }
 
 /** What the app hands the composition. */
 export interface MobileHostOptions {
   /** The client every service call goes out on: the device's fetch, or a test's. */
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
+  /** What watches each call the host makes to the service, above the live socket (`ServiceCallWatch`); nothing where none is given. */
+  readonly watchServiceCalls?: WatchServiceCalls | undefined;
   /** Forks an Effect nobody awaits, a surface event's count, on the app's one runtime. */
   readonly fork: (effect: Effect.Effect<void>) => void;
   /** The profile a fixture run stands on, which the launch argument names; none for a live run. */
@@ -269,9 +267,6 @@ function seamLayers(options: MobileHostOptions) {
     device.localDatabaseDriver === undefined
       ? Layer.empty
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
-    device.fileDownload === undefined
-      ? Layer.empty
-      : Layer.succeed(PlatformFileDownload, device.fileDownload),
     // Note that the screens run in this process, so a picture's source may carry the account's header to their image loader (`ACCOUNT_PICTURE_SOURCE`).
     Layer.succeed(PlatformScreensInProcess, true),
   );
@@ -622,6 +617,11 @@ export function composeMobile(
       device.foregroundClock === undefined
         ? Layer.empty
         : Layer.succeed(ForegroundClock, device.foregroundClock),
+    ),
+    Layer.provideMerge(
+      options.watchServiceCalls === undefined
+        ? Layer.empty
+        : Layer.succeed(ServiceCallWatch, options.watchServiceCalls),
     ),
   );
 }

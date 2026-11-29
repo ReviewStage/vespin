@@ -147,6 +147,7 @@ import {
 import type {
   ManagerThreadMessage,
   ManagerThreadsPageView,
+  ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
@@ -250,6 +251,7 @@ import {
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
+import { fixtureLongManagerChat, fixtureLongManagerTranscript } from "./fixture-long-manager.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -326,6 +328,8 @@ const DAY = 24 * HOUR;
 const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
+  RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
@@ -400,6 +404,7 @@ const AGENT = {
   DOCS_MANAGER: "93f4b637-7e5a-4b19-a3c4-0f1e2d3c4b5a",
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
+  ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1003,6 +1008,96 @@ const AGENT_INBOXES = {
   ],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
+/**
+ * The release Manager's questions the asks Inbox lays beside its staged
+ * ones, each a shape a decide's controls must stand in on an iPhone and an
+ * iPad at every text size: a yes or no whose presses run past the line,
+ * under a title the service cut inside a link, as a Manager's question
+ * named its thread before titles were cut on a link's edge; six options with
+ * long labels; two options too long to press side by side; and a pick of
+ * several.
+ */
+const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
+  item(
+    70,
+    AGENT.MANAGER,
+    "approve-screenshots",
+    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pul…",
+    [
+      agentSaid(
+        700,
+        5 * MINUTE,
+        "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pull/128): approve the screenshots, or ask for changes?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Approve" }, { label: "Request changes" }],
+          recommended: "Approve",
+          ...OPEN,
+        },
+      ),
+    ],
+  ),
+  item(
+    71,
+    AGENT.MANAGER,
+    "digest-unsubscribe",
+    "Where should the digest's unsubscribe link stand?",
+    [
+      agentSaid(
+        710,
+        6 * MINUTE,
+        "The digest needs an unsubscribe link the mail provider can find. Where should it stand?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [
+            { label: "At the foot of every digest, under the summary" },
+            { label: "In the header, beside the workspace's name" },
+            { label: "Only in the List-Unsubscribe header the provider reads" },
+            { label: "At the foot, and in the List-Unsubscribe header" },
+            { label: "On a settings page the digest links to" },
+            { label: "Leave it to the provider's own footer" },
+          ],
+          recommended: "At the foot, and in the List-Unsubscribe header",
+          ...OPEN,
+        },
+      ),
+    ],
+  ),
+  item(72, AGENT.MANAGER, "digest-wording", "Which wording for the digest's button?", [
+    agentSaid(
+      720,
+      7 * MINUTE,
+      "The button under each digest reads long on a phone. Keep it, or take the shorter one?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Keep the current wording" }, { label: "Use the shorter wording" }],
+        recommended: "Use the shorter wording",
+        ...OPEN,
+      },
+    ),
+  ]),
+  item(73, AGENT.MANAGER, "digest-sections", "Which sections go in the digest?", [
+    agentSaid(730, 8 * MINUTE, "Pick every section the weekly digest should carry.", {
+      type: INBOX_ASK.DECIDE,
+      options: [
+        { label: "Merged pull requests" },
+        { label: "Tasks finished this week" },
+        { label: "Questions still waiting on you" },
+        { label: "New members" },
+      ],
+      multiple: true,
+      recommended: "Questions still waiting on you",
+      ...OPEN,
+    }),
+  ]),
+];
+
+/** The agents on no task's inbox as the asks Inbox stands it: the release Manager's staged questions and the shapes beside them. */
+const ASKS_AGENT_INBOXES = {
+  ...AGENT_INBOXES,
+  [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
+} satisfies Readonly<Record<string, readonly InboxItem[]>>;
+
 /** How many threads the large Inbox adds beside the staged ones, about as many as a busy real account holds (639 on the one that was timed). */
 const LARGE_THREADS = 600;
 
@@ -1399,6 +1494,19 @@ const MANAGER_PINS = [
   { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
 ];
 
+/** When the usage alerts agent's failed turn ended. */
+const ALERTS_FAILED_AGO = 70 * MINUTE;
+
+/**
+ * The agent the account started on the usage alerts task, whose turn failed
+ * after the account last looked at it, so the Inbox feed lists it as an
+ * agent that failed, unread (`@repo/features/inbox-feed-model`).
+ */
+const FAILED_ALERTS_AGENT: AgentSummary = {
+  ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
+  readThrough: LANDED - 2 * HOUR,
+};
+
 /** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   const agent = AGENTS.get(taskId);
@@ -1641,6 +1749,13 @@ const FIXTURE_WORKSPACE: Workspace = {
     },
     {
       experiment: EXPERIMENT.MANAGERS,
+      on: true,
+      changedBy: { id: ADA.userId, name: ADA.name },
+      changedAt: LANDED - 30 * DAY,
+    },
+    // Note that the app's Settings lists Memory only while the workspace has it on, as the panel's sidebar does, and the Memory flows open it there.
+    {
+      experiment: EXPERIMENT.MEMORY,
       on: true,
       changedBy: { id: ADA.userId, name: ADA.name },
       changedAt: LANDED - 30 * DAY,
@@ -2152,6 +2267,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: agent.createdAt,
   }));
 
+  const failedAgent = {
+    ...FAILED_ALERTS_AGENT,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/ledger",
+    settledAt: LANDED - ALERTS_FAILED_AGO,
+  };
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   // Note that the staged list is the whole answer, so it stands read, because Search waits on a list still being read before it says nothing matched.
@@ -2164,12 +2286,14 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       ...(list.taskAgents ?? []).filter(
         (agent) =>
           agent.id !== manager.id &&
+          agent.id !== failedAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
       manager,
       ...placedManagers,
+      failedAgent,
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
@@ -2633,6 +2757,18 @@ const ENDED_TRANSCRIPTS = new Map(
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
+/** When the long release Manager began the turns its window holds, so its newest ended just before the fixture landed (`fixture-long-manager.ts`). */
+const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
+
+/** The long release Manager's transcript and chat, which the long Manager profile stages in place of its short ones. */
+const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
+  LONG_MANAGER_STARTED,
+  ADA,
+  "Release manager",
+);
+
+const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
+
 /** The agent whose turn holds what a build draws by a fallback, staged for its page and its transcript alone, in no task's list (`fixture-fallbacks-agent.ts`). */
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
@@ -2811,6 +2947,44 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
   ],
 };
 
+/** How many Manager chat threads the large Inbox lays past the staged one, as many as a busy account's Managers hold. */
+const LARGE_MANAGER_THREADS = 50;
+
+/** The `n`th Manager chat thread of the large Inbox: the release Manager's staged thread under a root of its own, a day further back each, every fourth unread. */
+function largeManagerThread(n: number): ManagerThreadView {
+  const [staged] = MANAGER_THREADS.threads;
+
+  if (staged === undefined) throw new Error("The release Manager holds no staged thread.");
+  const rootId = `bulk-root-${n}`;
+  const back = (n + 1) * DAY;
+  const at = (message: ManagerThreadMessage) => message.createdAt - back;
+
+  return {
+    ...staged,
+    rootId,
+    rootSeq: 1000 + n * 10,
+    latestSeq: 1000 + n * 10 + 2,
+    lastActivityAt: staged.lastActivityAt - back,
+    unread: n % 4 === 0,
+    readThrough: n % 4 === 0 ? (staged.readThrough ?? 0) - back : null,
+    root: { ...staged.root, id: rootId, createdAt: at(staged.root) },
+    replies: staged.replies.map((reply, index) => ({
+      ...reply,
+      id: `${rootId}-reply-${index}`,
+      threadRoot: rootId,
+      createdAt: at(reply),
+    })),
+  };
+}
+
+/** The large Inbox's Manager chat threads: the staged one, then `LARGE_MANAGER_THREADS` older ones under the same Manager, the latest active first. */
+const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
+  threads: [
+    ...MANAGER_THREADS.threads,
+    ...Array.from({ length: LARGE_MANAGER_THREADS }, (_, n) => largeManagerThread(n)),
+  ],
+};
+
 /** The account's reactions given the release Manager's chat or taken off it in this run, oldest pressed first, which the chat stands with, as the service would. */
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
@@ -2850,6 +3024,7 @@ const STAGED_TRANSCRIPTS = new WeakMap<
 
 function stagedTranscripts(
   held: AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
+  profile: string,
 ): AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT] {
   const kept = STAGED_TRANSCRIPTS.get(held);
 
@@ -2864,7 +3039,13 @@ function stagedTranscripts(
     },
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
-    [AGENT.MANAGER]: { ...held[AGENT.MANAGER], [OWN_TRANSCRIPT]: { rows: MANAGER_TRANSCRIPT } },
+    [AGENT.MANAGER]: {
+      ...held[AGENT.MANAGER],
+      [OWN_TRANSCRIPT]: {
+        rows:
+          profile === RUN_PROFILE.INBOX_MANAGER_LONG ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+      },
+    },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
       ...held[FIXTURE_DESCRIPTION_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: DESCRIPTION_TRANSCRIPT },
@@ -3373,7 +3554,10 @@ export function inboxAppState(
     ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
-      rows: { [INBOX_SCOPE_KIND.TASK]: fed, agents: AGENT_INBOXES },
+      rows: {
+        [INBOX_SCOPE_KIND.TASK]: fed,
+        agents: state.run.profile === RUN_PROFILE.INBOX_ASKS ? ASKS_AGENT_INBOXES : AGENT_INBOXES,
+      },
     },
     ...(olderPagesRead === 0 ? undefined : { [LIVE_READ.INBOX_OLDER]: { rows: olderItemsRead() } }),
     [LIVE_READ.INBOX_FOUND]: Object.fromEntries(
@@ -3384,12 +3568,24 @@ export function inboxAppState(
     [LIVE_READ.DESCRIPTION_COMMENTS]: stagedComments(state),
     [LIVE_READ.AUTOMATIONS]: noneHeldIn(workspaceIds),
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: noneHeldIn(workspaceIds),
-    [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT]),
+    [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], state.run.profile),
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
-      [AGENT.MANAGER]: { rows: reactedManagerChat() },
+      [AGENT.MANAGER]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+            ? LONG_MANAGER_CHAT
+            : reactedManagerChat(),
+      },
     },
-    [LIVE_READ.MANAGER_THREADS]: { [ADA.userId]: { rows: MANAGER_THREADS } },
+    [LIVE_READ.MANAGER_THREADS]: {
+      [ADA.userId]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_LARGE
+            ? LARGE_MANAGER_THREADS_PAGE
+            : MANAGER_THREADS,
+      },
+    },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
@@ -3893,6 +4089,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     WORKER_AGENT,
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
+    FAILED_ALERTS_AGENT,
   ].find((each) => each.id === agentId);
 }
 
@@ -4239,6 +4436,7 @@ function fixturePictureRead(picture: PictureSourceParams) {
       return ANSWERS[ACT_KIND.AGENTS_INBOX_ATTACHMENT]?.({
         itemId: picture.itemId,
         attachmentId: picture.attachmentId,
+        playable: MP4_TYPE,
       });
     case PICTURE_OWNER.TASK:
       return ANSWERS[ACT_KIND.TASKS_PICTURE_READ]?.({

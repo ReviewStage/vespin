@@ -23,9 +23,12 @@ import {
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
+
+/** What a reader of nothing hears: never anything. */
+const NOTHING_TO_HEAR = () => undefined;
 
 /** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, PlacedInboxRow> = new Map();
@@ -89,6 +92,25 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
     () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),
     [keptRows, drawnRows, pending],
   );
+}
+
+/**
+ * The row of the thread `id` names as the kind's collection holds it now,
+ * every write standing drawn over it (`InboxRowsSource.row`), read in the
+ * render itself with no query, so a thread a list drew draws in its screen's
+ * first frame, and read again as the kind or a write over it moves; none
+ * where nothing is named or the collection holds no such row.
+ */
+export function useInboxRow(id: string | undefined): PlacedInboxRow | undefined {
+  const source = useInboxRowsSource();
+
+  const subscribe = useCallback(
+    (heard: () => void) => (id === undefined ? NOTHING_TO_HEAR : source.watch(heard)),
+    [source, id],
+  );
+
+  // Note that the source answers the very row until it moves, so the screen draws again only as its own row does, never as another row of the kind moves.
+  return useSyncExternalStore(subscribe, () => (id === undefined ? undefined : source.row(id)));
 }
 
 /**

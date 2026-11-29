@@ -1,7 +1,8 @@
 // inbox-screens.tsx -- the Inbox's list and its thread: the Stack's two screens in a compact window, one split view in a regular one.
 
-import { PRODUCT_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
@@ -50,7 +51,9 @@ import {
   READING_INBOX,
   READING_OLDER_INBOX,
   SEARCH_INBOX,
+  SEARCHING_OLDER_INBOX,
 } from "@repo/features/inbox-list-model";
+import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
   inboxAnsweredAsks,
   inboxAnsweredMarks,
@@ -64,6 +67,7 @@ import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
@@ -108,6 +112,7 @@ import {
   NewerAskCard,
   NoSelection,
   PATH_PART,
+  type PictureRef,
   previewMessages,
   ROW_ACTION_TONE,
   type RowChoosing,
@@ -130,6 +135,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   createContext,
@@ -181,7 +187,7 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import { useHeldSearchPlacement, useRefilledSearchField } from "../search-field.js";
+import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
@@ -199,6 +205,7 @@ import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
+import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
   useComposeAction,
@@ -217,7 +224,7 @@ import {
   threadMenu,
   undeliveredOf,
 } from "./inbox-ask.js";
-import { clearDue, InboxFeedList } from "./inbox-feed.js";
+import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -300,6 +307,16 @@ const handedOrders = new Map<string, readonly string[]>();
 
 /** What an agent is called where the task list does not hold it, as the panel's tab names one it cannot find. */
 const UNLISTED_AGENT = "Agent";
+
+/** The size a file's row carries of its picture, in pixels, which it stands at before its bytes land; none where the row carries none. */
+function carriedSize(file: {
+  readonly width?: number;
+  readonly height?: number;
+}): ImageDimensions | undefined {
+  return file.width === undefined || file.height === undefined
+    ? undefined
+    : { width: file.width, height: file.height };
+}
 
 /** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
 function newerAskMessages(item: InboxItem): ReadonlySet<string> {
@@ -639,6 +656,7 @@ const InboxRow = memo(InboxRowView);
 function InboxEmpty({
   show,
   search,
+  searching,
   feed,
   read,
   counts,
@@ -653,6 +671,8 @@ function InboxEmpty({
   /** Whom the items listed are addressed to, in whose words the list says it holds none. */
   readonly whose: InboxWhose;
   readonly search: string;
+  /** Whether the service is still asked for the items the search finds past what the phone holds. */
+  readonly searching: boolean;
   readonly feed: InboxFeed;
   readonly read: boolean;
   readonly counts: InboxCounts;
@@ -675,6 +695,10 @@ function InboxEmpty({
   }
 
   if (search.trim() !== "") {
+    // Note that a search that found nothing here says so only once the service's search of its words has answered too, since an older item comes only with it.
+    if (searching)
+      return <EmptyState title={SEARCHING_OLDER_INBOX} symbol={GLYPH.SEARCH} loading />;
+
     return (
       <EmptyState
         title={noResultsForWords(search)}
@@ -927,6 +951,82 @@ type ThreadPlace =
       readonly onOpen: (id: string) => void;
     };
 
+/** The route an Inbox thread is pushed as on every tab's stack. */
+const THREAD_ROUTE = "inbox/[id]";
+
+/** The ⋯ a pushed thread's bar stands in the push's first frames, as the page's own looks, until the page hands it its menu. */
+const THREAD_MENU_STANDING: BarMenu = { ...MORE, choices: [], actions: [] };
+
+/** The ⋯ a pushed thread's bar stands while no thread is drawn, still read, refused, or missing: dimmed, since it holds nothing to do. */
+const THREAD_MENU_DIMMED: BarMenu = { ...THREAD_MENU_STANDING, disabled: true };
+
+/** A pushed thread's trailing bar items: the press to the thread before it and after it, none at the list's end, and its ⋯ menu. */
+type ThreadBarItems = {
+  readonly previous: (() => void) | undefined;
+  readonly next: (() => void) | undefined;
+  readonly menu: BarMenu;
+};
+
+/**
+ * A pushed thread's trailing bar: its arrows and its ⋯, the one shape the
+ * stack declares for the route and the thread's page fills in. Note that the
+ * arrows and ⋯ stand in one bar, since a screen's last `Stack.Toolbar` of a
+ * placement replaces the ones before it, and an arrow at the list's end
+ * stands dimmed rather than gone, so the other one never moves under the
+ * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
+ * is, because a top bar loads an `xcasset` as a React Native image, which
+ * drew our Lucide symbol sets as empty glass.
+ */
+function threadBar({ previous, next, menu }: ThreadBarItems) {
+  return (
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.Button
+        accessibilityLabel={STEP_WORDS.PREVIOUS}
+        disabled={previous === undefined}
+        icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
+        onPress={previous ?? doNothing}
+      >
+        {STEP_WORDS.PREVIOUS}
+      </Stack.Toolbar.Button>
+      <Stack.Toolbar.Button
+        accessibilityLabel={STEP_WORDS.NEXT}
+        disabled={next === undefined}
+        icon={glyphSymbol(GLYPH.NEXT_ITEM)}
+        onPress={next ?? doNothing}
+      >
+        {STEP_WORDS.NEXT}
+      </Stack.Toolbar.Button>
+      <Stack.Toolbar.View>
+        <StackBarMenu menu={menu} />
+      </Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+/**
+ * The thread route's bar as its tab's stack declares it, a child of the
+ * stack's `Stack` (`TabStack`): the back button named for the Inbox, no
+ * title yet, and its arrows and ⋯ as the page's own look, so the push's
+ * first frame stands the thread's own bar. The page fills in its name, its
+ * live arrows, and its menu (`ThreadDetail`). It is a call rather than a
+ * component, since the stack reads its children's types.
+ *
+ * Note that it is declared on the stack rather than only by the page,
+ * because a page's `Stack.Screen` and `Stack.Toolbar` apply in a layout
+ * effect after it mounts, a commit after the push, and the slide kept the
+ * Inbox's items over the thread, with no back button, until it ended.
+ * Note that the stand-ins look live rather than dimmed, because UIKit takes
+ * no press while a push slides and the page's own replace them as it
+ * mounts, so a dimmed stand-in would only light up under the reader's eye.
+ */
+export function threadRouteBar() {
+  return (
+    <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
+      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING })}
+    </Stack.Screen>
+  );
+}
+
 /**
  * A thread's page from its item: its path, its subject, each message with
  * its files as they are read, and the box at its foot that answers or
@@ -1042,6 +1142,23 @@ function ThreadDetail({
     [messages],
   );
 
+  // The sizes the rows carry of the pictures the words draw in place, by attachment.
+  const drawnSizes = useMemo(
+    () =>
+      new Map(
+        messages.flatMap((message) =>
+          message.drawn.flatMap((each) => {
+            const size = carriedSize(each);
+
+            return each.kind === INBOX_MEDIA.PICTURE && size !== undefined
+              ? [[each.attachmentId, size] as const]
+              : [];
+          }),
+        ),
+      ),
+    [messages],
+  );
+
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
@@ -1058,7 +1175,7 @@ function ThreadDetail({
     [item.thread],
   );
 
-  const { sources, sizes, pictureSizes, retry } = useThreadMedia(item.id, media, pending);
+  const { sizes, pictureSizes, sourceOf, retry } = useThreadMedia(item.id, media, pending);
   useReplyDrawnCount(item.thread);
   useReadOnOpen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
@@ -1104,6 +1221,9 @@ function ThreadDetail({
     handedOrders.set(id, place.steps.order);
     router.replace(threadRoute(id));
   };
+
+  // The press that steps to a thread beside this one, none at the list's end.
+  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
   const focused = useIsFocused();
@@ -1225,8 +1345,9 @@ function ThreadDetail({
           ? undefined
           : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
       media: message.media.map((each): ThreadMedia => {
-        const source = sources.get(each.attachmentId);
         const key = each.attachmentId;
+        const source = sourceOf(key);
+        const played = source == null || Predicate.isString(source) ? source : null;
         const onRetry = () => retry(key);
 
         if (each.kind === INBOX_MEDIA.VIDEO) {
@@ -1240,8 +1361,9 @@ function ThreadDetail({
           };
         }
 
+        // Note that a clip and a file are read through the host as files, so their source is a file's address alone.
         if (each.kind === INBOX_MEDIA.AUDIO) {
-          return { kind: THREAD_MEDIA.AUDIO, key, source, label: each.name, onRetry };
+          return { kind: THREAD_MEDIA.AUDIO, key, source: played, label: each.name, onRetry };
         }
 
         if (each.kind === INBOX_MEDIA.FILE) {
@@ -1250,7 +1372,7 @@ function ThreadDetail({
           return {
             kind: THREAD_MEDIA.FILE,
             key,
-            source,
+            source: played,
             name: each.name,
             mediaType: each.mediaType,
             size,
@@ -1263,7 +1385,7 @@ function ThreadDetail({
           key,
           source,
           alt: each.name,
-          size: pictureSizes.get(key),
+          size: pictureSizes.get(key) ?? carriedSize(each),
           onRetry,
         };
       }),
@@ -1271,12 +1393,19 @@ function ThreadDetail({
   });
 
   // Note that a picture the words name by one of the thread's own files is drawn from its bytes as read, and any other from the address it names.
-  const pictureSource = (written: string): string | null | undefined => {
+  const pictureSource = (written: string): PictureRef | null | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id ? written : sourceOf(named.attachmentId);
+  };
+
+  // Note that a picture the words name by one of the thread's own files stands at the size its row carries before its bytes land, so the thread never reflows as they do.
+  const pictureSize = (written: string): ImageDimensions | undefined => {
     const named = inboxAttachmentOf(inboxPictureDestination(written));
 
     return named === undefined || named.itemId !== item.id
-      ? written
-      : sources.get(named.attachmentId);
+      ? undefined
+      : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
   };
 
   // A picture the words name by one of the thread's own files is read again by its file; any other is drawn from its address and never fails a read of ours.
@@ -1294,7 +1423,7 @@ function ThreadDetail({
     if (named === undefined || kind === undefined) return undefined;
 
     return {
-      source: sources.get(named.attachmentId),
+      source: sourceOf(named.attachmentId),
       label: PLAYED_LABEL[kind],
       audio: kind === INBOX_MEDIA.AUDIO,
       onOpenElsewhere: openOnWeb,
@@ -1311,7 +1440,7 @@ function ThreadDetail({
 
   // What the open ask's option media is drawn from and opened by, in the box's head.
   const askDoors: OptionMediaDoors = {
-    source: (attachmentId) => sources.get(attachmentId),
+    source: sourceOf,
     retry,
     openPage: (page) =>
       openLink(
@@ -1329,6 +1458,17 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
+  // Note that each picture and recording of the thread reads its own source where it is drawn, under the thread, the open ask's option media in the composer among them, so one landing draws that file alone.
+  const withPictures = (node: ReactNode) => (
+    <PicturesProvider
+      owner={PICTURE_OWNER.INBOX}
+      ownerId={item.id}
+      kind={PRODUCT_PICTURE_KIND.INBOX}
+    >
+      {node}
+    </PicturesProvider>
+  );
+
   const page = (
     <ThreadPage
       path={path}
@@ -1341,6 +1481,7 @@ function ThreadDetail({
       repository={holderRepository(holder)}
       onOpenLink={openLink}
       pictureSource={pictureSource}
+      pictureSize={pictureSize}
       onRetryPicture={retryPicture}
       videoAt={videoAt}
       linkStanding={linkStanding}
@@ -1369,17 +1510,19 @@ function ThreadDetail({
   );
 
   if (!inStack) {
-    return APP_SIDEBAR ? (
-      <>
-        <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} />
-        {page}
-      </>
-    ) : (
-      page
+    return withPictures(
+      APP_SIDEBAR ? (
+        <>
+          <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} />
+          {page}
+        </>
+      ) : (
+        page
+      ),
     );
   }
 
-  return (
+  return withPictures(
     <>
       {/* Note that the stack's bar names the thread in the ink, as Messages names a conversation and the agent page names its agent, since the thread opens at its newest message with its heading out of sight; its path leads the ⋯ menu. */}
       <Stack.Screen
@@ -1393,29 +1536,11 @@ function ThreadDetail({
         words={task === undefined ? holderName(holder) : task.name}
         leading={regular}
       />
-      <Stack.Toolbar placement="right">
-        {/* Note that the arrows and ⋯ stand in one bar, since a screen's last `Stack.Toolbar` of a placement replaces the ones before it, and an arrow at the list's end stands dimmed rather than gone, so the other one never moves under the thumb, as Mail's do. */}
-        {/* Note that a glyph here is named as a symbol, as ⋯'s is, because a top bar loads an `xcasset` as a React Native image, which drew our Lucide symbol sets as empty glass. */}
-        <Stack.Toolbar.Button
-          accessibilityLabel={STEP_WORDS.PREVIOUS}
-          disabled={place.steps.previous === undefined}
-          icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-          onPress={() => stepTo(place.steps.previous)}
-        >
-          {STEP_WORDS.PREVIOUS}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          accessibilityLabel={STEP_WORDS.NEXT}
-          disabled={place.steps.next === undefined}
-          icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-          onPress={() => stepTo(place.steps.next)}
-        >
-          {STEP_WORDS.NEXT}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={compactMenu} />
-        </Stack.Toolbar.View>
-      </Stack.Toolbar>
+      {threadBar({
+        previous: stepOf(place.steps.previous),
+        next: stepOf(place.steps.next),
+        menu: compactMenu,
+      })}
       <GlassDock
         bar={
           <ThreadComposer
@@ -1430,7 +1555,7 @@ function ThreadDetail({
         <Screen>{page}</Screen>
       </GlassDock>
       {remind.sheet}
-    </>
+    </>,
   );
 }
 
@@ -1520,6 +1645,8 @@ function useInboxScreen(
     agent,
     // Note that only the Inbox tab's own All reads the account's older items, never an agent's Inbox, whose threads are one agent's.
     readsOlder: agent === undefined,
+    // Note that an agent's Inbox searches only the threads it holds, its one agent's, so only the Inbox tab's own field asks the service for more.
+    searchPlace: agent === undefined ? INBOX_SEARCH_PLACE.INBOX : undefined,
   });
 
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
@@ -1611,8 +1738,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
     chooseStart,
   } = useInboxScreen(held);
 
-  const field = useRefilledSearchField(search);
-  const placement = useHeldSearchPlacement(search);
+  const { field, placement } = useListSearchField(search, setSearch);
   const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.
@@ -1631,7 +1757,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             ref={field}
             placeholder={words.search}
             placement={placement}
-            allowToolbarIntegration={false}
+            {...TAB_ROOT_SEARCH}
             onChangeText={(event) => setSearch(event.nativeEvent.text)}
             onCancelButtonPress={() => setSearch("")}
           />
@@ -1750,6 +1876,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
                 show={show}
                 whose={whose}
                 search={search}
+                searching={listing.searching}
                 feed={listing.feed}
                 read={listing.read}
                 counts={listing.counts}
@@ -1810,6 +1937,7 @@ function inboxListColumn(
             show={show}
             whose={whose}
             search={search}
+            searching={listing.searching}
             feed={listing.feed}
             read={listing.read}
             counts={listing.counts}
@@ -1931,7 +2059,7 @@ function useInboxFeedScreen(held: InboxHeld) {
     );
 
     acts.markAll(items);
-    clearDue(items, acts.remind);
+    clearDue(shown.unread.flatMap(dueItemIds), acts.remindMany);
 
     for (const entry of shown.unread) {
       const marked =
@@ -2349,15 +2477,17 @@ export function InboxThreadScreen() {
 
   return (
     <>
-      <Stack.Screen
-        options={{ headerBackTitle: INBOX_TITLE, ...(listed === undefined && { title: "" }) }}
-      />
+      {/* Note that the back button's words and the bar's first items stand from the stack's own declaration (`threadRouteBar`); a thread drawn names itself and hands the bar its live items, and one not drawn stands no name and its items dimmed. */}
       {listed !== undefined ? (
         <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
       ) : (
-        <Screen>
-          <ThreadNotDrawn feed={feed} onRetry={retry} />
-        </Screen>
+        <>
+          <Stack.Screen options={{ title: "" }} />
+          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED })}
+          <Screen>
+            <ThreadNotDrawn feed={feed} onRetry={retry} />
+          </Screen>
+        </>
       )}
     </>
   );

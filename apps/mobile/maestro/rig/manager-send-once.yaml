@@ -45,10 +45,12 @@ appId: dev.vespin.ios
 - tapOn: "Send"
 # Note that the field shows every key at once, natively, so its words match
 # the message's before anything is sent; the flow waits for JavaScript to
-# take the presses, which empties the composer and takes Send away, before
-# it reads the chat.
+# take the presses, which empties the composer and leaves Send disabled,
+# before it reads the chat.
 - extendedWaitUntil:
-    notVisible: "Send"
+    notVisible:
+      text: "Send"
+      enabled: true
     timeout: 180000
 # The chat shows the whole message once, and nothing on the screen holds a
 # piece of it: no row cut off, and no word left in the field.

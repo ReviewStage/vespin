@@ -55,7 +55,7 @@ const DockKeyboard = createContext(0);
 /** The bottom safe area the native dock lifts the bar less by, as it tells it, which the bar's foot pads by so the two are one number; none before the dock tells it, or outside it. */
 const DockInset = createContext<number | undefined>(undefined);
 
-/** Tells the dock how tall the bar inside it stands, with its gap, and where its top stands in the window; nothing outside a dock. */
+/** Tells the dock how tall the bar inside it stands, with its gap; nothing outside a dock. */
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
 /** How far what stands over a bar in a glass of its own stands above the bar's glass. */
@@ -74,7 +74,7 @@ export const BAR_EDGE = (BAR_HEIGHT - PRESS_SIZE) / 2;
 /** How far the bar stands in from its column's edges: the screen's edge, as Messages stands its field, so the row of capsules over it, ending in Jump to latest, lines up with it. */
 export const BAR_MARGIN = SPACE.EDGE;
 
-/** How far apart the row's pieces stand: not at all, since a press's frame holds the room around its mark that the row's spacing held before. */
+/** How far apart the row's pieces stand: not at all, since each press's frame holds the room around its mark. */
 export const BAR_ROW_SPACING = 0;
 
 /** How far what stands under a bar's row, such as a composer's capsules and Send under its field, stands from the row: one tight step, since its presses' frames already stand their marks well clear of the words. */
@@ -100,7 +100,6 @@ const styles = StyleSheet.create({
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   // The bar's column, as wide as the dock and no wider than the reading width a wide window centers its content at.
   column: { width: "100%" },
-  // A row with no bar stands in from the screen's edges as far as a bar does.
   // What stands over a bar in a glass of its own, apart from it, across the bar's column, insetting its own content as far as the bar stands in, so a row that scrolls sideways is never cut at the bar's edge.
   above: { marginBottom: ABOVE_GAP },
   // The bar stands in from the screen's edges, its glass drawn by its SwiftUI.
@@ -157,8 +156,7 @@ export const BAR_GLASS: readonly ModifierConfig[] = [
  * What heads a bar inside its glass, such as a composer's held call and
  * queued messages, inset as the row's marks are. Note that it scrolls in
  * place once it would stand taller than a share of the window the keyboard
- * leaves (`HEAD_SHARE`), one scroll view throughout so what it holds is
- * never drawn anew as it crosses the share, because at the largest text sizes a held call's
+ * leaves (`HEAD_SHARE`), because at the largest text sizes a held call's
  * words and its Deny and Allow alone grew the bar over the whole screen it
  * docks on, and with the keyboard up on the folded iPhone Duo a share of the
  * whole window left the transcript a line or two.
@@ -266,7 +264,7 @@ export function GlassBar({
   /** Whether a head may come and go over a row that must never be drawn anew, such as a field of pills holding the keyboard: the bar then keeps the column a head stands in even while none does. */
   readonly heads?: boolean;
 }) {
-  // Note that the glass spans the bar's width whatever its row holds, as the bar always has.
+  // Note that the glass spans the bar's width whatever its row holds.
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),

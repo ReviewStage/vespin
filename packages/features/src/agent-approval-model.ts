@@ -13,6 +13,8 @@
 import {
   type AgentPendingApproval,
   APPROVAL_STATUS,
+  APPROVAL_STATUS_OF_ANSWER,
+  type ApprovalAnswer,
   type ApprovalStatus,
 } from "./agent-approval-wire.js";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
@@ -81,6 +83,24 @@ export interface HeldAsk<Answering, Failure> {
   /** Whether a message went while it waited, which the service denies it with; a return to the waiting asks clears it. */
   readonly messaged?: boolean | undefined;
   readonly error?: Failure | undefined;
+}
+
+/**
+ * An ask once its answer is pressed: settled as the answer says it will,
+ * its answer out, before the service answers. Note that the service settles
+ * an ask as its first answer says, so the line is known as it is pressed; an
+ * answer that did not go takes it back.
+ */
+export function pressedAsk<Answering extends ApprovalAnswer, Failure>(
+  ask: HeldAsk<Answering, Failure>,
+  press: Answering,
+): HeldAsk<Answering, Failure> {
+  return {
+    ...ask,
+    answering: press,
+    settled: SETTLED_WORD[APPROVAL_STATUS_OF_ANSWER[press]],
+    error: undefined,
+  };
 }
 
 /** The line an ask that stopped waiting with no answer of this window's settles into. */

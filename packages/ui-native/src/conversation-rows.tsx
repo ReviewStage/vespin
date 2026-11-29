@@ -8,6 +8,7 @@ import {
   lineLimit,
   monospacedDigit,
   padding,
+  redacted,
 } from "@expo/ui/swift-ui/modifiers";
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
@@ -25,7 +26,7 @@ import { BotTag, PendingTag } from "./pull-request-page.js";
 import type { RowAction, RowSubmenu } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The most of an entry's Markdown its folded preview reads, so a long comment's preview costs no more than a short one's. */
@@ -146,6 +147,8 @@ type ConversationEntryRowProps = {
   readonly reactions?: readonly ReactionPill[] | undefined;
   /** Its long press menu's submenus, such as Add reaction; none where it offers none. */
   readonly submenus?: readonly RowSubmenu[] | undefined;
+  /** Where the row stands in for an entry not read yet: what it is heard as, such as "Reading conversation", its face and words drawn as placeholders (`ConversationSkeleton`). */
+  readonly placeholder?: string | undefined;
 };
 
 /**
@@ -158,8 +161,8 @@ type ConversationEntryRowProps = {
  * requested"), as the panel's entry says it. The reactions it wears stand
  * under its words as pills, and its long press menu offers what is handed
  * it, such as Add reaction, which gives or takes one, since the row is its
- * own press. Heard as one element: who, where a review left them, when, who
- * reacted, and the preview.
+ * own press. Heard as one element: who, where a review left them, when, and
+ * who reacted.
  */
 export function ConversationEntryRow({
   id,
@@ -173,6 +176,7 @@ export function ConversationEntryRow({
   onOpenLink,
   reactions,
   submenus = [],
+  placeholder,
 }: ConversationEntryRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
@@ -181,12 +185,20 @@ export function ConversationEntryRow({
     <RowHead
       unread={false}
       faded={false}
-      lead={<Avatar name={by.name} picture={by.picture} kind={by.kind} size={faceSize} />}
+      lead={
+        <Avatar
+          name={by.name}
+          picture={by.picture}
+          kind={by.kind}
+          size={faceSize}
+          placeholder={placeholder !== undefined}
+        />
+      }
       title={by.name}
       after={by.bot === true ? <BotTag /> : undefined}
       ink={colors.TEXT}
       end={
-        <HStack spacing={SPACE.TIGHT}>
+        <HStack spacing={GLYPH_GAP.COMPACT}>
           {standing === undefined ? null : (
             <ToneGlyph
               glyph={standing.mark.symbol}
@@ -218,7 +230,11 @@ export function ConversationEntryRow({
       id={id}
       menuSubmenus={submenus}
       row={
-        <VStack alignment="leading" spacing={0}>
+        <VStack
+          alignment="leading"
+          spacing={0}
+          modifiers={placeholder === undefined ? [] : [redacted()]}
+        >
           {head}
           <EntryWords words={words} open={open} repository={repository} onOpenLink={onOpenLink} />
           {reactions === undefined || reactions.length === 0 ? null : (
@@ -228,15 +244,19 @@ export function ConversationEntryRow({
           )}
         </VStack>
       }
-      heard={{
-        label: by.name,
-        value: [
-          by.bot === true && BOT_TAG_WORDS,
-          standing?.words,
-          agoText(at, now),
-          ...(reactions ?? []).map((pill) => pill.who),
-        ],
-      }}
+      heard={
+        placeholder === undefined
+          ? {
+              label: by.name,
+              value: [
+                by.bot === true && BOT_TAG_WORDS,
+                standing?.words,
+                agoText(at, now),
+                ...(reactions ?? []).map((pill) => pill.who),
+              ],
+            }
+          : { label: placeholder, value: [] }
+      }
     />
   );
 }

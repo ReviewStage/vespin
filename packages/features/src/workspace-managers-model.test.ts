@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it, test } from "vitest";
 import { AGENT_KIND, AGENT_STATUS } from "./agent-wire.js";
 import {
+  agentPinsWith,
   MANAGER_SORT,
   type ManagerSort,
   managersAmongRows,
@@ -113,5 +114,19 @@ test("stands a group's Managers among its tasks by their places, a task's sub-ta
       run.kind === PLACED_RUN.MANAGER ? run.agent : run.rows.map((each) => each.task.id),
     ),
     [["ship"], "docs", ["bugs", "bugs-child"], "triage"],
+  );
+});
+
+it("stands a Manager pressed pinned among the pins and leaves one pressed unpinned out, while the read still holds the pins before", () => {
+  const read = [{ agentId: "manager-old", taskId: null, pinnedAt: 1_000 }];
+
+  const pending = new Map([
+    ["manager-new", { pinned: true, taskId: null, at: 2_000 }],
+    ["manager-old", { pinned: false, taskId: null, at: 2_000 }],
+  ]);
+
+  assert.deepEqual(
+    agentPinsWith(read, pending).map(({ agentId }) => agentId),
+    ["manager-new"],
   );
 });
