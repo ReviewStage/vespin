@@ -287,8 +287,8 @@ function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: num
  * first that holds: one waits on them (the feed's needs-you ask, read by the
  * same rule, so the chat, the feed, and the Inbox's count agree); one stands
  * open and waits on another member; one was answered. None where the thread
- * holds no ask, or the only open one is the reader's own but put off or its
- * agent's turn.
+ * holds no ask, or one still open is the reader's own but put off or its
+ * agent's turn, which an earlier ask answered does not stand for.
  */
 export function threadAskStanding(
   items: readonly InboxRow[],
@@ -299,18 +299,22 @@ export function threadAskStanding(
     return { kind: THREAD_ASK.NEEDS_YOU };
   }
 
-  for (const item of items) {
-    const waitsOn = inboxWaitsOn(item);
-    const open = item.status === INBOX_STATUS.OPEN && item.digest.openAsks.length > 0;
+  const open = items.filter(
+    (item) => item.status === INBOX_STATUS.OPEN && item.digest.openAsks.length > 0,
+  );
 
-    if (open && waitsOn !== undefined && waitsOn.userId !== readerId) {
+  for (const item of open) {
+    const waitsOn = inboxWaitsOn(item);
+
+    if (waitsOn !== undefined && waitsOn.userId !== readerId) {
       return { kind: THREAD_ASK.WAITING_ON, waitsOn };
     }
   }
 
+  // Note that an ask still open, the reader's own but put off or its agent's turn, leaves the thread unanswered, whatever an earlier ask of it was answered.
   const answered = items.some((item) => item.status === INBOX_STATUS.ANSWERED);
 
-  return answered ? { kind: THREAD_ASK.ANSWERED } : undefined;
+  return answered && open.length === 0 ? { kind: THREAD_ASK.ANSWERED } : undefined;
 }
 
 /** Whether a Manager thread's message the read carries is unread for the reader and mentions them: someone else's, past their mark of the thread. */
@@ -326,16 +330,22 @@ function threadMessageMentions(
   );
 }
 
-/** Whether an unread item holds a message a member other than the reader wrote that mentions them, of those its row carries. */
+/**
+ * Whether an unread item's newest message is a member's other than the
+ * reader's that mentions them. Note that an item keeps no mark of how far
+ * the reader read it, so only its newest message is read: an older mention,
+ * read or not, would otherwise count again each time a plain reply makes the
+ * item unread.
+ */
 function itemMentions(item: InboxRow, readerId: string): boolean {
+  const newest = item.digest.tail.at(-1);
+
   return (
     isUnread(item) &&
-    item.digest.tail.some(
-      (message) =>
-        message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
-        message.member?.userId !== readerId &&
-        mentionsReader(message.text, readerId),
-    )
+    newest !== undefined &&
+    newest.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
+    newest.member?.userId !== readerId &&
+    mentionsReader(newest.text, readerId)
   );
 }
 
@@ -378,6 +388,11 @@ function managerThreadNeeds(
   readerId: string | undefined,
   now: number,
 ): FeedNeeds {
+  // Note that the reader's reminder on the thread, its card's Remind me, puts off all of it, its folded asks too, until it comes due.
+  if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) {
+    return { ask: false, mention: false, due: false };
+  }
+
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
   // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.

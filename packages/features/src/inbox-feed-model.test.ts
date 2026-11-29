@@ -15,6 +15,7 @@ import {
   feedUnreadCount,
   feedUnreads,
   inboxFeedEntries,
+  threadAskStanding,
 } from "./inbox-feed-model.js";
 import type { InboxAgentHolder } from "./inbox-list-model.js";
 import {
@@ -244,6 +245,91 @@ describe("feedNeedsYouCount", () => {
       expect.objectContaining({ key: "ask", need: FEED_NEED.ASK }),
       expect.objectContaining({ key: "11", need: FEED_NEED.MENTION }),
     ]);
+  });
+
+  const reader = { userId: READER, name: "Ada" };
+
+  const openAsk = agentPost("asking", {
+    ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+  });
+
+  const memberSaid = (id: string, text: string, userId = "user-grace"): InboxMessage => ({
+    id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId, name: userId },
+    text,
+    createdAt: 3_000,
+  });
+
+  it("counts none of a Manager thread the reader put off with Remind me, the ask folded into it included", () => {
+    const ask = item("ask", {
+      agentId: MANAGER,
+      key: ROOT,
+      waitsOn: reader,
+      digest: inboxDigestOf([openAsk]),
+    });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+      threads: [thread({ remindAt: NOW + 9_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entry?.need).toBeUndefined();
+  });
+
+  it("counts no mention a plain reply came after, which the reader may have read", () => {
+    const replied = item("replied", {
+      unread: true,
+      digest: inboxDigestOf([
+        memberSaid("mention", `${ADA_LINK} can you look?`),
+        agentPost("update"),
+      ]),
+    });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [replied] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(feedNeedsYouCount(entries)).toBe(0);
+  });
+});
+
+describe("threadAskStanding", () => {
+  it("says a thread with an ask still open is not answered, whatever an earlier ask of it was", () => {
+    const answered = item("answered", {
+      status: INBOX_STATUS.ANSWERED,
+      waitsOn: { userId: READER, name: "Ada" },
+    });
+
+    // Note that the reader wrote last on the open ask, so it is its agent's turn and waits on no one.
+    const agentsTurn = item("open", {
+      waitsOn: { userId: READER, name: "Ada" },
+      digest: inboxDigestOf([
+        {
+          id: "asking",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Approve?",
+          createdAt: 2_000,
+          ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+        },
+        {
+          id: "asked",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          member: { userId: READER, name: "Ada" },
+          text: "Which one?",
+          createdAt: 3_000,
+        },
+      ]),
+    });
+
+    expect(threadAskStanding([answered, agentsTurn], READER, NOW)).toBeUndefined();
   });
 });
 
