@@ -177,6 +177,8 @@ import { CREATE_MANAGER_TOOL, runCreateManager } from "../coder-host/manager-cre
 import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
 import {
+  MANAGER_POST_THREAD_TOOL,
+  runManagerPost,
   runSendToUser,
   SEND_TO_USER_TOOL,
   sendToUserToolOf,
@@ -343,19 +345,16 @@ type AgentToolRun = (
 ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpServices>;
 
 /**
- * A tool about the workspace's agents and tasks, run as the agent the
- * conversation is, under the call's key: a message or a start keyed on it,
- * which reach the agents' sessions as the deployment acting for this agent's
- * starter, with the door to its sandbox, where a tool reads a file the agent
- * names by its path. Note that the agent is the standing's own row, read once for the
- * call, and that an agent whose row is gone is refused before its key is read.
+ * The door of a tool about the workspace's agents and tasks, run as the
+ * agent the conversation is, under the call's key: a message or a start
+ * keyed on it, which reach the agents' sessions as the deployment acting for
+ * this agent's starter, with the door to its sandbox, where a tool reads a
+ * file the agent names by its path. Note that the agent is the standing's own
+ * row, read once for the call, and that an agent whose row is gone is refused
+ * before its key is read.
  */
-function agentTool<const Name extends string>(
-  spec: ToolSpec<Name>,
-  run: AgentToolRun,
-  options?: Served,
-) {
-  const door: Door = (admitted, input, { seams, callKey, standing, sandbox }) => {
+function agentDoor(run: AgentToolRun): Door {
+  return (_admitted, input, { seams, callKey, standing, sandbox }) => {
     if (Option.isNone(standing.agent)) {
       return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
     }
@@ -380,9 +379,29 @@ function agentTool<const Name extends string>(
       return yield* run(call, input, sandbox);
     });
   };
-
-  return served(spec, door, options);
 }
+
+/** A tool about the workspace's agents and tasks, run through its agent door (`agentDoor`). */
+function agentTool<const Name extends string>(
+  spec: ToolSpec<Name>,
+  run: AgentToolRun,
+  options?: Served,
+) {
+  return served(spec, agentDoor(run), options);
+}
+
+/** A Manager's `inbox_post`, run as `chat_send` with its ask under the call's key (`runManagerPost`). */
+const managerPostDoor = agentDoor(runManagerPost);
+
+/**
+ * `inbox_post`'s door: a coder's post is its thread under its key; a
+ * Manager's is a message of its chat carrying its ask, as `chat_send`'s ask
+ * is, since a session begun before that ask still calls this.
+ */
+const postThreadDoor: Door = (admitted, input, context) =>
+  context.standing.open.has(TOOL_GATE.MANAGER)
+    ? managerPostDoor(admitted, input, context)
+    : runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox: context.sandbox });
 
 /** A tool of the comment threads, run through the comment door, its words the page threads' alone where the agent's workspace has Task descriptions off (`commentToolOf`). */
 function commentTool<const Name extends CommentToolName>(spec: ToolSpec<Name>, options?: Served) {
@@ -575,24 +594,19 @@ const INBOX_LOADED: Served = { ...LOADED, gates: [TOOL_GATE.INBOX] };
 /** Loaded from the first turn, behind the starter's Inbox, and closed to an agent a Manager started, which reaches people through it. */
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
-/** As `OWN_THREADS_LOADED`, and closed to a Manager, which posts its asks on its chat's messages (`chat_send`'s `ask`). */
-const CODER_THREADS_LOADED: Served = { ...LOADED, gates: [...OWN_THREAD_GATES, TOOL_GATE.CODER] };
-
 /** Behind the workspace's Slack bot, which every Slack tool acts as. */
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
 /** Every tool served, in the order `tools/list` names them. */
 const CATALOG = [
   // The threads, posted to the inbox, where the agent's starter keeps one; a thread is read by its id even where not, since a teammate's agent may still post one.
-  served(
-    INBOX_TOOLS.POST,
-    (admitted, input, { sandbox }) =>
-      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
-    {
-      ...CODER_THREADS_LOADED,
-      variant: (_experiments, open) => postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
-    },
-  ),
+  served(INBOX_TOOLS.POST, postThreadDoor, {
+    ...OWN_THREADS_LOADED,
+    variant: (_experiments, open) =>
+      open.has(TOOL_GATE.MANAGER)
+        ? MANAGER_POST_THREAD_TOOL
+        : postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
+  }),
   served(
     INBOX_TOOLS.LIST,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
