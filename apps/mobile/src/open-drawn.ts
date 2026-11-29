@@ -88,7 +88,9 @@ function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: numbe
  * stretch of 50 ms or more with no chance to yield) that fell in that span,
  * such as the host's work ahead of the push; and whether the page's own
  * thread, task, or agent was held as it first drew (`held`) or still to be
- * read. Beside them, for an open a list's row picked, the taps that led to
+ * read, and, for a page that names one (`bodyHeld`), whether what it draws
+ * as its body, an agent's transcript or a Manager's chat, was held or still
+ * to be read from the service (`transcript`). Beside them, for an open a list's row picked, the taps that led to
  * it (`openLed`): from the touch that got through to the first render, and
  * how many picks reached JavaScript. Note that the slide's
  * first frame falls between the push's start and its standing, once UIKit
@@ -98,11 +100,16 @@ function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: numbe
  * the app left the front, since its time would hold a wait nobody sat
  * through.
  */
-export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boolean): void {
+export function useOpenDrawnCount(
+  surface: ProductSurface | undefined,
+  held: boolean,
+  bodyHeld?: boolean,
+): void {
   const count = useHostCount();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
   const [renderedAt] = useState(() => performance.now());
   const [heldAtFirst] = useState(held);
+  const [bodyHeldAtFirst] = useState(bodyHeld);
 
   const [ledWindow] = useState(
     (): LedWindow => ({ from: Math.max(lastOpenAt, renderedAt - LED_WITHIN_MS), to: renderedAt }),
@@ -145,6 +152,9 @@ export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boo
         open_order: order,
         busy_ms: productOpenMilliseconds(busy),
         page_data: heldAtFirst ? PRODUCT_PAGE_DATA.HELD : PRODUCT_PAGE_DATA.READ,
+        ...(bodyHeldAtFirst === undefined
+          ? undefined
+          : { transcript: bodyHeldAtFirst ? PRODUCT_PAGE_DATA.HELD : PRODUCT_PAGE_DATA.READ }),
         ...openLed(ledWindow),
         ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       });
@@ -155,5 +165,5 @@ export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boo
       stopStart();
       stopEnd();
     };
-  }, [count, navigation, surface, renderedAt, heldAtFirst, ledWindow]);
+  }, [count, navigation, surface, renderedAt, heldAtFirst, bodyHeldAtFirst, ledWindow]);
 }

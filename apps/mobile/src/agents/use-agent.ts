@@ -390,6 +390,32 @@ export function useManagerChat(
 }
 
 /**
+ * Whether the agent's page already held what it draws as its body when it
+ * first rendered: a Manager's chat, a coding agent's transcript, or either
+ * where `manager` is none because nothing yet says which the agent is. Read
+ * once from the document, with nothing heard, so the page draws again for
+ * none of it; `open:drawn` counts it as whether the open waited on the
+ * service for its body.
+ */
+export function useAgentBodyHeldAtFirst(agentId: string, manager: boolean | undefined): boolean {
+  const queryClient = useQueryClient();
+
+  const [held] = useState(() => {
+    const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+    if (state === undefined) return false;
+    const chat = selectManagerChat(agentId)(state)?.rows !== undefined;
+
+    const transcript =
+      selectTranscript(transcriptKey(agentId, undefined))(state)?.rows !== undefined;
+
+    return manager === undefined ? chat || transcript : manager ? chat : transcript;
+  });
+
+  return held;
+}
+
+/**
  * A Manager's chat as the host holds it, followed while its caller stands
  * rather than while a screen of its own is in front, for a box drawn inside
  * a list, such as an Inbox feed card's, which reads off it the reader's
