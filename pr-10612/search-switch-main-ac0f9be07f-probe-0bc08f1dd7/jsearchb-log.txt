@@ -1,0 +1,30 @@
+pinned to 0bc08f1dd7
+== bundle PJjsearchb base 0bc08f1dd7
+  built 0bc08f1dd7 base app Vmain22.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+  sb-run1 cold: Maestro tap -> 'Search Vespin' seen 2741 ms; tap -> first changed frame (recording) 850 ms
+  sb-run1 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run1 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-29T13:45:38.475Z)
+sb-run1: f1 pass, f2 FAILED Tap on id: search-tab... FAILED, recording 5954438 bytes
+  sb-run2 cold: Maestro tap -> 'Search Vespin' seen 2416 ms; tap -> first changed frame (recording) 924 ms
+  sb-run2 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run2 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-29T13:47:08.325Z)
+sb-run2: f1 pass, f2 FAILED Tap on id: search-tab... FAILED, recording 5631874 bytes
+  sb-run3 cold: Maestro tap -> 'Search Vespin' seen 2603 ms; tap -> first changed frame (recording) 1049 ms
+  sb-run3 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run3 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-29T13:48:40.092Z)
+sb-run3: f1 pass, f2 FAILED Tap on id: search-tab... FAILED, recording 5907340 bytes
+  sb-run4 cold: Maestro tap -> 'Search Vespin' seen 2536 ms; tap -> first changed frame (recording) 924 ms
+  sb-run4 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run4 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-29T13:50:09.043Z)
+sb-run4: f1 pass, f2 FAILED Tap on id: search-tab... FAILED, recording 5716269 bytes
+  sb-run5 cold: Maestro tap -> 'Search Vespin' seen 2544 ms; tap -> first changed frame (recording) 958 ms
+  sb-run5 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sb-run5 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-29T13:51:38.910Z)
+  sb-run5 trace: cold: 2544 ms window, JS running 634 ms, holds over 50 ms: 2 totalling 464 ms, longest 281 ms
+  sb-run5 trace: return: no window
+  sb-run5 trace: behind: 30218 ms window, JS running 8976 ms, holds over 50 ms: 10 totalling 4987 ms, longest 2255 ms
+sb-run5: f1 pass, f2 FAILED Tap on id: search-tab... FAILED, recording 9371242 bytes
