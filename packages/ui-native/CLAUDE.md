@@ -75,18 +75,27 @@ builds a control of its own.
   over its foot above the keyboard, and `Composer` the rounded field a
   thread or a transcript ends with, in one, or `ComposerFoot`, the same
   field at a SwiftUI column's foot in the system's own glass, where no React
-  Native bar can stand, such as a split view's detail. Its round button is
-  Send, or, with nothing typed, Stop while an agent works; its + is one act
-  or a native menu (`ComposerMenu`: an agent's Photos and MCP servers, as
-  the desktop's + holds them); where it holds capsules it stands as the
-  desktop composer does, its field on top, one line until its words wrap,
-  and under it one row of the + and the capsules saying where the
-  message runs, then at its end the model chip (`trailing`, whose sheet
-  holds the model, effort, Fast and the permission mode, each once, a
-  popover from the chip in a regular window, `ModelChoicePopover`),
-  Dictate, and Send, a dictation under way standing its strip in the row's
+  Native bar can stand, such as a split view's detail. Every conversation's
+  stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
+  Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
+  reply, and a pull request thread's, `BAR_HEIGHT` tall and `BAR_MARGIN` in
+  from the edges, as Messages stands its field: the +, the field, which grows
+  as its words wrap with the presses on its last line, the model chip on an
+  agent's own page alone (`trailing`, whose sheet holds the model, effort,
+  Fast and the permission mode, each once, a popover from the chip in a
+  regular window, `ModelChoicePopover`), Dictate while nothing is typed, and
+  its round button, Send, or, with nothing typed, Stop while an agent works,
+  a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
-  Transcribing), as the desktop's;
+  Transcribing), and a call's presses in the chip's and Dictate's place
+  while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
+  agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
+  chip hold them). A page that composes a new item, New task and the share
+  page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
+  one line until its words wrap, and under it one row of the + and the
+  capsules saying where the work runs, then the model chip, Dictate, and
+  Send. Either way the field stands on one line of its own (`FieldLine`), so
+  nothing beside it draws it anew;
   and over it stands one row of capsules (`DockChips`, the
   developer's pick, Nov 21, 2026), each the system's glass button with a
   count and a noun, copper only on a count that waits on the reader: an
@@ -95,7 +104,8 @@ builds a control of its own.
   a subagent's, which stands in the composer's head, VoiceOver hearing that
   a message sent now denies them), its Inbox threads ("Inbox 7", the panel's threads dock,
   opening the thread it names), its pull request ("#128", opening its
-  page), and its queue ("2 queued", opening its `QueuedLines`, with Steer
+  page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
+  one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
   scrolling sideways where it outruns the column and stepping aside while
   a `/` or an `@` offers its list; and its head, inside the same glass,

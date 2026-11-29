@@ -403,6 +403,7 @@
     "./automation-list-model": "./src/automation-list-model.js",
     "./automation-agent-brief": "./src/automation-agent-brief.js",
     "./automation-draft-model": "./src/automation-draft-model.js",
+    "./new-task-draft-model": "./src/new-task-draft-model.js",
     "./automation-editor-words": "./src/automation-editor-words.js",
     "./trigger-catalog": "./src/trigger-catalog.js",
     "./time-format": "./src/time-format.js",
