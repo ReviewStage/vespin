@@ -1552,6 +1552,20 @@ const findTasksWithItems = SqlSchema.findAll({
 });
 
 /**
+ * The tasks the account's read of what waits names, as a select of their
+ * ids: every task holding an item the account may read, as its `tasks`
+ * statement groups them (`accountInboxLiveStatements`), which the read
+ * carries the list's rows of where the live list holds them not.
+ */
+export function accountInboxTaskIds(userId: string): SQL {
+  return queryBuilder
+    .select({ taskId: inboxItem.taskId })
+    .from(inboxItem)
+    .where(and(isNotNull(inboxItem.taskId), itemVisibleTo(userId)))
+    .getSQL();
+}
+
+/**
  * What waits on the developer across the account, written for Neon Realtime:
  * the same rows, joins, and rule of who may read them as `accountWaitingItems`
  * and `accountInboxTasks`, each item unread or not for the account as they say it, each

@@ -101,9 +101,12 @@ env:
 # menu offers Change face: the full-screen face picker over the list, the
 # swatch beside its filter choosing the color, and a face tapped changing
 # the face at once and putting the picker away.
+# Note that the flow waits on the menu's Change face…, because the preview is
+# drawn natively from the row's tree and its words reach no accessibility
+# element Maestro reads (the preview stands as one element named "Preview").
 - longPressOn: "Release manager"
 - extendedWaitUntil:
-    visible: "Agents at work"
+    visible: "Change face…"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-preview
@@ -197,7 +200,11 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-colors
 - tapOn: "Teal"
-- tapOn: "Cat"
+# Note that the face standing, the cat picked Pink above, is heard by its
+# whole name in the swatch's color, as VoiceOver hears the one picked, so the
+# cat among the characters is "Teal cat" once Teal is chosen, while Recent's
+# keeps its own "Pink cat".
+- tapOn: "Teal cat"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
