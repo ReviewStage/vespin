@@ -1103,3 +1103,200 @@
 .desktop-shell[data-layout] .desktop-sidebar .sidebar-foot {
   margin-bottom: calc(var(--title-bar-middle) - var(--ui-control-height) / 2 - var(--column-inset));
 }
+
+.desktop-shell[data-layout="slack-sidebar"] .desktop-sidebar .sidebar-foot {
+  margin-bottom: calc((var(--slack-top-row) - var(--ui-control-height)) / 2 - var(--column-inset));
+}
+
+/* Round 3, the spacing pass on round 2 -------------------------------------
+
+   Every length here is a `--ui-*` token or a role built from them, by five
+   rules:
+   1. The title bar is as tall as the traffic lights' row (their middle, twice),
+      so its controls stand on the lights' line. The sidebar's toggle starts
+      just past the lights (`--title-bar-left`), Back and Forward start at the
+      work panel's left edge, and the title bar's buttons meet edge to edge, as
+      they do today. The search is centered on the window, a measure wide,
+      clear of Back and Forward.
+   2. The frame's margin is one gap, `--sheet-gap`: the tile column stands it
+      in from the window's edge and from the panel, as the panel stands it in
+      from the window's end and foot.
+   3. The panel's top row is `--ui-space-48`, the sidebar's head and the
+      work's title on one middle, and the first tile on it too.
+   4. In the sidebar, groups stand `--ui-section-gap` apart, a group's rows
+      `--ui-tight-gap` under its header, and rows `--ui-sidebar-row-gap`
+      apart; a header that holds headers (My tasks) holds them a group's gap
+      under it.
+   5. In the work, words start at the content's inset and boxes (a message's
+      fill, a dock, the composer, a row's buttons) a row's inset outside them;
+      rows of the head stand `--ui-space-16` apart from what they head (title
+      to tabs, tabs to the first message), a hairline `--ui-tight-gap` under
+      the tabs; the foot's boxes stand `--ui-block-gap` apart and from the
+      panel's foot. The thread's head is the tabs' row, on one hairline. */
+.desktop-shell[data-layout="slack-sidebar"] {
+  --slack-bar-height: calc(2 * var(--title-bar-middle));
+  --slack-workspaces: calc(var(--ui-space-32) + var(--ui-space-4) + 2 * var(--sheet-gap));
+  --slack-work-left: calc(var(--slack-workspaces) + var(--sidebar-width));
+  --slack-top-row: var(--ui-space-48);
+  --slack-tabs-row: calc(var(--ui-control-height) + var(--ui-space-2) + var(--ui-tight-gap));
+}
+
+/* 1. The title bar. */
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar {
+  position: relative;
+  display: block;
+  padding: 0;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar-start {
+  position: absolute;
+  inset-block: 0;
+  left: var(--title-bar-left);
+  display: flex;
+  width: calc(var(--slack-work-left) - var(--title-bar-left));
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar-start > .title-bar-controls {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: max-content;
+  transform: translateY(-50%);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar-search {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(
+    calc(6 * var(--ui-space-96)),
+    calc(100% - 2 * (var(--slack-work-left) + 2 * var(--ui-control-height) + var(--ui-space-16)))
+  );
+  transform: translate(-50%, -50%);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar-end {
+  display: none;
+}
+
+/* 2 and 3. The tile column: a tile and a frame's gap either side, its first
+   tile centered on the panel's top row. */
+.desktop-shell[data-layout="slack-sidebar"] .slack-workspaces {
+  padding-top: calc((var(--slack-top-row) - var(--ui-space-32) - var(--ui-space-4)) / 2);
+  gap: var(--ui-block-gap);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell[data-layout="slack-sidebar"]
+  .sidebar-workspace {
+  min-height: var(--slack-top-row);
+}
+
+/* 4. The sidebar's rhythm. The places list and the rule under it part the
+   places from the first group by one group's gap, the rule's hairline in it. */
+.desktop-shell[data-layout="slack-sidebar"] .desktop-sidebar .sidebar-places {
+  margin-bottom: 0;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .desktop-sidebar .sidebar-rule {
+  margin-block: var(--ui-space-8) calc(var(--ui-space-8) - 1px);
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  .desktop-sidebar
+  .ui-group-header
+  > .ui-disclosure-body {
+  padding-top: var(--ui-tight-gap);
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  .desktop-sidebar
+  .sidebar-tasks-head
+  > .ui-group-header
+  > .ui-disclosure-body {
+  padding-top: var(--ui-section-gap);
+}
+
+/* 5. The work. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main {
+  --desktop-bar-height: var(--slack-top-row) !important;
+  --ui-toolbar-height: var(--slack-top-row);
+  --ui-pane-bar-height: var(--slack-tabs-row);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .ui-toolbar {
+  padding-inline: var(--content-inset) var(--column-inset);
+}
+
+/* The tabs stand a tight gap over the hairline, the hairline within it. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .ui-pane-bar {
+  padding-block: var(--ui-space-2) calc(var(--ui-tight-gap) - 1px);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .conversation-log {
+  padding-top: var(--ui-block-gap);
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  :is(.agent-threads-dock, .agent-composer) {
+  padding-inline: calc(max(var(--content-inset), var(--reading-room, 0px)) - var(--row-inset));
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .agent-threads-dock {
+  padding-bottom: var(--ui-block-gap);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .agent-composer {
+  padding-bottom: var(--ui-block-gap);
+}
+
+/* The thread's head stands in the tabs' row, its hairline the tabs'. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .ui-side-split-pane {
+  margin-top: calc(-1 * var(--slack-tabs-row));
+  background: var(--ui-color-ground);
+}
+
+/* An empty section's drop slot stands where its first row would, the
+   header's gap above it and none of its own. */
+.desktop-shell[data-layout="slack-sidebar"] .desktop-sidebar .sidebar-section-slot {
+  padding-top: 0;
+}
+
+/* A task's own rows on the same rules: its agents' tabs stand as the
+   Manager's tabs do (a box a row's inset outside the words, two under the
+   title's row, a tight gap over the hairline), every dock of its foot is a
+   box on the composer's edges a block's gap from the next, the Inbox's
+   first box stands a block's gap under the top row, and the side panel's
+   toggle stands on the title's middle. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .task-tabs > .ui-toolbar {
+  height: var(--slack-tabs-row);
+  min-height: var(--slack-tabs-row);
+  align-items: flex-start;
+  padding: var(--ui-space-2) var(--column-inset) 0;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .task-topbar > .ui-toolbar {
+  padding-inline-start: var(--column-inset);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .agent-tab-foot > * {
+  padding-inline: calc(max(var(--content-inset), var(--reading-room, 0px)) - var(--row-inset));
+  padding-bottom: var(--ui-block-gap);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main :is(.inbox-search, .inbox-head-row) {
+  padding-top: var(--ui-block-gap);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell[data-layout="slack-sidebar"]
+  > .title-bar-controls[data-edge="end"] {
+  top: calc(
+    var(--slack-bar-height) +
+    (var(--slack-top-row) - var(--ui-control-height)) /
+    2
+  ) !important;
+}
