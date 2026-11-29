@@ -107,16 +107,19 @@ function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
   return asking.ask;
 }
 
-/** Clears each item's reminder that came due, as reading its entry does, since an item keeps no mark that would read it past the reminder. */
-export function clearDue(
-  items: readonly InboxRow[],
-  remind: (itemId: string, until: number | null) => void,
-): void {
-  const now = Date.now();
+/** The Inbox items whose reminder came due, which reading `entry` lets go of, as the feed model weighs them: a thread's own item where its reminder came due (`due`), a Manager thread's asks whose reminder did (`dueAsks`), and none for a failed agent. */
+export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) return entry.due ? [entry.item.id] : [];
 
-  for (const item of items) {
-    if (item.remindAt !== undefined && item.remindAt <= now) remind(item.id, null);
-  }
+  return entry.kind === FEED_ENTRY.MANAGER_THREAD ? entry.dueAsks : [];
+}
+
+/** Clears the reminders `itemIds` name as one write, as reading their entries does, since an item keeps no mark that would read it past its reminder; nothing where none came due. */
+export function clearDue(
+  itemIds: readonly string[],
+  remindMany: (itemIds: readonly string[], until: number | null) => void,
+): void {
+  if (itemIds.length > 0) remindMany(itemIds, null);
 }
 
 /** Whether a message is the reader's own. */
@@ -192,7 +195,7 @@ function TaskThreadCard({
         symbol: GLYPH.MARK_READ,
         onPress: () => {
           inboxActs.mark(item, false);
-          clearDue([item], inboxActs.remind);
+          clearDue(dueItemIds(entry), inboxActs.remindMany);
         },
       }
     : undefined;
@@ -323,7 +326,7 @@ function ManagerThreadCard({
       params: { id: agentId, root: rootId },
     });
 
-  // Note that reading the thread reads its asks too, and clears a reminder of theirs come due, as the panel's feed does.
+  // Note that reading the thread reads its asks too, and clears the reminders of theirs the model says came due (`dueAsks`), those still ahead kept, as the panel's feed does.
   const markRead: BarAction | undefined = entry.unread
     ? {
         label: INBOX_READ_MARK.READ,
@@ -331,10 +334,7 @@ function ManagerThreadCard({
         onPress: () => {
           mark(READ_MARK.READ);
           inboxActs.markAll(asks.map(({ item }) => item));
-          clearDue(
-            asks.map(({ item }) => item),
-            inboxActs.remind,
-          );
+          clearDue(dueItemIds(entry), inboxActs.remindMany);
         },
       }
     : undefined;
