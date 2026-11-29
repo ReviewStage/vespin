@@ -1149,7 +1149,7 @@ interface KeptNewTask {
 
 /** The words New task's field opens on: those saved for `workspaceId`, or none where it is not known yet or nothing was saved. */
 function openingWords(workspaceId: string | undefined): string {
-  return workspaceId === undefined ? "" : (savedNewTaskDraft(workspaceId) ?? "");
+  return workspaceId === undefined ? "" : (savedNewTaskDraft(workspaceId)?.words ?? "");
 }
 
 /**
@@ -1158,15 +1158,17 @@ function openingWords(workspaceId: string | undefined): string {
  * are the field's first state (`openingWords`), or fill the empty field once
  * that workspace is known where it was not as the sheet opened, such as a
  * sub-task's parent read after, the words typed are
- * kept as they change and let go once the field is emptied, and the
- * pictures are held beside them. Note that none is read or kept where
- * `workspaceId` is undefined, such as under a share draft, whose own words
- * stand, or before a sub-task's parent is read.
+ * kept as they change, with the repository `chosen` for them, and let go
+ * once the field is emptied, and the pictures are held beside them. Note
+ * that none is read or kept where `workspaceId` is undefined, such as
+ * under a share draft, whose own words stand, or before a sub-task's
+ * parent is read.
  */
 function useKeptNewTask(
   workspaceId: string | undefined,
   prompt: string,
   setPrompt: (words: string) => void,
+  chosen: string | undefined,
 ): KeptNewTask {
   // Note that a workspace known as the sheet opens was read into the field's first state, so only one known later fills it.
   const filled = useRef(workspaceId !== undefined);
@@ -1176,21 +1178,36 @@ function useKeptNewTask(
     filled.current = true;
     const saved = savedNewTaskDraft(workspaceId);
 
-    if (saved !== undefined && prompt === "") setPrompt(saved);
+    if (saved !== undefined && prompt === "") setPrompt(saved.words);
   }, [workspaceId, prompt, setPrompt]);
 
   // Note that each file's marker is left out of the words kept, because the pictures it names outlast no relaunch, and the field places a held picture's marker again as it opens.
   const words = wordsWithoutMarkers(prompt).trim();
-  // Note that the words the field opened on are not kept again, so an empty field opening never lets go the draft it is about to be filled with.
-  const kept = useRef(words);
+  // Note that what is kept starts as the draft saved, so the words the field opened on are not kept again and an empty field opening never lets go the draft it is about to be filled with, while a repository the sheet opened on apart from the saved one, as a repository header's + opens it, is kept at once.
+  const stored = workspaceId === undefined ? undefined : savedNewTaskDraft(workspaceId);
+
+  const kept = useRef(
+    stored === undefined
+      ? { words, repository: chosen }
+      : { words: stored.words, repository: stored.repository },
+  );
 
   useEffect(() => {
-    if (workspaceId === undefined || words === kept.current) return;
-    kept.current = words;
+    if (workspaceId === undefined) return;
 
-    if (words === "") forgetNewTaskDraft(workspaceId);
-    else saveNewTaskDraft(workspaceId, words);
-  }, [workspaceId, words]);
+    if (words === kept.current.words && chosen === kept.current.repository) return;
+    const was = kept.current.words;
+    kept.current = { words, repository: chosen };
+
+    // Note that a repository settling while the field is still empty, as the saved one does once the workspace is known, lets go no draft; only words emptied do.
+    if (words === "") {
+      if (was !== "") forgetNewTaskDraft(workspaceId);
+    } else
+      saveNewTaskDraft(
+        workspaceId,
+        chosen === undefined ? { words } : { words, repository: chosen },
+      );
+  }, [workspaceId, words, chosen]);
 
   return {
     pictures:
@@ -1252,7 +1269,9 @@ export function NewTaskScreen({
   const dictated = useDictation(prompt, setPrompt);
   // Note that a sub-task's repositories are its parent's workspace's alone, never the chosen one's, so none is offered until that workspace is read.
   const workspace = parent === undefined ? own : workspaces.find((each) => each.id === workspaceId);
-  const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn);
+  // Note that the repository a saved draft was picked in comes back with its words, giving way to one the press chose, as a repository header's + does, and to the default where the workspace no longer reaches it.
+  const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
+  const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
   const relation = useRelationPick(workspaceId, parent);
   const pick = useModelPick();
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
@@ -1260,7 +1279,7 @@ export function NewTaskScreen({
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const [note, setNote] = useState<string | undefined>(undefined);
 
-  const keeping = useKeptNewTask(keptIn, prompt, setPrompt);
+  const keeping = useKeptNewTask(keptIn, prompt, setPrompt, repository.chosen);
 
   const pictures = useAttachedPictures(setNote, draft?.pictures, undefined, keeping.pictures);
   // Note that a draft's pictures held before the workspace was known, as a sub-task's parent read after the sheet opened, are laid back once it is, ahead of any attached meanwhile, since the holder takes its keeper's pictures only as it opens.
