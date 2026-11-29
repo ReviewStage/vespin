@@ -100,6 +100,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import {
   COMMENTS_FILTER,
   type CommentsFilter,
+  holdsFiles,
   ownWordsIn,
   PAGE_COMMENT_WORDS,
   PageCommentLayer,
@@ -802,7 +803,8 @@ function useCommenting(place: DescriptionCommentPlace | undefined) {
       setPicking(true);
     },
     stopPick: () => setPicking(false),
-    quote: ({ box, ...element }: PagePicked) => begin({ element, box }, element.quote),
+    quote: ({ box, crop, ...element }: PagePicked) =>
+      begin({ element, box, ...(crop === undefined ? undefined : { crop }) }, element.quote),
     wholePage: () => begin({ element: undefined, box: undefined }, undefined),
     started: (threadId: string) => {
       setPending(undefined);
@@ -950,6 +952,9 @@ export function PagePane({
     threads?.find((thread) => commenting.open?.includes(thread.id) === true)?.page?.element ??
     showing;
 
+  // The comment being started, its card's element, which a press in the page reads before letting it go.
+  const startingCard = useRef<HTMLDivElement>(null);
+
   const framed = useFrameComments(frame, {
     picking: commenting.picking,
     shown,
@@ -957,9 +962,11 @@ export function PagePane({
     marks,
     onPicked: commenting.quote,
     onStopped: commenting.stopPick,
+    // Note that a press in the page lets go of a comment being started as a press away does: never one holding files, its element's crop among them.
     onPressed: () => {
       setShowing(undefined);
-      commenting.dismiss();
+
+      if (!holdsFiles(startingCard)) commenting.dismiss();
     },
   });
 
@@ -1214,6 +1221,7 @@ export function PagePane({
             >
               {comments === undefined ? null : (
                 <PageCommentLayer
+                  starting={startingCard}
                   control={comments.control}
                   doors={comments.doors}
                   page={{ id: page.id, version }}
