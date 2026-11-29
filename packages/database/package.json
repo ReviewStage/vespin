@@ -177,6 +177,7 @@
     "./schemas/repository-pin": "./src/schemas/repository-pin.js",
     "./schemas/task-section": "./src/schemas/task-section.js",
     "./schemas/thread-read": "./src/schemas/thread-read.js",
+    "./schemas/agent-read": "./src/schemas/agent-read.js",
     "./schemas/sandbox-terminal-lease": "./src/schemas/sandbox-terminal-lease.js",
     "./schemas/slack-installation": "./src/schemas/slack-installation.js",
     "./schemas/storage": "./src/schemas/storage.js",

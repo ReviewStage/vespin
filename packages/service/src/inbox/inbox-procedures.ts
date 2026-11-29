@@ -79,7 +79,6 @@ import {
   type InboxItemWritten,
   markInboxItemRead,
   markInboxItemUnread,
-  markInboxRead,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
@@ -92,6 +91,7 @@ import {
   withdrawInboxMessage,
   withdrawInboxThread,
 } from "./inbox-store.js";
+import { markInboxAndThreadsRead } from "./manager-threads.js";
 
 /** How a thread started with no subject finds the model its title is generated on: our own key, as every title's; none where the deployment holds none. */
 export type InboxTitleModelOf = () => Effect.Effect<
@@ -998,7 +998,9 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       input,
       context,
     }) {
-      return yield* hostedStoreOrUnavailable(markInboxRead(context.userId, input.workspaceId));
+      return yield* hostedStoreOrUnavailable(
+        markInboxAndThreadsRead(context.userId, input.workspaceId),
+      );
     }),
   };
 }
