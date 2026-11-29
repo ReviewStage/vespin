@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -125,9 +126,31 @@ import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { AGENT_CALLER } from "./agent-tools.js";
 import { CODER } from "./coder-host/bounds.js";
+import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { runSendToUser } from "./coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { SESSION_SEND_OUTCOME } from "./sessions/agent-sessions.js";
+
+/** A sandbox holding one file at its path from the checkout, read as one stream. */
+function sandboxHolding(path: string, bytes: Uint8Array): InboxSandboxDoor {
+  const held = posix.resolve(CODER.CHECKOUT_PATH, path);
+
+  return () =>
+    Promise.resolve({
+      checkout: CODER.CHECKOUT_PATH,
+      readFile: ({ path: asked }: { path: string }) =>
+        Promise.resolve(
+          asked !== held
+            ? null
+            : new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  controller.close();
+                },
+              }),
+        ),
+    });
+}
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
   /** The owner's task with one agent started on it, its session claimed so a message reaches it, and the inbox as each side sees it. */
@@ -307,7 +330,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
-        const { owner, agent, message } = yield* openInbox(agentSessions);
+        const { owner, agent, message, blobs } = yield* openInbox(agentSessions);
         // The agent stands as a Manager on no task, as every Manager does.
         yield* Database.use((db) =>
           db
@@ -327,24 +350,35 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             clientKey: randomUUID(),
           },
           unparsedWire({
-            text: "Which base should the invite page ship from?",
+            text: 'Which base should the invite page ship from?\n\n![The invite page](shots/invite.png "Today\'s page")',
             ask: {
               type: INBOX_ASK.DECIDE,
               options: [{ label: "main" }, { label: "release" }],
               recommended: "main",
             },
           }),
-          () => Promise.reject(new Error("the sandbox was opened")),
-        );
+          sandboxHolding("shots/invite.png", PNG),
+        ).pipe(Effect.provide(blobs.layer));
 
+        // The chat's copy carries no picture it could draw, so its words stand alone; the Inbox's keeps the screenshot as a file.
         const messageId = String(sent.message_id);
         const row = yield* readManagerChatMessage(owner, agent.id, messageId);
         assert.equal(Option.getOrThrow(row).text, "Which base should the invite page ship from?");
         const keyed = { userId: owner, agentId: agent.id };
         const item = Option.getOrThrow(yield* agentInboxItemOfKey(keyed, messageId));
         assert.deepEqual(
-          [item.title, item.status, item.waitsOn?.userId],
-          ["Which base should the invite page ship from?", INBOX_STATUS.OPEN, owner],
+          [
+            item.title,
+            item.status,
+            item.waitsOn?.userId,
+            item.thread?.[0]?.files?.map((file) => file.name),
+          ],
+          [
+            "Which base should the invite page ship from?",
+            INBOX_STATUS.OPEN,
+            owner,
+            ["invite.png"],
+          ],
         );
 
         const before = agentSessions.sent.length;

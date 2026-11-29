@@ -25,6 +25,7 @@ import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { inboxSandboxPicturePaths, withoutPictures } from "@repo/features/inbox-attachment-link";
 import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -36,6 +37,7 @@ import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.j
 import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { askWords, postChatAsk, readyChatAsk, type ThreadPoster } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
+import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
@@ -166,6 +168,20 @@ function titleOf(text: string): string {
   return `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
+/**
+ * An ask's words as the chat keeps them: every picture its Inbox copy reads
+ * as a file of its message (a sandbox path, a shown id, or a description
+ * picture's address) cut out, since the chat's row carries none of them and
+ * would draw a dead label; the Inbox copy keeps them whole.
+ */
+function chatWordsOf(text: string): string {
+  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+
+  return read.size === 0
+    ? text
+    : withoutPictures(text, (destination) => read.has(destination)).trim();
+}
+
 /** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
 function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId } = manager;
@@ -198,7 +214,7 @@ export function runSendToUser(
 
   const said = {
     clientKey: call.clientKey,
-    text,
+    text: ask === undefined ? text : chatWordsOf(text),
     attachments: [],
     ...(threadTs === undefined
       ? undefined
