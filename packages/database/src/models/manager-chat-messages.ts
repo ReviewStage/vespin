@@ -65,6 +65,7 @@ const ManagerChatMessageSchema = Schema.Struct({
   broadcast: Schema.Boolean,
   turnId: Schema.NullOr(Schema.String),
   lineId: Schema.NullOr(Schema.String),
+  inboxMessageId: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   editedAt: Schema.NullOr(InstantColumnSchema),
 });
@@ -87,6 +88,8 @@ export interface ManagerChatWrite {
   readonly broadcast: boolean;
   readonly turnId: string | null;
   readonly lineId: string | null;
+  /** The Inbox message whose words it carries, a person's reply on an ask's thread written to the chat too; none for every other message. */
+  readonly inboxMessageId?: string | null | undefined;
   readonly now: Date;
 }
 
@@ -136,6 +139,7 @@ const MESSAGE_COLUMNS = {
   broadcast: managerChatMessage.broadcast,
   turnId: managerChatMessage.turnId,
   lineId: managerChatMessage.lineId,
+  inboxMessageId: managerChatMessage.inboxMessageId,
   createdAt: managerChatMessage.createdAt,
   editedAt: managerChatMessage.editedAt,
 };
@@ -312,6 +316,7 @@ const insertMessage = SqlSchema.findAll({
     broadcast: Schema.Boolean,
     turnId: Schema.NullOr(Schema.String),
     lineId: Schema.NullOr(Schema.String),
+    inboxMessageId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
@@ -457,6 +462,7 @@ const insertedLine = Effect.fnUntraced(function* (
       broadcast: false,
       turnId: null,
       lineId: null,
+      inboxMessageId: null,
       now,
     });
 
@@ -479,7 +485,7 @@ export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
-  const { agentId, inReplyTo, now, ...row } = write;
+  const { agentId, inReplyTo, inboxMessageId = null, now, ...row } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -504,7 +510,13 @@ export function writeManagerChatMessage(
         }
 
         // Note that the key was read under the lock, so a conflict here is the id's alone.
-        const [inserted] = yield* insertMessage({ ...row, agentId, threadRoot, now });
+        const [inserted] = yield* insertMessage({
+          ...row,
+          agentId,
+          threadRoot,
+          inboxMessageId,
+          now,
+        });
 
         return inserted === undefined
           ? ({ status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const)

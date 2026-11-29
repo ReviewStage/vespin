@@ -13,7 +13,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
@@ -33,6 +33,7 @@ import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { useShareSheet } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
+import { releaseSplashForLanding } from "../../splash.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
@@ -173,6 +174,12 @@ export default function GuardedScreens() {
   useHostConnectLink(signedIn && !updateNeeded);
   const app = signedIn && !updateNeeded;
   const gate = useSetupGate(app);
+  const tabsStand = app && gate === SETUP_GATE.NONE;
+
+  // Note that a launch onto the Inbox holds the splash for its first read only while the tabs stand, so setup, the sign-in, or the update screen taking their place lets it go over themselves.
+  useEffect(() => {
+    if (!tabsStand) releaseSplashForLanding();
+  }, [tabsStand]);
 
   // Note that every sheet opens as a form sheet in a regular window, centered over the split view as iPad's own apps open theirs (Mail's compose, Reminders' new list), rather than across the whole screen, and as the modal sheet in a compact one.
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -205,7 +212,7 @@ export default function GuardedScreens() {
         }}
         screenLayout={screenLayout}
       >
-        <Stack.Protected guard={app && gate === SETUP_GATE.NONE}>
+        <Stack.Protected guard={tabsStand}>
           <Stack.Screen name="index" />
           {/* Note that the tabs stand at once, with no push, because the launch reaches them by the index route's redirect, which the stack animated as a push: the Inbox's list was laid out again on every frame of the slide, holding the splash and the first frame about 1.5 s on a cold launch; a sign-in reaches them the same way, and a link opens inside them, so nothing else ever slid them in. */}
           <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
