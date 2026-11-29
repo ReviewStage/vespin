@@ -40,6 +40,7 @@ import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
+  agentPullRequestOf,
   PERSON_PAGE_READ,
   settledPageCursorOf,
   TASK_LIST_READ,
@@ -48,12 +49,14 @@ import {
   TASK_ROWS_READ,
   TASK_SEARCH_READ,
   type TaskListLiveRows,
+  taskSummaryOf,
 } from "@repo/features/task-list-live";
 import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   type DescriptionRevisionsAnswer,
   isTaskSettled,
+  type ListedPullRequest,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
   TASK_CREATE_RELATION_KIND,
@@ -64,6 +67,7 @@ import {
   type TaskCreateRelationKind,
   type TaskRelationKind,
   type TaskSkillsAnswer,
+  type TaskSummary,
   taskCreateRequestSchema,
   UNTITLED_TASK_NAME,
 } from "@repo/features/task-wire";
@@ -175,6 +179,7 @@ import {
   keptOfTask,
   PageVersionKey,
 } from "./kept-content.js";
+import type { ListMove } from "./list-moves.js";
 import { type HeldAnswers, heldSlice, rowWriteOn } from "./live-collection.js";
 import {
   confirmWrite,
@@ -193,13 +198,19 @@ import { type OfflineRefused, TASK_QUEUED_WRITE, untaken } from "./queued-writes
 import type { RunMode } from "./run-mode.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
 import {
-  TASK_LIST_KEEPING,
   type TaskListCollections,
-  type TaskListKinds,
+  type TaskListRowsMoved,
   taskListCollections,
-  taskListKinds,
 } from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
+import { listedAgentNow } from "./task-list-kept-rows.js";
+import {
+  AGENT,
+  PLAN,
+  TASK_LIST_KEEPING,
+  type TaskListKinds,
+  taskListKinds,
+} from "./task-list-kinds.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -502,8 +513,12 @@ export interface TasksComposer extends Composer {
   queueable: readonly AnyWrite[];
   /** The task list as each drawing of it stands, each agent's status and every pull request it names, from the caller's listening until its scope closes, which the Pull request tabs' parts are asked again on (`pull-request-parts.ts`), and a terminal waiting on its agent's sandbox reads the list again on (`compose-host.ts`). */
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
-  /** Every agent on a task as the task list last drew it, the archived among them; none before it first drew. */
+  /** Every agent on a task as the task list last drew it, the archived among them; none before it first drew. Where the list is kept on disk, the agents its moves named. */
   agentsListed: () => readonly ListedAgent[] | undefined;
+  /** The agent `agentId` names as the task list holds it now (`agentsListed`, or where kept on disk, its row in memory); none where it holds none. */
+  agentListed: (agentId: string) => ListedAgent | undefined;
+  /** The task `taskId` names as the task list holds it now: as drawn, or, where kept on disk, its row in memory, summed up with no agent named; none where it holds none, or none is named. */
+  taskListed: (taskId: string | undefined) => TaskSummary | undefined;
   /** The task list as each drawing of it moves its tasks and agents, from the caller's listening until its scope closes, the list as last drawn told whole first where one was, which the client's notices follow (`client/client-notices.ts`). */
   taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   /** Reads the task or the agent `id` names into the list as a cold task where the list holds neither, behind the open that asked, which it answers at once; a second open reads nothing. */
@@ -986,12 +1001,44 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     publish();
   }
 
+  /**
+   * The task `taskId` names as the list holds it now: as drawn, or, where
+   * the list is kept on disk and none is drawn, its row as the follow or a
+   * read outside the list holds it in memory, as the list draws it with no
+   * agent named; none where neither holds it.
+   */
+  function listedTask(taskId: string | undefined): TaskSummary | undefined {
+    if (taskId === undefined) return undefined;
+
+    if (!listKinds.stored) return view.tasks.find((row) => row.id === taskId);
+
+    const row =
+      dependencies.pool.row(listKinds.plan, taskId) ?? dependencies.pool.row(PLAN, taskId);
+
+    return row === undefined ? undefined : taskSummaryOf(row, undefined);
+  }
+
+  /**
+   * The agent `agentId` names as the list holds it now: as drawn, or, where
+   * the list is kept on disk, its row as the follow or a read outside the
+   * list holds it in memory, drawn as the list draws it now; none where
+   * neither holds it.
+   */
+  function agentListed(agentId: string): ListedAgent | undefined {
+    if (!listKinds.stored) return listedBefore?.taskAgents.find((agent) => agent.id === agentId);
+
+    const row =
+      dependencies.pool.row(listKinds.agent, agentId) ?? dependencies.pool.row(AGENT, agentId);
+
+    return row === undefined ? undefined : listedAgentNow(row, kernel.now());
+  }
+
   /** The task open as a workspace's leave is asked, and its close, which leaves it only while it is still the one open. */
   function openTaskLeaving(): OpenTaskLeaving {
     const openTaskId = view.activeTaskId;
 
     return {
-      workspaceId: view.tasks.find((task) => task.id === openTaskId)?.workspaceId,
+      workspaceId: listedTask(openTaskId)?.workspaceId,
       close: serial(
         Effect.sync(() => {
           if (view.activeTaskId === openTaskId) closeActive();
@@ -1297,6 +1344,117 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   /** The tasks and agents as the account's list last drew them, which the next drawing is told the moves since and a follower joining hears first; none before the list's first drawing. */
   let listedBefore: TaskListDrawn | undefined;
 
+  /** Where the list is kept on disk and none is drawn: each task, agent, and pull request a move named, as the list draws it now, by its id, so the next move is told what each was. */
+  const keptMoved = {
+    tasks: new Map<string, TaskSummary>(),
+    agents: new Map<string, ListedAgent>(),
+    pullRequests: new Map<string, ListedPullRequest>(),
+  };
+
+  /** Whether a move of the list kept on disk was told yet, the first told whole. */
+  let keptMovedTold = false;
+
+  /** The tasks and agents the moves of the list kept on disk named, as one drawing, built once each move only where a reader asks; none since the last move. */
+  let keptDrawn: TaskListDrawn | undefined;
+
+  /** The tasks and agents the moves of the list kept on disk named, as one drawing (`keptDrawn`). */
+  function keptDrawnNow(): TaskListDrawn {
+    keptDrawn ??= {
+      tasks: [...keptMoved.tasks.values()],
+      taskAgents: [...keptMoved.agents.values()],
+    };
+
+    return keptDrawn;
+  }
+
+  /** The tasks and agents as the list last drew them, or, where it is kept on disk, as its moves named them; none before its first. */
+  function listedNow(): TaskListDrawn | undefined {
+    if (!listKinds.stored) return listedBefore;
+
+    return keptMovedTold ? keptDrawnNow() : undefined;
+  }
+
+  /** A move of `held` to `next` by id, each one that came, moved, or went. */
+  function movesOf<Value>(
+    held: Map<string, Value>,
+    next: ReadonlyMap<string, Value | undefined>,
+  ): ListMove<Value>[] {
+    return [...next].flatMap(([id, now]) => {
+      const was = held.get(id);
+
+      if (now === undefined) held.delete(id);
+      else held.set(id, now);
+
+      return was === now ? [] : [{ was, now }];
+    });
+  }
+
+  /**
+   * Tells what one answer, write, or read outside the list kept on disk
+   * moved (`TaskListRowsMoved`) to the readers that follow the list's moves:
+   * the Pull request tabs' parts and the terminals' waits
+   * (`pullRequestListings`), and the client's notices (`taskListMoves`),
+   * each task, agent, and pull request drawn as the list draws it now; the
+   * first told whole with what it named, and each after it as the rows it
+   * moved, so a move costs its rows whatever the account's size.
+   */
+  function keptListMoved({ plans, agents, gone }: TaskListRowsMoved): void {
+    const now = kernel.now();
+
+    const goneOf = <Value>(held: Map<string, Value>) =>
+      gone.flatMap((id) => (held.has(id) ? [[id, undefined] as const] : []));
+
+    const taskMoves = movesOf(
+      keptMoved.tasks,
+      new Map([
+        ...plans.map((plan) => [plan.id, taskSummaryOf(plan, undefined)] as const),
+        ...goneOf(keptMoved.tasks),
+      ]),
+    );
+
+    const agentMoves = movesOf(
+      keptMoved.agents,
+      new Map([
+        ...agents.map((agent) => [agent.id, listedAgentNow(agent, now)] as const),
+        ...goneOf(keptMoved.agents),
+      ]),
+    );
+
+    const pullRequestMoves = movesOf(
+      keptMoved.pullRequests,
+      new Map([
+        ...agents.map((agent) => [agent.id, agentPullRequestOf(agent)] as const),
+        ...goneOf(keptMoved.pullRequests),
+      ]),
+    );
+
+    // Note that the moves are told as rows, and the whole drawing is built only where a reader asks for it, so a move costs its rows however many the launch named.
+    const whole = !keptMovedTold;
+    keptMovedTold = true;
+    keptDrawn = undefined;
+
+    PubSub.publishUnsafe(
+      listings,
+      whole
+        ? {
+            whole: true,
+            agents: [],
+            pullRequests: [...keptMoved.pullRequests.values()].map((now) => ({
+              was: undefined,
+              now,
+            })),
+          }
+        : { whole: false, agents: agentMoves, pullRequests: pullRequestMoves },
+    );
+
+    PubSub.publishUnsafe(
+      moves,
+      whole
+        ? { whole: true, drawn: keptDrawnNow() }
+        : { whole: false, tasks: taskMoves, agents: agentMoves },
+    );
+  }
+
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
 
@@ -1322,6 +1480,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             listed: true,
           });
           documents.relisted();
+
+          // Note that a list kept on disk draws nothing, and tells its moves as rows instead (`keptListMoved`).
+          if (listKinds.stored) return;
           const listing = { taskAgents, agentPullRequests };
           PubSub.publishUnsafe(listings, pullRequestListing(drawnBefore, listing));
           drawnBefore = listing;
@@ -1332,6 +1493,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
+        moved: keptListMoved,
       }),
     );
 
@@ -1416,7 +1578,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * pass, unless a window asks for the task meanwhile, which draws it as its
    * read lands, or at once where the pass already holds it.
    */
-  const readOutside = (id: string, pass?: ColdPass): Effect.Effect<void> =>
+  const readOutside = (id: string, pass?: ColdPass, keptAsked = false): Effect.Effect<void> =>
     Effect.suspend(() => {
       const userId = dependencies.accountId();
       const { collections } = taskList;
@@ -1446,6 +1608,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const mark = collections.mark();
 
       const read = Effect.gen(function* () {
+        // Note that where the list is kept on disk a task it keeps there is read from nowhere else, one row asked of the kept kinds by its key before the service is, unless its pass asked already.
+        if (!keptAsked && collections.keeps !== undefined && (yield* collections.keeps(id))) return;
         const sealed = yield* served(client.liveRead(TASK_ROWS_READ, { id, userId }, {}));
 
         // Note that a read the service did not answer waits for the list's next answer, which says the service answers again, as an open made before the list answered does.
@@ -1578,13 +1742,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const inboxReads = yield* FiberHandle.make<void>();
 
   /** One task the Inbox names, read outside the list in its pass, and waited for. */
-  const readForInbox = (id: string, pass: ColdPass): Effect.Effect<void> =>
+  const readForInbox = (id: string, pass: ColdPass, keptAsked: boolean): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (!coldPending.has(id) && !taskList.collections.holds(id) && !coldNone.has(id)) {
         inboxAsked.add(id);
       }
 
-      yield* readOutside(id, pass);
+      yield* readOutside(id, pass, keptAsked);
       const pending = yield* FiberMap.get(coldReads, id);
 
       if (Option.isSome(pending)) yield* Fiber.await(pending.value);
@@ -1634,9 +1798,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const pass: ColdPass = { collections, mark: collections.mark(), rows: new Map() };
     coldPass = pass;
 
-    return Effect.forEach(inboxTaskIds, (id) => readForInbox(id, pass), {
-      concurrency: INBOX_READS_AT_ONCE,
-      discard: true,
+    return Effect.gen(function* () {
+      // Note that where the list is kept on disk the tasks it keeps there are asked of it at once, one read of every id, so only those it keeps not are read from the service, each once.
+      const kept =
+        collections.keptOf === undefined ? undefined : yield* collections.keptOf(inboxTaskIds);
+
+      const outside =
+        kept === undefined ? inboxTaskIds : inboxTaskIds.filter((id) => !kept.has(id));
+
+      yield* Effect.forEach(outside, (id) => readForInbox(id, pass, kept !== undefined), {
+        concurrency: INBOX_READS_AT_ONCE,
+        discard: true,
+      });
     }).pipe(Effect.ensuring(drawPass(pass)));
   });
 
@@ -1958,7 +2131,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * carry none.
    */
   function asListed(task: Task): Task {
-    const listed = view.tasks.find((row) => row.id === task.id);
+    const listed = listedTask(task.id);
 
     if (listed === undefined) return task;
     const { agents: _agents, ...row } = listed;
@@ -2041,7 +2214,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   /** Whether `taskId` holds back a task waiting on it now: unfinished, or not held by the list at all. */
   function blocksNow(taskId: string): boolean {
-    const blocker = view.tasks.find((row) => row.id === taskId);
+    const blocker = listedTask(taskId);
 
     return blocker?.status === undefined || !isTaskSettled(blocker.status);
   }
@@ -2077,9 +2250,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     const related = (kind: TaskCreateRelationKind) =>
       relations.flatMap((each) => (each.kind === kind ? [each.taskId] : []));
-
-    const listedTask = (taskId: string | undefined) =>
-      taskId === undefined ? undefined : view.tasks.find((row) => row.id === taskId);
 
     const parentTaskId =
       request.parentTaskId ?? related(TASK_CREATE_RELATION_KIND.SUB_TASK_OF).at(0);
@@ -2129,7 +2299,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     return Effect.gen(function* () {
       screenAsks += 1;
       const opened = { asked: screenAsks, before: view.activeTaskId };
-      const listed = view.tasks.find((row) => row.id === taskId);
+      const listed = listedTask(taskId);
 
       if (listed === undefined) return { ...opened, drawn: false };
       const { agents: _agents, ...row } = listed;
@@ -2963,8 +3133,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
 
-        const listed =
-          "taskId" in asked ? view.tasks.find((each) => each.id === asked.taskId) : undefined;
+        const listed = "taskId" in asked ? listedTask(asked.taskId) : undefined;
 
         const key: SkillsKey =
           "taskId" in asked
@@ -3403,10 +3572,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       anyWrite(sidebarWritten.sectionsWritten),
     ],
     pullRequestListings: Effect.map(PubSub.subscribe(listings), Stream.fromSubscription),
-    agentsListed: () => listedBefore?.taskAgents,
+    agentsListed: () => listedNow()?.taskAgents,
+    taskListed: listedTask,
+    agentListed,
     // Note that the follower subscribes before the list as last drawn is read, so a drawing between the two is never missed.
     taskListMoves: Effect.map(PubSub.subscribe(moves), (subscription) => {
-      const drawn = listedBefore;
+      const drawn = listedNow();
       const following = Stream.fromSubscription(subscription);
 
       return drawn === undefined
@@ -3453,6 +3624,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       coldNone.clear();
       yield* Scope.close(taskList.scope, Exit.void);
       listedBefore = undefined;
+      // Note that what the moves of the list kept on disk named was the account's that left, so the next account's first move is told whole and names none of it.
+      keptMoved.tasks.clear();
+      keptMoved.agents.clear();
+      keptMoved.pullRequests.clear();
+      keptMovedTold = false;
+      keptDrawn = undefined;
       taskList = yield* openTaskList;
       yield* FiberHandle.clear(sidebarFollow);
       yield* Scope.close(sidebar.scope, Exit.void);

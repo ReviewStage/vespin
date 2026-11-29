@@ -86,24 +86,50 @@ function useIdsOf(rows: readonly { readonly id: string }[]): readonly string[] {
   return same ? held : ids;
 }
 
-/** A kept kind's rows as they stand, read again each time they move. */
+/** Whether two standings name the same collection and the same keys a write stands over, all a window reads of them beside its queries. */
+function samePending<Row extends object>(
+  one: StandingRows<Row> | undefined,
+  other: StandingRows<Row> | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  if (one.collection !== other.collection || one.pending.size !== other.pending.size) return false;
+
+  for (const key of one.pending.keys()) if (!other.pending.has(key)) return false;
+
+  return true;
+}
+
+/**
+ * A kept kind's rows as they stand, read again only as the keys a write
+ * stands over move. Note that the pool tells each moving of a kind's
+ * collection, every step of a working agent's turn among them, which a
+ * window's live queries hear for themselves, and the rows the writes draw
+ * reach it through the query over their own collection, so a screen draws
+ * again for neither through here, only where a write comes or goes.
+ */
 function useStanding<Row extends object>(
   source: TaskListRowsSource,
   read: () => StandingRows<Row> | undefined,
 ): StandingRows<Row> | undefined {
-  const [moves, moved] = useReducer((count: number) => count + 1, 0);
+  const [standing, setStanding] = useState(() => (source.stored ? read() : undefined));
 
   // Note that the rows are read again once the watch stands, since a move between the render's read and the watch is told nobody.
   useEffect(() => {
     if (!source.stored) return undefined;
-    const stop = source.watch(moved);
-    moved();
+    let held = read();
+    setStanding(held);
 
-    return stop;
-  }, [source]);
+    return source.watch(() => {
+      const next = read();
 
-  // Note that `moves` is read only to read the rows again each time they move.
-  return useMemo(() => (moves >= 0 && source.stored ? read() : undefined), [source, read, moves]);
+      if (samePending(held, next)) return;
+      held = next;
+      setStanding(next);
+    });
+  }, [source, read]);
+
+  return standing;
 }
 
 /**
@@ -133,6 +159,7 @@ function useGraceNow(agents: readonly AgentRow[]): number {
  */
 function useKeptPlans(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
+  coldWhere: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined = where,
 ): ReadWindow<PlanRow> {
   const source = useTaskListRowsSource();
   const standing = useStanding(source, source.plans);
@@ -151,8 +178,8 @@ function useKeptPlans(
 
   const coldRows = windowRows(
     useWindow((q) =>
-      where !== undefined && cold !== undefined
-        ? q.from({ plan: cold }).where(({ plan }) => where(plan))
+      coldWhere !== undefined && cold !== undefined
+        ? q.from({ plan: cold }).where(({ plan }) => coldWhere(plan))
         : undefined,
     ),
   );
@@ -231,10 +258,14 @@ function windowOf<Value>(
  */
 function useKeptTasks(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
+  coldWhere: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined = where,
+  named?: readonly string[],
 ): ReadWindow<TaskSummary> {
-  const plans = useKeptPlans(where);
+  const plans = useKeptPlans(where, coldWhere);
   const planRows = windowRows(plans);
-  const taskIds = useIdsOf(planRows);
+  const foundIds = useIdsOf(planRows);
+  // Note that a window of named tasks reads their agents by the names, so a task read outside the list landing among them, as the Inbox's holders take them in turn, asks the agents again of none.
+  const taskIds = named ?? foundIds;
 
   const agents = useKeptAgents(
     taskIds.length === 0
@@ -368,10 +399,14 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   const { tasks } = useTaskListCollections();
   const copied = useTaskListRow(tasks, stored ? undefined : taskId);
 
+  const named = useMemo(() => (taskId === undefined ? NO_IDS : [taskId]), [taskId]);
+
   const kept = useKeptTasks(
     stored && taskId !== undefined
-      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
+      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: named })
       : undefined,
+    undefined,
+    named,
   );
 
   return stored ? windowRows(kept)[0] : copied;
@@ -427,6 +462,8 @@ export function useTaskRowsOf(taskIds: readonly string[]): readonly TaskSummary[
       stored && taskIds.length > 0
         ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: taskIds })
         : undefined,
+      undefined,
+      taskIds,
     ),
   );
 
@@ -469,8 +506,105 @@ export function useRecentTasksRead(reading = true): ReadWindow<TaskSummary> {
 }
 
 /** The tasks a list newest started first leads with (`useRecentTasksRead`); none while it reads, or `reading` is false. */
-export function useRecentTasks(reading = true): readonly TaskSummary[] {
+function useRecentTasks(reading = true): readonly TaskSummary[] {
   return windowRows(useRecentTasksRead(reading));
+}
+
+/**
+ * The facts of the tasks a list newest started first leads with
+ * (`TASK_WINDOW.RECENT`), in no order, for a reader that only finds their
+ * repositories: a projection of the kept plans where the list is kept on
+ * disk (`useKeptTaskFactsRead`), which no agent's move reaches, and the
+ * client copy's tasks elsewhere; none while it reads.
+ */
+export function useRecentTaskFacts(): readonly TaskFacts[] {
+  const { stored } = useTaskListRowsSource();
+  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
+  const copied = useRecentTasks(!stored);
+
+  const kept = windowRows(
+    useKeptTaskFactsRead(stored ? { kind: TASK_WINDOW.RECENT, since } : undefined),
+  );
+
+  return stored ? kept : copied;
+}
+
+/**
+ * The tasks of `workspaceId` a search, a picker, or the `@` offer finds
+ * among, newest started first (`TASK_WINDOW.FOUND`): every task the list
+ * holds there, its live list where it is kept on disk, and every task read
+ * outside it, as the service's search draws the older ones it finds; none
+ * while no workspace is named.
+ */
+export function useFoundTasks(workspaceId: string | undefined): readonly TaskSummary[] {
+  return useTaskWindow(
+    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.FOUND, workspaceId },
+  );
+}
+
+/** What a reader that only names tasks, or finds their repositories, reads of each (`useKeptTaskFactsRead`). */
+export type TaskFacts = Pick<
+  TaskSummary,
+  "id" | "name" | "status" | "workspaceId" | "repository" | "createdAt"
+>;
+
+/**
+ * The facts of each task `window` holds where the list is kept on disk, its
+ * id, name, status, workspace, repository, and start, read as a projection of the kept plans
+ * with the rows the writes standing draw laid over them, in no order. Note
+ * that a projection hears no move of a field it leaves out, so neither an
+ * agent's move nor any other field of a plan moving draws it again, and a
+ * reader of the whole list, as Spotlight's index, reads none of its agents;
+ * reading while no window is named, or the list is not kept on disk.
+ */
+export function useKeptTaskFactsRead(window: TaskWindow | undefined): ReadWindow<TaskFacts> {
+  const source = useTaskListRowsSource();
+  const standing = useStanding(source, source.plans);
+  const asked = window !== undefined && standing !== undefined;
+
+  const kept = useWindow((q) =>
+    asked
+      ? q
+          .from({ plan: standing.collection })
+          .where(({ plan }) => planWindowWhere(plan, window))
+          .select(({ plan }) => ({
+            id: plan.id,
+            name: plan.name,
+            status: plan.status,
+            workspaceId: plan.workspaceId,
+            repository: plan.repository,
+            createdAt: plan.createdAt,
+          }))
+      : undefined,
+  );
+
+  const drawn = windowRows(
+    useWindow((q) =>
+      asked
+        ? q
+            .from({ plan: standing.drawn })
+            .where(({ plan }) => planWindowWhere(plan, window))
+            .select(({ plan }) => ({
+              id: plan.id,
+              name: plan.name,
+              status: plan.status,
+              workspaceId: plan.workspaceId,
+              repository: plan.repository,
+              createdAt: plan.createdAt,
+            }))
+        : undefined,
+    ),
+  );
+
+  const pending = standing?.pending ?? NONE_PENDING;
+
+  return useMemo(
+    () =>
+      kept.status === WINDOW_READ.ROWS
+        ? { ...kept, rows: keptRowsMerged<TaskFacts>(kept.rows, drawn, pending, NO_ROWS) }
+        : kept,
+    [kept, drawn, pending],
+  );
 }
 
 /** The kept agents `window` holds, as their rows, for a window's pull requests to be drawn from; none while none is asked. */
@@ -733,10 +867,11 @@ export function useTaskListMarks(): TaskListMarks {
       };
     }
 
+    // Note that each read takes the kinds as they stand at the moment it asks, the rows a write draws among them.
     return {
-      taskStatus: (taskId) => heldRowOf(plans, coldPlans, taskId)?.status,
+      taskStatus: (taskId) => heldRowOf(source.plans(), coldPlans, taskId)?.status,
       agent: (agentId) => {
-        const row = heldRowOf(keptAgents, coldAgents, agentId);
+        const row = heldRowOf(source.agents(), coldAgents, agentId);
 
         return row === undefined ? undefined : listedAgentNow(row, Date.now());
       },

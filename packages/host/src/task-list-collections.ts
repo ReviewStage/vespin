@@ -71,38 +71,29 @@ import {
   agentGraceEnd,
   type ContinuedBy,
   standsLive,
-  TASK_LIST_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import {
-  type ListedPullRequest,
-  TASK_SETTLED,
-  type TaskAgentPin,
-  type TaskListAnswer,
-  type TaskPullRequests,
+import type {
+  ListedPullRequest,
+  TaskAgentPin,
+  TaskListAnswer,
+  TaskPullRequests,
 } from "@repo/features/task-wire";
 import {
   type Answered,
   type Confirmation,
   type EntityPool,
-  type FieldChange,
-  fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
   type PoolRead,
-  type RowKind,
   scopedCollection,
 } from "@repo/sync";
 import {
-  and,
   createCollection,
   createLiveQueryCollection,
-  inArray,
-  isNull,
   localOnlyCollectionOptions,
-  lt,
 } from "@tanstack/db";
-import { Deferred, Effect, FiberSet, Hash, Option, Schema, type Scope } from "effect";
+import { Deferred, Effect, FiberSet, Option, Schema, type Scope } from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -110,94 +101,16 @@ import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
 import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
+import { AGENT, PLAN, type TaskListKinds, WHOLE_KINDS } from "./task-list-kinds.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
+import { storedTaskList } from "./task-list-stored.js";
 import { planTallies } from "./task-list-tallies.js";
 import { apartPlans, taskListTasks } from "./task-list-tasks.js";
 import { timeOrdered } from "./time-ordered.js";
 
-/**
- * How far the live list's window moves before the tasks kept on disk are
- * aged out again (`storedAged`): an hour, so a busy account's answers, many
- * a minute, ask SQLite nothing each, and a task stays kept at most an hour
- * past its last day in the window.
- */
-const STORED_AGE_EVERY_MILLIS = 60 * 60 * 1000;
-
 /** How many times a task the follow let go while a cold read of it was out is read again before it is left undrawn. */
 const RECHECKS = 3;
-
-/** A plan as the pool holds it, by its id, in memory. */
-export const PLAN = fieldKind((row: PlanRow) => row.id);
-
-/** An agent as the pool holds it, by its id, in memory. */
-export const AGENT = fieldKind((row: AgentRow) => row.id);
-
-/**
- * How a platform keeps the task list's plans and agents in the pool: in
- * memory, kept beside them in the local database's rows store as the desktop
- * keeps them (`KEPT_LIST`), or on disk whole in the account's database of
- * collections, loaded on demand, as the iPhone's screens read them.
- */
-export const TASK_LIST_KEEPING = {
-  WHOLE: "whole",
-  STORED: "stored",
-} as const;
-
-export type TaskListKeeping = (typeof TASK_LIST_KEEPING)[keyof typeof TASK_LIST_KEEPING];
-
-/** The kinds the task list's plans and agents stand in, as a platform keeps them (`TASK_LIST_KEEPING`). */
-export interface TaskListKinds {
-  readonly plan: RowKind<PlanRow, FieldChange<PlanRow>>;
-  readonly agent: RowKind<AgentRow, FieldChange<AgentRow>>;
-  /** Whether the plans and agents are kept on disk whole where the account's database opened. */
-  readonly stored: boolean;
-}
-
-/** The plans and agents held in memory, as the desktop and the web keep them. */
-const WHOLE_KINDS: TaskListKinds = { plan: PLAN, agent: AGENT, stored: false };
-
-/**
- * The generation of the kept plans and agents, hashed beside their shape
- * (`storedVersion`), moved where a list kept at the current shape still has
- * to be read again, as `local-database.ts`'s `KEPT_ROWS_GENERATION` is.
- */
-const TASK_LIST_KEPT_GENERATION = 1;
-
-/**
- * The version both stored kinds are kept at: a hash of the list's rows'
- * shape (`TASK_LIST_READ.rows`) and their generation, so a build that
- * carries a new field reads the plans and agents whole again, as the rows
- * store's schema hash does, and never reads past a sync id rows it kept
- * without the field. Note that the two share one version, since each keeps
- * the sync id the other is read past.
- */
-function storedVersion(): number {
-  const keptRows = JSON.stringify({
-    generation: TASK_LIST_KEPT_GENERATION,
-    rows: Schema.toJsonSchemaDocument(TASK_LIST_READ.rows),
-  });
-
-  return Hash.string(keptRows) >>> 0;
-}
-
-/**
- * The plans and agents as a platform keeps them: in memory, or, where it
- * keeps collections on disk (`TASK_LIST_KEEPING.STORED`), as stored twins of
- * `PLAN` and `AGENT` with the same key and drawing. The stored twins are
- * made once for the host's composition, since a kind is told apart by its
- * own object.
- */
-export function taskListKinds(keeping: TaskListKeeping): TaskListKinds {
-  if (keeping === TASK_LIST_KEEPING.WHOLE) return WHOLE_KINDS;
-  const version = storedVersion();
-
-  return {
-    plan: { ...PLAN, stored: { name: "plan", version } },
-    agent: { ...AGENT, stored: { name: "agent", version } },
-    stored: true,
-  };
-}
 
 /** The list as the rows make it, every agent on a plan beside it, and the plans a write stands over. */
 export interface LiveTaskList {
@@ -220,7 +133,22 @@ export interface TaskListDependencies {
   readonly readAgain: (id: string) => Effect.Effect<TaskListLiveRows | undefined>;
   /** The kinds the follow's plans and agents stand in (`taskListKinds`); in memory where none is named. Note that a task read outside the list stands in memory always. */
   readonly kinds?: TaskListKinds;
+  /** Hears what each answer, write, or read outside the list moved, where the kinds are kept on disk and no list is drawn (`task-list-stored.ts`). */
+  readonly moved?: (moved: TaskListRowsMoved) => void;
 }
+
+/** What one answer, write, or read outside the list moved, as rows, where the list is kept on disk and none is drawn: each plan and agent as it stands now, and the ids let go. */
+export interface TaskListRowsMoved {
+  readonly plans: readonly PlanRow[];
+  readonly agents: readonly AgentRow[];
+  readonly gone: readonly string[];
+}
+
+/** What the list kept on disk is handed: its kinds kept on disk, and the hearer of what it moves. */
+export type StoredTaskListDependencies = Omit<TaskListDependencies, "kinds" | "moved"> & {
+  readonly kinds: TaskListKinds;
+  readonly moved: (moved: TaskListRowsMoved) => void;
+};
 
 /** The account's task list standing in the pool, for as long as its scope stands. */
 export interface TaskListCollections {
@@ -248,6 +176,10 @@ export interface TaskListCollections {
   readonly keptDrawn: Effect.Effect<void>;
   /** Whether the list draws the task or the agent `id` names, from its follow or as a cold one. */
   readonly holds: (id: string) => boolean;
+  /** Where the list is kept on disk, whether it keeps the task or the agent `id` names there, read by its key; none where every row it holds is in memory, which `holds` says. */
+  readonly keeps?: (id: string) => Effect.Effect<boolean>;
+  /** Where the list is kept on disk, the tasks of `taskIds` it keeps there, read in one ask; none where every row it holds is in memory. */
+  readonly keptOf?: (taskIds: readonly string[]) => Effect.Effect<ReadonlySet<string>>;
   /** Marks a read outside the list as it is asked: where the follow's answers stand, and its own place among such reads. */
   readonly mark: () => ColdMark;
   /**
@@ -331,96 +263,6 @@ function agedOut(
   return left;
 }
 
-/**
- * The ids of the plans the kinds keep on disk that no longer stand live as
- * of `liveSince` (`standsLive`), and of every agent kept on them: the
- * settled plans, pinned by no one, last touched before it, but those one of
- * whose agents is pinned, and any a write stands over, which draws over it
- * until it lands. Note that each filter runs in SQLite, so only those plans
- * and their agents are read, never the list.
- */
-function storedAged(
-  pool: EntityPool,
-  kinds: TaskListKinds,
-  liveSince: number,
-): Effect.Effect<{ readonly plans: readonly string[]; readonly agents: readonly string[] }> {
-  return Effect.gen(function* () {
-    const plans = yield* pool.collection(kinds.plan);
-    const agents = yield* pool.collection(kinds.agent);
-    const pending = pool.standing(kinds.plan)?.pending;
-
-    const candidates = yield* loadedOnce(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ plan: plans })
-            .where(({ plan }) =>
-              and(
-                inArray(plan.status, [...TASK_SETTLED]),
-                isNull(plan.pinnedAt),
-                lt(plan.updatedAt, liveSince),
-              ),
-            )
-            .select(({ plan }) => ({ id: plan.id })),
-        startSync: true,
-        gcTime: 0,
-      }),
-    );
-
-    const ids = candidates.map(({ id }) => id).filter((id) => pending?.has(id) !== true);
-
-    if (ids.length === 0) return { plans: [], agents: [] };
-
-    const theirs = yield* loadedOnce(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ agent: agents })
-            .where(({ agent }) => inArray(agent.taskId, ids))
-            .select(({ agent }) => ({
-              id: agent.id,
-              taskId: agent.taskId,
-              pinnedAt: agent.pinnedAt,
-            })),
-        startSync: true,
-        gcTime: 0,
-      }),
-    );
-
-    const pinned = new Set(
-      theirs.flatMap(({ taskId, pinnedAt }) => (pinnedAt === null ? [] : [taskId])),
-    );
-
-    const aged = new Set(ids.filter((id) => !pinned.has(id)));
-
-    return {
-      plans: [...aged],
-      agents: theirs.flatMap(({ id, taskId }) => (taskId !== null && aged.has(taskId) ? [id] : [])),
-    };
-  });
-}
-
-/** The rows a live query `made` answers once loaded from where its collections keep them, the query let go after. */
-function loadedOnce<Row extends object>(
-  made: () => {
-    readonly preload: () => Promise<void>;
-    readonly toArray: readonly Row[];
-    readonly cleanup: () => Promise<void>;
-  },
-): Effect.Effect<readonly Row[]> {
-  return Effect.promise(async () => {
-    const read = made();
-
-    try {
-      await read.preload();
-
-      return read.toArray;
-    } finally {
-      await read.cleanup();
-    }
-  });
-}
-
 /** `live` and then `apart`, as one list. */
 function concatenated<Value>(live: readonly Value[], apart: readonly Value[]): readonly Value[] {
   return apart.length === 0 ? live : [...live, ...apart];
@@ -455,6 +297,13 @@ function merged<Value>(
 export function taskListCollections(
   dependencies: TaskListDependencies,
 ): Effect.Effect<TaskListCollections, never, Scope.Scope> {
+  const { kinds, moved } = dependencies;
+
+  // Note that a list kept on disk draws nothing, since its screens read the kept rows themselves.
+  if (kinds?.stored === true && moved !== undefined) {
+    return storedTaskList({ ...dependencies, kinds, moved });
+  }
+
   return Effect.gen(function* () {
     const { pool } = dependencies;
     /** The plans and the agents the list holds, by id, as its answers joined them, in the order they came. */
@@ -467,8 +316,6 @@ export function taskListCollections(
     /** How many answers the follow gave, and the answer each id it let go was let go at. */
     let answers = 0;
     const letGoAt = new Map<string, number>();
-    /** The window's edge the kept tasks were last aged out at (`storedAged`); none before the launch's first answer. */
-    let agedThrough: number | undefined;
     /** How many reads outside the list were asked, and the newest read each cold row was drawn from. */
     let coldAsked = 0;
     const coldDrawnBy = new Map<string, number>();
@@ -543,17 +390,14 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
-    const kinds = dependencies.kinds ?? WHOLE_KINDS;
-    // Note that on disk the follow answers every row of its kinds, so its whole answer replaces what is kept and what it lets go is deleted, and no other read removes a kept row.
-    const owns = kinds.stored ? ({ owns: true } as const) : undefined;
+    const listKinds = kinds ?? WHOLE_KINDS;
 
     // Note that every plan made is the list's, since it holds every task the account reaches.
-    const plans: HeldRows<PlanRow> = yield* pool.stand(kinds.plan, {
+    const plans: HeldRows<PlanRow> = yield* pool.stand(listKinds.plan, {
       redraw: plansRedraw,
       confirmation,
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
-      ...owns,
     });
 
     // Note that an agent the follow does not hold is drawn as its cold read left it, where one did.
@@ -606,11 +450,10 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
-    const agents: HeldRows<AgentRow> = yield* pool.stand(kinds.agent, {
+    const agents: HeldRows<AgentRow> = yield* pool.stand(listKinds.agent, {
       redraw: agentsRedraw,
       confirmation,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
-      ...owns,
     });
 
     /** The tasks read outside the list and their agents, by id, which the list's follow does not hold. Note that they stand in memory always, never in a kind kept on disk, which holds the account's live list alone. */
@@ -937,36 +780,16 @@ export function taskListCollections(
             ? [...gone, ...leftAgents].filter((id) => agentKeys.has(id))
             : [...agentKeys].filter((id) => !answeredAgents.has(id) || leftAgents.has(id));
 
-          // Note that on disk a row the service let go may stand there alone, never loaded this launch, so every key the answer lets go is the kept kinds' to delete, whether or not the list holds it in memory.
-          const letGoKeys = plans.onDisk ? [...gone, ...left] : [...plansGone, ...agentsGone];
-
           // Note that an answer past a sync id carrying no row and letting none go moves nothing, as most of a busy service's do, so neither the pool nor the list is walked: the edge armed stands, and a write settles on the follow's wait.
           const still =
-            past && rows.plans.length + rows.agents.length === 0 && letGoKeys.length === 0;
+            past &&
+            rows.plans.length + rows.agents.length === 0 &&
+            plansGone.length + agentsGone.length === 0;
 
-          // Note that on disk a task ages out where it is kept whether or not the answer moved anything, at the launch's first answer and then as the window's edge moves on.
-          const keptAgedOut = Effect.suspend(() => {
-            if (!plans.onDisk || liveSince === undefined) return Effect.void;
-
-            if (agedThrough !== undefined && liveSince - agedThrough < STORED_AGE_EVERY_MILLIS) {
-              return Effect.void;
-            }
-
-            agedThrough = liveSince;
-
-            return Effect.gen(function* () {
-              const aged = yield* storedAged(pool, kinds, liveSince);
-
-              if (aged.agents.length > 0) yield* agents.answer([], { gone: aged.agents });
-
-              if (aged.plans.length > 0) yield* plans.answer([], { gone: aged.plans });
-            });
-          });
-
-          if (still) return Effect.as(keptAgedOut, false);
+          if (still) return Effect.succeed(false);
           answers += 1;
 
-          for (const id of letGoKeys) letGoAt.set(id, answers);
+          for (const id of [...plansGone, ...agentsGone]) letGoAt.set(id, answers);
 
           if (!past) {
             planKeys = new Set();
@@ -994,9 +817,6 @@ export function taskListCollections(
           return Effect.gen(function* () {
             const plansMoved = yield* plans.answer(rows.plans, plansAnswered);
             const agentsMoved = yield* agents.answer(rows.agents, agentsAnswered);
-
-            // Note that a kept task that only aged out is let go where it is kept, whether or not this launch loaded it, since the follow holds in memory only what it answered.
-            yield* keptAgedOut;
 
             // Note that a cold task the follow now answers is the follow's alone, so one it later lets go is gone from the list too.
             yield* settleCold;

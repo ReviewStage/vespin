@@ -40,7 +40,7 @@ import {
   rowOf,
   type StandingRows,
 } from "@repo/sync";
-import { AGENT, PLAN, type TaskListKinds } from "./task-list-collections.js";
+import { AGENT, PLAN, type TaskListKinds } from "./task-list-kinds.js";
 import type { AgentRow, PlanRow } from "./task-list-rows.js";
 
 export type { StandingRows } from "@repo/sync";
@@ -87,6 +87,11 @@ export function keptRowsMerged<Row extends { readonly id: string }>(
   pending: ReadonlyMap<string, Row | typeof ROW_GONE>,
   cold: readonly Row[],
 ): readonly Row[] {
+  // Note that a window no write stands over and no cold task reaches is its kept rows alone, read in one pass, as every move of an agent's turn draws it again.
+  if (pending.size === 0 && drawn.length === 0 && cold.length === 0) {
+    return kept.map((row) => rowOf<Row, Row>(row));
+  }
+
   const shown = [...kept.filter((row) => !pending.has(row.id)), ...drawn];
   const held = new Set([...shown.map((row) => row.id), ...pending.keys()]);
 
@@ -113,9 +118,23 @@ export function heldRowOf<Row extends object>(
   return held === undefined ? undefined : rowOf<Row, Row>(held);
 }
 
+/** Each agent row's starting grace's end (`agentGraceEnd`), by the row, `null` where it waits on none; a row a move replaced is another object, read anew. */
+const graceEnds = new WeakMap<AgentRow, number | null>();
+
+/** When `row`'s starting grace ends, read once for each row, since a window is drawn again at every move of any of its rows and reads every row's. */
+function graceEndOf(row: AgentRow): number | undefined {
+  const kept = graceEnds.get(row);
+
+  if (kept !== undefined) return kept ?? undefined;
+  const end = agentGraceEnd(row);
+  graceEnds.set(row, end ?? null);
+
+  return end;
+}
+
 /** Whether `row`'s starting grace has ended by `now`, which its status reads. */
 function pastGrace(row: AgentRow, now: number): boolean {
-  const end = agentGraceEnd(row);
+  const end = graceEndOf(row);
 
   return end !== undefined && now >= end;
 }
@@ -125,7 +144,7 @@ export function graceEdge(agents: readonly AgentRow[], now: number): number | un
   let edge: number | undefined;
 
   for (const row of agents) {
-    const end = agentGraceEnd(row);
+    const end = graceEndOf(row);
 
     if (end !== undefined && end > now) edge = edge === undefined ? end : Math.min(edge, end);
   }
@@ -143,11 +162,42 @@ function sameGraces(one: readonly boolean[], other: readonly boolean[]): boolean
   return one.length === other.length && one.every((graced, at) => graced === other[at]);
 }
 
-/** One row drawn, and what it was drawn from. */
+/** One row drawn: what it was drawn from, at which instant, and whether each agent it reads had come past its grace then. */
 interface Drawn<Value> {
-  readonly from: readonly object[];
+  readonly head: PlanRow | AgentRow;
+  readonly rest: readonly AgentRow[];
+  readonly now: number;
   readonly graces: readonly boolean[];
   readonly value: Value;
+}
+
+/** No agent on a task, the same array each time. */
+const NO_AGENTS: readonly AgentRow[] = [];
+
+/**
+ * `was` again where `head` and `rest` are the very rows it was drawn from
+ * and every agent it reads stands on the same side of its grace at `now`,
+ * else drawn anew by `draw`. Note that a row no move reached is the very
+ * object it was, so a window drawn again for one agent's move tells each
+ * other row by identity alone, and reads the graces again only as the
+ * instant moves.
+ */
+function drawnAgain<Value>(
+  was: Drawn<Value> | undefined,
+  head: PlanRow | AgentRow,
+  rest: readonly AgentRow[],
+  now: number,
+  gracesAt: (now: number) => readonly boolean[],
+  draw: () => Value,
+): Drawn<Value> {
+  const same = was !== undefined && was.head === head && sameRows(was.rest, rest);
+
+  if (same && was.now === now) return was;
+  const graces = gracesAt(now);
+
+  if (same && sameGraces(was.graces, graces)) return { ...was, now, graces };
+
+  return { head, rest, now, graces, value: draw() };
 }
 
 /** The rows of `rows` grouped by `keyOf`, each group in the order the rows came; a row whose key is none is left out. */
@@ -170,11 +220,24 @@ function groupedBy<Row>(
   return groups;
 }
 
+/** A window's plans, and the same newest started first, sorted once for each array of them. */
+interface PlansInOrder {
+  readonly plans: readonly PlanRow[];
+  readonly sorted: readonly PlanRow[];
+}
+
+/** Newest started first, then by id, as the list draws its tasks. */
+function newestStartedFirst(one: PlanRow, other: PlanRow): number {
+  return other.createdAt - one.createdAt || (one.id < other.id ? 1 : -1);
+}
+
 /**
  * A keeper of one window's summaries of its plans: each plan with every
  * agent on it, the archived among them, drawn as the list draws it at `now`
  * (`taskListOfLiveRows`), newest started first, a plan whose row, agents,
- * and graces did not move drawn as the very summary drawn before.
+ * and graces did not move drawn as the very summary drawn before. Note that
+ * the plans are sorted again only as they move, since every move of an
+ * agent's turn draws its window again over the same plans.
  */
 export function taskSummariesKeeper(): (
   plans: readonly PlanRow[],
@@ -182,28 +245,30 @@ export function taskSummariesKeeper(): (
   now: number,
 ) => readonly TaskSummary[] {
   let held = new Map<string, Drawn<TaskSummary>>();
+  /** The plans last drawn, and the same newest started first. */
+  let order: PlansInOrder | undefined;
 
   return (plans, agents, now) => {
+    if (order?.plans !== plans) order = { plans, sorted: plans.toSorted(newestStartedFirst) };
     const byTask = groupedBy(agents, (row) => row.taskId);
     const next = new Map<string, Drawn<TaskSummary>>();
 
-    const summaries = plans
-      .toSorted((one, other) => other.createdAt - one.createdAt || (one.id < other.id ? 1 : -1))
-      .map((plan) => {
-        const theirs = byTask.get(plan.id) ?? [];
-        const from = [plan, ...theirs];
-        const graces = theirs.map((row) => pastGrace(row, now));
-        const was = held.get(plan.id);
+    const summaries = order.sorted.map((plan) => {
+      const theirs = byTask.get(plan.id) ?? NO_AGENTS;
 
-        const drawn =
-          was !== undefined && sameRows(was.from, from) && sameGraces(was.graces, graces)
-            ? was
-            : { from, graces, value: summaryOf(plan, theirs, now) };
+      const drawn = drawnAgain(
+        held.get(plan.id),
+        plan,
+        theirs,
+        now,
+        (at) => theirs.map((row) => pastGrace(row, at)),
+        () => summaryOf(plan, theirs, now),
+      );
 
-        next.set(plan.id, drawn);
+      next.set(plan.id, drawn);
 
-        return drawn.value;
-      });
+      return drawn.value;
+    });
 
     held = next;
 
@@ -240,15 +305,16 @@ export function listedAgentsKeeper(): (
     const listed = agents
       .toSorted((one, other) => one.createdAt - other.createdAt || (one.id < other.id ? -1 : 1))
       .map((agent) => {
-        const continued = from.get(agent.id) ?? [];
-        const rows = [agent, ...continued];
-        const graces = [pastGrace(agent, now)];
-        const was = held.get(agent.id);
+        const continued = from.get(agent.id) ?? NO_AGENTS;
 
-        const drawn =
-          was !== undefined && sameRows(was.from, rows) && sameGraces(was.graces, graces)
-            ? was
-            : { from: rows, graces, value: listedAgentAt(agent, continued, now) };
+        const drawn = drawnAgain(
+          held.get(agent.id),
+          agent,
+          continued,
+          now,
+          (at) => [pastGrace(agent, at)],
+          () => listedAgentAt(agent, continued, now),
+        );
 
         next.set(agent.id, drawn);
 

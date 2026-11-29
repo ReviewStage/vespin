@@ -3,7 +3,11 @@
  *
  * The extension runs with no host, so it reads what New task would offer,
  * and where its Start is sent, from the snapshot the app writes
- * (`@repo/features/ios-share-wire`) whenever what it holds changes. Where it
+ * (`@repo/features/ios-share-wire`) whenever what it holds changes, or,
+ * where the task list is kept on disk, as the app leaves the foreground
+ * (`useOutsideRead`), and whenever the snapshot written was read for another
+ * account or workspace than the phone's now, as an iPad's Split View shares
+ * from the app beside it without the app ever leaving. Where it
  * can't start the task itself (`@repo/host`'s `issued-token-account-source.ts`), it keeps
  * what the member wrote as a draft
  * the app opens New task on, prefilled, each time it comes forward with an
@@ -19,7 +23,9 @@ import {
   SHARE_DRAFT_PICTURE_FILES,
   type ShareDestinations,
   type ShareDraftPictureFile,
+  type ShareSnapshotFor,
   shareDraftOf,
+  shareSnapshotFor,
   shareSnapshotOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -28,7 +34,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import {
   APP_GROUP_FILE,
@@ -39,8 +45,9 @@ import {
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
-import { APP_VERSION } from "./host/host-provider.js";
+import { APP_VERSION, useTaskListRowsSource } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
+import { useOutsideRead } from "./outside-read.js";
 import { useSplashReleased } from "./splash.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
@@ -106,7 +113,16 @@ function useShareReads(reading: boolean) {
     [chosenId, agents, tasks, inbox],
   );
 
-  return { chosenId, tasks, destinations };
+  const failed = [recent, agentsRead, onTasks].some((read) => read.status === WINDOW_READ.FAILED);
+
+  // Note that a read asked again holds the rows it last answered until it answers anew, which a snapshot written at once must not take for the list as it stands.
+  const settled = [
+    recent,
+    ...(chosenId === undefined ? [] : [agentsRead]),
+    ...(agentTaskIds.length === 0 ? [] : [onTasks]),
+  ].every((read) => read.status === WINDOW_READ.ROWS && read.settled);
+
+  return { chosenId, tasks, destinations, failed, settled };
 }
 
 /** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
@@ -114,14 +130,28 @@ export function useShareDestinations(): ShareDestinations | undefined {
   return useShareReads(true).destinations;
 }
 
+/** The snapshot's JSON as last read (`useSnapshotJson`), and whether a window it reads was refused. */
+interface SnapshotRead {
+  readonly snapshot: string | undefined;
+  readonly failed: boolean;
+}
+
 /**
  * The snapshot's JSON for the account signed in, read off the document as it
- * changes; none while none is. Note that it is read only once the launch's
- * first screen stands (`useShareReads`), and the snapshot written at the
- * last launch stands until then.
+ * changes; none while none is, and whether a window it reads was refused.
+ * Note that it is read only once the launch's first screen stands
+ * (`useShareReads`), and the snapshot written at the last launch stands
+ * until then. Where the task list is kept on disk, it is read only while
+ * `due`, since its windows are the account's whole list and every move of it
+ * would draw them again while the app stands in front.
  */
-function useSnapshotJson(accountId: string | undefined): string | undefined {
-  const { chosenId, tasks, destinations } = useShareReads(useSplashReleased());
+function useSnapshotJson(accountId: string | undefined, due: boolean): SnapshotRead {
+  const { stored } = useTaskListRowsSource();
+  const drawn = useSplashReleased();
+  const reading = stored ? due && drawn && accountId !== undefined : drawn;
+  const read = useShareReads(reading);
+  const { chosenId, destinations, failed } = read;
+  const tasks = stored && !read.settled ? undefined : read.tasks;
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
@@ -144,7 +174,7 @@ function useSnapshotJson(accountId: string | undefined): string | undefined {
     [accountId, chosenId, tasks, destinations],
   );
 
-  return useQuery({ ...appStateQuery, select }).data;
+  return { snapshot: useQuery({ ...appStateQuery, select }).data, failed };
 }
 
 /** Removes every picture file a draft may have kept but those in `kept`. */
@@ -226,16 +256,42 @@ function useOpenDraft(accountId: string | undefined): void {
 export function useShareSheet(updateNeeded: boolean): void {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
-  const snapshot = useSnapshotJson(accountId);
+  const outside = useOutsideRead();
+  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const chosenId = useChosenWorkspace(workspaces).chosen?.id;
+
+  // Note that the snapshot a last launch wrote stands until the account or the workspace the phone works in moves away from it, so a launch reads nothing for it.
+  const [wroteFor, setWroteFor] = useState<ShareSnapshotFor | undefined>(() =>
+    shareSnapshotFor(readAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT)),
+  );
+
+  const stale =
+    accountId !== undefined &&
+    (wroteFor?.accountId !== accountId || wroteFor?.chosenWorkspaceId !== chosenId);
+
+  const { snapshot, failed } = useSnapshotJson(accountId, outside.due || stale);
   const signedInBefore = useRef<string | undefined>(undefined);
+  // Note that a snapshot read for the app leaving or for a move of the account or workspace lets its windows go once written, as a refused read does.
   useEffect(() => {
+    if (snapshot === undefined && !failed) return;
+
     if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
-  }, [snapshot]);
+
+    if (accountId !== undefined) {
+      setWroteFor({
+        accountId,
+        ...(chosenId === undefined ? undefined : { chosenWorkspaceId: chosenId }),
+      });
+    }
+
+    if (outside.due) outside.written();
+  }, [snapshot, failed, outside, accountId, chosenId]);
   useEffect(() => {
     if (accountId === undefined && signedInBefore.current !== undefined) {
       removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
       removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
       removeDraftPictures();
+      setWroteFor(undefined);
     }
 
     signedInBefore.current = accountId;
