@@ -1,5 +1,5 @@
 /**
- * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies and New at the words' column.
+ * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, what it needs of the reader, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies at the words' column and the chat's amber New line.
  */
 
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -12,11 +12,11 @@ import {
   FeedCardSkeleton,
   IconButton,
   LineClamp,
+  NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
   Text,
   ThreadReplies,
-  ThreadRule,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
@@ -83,13 +83,14 @@ function FeedCards(): React.JSX.Element {
     <>
       <CatalogSection
         id="feed-card-unread"
-        title="An unread card: its place's name as a pill in the emphasis weight, Remind me and Mark as read at the head's end, the earlier replies folded and New at the words' column"
+        title="An unread card that needs the reader: its place's name as a pill in the emphasis weight, why it needs them in the needs-you tone, Remind me and Mark as read at the head's end, the earlier replies folded and the amber New line"
       >
         <div className="catalog-frame">
           <FeedCard
             place="Release manager"
             onOpenPlace={() => {}}
             unread
+            need="Waiting on you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -107,9 +108,7 @@ function FeedCards(): React.JSX.Element {
             <div className="ps-channel-text">
               <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
             </div>
-            <div className="ps-channel-text">
-              <ThreadRule count={1} label="New" />
-            </div>
+            <NewMessagesRule />
             <ChannelMessage
               avatar={ADA_AVATAR}
               name="Ada Lovelace"

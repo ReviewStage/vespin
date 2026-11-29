@@ -7,7 +7,11 @@
  * mention's pill (`InlineRef`'s pill look) with no glyph, face, or dot, a
  * press that opens it, its name in the muted ink. While something of the
  * entry is new to the reader (`unread`) the name stands in the emphasis
- * weight and the foreground ink. The entry's acts (Remind me, Mark
+ * weight and the foreground ink. Where the entry needs the reader, an ask
+ * waiting on them or a mention of them, as the Inbox's count counts it,
+ * its words (`need`) stand after the place as a badge in the needs-you tone
+ * (`STATUS_TONE.ATTENTION`), the tone the count is drawn in, so the reader
+ * finds what the count names. The entry's acts (Remind me, Mark
  * as read) stand at the head's end, handed in as nodes (`actions`). Under
  * the head stands what the entry holds (`children`), its first message
  * carrying its own sender, so a sender is named once, on its message. A
@@ -18,6 +22,8 @@
  */
 
 import type { ReactNode } from "react";
+import { STATUS_TONE } from "../../status-tone.js";
+import { Badge } from "../badge/badge.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { INLINE_REF_LOOK, INLINE_REF_TONE, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
@@ -55,12 +61,14 @@ function FeedCardFrame({
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
  * name), which `onOpenPlace` opens, over `children`, the entry's messages;
- * `actions` at the head's end.
+ * what it needs of the reader (`need`) after the place, and `actions` at the
+ * head's end.
  */
 export function FeedCard({
   place,
   onOpenPlace,
   unread = false,
+  need,
   actions,
   children,
 }: {
@@ -70,6 +78,8 @@ export function FeedCard({
   onOpenPlace: () => void;
   /** Whether something of the entry is new to the reader, which sets its place's name in the emphasis weight. */
   unread?: boolean | undefined;
+  /** What the entry needs of the reader, in words such as "Waiting on you", drawn as a badge in the needs-you tone; none where it needs nothing. */
+  need?: string | undefined;
   /** The entry's acts at the head's end, such as Remind me and Mark as read; none where it offers none. */
   actions?: ReactNode;
   /** What the entry holds, its first message naming its own sender. */
@@ -89,6 +99,11 @@ export function FeedCard({
               hint={false}
             />
           </span>
+          {need === undefined ? null : (
+            <span className="ui-feed-card-need flex flex-none items-center">
+              <Badge tone={STATUS_TONE.ATTENTION}>{need}</Badge>
+            </span>
+          )}
           {actions === undefined || actions === null ? null : (
             <span className="ui-feed-card-actions flex flex-none items-center gap-ui-2">
               {actions}

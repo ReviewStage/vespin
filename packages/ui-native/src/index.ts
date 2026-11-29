@@ -175,7 +175,6 @@ export {
 } from "./feed-card.js";
 
 export {
-  earlierRepliesWords,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,

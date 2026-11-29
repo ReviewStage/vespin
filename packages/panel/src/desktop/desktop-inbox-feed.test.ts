@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-inbox-feed.test.ts -- the window's Inbox as one feed (`EXPERIMENT.INBOX_FEED`): a Manager's chat thread and a task's Inbox thread listed by their latest activity, in an order that holds while the Inbox stands, and a long feed drawn a page at a time, a box only in the cards near the screen.
+ * desktop-inbox-feed.test.ts -- the window's Inbox as one feed (`EXPERIMENT.INBOX_FEED`): a Manager's chat thread and a task's Inbox thread listed by their latest activity, in an order that holds while the Inbox stands, the sidebar counting the very cards marked as needing the reader, and a long feed drawn a page at a time, a box only in the cards near the screen.
  */
 
 import assert from "node:assert/strict";
@@ -29,15 +29,19 @@ import {
 import {
   AGENT,
   BILLING,
+  EXPIRY,
   gatedAnswers,
+  INVITES,
   item,
   mount,
+  noticeOf,
   openOptions,
   pushAgain,
   READER,
   SHARED_MEMBERS,
   SHARED_WORKSPACE,
   settle,
+  sidebarInboxCount,
   THRESHOLD,
   world,
 } from "../testing/desktop-inbox.js";
@@ -53,6 +57,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const DIGEST_ID = "a1b2c3d4-0000-4000-8000-0000000000a1";
 const MANAGER_ID = "4e5f6a7b-0000-4000-8000-000000000001";
 const ROOT = "0a1b2c3d";
 
@@ -100,6 +105,45 @@ const THREAD: ManagerThreadView = {
 function cardPlaces(page: HTMLElement): string[] {
   return [...page.querySelectorAll(".ui-feed-card-place")].map((place) => place.textContent ?? "");
 }
+
+test("the sidebar's Inbox counts the cards that need the reader, an ask waiting on them and a mention of them, each marked so, and no update, read or unread", async () => {
+  // Note that each agent was started by the reader, so its threads wait on them; the updates, one unread and one read, ask nothing.
+  world.inboxes = new Map([
+    [BILLING.id, [{ ...THRESHOLD, startedBy: READER }]],
+    [
+      INVITES.id,
+      [
+        { ...noticeOf(EXPIRY), unread: true, startedBy: READER },
+        { ...noticeOf(item(DIGEST_ID, "Usage digest sent", 3_500)), startedBy: READER },
+      ],
+    ],
+  ]);
+
+  const mention = {
+    ...chatMessage("1a2b3c4d", ROOT, 5_000),
+    text: `[@${READER.name}](https://vespin.dev/stage/person/${READER.userId}) can you check the notes?`,
+  };
+
+  const mentioned: ManagerThreadView = {
+    ...THREAD,
+    unread: true,
+    readThrough: 4_500,
+    replies: [mention],
+  };
+
+  const { page } = mount({ drawnWhileOpen: true, withSidebar: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [mentioned] } } },
+    }),
+  );
+
+  await settle();
+  const marked = [...page.querySelectorAll(".ui-feed-card-need")].map((each) => each.textContent);
+  assert.deepEqual(marked.toSorted(), ["Mentioned you", "Waiting on you"]);
+  assert.equal(sidebarInboxCount(page), 2);
+});
 
 test("lists a Manager's thread and a task's thread by latest activity, and keeps a card read in place where it stood until the Inbox is opened again", async () => {
   // Note that the task's thread was last active at 3s, before the Manager's at 5s.
