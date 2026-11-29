@@ -610,6 +610,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     sidePanel: {
       open: false,
       stop: undefined,
+      besideFeed: false,
       fullScreen: false,
       fullScreenOnly: false,
       expands: true,

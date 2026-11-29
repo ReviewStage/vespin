@@ -6,7 +6,13 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { agentTab, fileTab, pageTab, STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
+import {
+  agentTab,
+  fileTab,
+  inboxThreadTab,
+  pageTab,
+  STRIP_TAB_KIND,
+} from "@repo/ui/tab-strip-model";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { Predicate } from "effect";
 import { act, createElement, useEffect, useState } from "react";
@@ -1202,6 +1208,44 @@ test("an Inbox item's step holds the panel beside it, so Back from the next item
   act(() => window.history().onBack());
   assert.equal(window.at(), "/acme/inbox/item-a");
   assert.deepEqual(done.slice(1), ["side:shut"]);
+});
+
+test("a thread View thread opens beside the Inbox feed is a step of its own, which Back closes and Forward opens again on that thread", () => {
+  const done: string[] = [];
+  const thread = inboxThreadTab("item-1", "agent-a");
+
+  const onFeed = (open: boolean, opened: number) => {
+    const base = listedTab();
+
+    return listedTab({
+      workspace: ACME,
+      workspaces: [ACME],
+      inboxStands: {},
+      sidePanel: {
+        ...base.sidePanel,
+        besideFeed: true,
+        open,
+        tab: open ? thread : undefined,
+        opened,
+        onChoose: (tab) =>
+          done.push(
+            `side:${!Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.INBOX_THREAD ? `${tab.inboxThread}:${tab.agent}` : tab}`,
+          ),
+        onSetOpen: (to) => done.push(to ? "side:open" : "side:shut"),
+      },
+    });
+  };
+
+  const window = mount(onFeed(false, 0));
+  window.stand(onFeed(true, 1));
+  assert.deepEqual(window.addresses(), ["/acme/inbox", "/acme/inbox"], "the feed, and its thread");
+
+  act(() => window.history().onBack());
+  assert.deepEqual(done, ["side:shut"]);
+  window.stand(onFeed(false, 1));
+  act(() => window.history().onForward());
+  assert.equal(window.at(), "/acme/inbox");
+  assert.deepEqual(done.slice(1), ["side:item-1:agent-a"]);
 });
 
 test("Back to another task whose panel stood shut leaves the panel to shut as that task arrives, rather than shutting it over the task the window is leaving", () => {
