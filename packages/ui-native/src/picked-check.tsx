@@ -1,8 +1,8 @@
 // picked-check.tsx -- the copper check a picked row stands at its end, the one pick look every list of choices draws.
 
 import { Image } from "@expo/ui/swift-ui";
-import { font } from "@expo/ui/swift-ui/modifiers";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { useColors } from "./tokens/colors.js";
 

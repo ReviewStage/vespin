@@ -24,7 +24,6 @@ import {
   type NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,6 +70,7 @@ import { Markdown, type MarkdownWordPicture, Picture, QUOTE_INSET, Quote } from 
 import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { Press } from "./press.js";

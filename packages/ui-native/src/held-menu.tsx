@@ -14,8 +14,8 @@ import {
   useEffect,
   useState,
 } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useBoldText, useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedViews } from "./hosted-views.js";
@@ -29,11 +29,16 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { NativeText as Text } from "./native-text.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-import { PROSE_SIZE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
+
+/** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
+const REGULAR_WEIGHT = 400;
+const BOLD_TEXT_WEIGHT = 500;
 
 /** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
@@ -733,6 +738,8 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
   const plain = markdownPlainText(words);
   // Note that the size is scaled here, once, and handed to both, so the words the view draws wrap where the unseen ones do.
   const size = PROSE_SIZE * fontScale;
+  // Note that the view's words take the face, weight and line height the unseen ones stand in (`NativeText`), so the selection starts where the drawn words stood.
+  const bold = useBoldText();
 
   return (
     <View>
@@ -748,6 +755,9 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
       <NativeSelectableWords
         words={plain}
         fontSize={size}
+        fontFamily={TEXT_FONT}
+        fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
+        lineHeight={size * LINE_HEIGHT_SCALE}
         color={colors.TEXT_BODY}
         onEnd={onDone}
         style={StyleSheet.absoluteFill}

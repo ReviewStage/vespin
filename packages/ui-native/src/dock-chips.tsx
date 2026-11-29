@@ -8,7 +8,6 @@ import {
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
-  font,
   foregroundStyle,
   frame,
   hidden,
@@ -20,6 +19,7 @@ import {
 import type { ReactNode } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { useDockLatest } from "./dock-latest.js";
+import { font } from "./font.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { Text } from "./text.js";

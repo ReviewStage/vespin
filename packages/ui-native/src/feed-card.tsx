@@ -9,7 +9,6 @@ import {
   accessibilityLabel,
   background,
   buttonStyle,
-  font,
   foregroundStyle,
   frame,
   labelStyle,
@@ -24,6 +23,7 @@ import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
 import { CHIP_LOOK, Chip } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage, menuActContent } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";

@@ -29,7 +29,6 @@ import {
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
-  Text,
   type TextLayoutEvent,
   type TextStyle,
   useWindowDimensions,
@@ -76,6 +75,7 @@ import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
 import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
   PICTURE_FIT,
