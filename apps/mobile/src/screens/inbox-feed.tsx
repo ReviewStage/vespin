@@ -19,6 +19,7 @@ import {
   inboxThreadMessages,
   knownAsk,
   readersItem,
+  sentStamp,
 } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
@@ -269,25 +270,36 @@ function itemCardMessages(
   markUnread: () => void,
 ): readonly ThreadMessage[] {
   const { readerId, pictureOf, writerOpen } = doors;
+  // Note that the latest answer is stamped by the ask its whole thread holds (`digest.answeredAsk`), since its ask may stand before the tail the row carries.
+  const latest = item.digest.tail.at(-1);
+
+  const latestStamp =
+    latest?.answers === undefined || item.digest.answeredAsk === undefined
+      ? undefined
+      : sentStamp(latest.answers, item.digest.answeredAsk);
 
   return inboxThreadMessages({ ...item, thread: item.digest.tail }, agent.name, readerId).map(
-    (message): ThreadMessage => ({
-      ...message,
-      // Note that a card draws a message's words alone, its files standing in the thread it opens.
-      media: [],
-      stamp:
-        message.stamp === undefined
-          ? undefined
-          : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
-      writer: {
-        ...message.writer,
-        id: message.writer.agent ? undefined : message.writer.userId,
-        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-        harness: message.writer.agent ? agent.harness : undefined,
-        onOpen: writerOpen(item.agentId, message.writer),
-      },
-      menu: markUnreadMenu(markUnread),
-    }),
+    (message): ThreadMessage => {
+      const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
+
+      return {
+        ...message,
+        // Note that a card draws a message's words alone, its files standing in the thread it opens.
+        media: [],
+        stamp:
+          stamp === undefined
+            ? undefined
+            : { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
+        writer: {
+          ...message.writer,
+          id: message.writer.agent ? undefined : message.writer.userId,
+          picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+          harness: message.writer.agent ? agent.harness : undefined,
+          onOpen: writerOpen(item.agentId, message.writer),
+        },
+        menu: markUnreadMenu(markUnread),
+      };
+    },
   );
 }
 
