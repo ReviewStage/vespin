@@ -263,6 +263,8 @@ interface Drawing {
   readonly openLink: (address: string) => void;
   /** The address a picture is drawn from, by the address its words name it by; none while it is on its way. */
   readonly pictureSource: (written: string) => string | null | undefined;
+  /** The size a picture stands at before its bytes land, by the address its words name it by; none where it is not known. */
+  readonly pictureSize: (written: string) => MediaSize | undefined;
   /** Reads a picture that could not be read again, by the address its words name it by; none offers nothing. */
   readonly onRetryPicture: ((written: string) => void) | undefined;
   /** The video a picture's address names, played in its place; none where the address names a picture. */
@@ -1567,6 +1569,7 @@ function PictureBlock({
       <Picture
         source={drawing.pictureSource(source)}
         alt={alt}
+        size={drawing.pictureSize(source)}
         onRetry={retry === undefined ? undefined : () => retry(source)}
       />
     );
@@ -1861,6 +1864,8 @@ type MarkdownProps = {
   readonly githubWords?: boolean | undefined;
   /** The address a picture is drawn from, by the address its words name it by, such as a `data:` address of a thread's own file; none while it is on its way, and `null` where it could not be read. Each is drawn from the address it names where none is given. */
   readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  /** The size a picture stands at before its bytes land, by the address its words name it by, such as the size a thread's file row carries; each stands at the size its bytes report where none is given. */
+  readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   /** Reads a picture that could not be read again, by the address its words name it by; a picture that could not be read offers nothing where none is given. */
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   /** The video a picture's address names, such as a recording a thread carried, played in its place; every address names a picture where none is given. */
@@ -1915,6 +1920,11 @@ function namedSource(written: string): string {
   return written;
 }
 
+/** No picture's size known before its bytes land. */
+function noPictureSize(): undefined {
+  return undefined;
+}
+
 /** No standing read for any page. */
 function noStanding(): undefined {
   return undefined;
@@ -1959,6 +1969,7 @@ export function Markdown({
   typed,
   githubWords,
   pictureSource = namedSource,
+  pictureSize = noPictureSize,
   onRetryPicture,
   videoAt = noVideo,
   fileAt = noFile,
@@ -2030,6 +2041,7 @@ export function Markdown({
     lineWidth: measured ?? known ?? width - SPACE.PAGE * 2,
     openLink: onOpenLink,
     pictureSource,
+    pictureSize,
     onRetryPicture,
     videoAt,
     fileAt,

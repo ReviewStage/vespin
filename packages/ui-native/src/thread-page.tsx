@@ -239,6 +239,8 @@ type ThreadPageProps = {
   readonly onOpenLink: (address: string) => void;
   /** The address a picture its words draw is drawn from, by the address they name it by; none while it is on its way, and `null` where it could not be read. */
   readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  /** The size a picture its words draw stands at before its bytes land, by the address they name it by; none where it is not known. */
+  readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   /** Reads a picture its words draw again, by the address they name it by, where it could not be read. */
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   /** The video a picture its words draw names, played in its place; every address names a picture where none is given. */
@@ -533,6 +535,7 @@ export type ThreadDrawing = Pick<
   | "githubWords"
   | "onOpenLink"
   | "pictureSource"
+  | "pictureSize"
   | "onRetryPicture"
   | "videoAt"
   | "linkStanding"
@@ -550,6 +553,7 @@ export function MessageView({
   githubWords,
   onOpenLink,
   pictureSource,
+  pictureSize,
   onRetryPicture,
   videoAt,
   linkStanding,
@@ -686,6 +690,7 @@ export function MessageView({
                   onOpenLink={onOpenLink}
                   typed={message.typed}
                   pictureSource={pictureSource}
+                  pictureSize={pictureSize}
                   onRetryPicture={onRetryPicture}
                   videoAt={videoAt}
                   linkStanding={linkStanding}
