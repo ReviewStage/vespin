@@ -1047,7 +1047,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "a Manager's inbox_post lands as chat_send with its ask does, one chat message and one Inbox thread keyed by its id and none under its own key, the same call made again posting nothing more, and a post whose key names a message of the chat is a reply in its thread",
+    "a Manager's inbox_post lands as chat_send with its ask does, one chat message and one Inbox thread keyed by its id and none under its own key, the same call made again posting nothing more, a post whose key names a message of the chat is a reply in its thread, and one whose key names a thread it posted before goes on that thread",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -1057,6 +1057,18 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .update(agentTable)
             .set({ kind: AGENT_KIND.MANAGER, taskId: null })
             .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        // A thread the Manager posted before it asked in its chat, under a key of its own.
+        yield* postToInbox(
+          { ...agent, taskId: null },
+          {
+            key: "hang-watch",
+            to: `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: agent.userId }, { workspace: "acme", repository: null })})`,
+            title: "Watching the text-measure hang",
+            body: "No new events since Friday.",
+          },
+          NO_SANDBOX,
         );
         const client = yield* connected(fetch, agent.bearer);
 
@@ -1081,6 +1093,14 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         const reply = firstJson(
           yield* posted({ key: messageId, body: "Going with main unless you say otherwise." }),
+        );
+
+        const followed = firstJson(
+          yield* posted({
+            key: "hang-watch",
+            body: "It came back: two events today.",
+            ask: { type: "decide", options: [{ label: "Patch it" }, { label: "Wait" }] },
+          }),
         );
 
         yield* Effect.promise(() => client.close());
@@ -1108,7 +1128,18 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .where(eq(inboxItem.agentId, agent.agentId)),
         );
 
-        assert.deepEqual(threads, [{ key: messageId, title: "Invite page base" }]);
+        assert.deepEqual(
+          [...threads].sort((one, other) => one.key.localeCompare(other.key)),
+          [
+            { key: messageId, title: "Invite page base" },
+            { key: "hang-watch", title: "Watching the text-measure hang" },
+          ],
+        );
+        // Note that the clock stands still, so both messages share a time and are compared as a set.
+        assert.deepEqual(
+          followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
+          ["It came back: two events today.", "No new events since Friday."],
+        );
       }),
   );
 

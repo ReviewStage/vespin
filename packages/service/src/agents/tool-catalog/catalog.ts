@@ -390,13 +390,14 @@ function agentTool<const Name extends string>(
   return served(spec, agentDoor(run), options);
 }
 
-/** A Manager's `inbox_post`, run as `chat_send` with its ask under the call's key (`runManagerPost`). */
+/** A Manager's `inbox_post`, run under the call's key as `chat_send` with its ask, or on a thread it posted before it asked in its chat (`runManagerPost`). */
 const managerPostDoor = agentDoor(runManagerPost);
 
 /**
  * `inbox_post`'s door: a coder's post is its thread under its key; a
  * Manager's is a message of its chat carrying its ask, as `chat_send`'s ask
- * is, since a session begun before that ask still calls this.
+ * is, but on a thread it posted before, since a session begun before that
+ * ask still calls this.
  */
 const postThreadDoor: Door = (admitted, input, context) =>
   context.standing.open.has(TOOL_GATE.MANAGER)

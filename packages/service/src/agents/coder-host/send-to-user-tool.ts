@@ -26,7 +26,9 @@
  * Manager's harness reads its tool list as its launch begins, but its
  * model may still hold the words of the launch its session began in,
  * which named `inbox_post` and a `chat_send` that took no ask, so it is
- * listed and taken still, and lands as `chat_send` with its ask does.
+ * listed and taken still, and lands as `chat_send` with its ask does, but
+ * on a thread it posted before it asked in its chat, which goes on as it
+ * did.
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
@@ -53,14 +55,22 @@ import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
+import { agentInboxItemOfKey, type InboxBodyPicture } from "../../inbox/inbox-store.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
-import { askWords, INBOX_REFUSAL, postChatAsk, readyChatAsk, type ThreadPoster } from "./inbox.js";
+import {
+  askWords,
+  INBOX_REFUSAL,
+  type InboxWriteResult,
+  postChatAsk,
+  postToInbox,
+  readyChatAsk,
+  type ThreadPoster,
+} from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
@@ -178,7 +188,8 @@ export const MANAGER_POST_THREAD_TOOL = {
     `Ask in your chat, as ${AGENT_TOOL.SEND_TO_USER} with an ask does; where ${AGENT_TOOL.SEND_TO_USER} takes ask, to, and title, use it instead. ` +
     "body is sent as a message of your chat, in the thread of the message whose id key names, else at the chat's root, " +
     "with ask, to, and title on it as on that message: its ask waits on them in their Inbox, keyed by the message's id from then on. " +
-    "A post without ask is a plain message. The call answers with the message's id and its ask.",
+    "A post without ask is a plain message. Where key names an Inbox thread you posted before, the post goes on that thread instead. " +
+    "The call answers with the message's id and its ask, or with that thread.",
   inputSchema: inboxThreadPostInputSchema,
 } as const;
 
@@ -446,20 +457,22 @@ export function runSendToUser(
 }
 
 /**
- * One call of a Manager's `inbox_post`, landing as `chat_send` with its ask
- * does (`runSendToUser`), under the same call's key: one message of its
- * chat, in the thread of the message its key names where the chat holds
- * one, else at the chat's root, and, where it asks, one Inbox thread keyed
- * by that message's id, never a thread under its own key as well. Note
- * that a call made again under the key lands as the message and thread it
- * landed as, so nothing is posted twice; refused with inbox_post's own
- * words where it does not read as a post.
+ * One call of a Manager's `inbox_post`, under the call's key: where its key
+ * names a message of its chat, a chat ask's own key among them, a reply in
+ * that message's thread; where it names a thread the Manager posted before
+ * it asked in its chat, a post on that thread as every post on it was
+ * (`postToInbox`); and otherwise a message at the chat's root. A message
+ * lands as `chat_send` with its ask does (`runSendToUser`), its ask one
+ * Inbox thread keyed by the message's id, never a thread under its own key
+ * as well. Note that a call made again under the key lands as the message
+ * and thread it landed as, so nothing is posted twice; refused with
+ * inbox_post's own words where it does not read as a post.
  */
 export function runManagerPost(
   call: AgentCall,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord, never, DatabaseServices> {
+): Effect.Effect<WireRecord | InboxWriteResult, never, DatabaseServices> {
   const read = readPost(input);
   const manager = callerAgent(call.caller);
 
@@ -472,11 +485,21 @@ export function runManagerPost(
   }
 
   const { key } = read.success;
+  const poster = posterOf(manager);
 
-  return readManagerChatMessage(manager.userId, manager.id, key).pipe(
+  return Effect.gen(function* () {
+    const message = yield* readManagerChatMessage(manager.userId, manager.id, key);
+
+    if (Option.isSome(message)) return yield* runSendToUser(call, chatSendOf(input, key), sandbox);
+
+    // Note that the chat is read first, since a chat ask's thread is keyed by its message's id, and a post under that key is a reply in the chat.
+    const standing = yield* agentInboxItemOfKey(poster, key);
+
+    if (Option.isSome(standing)) return yield* postToInbox(poster, input, sandbox);
+
+    return yield* runSendToUser(call, chatSendOf(input, undefined), sandbox);
+  }).pipe(
     Effect.tapError(logStoreFailure),
-    Effect.map((message) => (Option.isSome(message) ? key : undefined)),
-    Effect.flatMap((threadTs) => runSendToUser(call, chatSendOf(input, threadTs), sandbox)),
     Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
   );
 }
