@@ -1,0 +1,6 @@
+agent first: transitionStart 24.76s, stand 25.30s after the trace start; transitionStart..stand+3s: JS running 131 ms, longest hold touching it 32 ms (30 inside); stand..stand+3s: JS running 5 ms, longest hold 7 ms (5 inside)
+agent later: transitionStart 32.08s, stand 32.49s after the trace start; transitionStart..stand+3s: JS running 39 ms, longest hold touching it 23 ms (23 inside); stand..stand+3s: JS running 5 ms, longest hold 4 ms (4 inside)
+agent later: transitionStart 38.93s, stand 39.53s after the trace start; transitionStart..stand+3s: JS running 164 ms, longest hold touching it 150 ms (41 inside); stand..stand+3s: JS running 11 ms, longest hold 4 ms (4 inside)
+agent later: transitionStart 45.09s, stand 45.68s after the trace start; transitionStart..stand+3s: JS running 109 ms, longest hold touching it 22 ms (22 inside); stand..stand+3s: JS running 11 ms, longest hold 3 ms (3 inside)
+agent later: transitionStart 51.24s, stand 51.83s after the trace start; transitionStart..stand+3s: JS running 120 ms, longest hold touching it 24 ms (24 inside); stand..stand+3s: JS running 14 ms, longest hold 6 ms (6 inside)
+agent later: transitionStart 57.49s, stand 58.09s after the trace start; transitionStart..stand+3s: JS running 106 ms, longest hold touching it 22 ms (22 inside); stand..stand+3s: JS running 5 ms, longest hold 4 ms (4 inside)
