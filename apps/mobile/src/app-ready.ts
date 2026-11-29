@@ -20,6 +20,7 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
@@ -29,6 +30,7 @@ import {
   type LaunchPhase,
   launchDelivered,
   launchPhaseMs,
+  launchStartedAt,
   launchStood,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -124,6 +126,28 @@ function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
   if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
 
   return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+/**
+ * How long after this process started a moment `ms` after React Native's own
+ * start was, in milliseconds; none where the process's start can't be read,
+ * as in a build whose native half predates `processStartedAt`. Note that
+ * React Native marks its start just before Hermes runs the bundle
+ * (`sinceLaunch`), seconds into a cold launch a person already waited
+ * through, so the kernel's start of the process is added in front of it.
+ */
+function sinceProcessStart(ms: number): number | undefined {
+  const startedAt = launchStartedAt();
+
+  try {
+    const processAt = crashReportsModule.processStartedAt();
+
+    return startedAt === undefined || processAt === null
+      ? undefined
+      : ms + Math.max(0, startedAt - processAt);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -260,6 +284,10 @@ export function useAppReadyCount(shown: boolean): void {
 
     const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
 
+    // Note that a launch that waited in front is also timed from its process's start, which React Native's own start comes seconds after.
+    const fromProcess =
+      after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
+
     // Note that only a launch that waited in front ends its trace, since one timed from the front or a sign-in waited from elsewhere.
     if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
 
@@ -268,6 +296,7 @@ export function useAppReadyCount(shown: boolean): void {
       new File(RIG_READY_FILE).writeSync(
         JSON.stringify({
           launch_ms: elapsed,
+          process_ms: fromProcess,
           local_ms: local,
           started_ms: started,
           screens_ms: screens,
@@ -280,6 +309,9 @@ export function useAppReadyCount(shown: boolean): void {
 
     count(PRODUCT_SURFACE_EVENT.APP_READY, {
       launch_seconds: productLaunchSeconds(elapsed),
+      ...(fromProcess === undefined
+        ? undefined
+        : { process_seconds: productLaunchSeconds(fromProcess) }),
       ...(evaluated === undefined
         ? undefined
         : { evaluated_seconds: productLaunchSeconds(evaluated) }),
