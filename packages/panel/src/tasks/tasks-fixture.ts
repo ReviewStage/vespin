@@ -131,8 +131,8 @@ const FIXTURE_FIRST: Workspace = {
 
 const FIXTURE_TEAM: Workspace = {
   id: "workspace-acme",
-  name: "Acme",
-  slug: "acme",
+  name: "Relay",
+  slug: "relay",
   role: WORKSPACE_ROLE.ADMIN,
   github: { login: "acme", active: true },
   experiments: [

@@ -110,6 +110,7 @@ import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
 import { SlackRail, SlackTitleBar, SlackWorkspaces, slackFrameShown } from "./slack-frame.js";
+import { slackLayoutOn } from "./slack-layout.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
@@ -1181,6 +1182,7 @@ export function ShellPlaces(): React.JSX.Element {
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
       data-layout={slack ? "slack" : undefined}
+      data-managers-last={slackLayoutOn() ? "" : undefined}
     >
       <ShellMarks hold={marks.hold}>
         {slack ? (

@@ -1057,14 +1057,14 @@
 /* The Managers, the members' direct conversations, stand under the tasks,
    as the chat app's direct messages stand under its channels; what stood
    after them takes the top's place and none of its gap. */
-.desktop-shell[data-layout="slack"]
+.desktop-shell[data-managers-last]
   .sidebar-section-body
   > nav.sidebar-group[aria-label="Managers"] {
   order: 1;
   margin-top: var(--ui-section-gap);
 }
 
-.desktop-shell[data-layout="slack"]
+.desktop-shell[data-managers-last]
   .sidebar-section-body
   > nav.sidebar-group[aria-label="Managers"]
   + .sidebar-group {

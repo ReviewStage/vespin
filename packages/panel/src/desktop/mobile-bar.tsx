@@ -19,7 +19,7 @@ import { type AutomationsPlace, automationsTab } from "../tasks/automations-plac
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { useInboxViewCount } from "./places-waiting.js";
-import { slackLayoutOn } from "./slack-frame.js";
+import { slackLayoutOn } from "./slack-layout.js";
 
 /**
  * mobile-bar.tsx -- a phone's way between the window's places: a bar

@@ -75,6 +75,7 @@ import { ManagerRow } from "./manager-row.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
+import { slackLayoutOn } from "./slack-layout.js";
 import { useRowDrag } from "./use-row-drag.js";
 
 /** What the section is called, on its head and its list alike. */
@@ -128,6 +129,9 @@ export function useManagersByPin(
 
   return useMemo(() => {
     if (managers === undefined) return NO_MANAGERS_BY_PIN;
+
+    // In the chat app's layout every Manager stands in Managers alone, as its direct messages do, and none in Pinned or a section.
+    if (slackLayoutOn()) return NO_MANAGERS_BY_PIN;
     const pinned = pinnedManagersOf(managers, taskAgentPins);
     const pinnedIds = new Set(pinned.map((each) => each.agent.id));
 
@@ -339,6 +343,8 @@ export function SidebarManagers({
   // Note that a pinned Manager stands under Pinned alone, as a pinned task does, and returns here on Unpin; and one in a section stands there alone, as a task leaves Tasks for one.
   const sorted = useMemo(() => {
     if (managers === undefined) return undefined;
+
+    if (slackLayoutOn()) return sortedManagers(managers, sorting.sort);
     const pinned = new Set(pinnedManagersOf(managers, taskAgentPins).map((each) => each.agent.id));
 
     return sortedManagers(

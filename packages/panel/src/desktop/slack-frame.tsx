@@ -40,11 +40,12 @@ import { SHELL_ROOM } from "../shell-room.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectAdminAccess } from "../use-app-state.js";
-import { ActionMenu } from "./action-menu.js";
+import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
 import { useInboxViewCount, useWorkspacesWaiting } from "./places-waiting.js";
 import { AccountAvatar, AccountHeading, useAccountMenuGroups } from "./sidebar-foot.js";
+import { slackLayoutOn } from "./slack-layout.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 /**
@@ -65,29 +66,6 @@ import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
  * Tasks, Automations, the Merge queue, and Admin are the rail's further
  * places, as the chat app's Files and Later are.
  */
-
-/** The query parameter that asks for the layout. */
-const LAYOUT_PARAMETER = "layout";
-
-/** The layouts the prototype knows. */
-export const PROTOTYPE_LAYOUT = {
-  SLACK: "slack",
-} as const;
-
-/**
- * Whether the address the window loaded at asked for the chat app's layout.
- * Note that it is read as the module loads, before the router's first move
- * drops the query, so the layout holds across the window's moves until a
- * reload of an address without it.
- */
-const SLACK_ASKED =
-  typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).get(LAYOUT_PARAMETER) === PROTOTYPE_LAYOUT.SLACK;
-
-/** Whether the window stands in the chat app's layout. */
-export function slackLayoutOn(): boolean {
-  return SLACK_ASKED;
-}
 
 /** Whether the shell lays out the chat app's frame in this room. */
 export function slackFrameShown(room: string): boolean {
@@ -148,7 +126,12 @@ export function SlackWorkspaces({ tasks }: { tasks: TasksControl }): React.JSX.E
       {tasks.workspaces.map((workspace) => (
         <Tooltip key={workspace.id} label={workspace.name}>
           <RailTile
-            label={`${workspace.name}, ${workspaceSharedWords(workspace.memberCount, workspace.id === first)}`}
+            label={[
+              workspace.name,
+              workspaceSharedWords(workspace.memberCount, workspace.id === first),
+            ]
+              .filter((part) => part !== undefined)
+              .join(", ")}
             current={workspace.id === listed}
             onPress={() => {
               if (workspace.id !== listed) tasks.onChooseWorkspace(workspace.id);
@@ -177,12 +160,26 @@ export function SlackWorkspaces({ tasks }: { tasks: TasksControl }): React.JSX.E
 function RailAccount({
   account,
   onSignOut,
+  onSettings,
 }: {
   account: AccountSnapshot;
   onSignOut: () => Promise<void>;
+  onSettings: () => void;
 }): React.JSX.Element {
   const { drawn, close, trigger } = useMenu(true);
-  const groups = useAccountMenuGroups(account, onSignOut);
+  const accountGroups = useAccountMenuGroups(account, onSignOut);
+  // Settings heads the account's menu, as the chat app keeps its Preferences there rather than on the rail.
+  const groups: MenuEntry[][] = [
+    [
+      {
+        label: "Settings",
+        icon: <GearIcon />,
+        command: APP_COMMAND.SETTINGS,
+        onSelect: onSettings,
+      },
+    ],
+    ...accountGroups,
+  ];
 
   return (
     <>
@@ -261,16 +258,11 @@ export function SlackRail({
       <Rail
         label="Places"
         foot={
-          <>
-            <RailItem
-              icon={<GearIcon />}
-              current={tab === PANEL_TAB.SETTINGS}
-              onPress={() => onTabChange(PANEL_TAB.SETTINGS)}
-            >
-              Settings
-            </RailItem>
-            <RailAccount account={account} onSignOut={onSignOut} />
-          </>
+          <RailAccount
+            account={account}
+            onSignOut={onSignOut}
+            onSettings={() => onTabChange(PANEL_TAB.SETTINGS)}
+          />
         }
       >
         <RailItem
