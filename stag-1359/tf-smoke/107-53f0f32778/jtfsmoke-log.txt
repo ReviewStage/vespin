@@ -1,0 +1,34 @@
+-- jtfsmoke: main pinned to e030ca2834: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 53f0f32778
+== bundle PJjtfsmoke base 53f0f32778
+  built 53f0f32778 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+tf-light-inbox: fails 0 shots 3 
+  tf-light-inbox shots: inbox-list.png inbox-more.png inbox-thread.png 
+tf-light-answer: fails 0 shots 1 
+  tf-light-answer shots: answer-decide.png 
+tf-light-agent: fails 0 shots 19 
+  tf-light-agent shots: agent-allowed.png agent-call.png agent-deny-why.png agent-fold.png agent-held.png agent-jump.png agent-latest.png agent-menu.png agent-model-menu.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pull-request.png agent-recording.png 
+tf-light-new-task: fails 0 shots 3 
+  tf-light-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-light-tasks: fails 0 shots 1 
+  tf-light-tasks shots: tasks-list.png 
+tf-dark-inbox: fails 0 shots 3 
+  tf-dark-inbox shots: inbox-list.png inbox-more.png inbox-thread.png 
+tf-dark-answer: fails 0 shots 1 
+  tf-dark-answer shots: answer-decide.png 
+tf-dark-agent: fails 0 shots 19 
+  tf-dark-agent shots: agent-allowed.png agent-call.png agent-deny-why.png agent-fold.png agent-held.png agent-jump.png agent-latest.png agent-menu.png agent-model-menu.png agent-older-failed.png agent-older.png agent-options-fast.png agent-options.png agent-page-card.png agent-page.png agent-pictures.png agent-pull-request.png agent-recording.png 
+tf-dark-new-task: fails 0 shots 3 
+  tf-dark-new-task shots: new-task-filled.png new-task-repositories.png new-task-sheet.png 
+tf-dark-tasks: fails 0 shots 1 
+  tf-dark-tasks shots: tasks-list.png 
+tf-light-search-inbox: fails 3 shots 3     Assert that id: ${TAB.toLowerCase()}-tab is visible... FAILED
+  tf-light-search-inbox shots: 
+tf-light-search-tasks: fails 1 shots 1 Tap on "Search ${KIND}.*"... FAILED
+  tf-light-search-tasks shots: 
+tf-light-tasks-search-rested: fails 2 shots 4   Assert that "Weekly digest email" is visible... FAILED
+  tf-light-tasks-search-rested shots: tasks-search-rested.png tasks-search-typed-again.png 
