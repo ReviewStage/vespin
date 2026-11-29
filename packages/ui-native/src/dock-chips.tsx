@@ -4,6 +4,7 @@ import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo
 import {
   accessibilityHidden,
   accessibilityHint,
+  accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
@@ -70,6 +71,8 @@ export type DockChip = {
   readonly hint: string;
   /** Whether what it holds stands open under the row, for a capsule that opens in place; none for one that goes elsewhere. */
   readonly open?: boolean | undefined;
+  /** The name a flow finds it by; none where no flow presses it. */
+  readonly testId?: string | undefined;
   readonly onPress: () => void;
 };
 
@@ -93,6 +96,7 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
           ? [accessibilityValue(chip.open === true ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED)]
           : []),
         accessibilityHint(chip.hint),
+        ...(chip.testId === undefined ? [] : [accessibilityIdentifier(chip.testId)]),
       ]}
     >
       <HStack spacing={ROW_GAP}>

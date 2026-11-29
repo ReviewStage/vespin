@@ -1,6 +1,7 @@
-// agent-dock.tsx -- what stands over an agent's composer as one row of capsules (an approval waiting, the apps it uses on the reader's Mac, its Inbox threads, its pull request, its queue), each opening what it holds on a press, and the call waiting that no row draws, which stands inside the composer, as the agent page composes them.
+// agent-dock.tsx -- what stands over an agent's composer as one row of capsules (an approval waiting, the apps it uses on the reader's Mac, its Inbox threads, its pull request, a cloud agent's ports, its queue), each opening what it holds on a press, and the call waiting that no row draws, which stands inside the composer, as the agent page composes them.
 
 import type { ComputerApp } from "@repo/features/agent-parts";
+import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
 import type { AgentPullRequest } from "@repo/features/agent-wire";
 import type { AppsInUse } from "@repo/features/apps-in-use";
 import type { AgentThreadsLine } from "@repo/features/inbox-list-model";
@@ -14,6 +15,7 @@ import {
   usePicturesView,
 } from "@repo/ui-native";
 import { type ReactNode, useState } from "react";
+import type { AgentPortsDock } from "./agent-box.js";
 import type { AgentApprovals } from "./use-agent-approvals.js";
 import type { AgentComposer } from "./use-agent-composer.js";
 
@@ -28,10 +30,14 @@ const DOCK_WORDS = {
   DENIES: "Sending a message denies it",
   INBOX_HINT: "Opens its threads in the Inbox",
   PULL_REQUEST_HINT: "Opens the pull request",
+  PORTS_HINT: "Opens its listening ports",
   QUEUE_HINT: "Shows or hides the queued messages",
   APP_HINT: "Opens its newest window",
   ON_MACHINE: " on ",
 } as const;
+
+/** The name a flow finds the Ports capsule by. */
+const PORTS_CHIP_ID = "agent-ports-chip";
 
 /** The agent's threads line and its press, which opens the agent's own Inbox, while it has posted threads. */
 export interface AgentThreadsDock {
@@ -80,6 +86,8 @@ export interface AgentDockReading {
   readonly onOpenPullRequest: (url: string) => void;
   /** The apps the agent uses on the reader's Mac this turn; none where its turn used none. */
   readonly apps: AppsDock | undefined;
+  /** A cloud agent's listening ports; none for an agent on a device. */
+  readonly ports: AgentPortsDock | undefined;
 }
 
 type PicturesView = ReturnType<typeof usePicturesView>;
@@ -178,6 +186,32 @@ function placeChips({ threads, pullRequest, onOpenPullRequest }: AgentDockReadin
   return chips;
 }
 
+/**
+ * The row's capsule for a cloud agent's listening ports, as the panel's plug
+ * stands beside where its agent runs: Ports, or the port shared while one is,
+ * its words then in copper, lit as the panel's plug is lit; a press opens the
+ * sheet of its ports.
+ */
+function portsChip({ ports }: AgentDockReading): readonly DockChip[] {
+  if (ports === undefined) return [];
+
+  const sharing =
+    ports.shared === undefined ? undefined : `${AGENT_PORTS_WORDS.SHARING} ${ports.shared}`;
+
+  return [
+    {
+      id: "ports",
+      glyph: GLYPH.PLUG,
+      words: sharing ?? AGENT_PORTS_WORDS.PORTS,
+      active: sharing !== undefined,
+      heard: sharing === undefined ? undefined : `${AGENT_PORTS_WORDS.PORTS}: ${sharing}`,
+      hint: DOCK_WORDS.PORTS_HINT,
+      testId: PORTS_CHIP_ID,
+      onPress: ports.onOpen,
+    },
+  ];
+}
+
 /** The row's capsule for the queue, which opens its messages, or why it stands paused, in place. */
 function queueChip(
   { composer }: AgentDockReading,
@@ -212,7 +246,7 @@ export interface AgentDock {
  * What stands over an agent's composer: one row of capsules, as the panel's
  * docks hold the same things, in the order they want the reader (the calls
  * waiting, the apps it uses on the reader's Mac, the agent's Inbox threads,
- * its pull request, its queue), and the queue's messages with Steer and
+ * its pull request, a cloud agent's ports, its queue), and the queue's messages with Steer and
  * Delete under the row once its capsule is pressed; a message being edited
  * holds the queue open, so its Cancel stays in reach. A call waiting that no
  * row draws, such as a subagent's, stands inside the composer instead
@@ -240,6 +274,7 @@ export function useAgentDock(reading: AgentDockReading, picking: boolean): Agent
     ...approvalChip(reading, heldShown, () => setHeldFolded((was) => !was)),
     ...appChips(reading.apps, view),
     ...placeChips(reading),
+    ...portsChip(reading),
     ...queueChip(reading, queueOpen, () => setQueueOpened((was) => !was)),
   ];
 

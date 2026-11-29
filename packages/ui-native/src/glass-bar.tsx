@@ -21,7 +21,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { READING_WIDTH, SPACE } from "./tokens/space.js";
+import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
 const DOCK_ROOM_UNMEASURED = 72;
@@ -38,19 +38,18 @@ const DockInset = createContext<number | undefined>(undefined);
 /** Tells the dock how tall the bar inside it stands, with its gap, and where its top stands in the window; nothing outside a dock. */
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-/** How round the bar stands: a rounded field, as a composer's is. */
-export const BAR_RADIUS = 24;
+/** How round the bar stands: a capsule while it holds one line, as the composer's pill does, a rounded field once it grows. */
+export const BAR_RADIUS = BAR_HEIGHT / 2;
 
 /**
- * How far the bar's row stands in from its edge: little, since the row's
- * presses carry frames of a press's size (`PRESS_SIZE`), which stand them as
- * far in as the bar's edge did before, so the bar draws as it did while each
- * press takes Apple's least target.
+ * How far the bar's row stands in from its edge: what the bar's height
+ * (`BAR_HEIGHT`) leaves around a press's frame (`PRESS_SIZE`), since each of
+ * the row's presses carries one, which holds its mark well in from the glass.
  */
-export const BAR_EDGE = 2;
+export const BAR_EDGE = (BAR_HEIGHT - PRESS_SIZE) / 2;
 
-/** How far the bar stands in from its column's edges, so what stands over its end, such as the row of capsules ending in Jump to latest, stands over its last press. */
-export const BAR_MARGIN = SPACE.ROW + 2;
+/** How far the bar stands in from its column's edges: the screen's edge, as Messages stands its field, so the row of capsules over it, ending in Jump to latest, lines up with it. */
+export const BAR_MARGIN = SPACE.EDGE;
 
 /** How far apart the row's pieces stand: not at all, since a press's frame holds the room around its mark that the row's spacing held before. */
 export const BAR_ROW_SPACING = 0;
