@@ -90,6 +90,6 @@ describe("placeMentionSources", () => {
       placeMentionSources(withAgents, { ...box, typed }).agents.map((row) => row.id);
 
     expect(ids(false)).toEqual(["mine", "other"]);
-    expect(ids(true)).toEqual(["mine", "other", "gone"]);
+    expect(ids(true)).toEqual(["mine", "gone", "other"]);
   });
 });

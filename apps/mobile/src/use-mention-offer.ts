@@ -184,12 +184,15 @@ function useRestedWords(words: string | undefined): string | undefined {
  * The workspace's agents the service finds for `words`, archived ones among
  * them, as the panel's `@` asks it once the typing rests, so an archived
  * agent is offered however many the workspace holds; the last words' agents
- * stand until the next land, and none while no words are typed.
+ * stand until the next land, and none while no words are typed. Note that
+ * each says its task's name beside it and is found by it, as the panel's
+ * row is, since the service finds an agent by its task's name too.
  */
 function useFoundAgents(
   workspaceId: string | undefined,
   step: string | undefined,
   words: string | undefined,
+  tasks: ReadonlyMap<string, { readonly name: string }> | undefined,
 ): readonly SharedAgentMention[] {
   const acts = useHostActs();
   const rested = useRestedWords(words);
@@ -219,12 +222,19 @@ function useFoundAgents(
         ? NO_FOUND
         : data.map(
             (agent): SharedAgentMention => ({
-              ...agentCandidate({ id: agent.id, name: agentName(agent, models) }, step),
+              ...agentCandidate(
+                {
+                  id: agent.id,
+                  name: agentName(agent, models),
+                  detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
+                },
+                step,
+              ),
               taskId: agent.taskId ?? undefined,
               archived: agent.archivedAt !== undefined && agent.archivedAt !== null,
             }),
           ),
-    [words, step, data, models],
+    [words, step, data, models, tasks],
   );
 }
 
@@ -358,7 +368,7 @@ export function useMentionOffer(
   // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile.
   const query = useDeferredValue(word?.query);
   const agentWords = asking && query !== undefined ? agentSearchWords(query) : undefined;
-  const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords);
+  const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords, shared?.tasks);
   // Note that an archived agent is offered only once a word is typed, as the panel's list offers it.
   const typed = query !== undefined && mentionTerm(query) !== "";
 

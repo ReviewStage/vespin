@@ -88,7 +88,8 @@ export function offeredRowId(row: MentionOfferRow): string {
  * What an `@` in the box at `place` offers from the workspace's one source:
  * the place's own agents, threads, pull requests and pages suggested first,
  * every agent but the box's own, the place's own first and an archived one
- * only once a word is typed, as the panel lists them (`offeredAgents`),
+ * only once a word is typed, those the service found for it ahead of the
+ * rest, as the panel lists them (`offeredAgents`),
  * every task but the one whose description
  * it edits, the task's own threads before the rest, and the machines of
  * the reader, then of the task's followers, then the rest. The
@@ -115,7 +116,7 @@ export function placeMentionSources(
       ...place.pullRequests,
       ...place.pages,
     ],
-    agents: offeredAgents(ownAgents, [...shared.agents, ...place.found], agentId, place.typed),
+    agents: offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
     tasks: shared.tasks.filter((task) => task.id !== describing),
     people: shared.people,
     pages: place.pages,
