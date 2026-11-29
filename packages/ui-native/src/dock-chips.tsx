@@ -149,28 +149,16 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
 }
 
 /**
- * The press that brings the newest row into view, at the row's end: the
- * system's glass button, as a capsule is, holding the down arrow alone, or,
- * once rows landed below the reader, the one "↓ 3 new" pill, filled in the
- * attention ink, as the panel's way back counts them (`NewItemsPill`). Note
- * that the arrow alone stands over an unseen line of a capsule's words, so
- * the press stands exactly as tall as the capsules beside it at every text
- * size, as SwiftUI lays the two out alike. iOS draws its glass solid where
- * the reader turned on Reduce Transparency.
+ * The press that brings the newest row into view while nothing landed below
+ * the reader, at the row's end: the system's glass button, as a capsule is,
+ * holding the down arrow alone. Note that the arrow stands over an unseen
+ * line of a capsule's words, so the press stands exactly as tall as the
+ * capsules beside it at every text size, as SwiftUI lays the two out alike.
+ * iOS draws its glass solid where the reader turned on Reduce Transparency.
  */
-function JumpToLatest({
-  onPress,
-  count,
-}: {
-  readonly onPress: () => void;
-  readonly count: number;
-}) {
+function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
-
-  if (count > 0) {
-    return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={count} onShow={onPress} />;
-  }
 
   return (
     <Button
@@ -204,7 +192,8 @@ function JumpToLatest({
  * end, as tall as its capsules, while the dock's transcript stands scrolled
  * back from its newest row (`useDockLatest`), the row holding it alone where
  * nothing waits; nothing stands while nothing waits and the reader stands at
- * the newest row.
+ * the newest row. Once rows landed below the reader, the way back is "↓ N new"
+ * instead, centered over the composer in a row of its own over the capsules.
  */
 export function DockChips({
   chips,
@@ -217,6 +206,10 @@ export function DockChips({
   const latest = useDockLatest();
 
   if (chips.length === 0 && opened === undefined && latest === undefined) return null;
+
+  // Note that once rows landed below the reader the way back is the "↓ N new" pill, centered over the composer, as the panel's and the Inbox feed's stand centered, in a row of its own over the capsules; while none did it is the quiet arrow at the row's end.
+  const landed = latest !== undefined && latest.count > 0 ? latest : undefined;
+  const atEnd = landed === undefined ? latest : undefined;
 
   // Note that the row scrolls across the bar's whole column and insets its capsules inside the scroll as far as the bar stands in, so the first capsule's edge stands over the composer's, the last one's end stands over the composer's end once scrolled to it, and the scroll's clip at the column's edge never cuts a capsule's rounded border, as it did standing flush with the scroll's own edge.
   // Note that Jump to latest stands outside the scroll at the row's end, where the composer's end is, so the capsules scroll under nothing and it never scrolls away; the scroll then insets its last capsule from it by the row's gap.
@@ -231,7 +224,7 @@ export function DockChips({
             padding({
               vertical: SHADOW_ROOM,
               leading: BAR_MARGIN,
-              trailing: latest === undefined ? BAR_MARGIN : ROW_GAP,
+              trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
             }),
           ]}
         >
@@ -244,12 +237,23 @@ export function DockChips({
 
   return (
     <VStack spacing={ROW_GAP}>
-      {chips.length === 0 && latest === undefined ? null : (
+      {landed === undefined ? null : (
+        <HStack modifiers={[padding({ vertical: SHADOW_ROOM })]}>
+          <Spacer />
+          <NewItemsPill
+            toward={NEW_ITEMS_TOWARD.DOWN}
+            count={landed.count}
+            onShow={landed.onPress}
+          />
+          <Spacer />
+        </HStack>
+      )}
+      {chips.length === 0 && atEnd === undefined ? null : (
         <HStack spacing={0}>
           {capsules}
-          {latest === undefined ? null : (
+          {atEnd === undefined ? null : (
             <HStack modifiers={[padding({ vertical: SHADOW_ROOM, trailing: BAR_MARGIN })]}>
-              <JumpToLatest onPress={latest.onPress} count={latest.count} />
+              <JumpToLatest onPress={atEnd.onPress} />
             </HStack>
           )}
         </HStack>
