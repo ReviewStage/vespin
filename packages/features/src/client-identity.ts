@@ -37,7 +37,8 @@ import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
  * so a service may push one to a phone that registered at 9 or later alone.
  * A build from 10 on reads and draws a reaction to a Manager's chat message
  * of any kind, by its Slack name and its emoji, and sends one, so a service
- * may give and take kinds beyond 👍 and 👎 once the floor reaches 10. A
+ * sends a Manager's chat to it with every kind given, and to an older build
+ * with 👍 and 👎 alone (`manager-chat.ts`'s `reactions`). A
  * build from 11 on never asks for the machines a workspace owns
  * (`workspaceMachines.*`, `LIVE_READ.WORKSPACE_MACHINES`) or approves a host
  * for a workspace, so a service may stop serving those once the floor

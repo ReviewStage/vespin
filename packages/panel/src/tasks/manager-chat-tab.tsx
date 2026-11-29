@@ -27,7 +27,7 @@
  * way, until its row lands; one refused stands faded, "Not sent" under it
  * with Retry and Delete in words, as a team channel marks one
  * (`NotSentLine`). Each message may be given
- * the reader's 👍 or 👎 from its actions, and wears the reactions it was
+ * the reader's 👍, 👎, or any emoji from its actions, and wears the reactions it was
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
@@ -189,7 +189,7 @@ interface ChatDoors {
   readonly delegation: DelegationDoors;
   /** The chat's threads, which its rows open; none in a thread's own tab, whose rows open no thread, nor where nothing beside the chat shows a thread. */
   readonly thread?: ChatThreadDoors | undefined;
-  /** Gives a message the reader's 👍 or 👎, or takes it off. */
+  /** Gives a message the reader's reaction of any emoji, or takes it off. */
   readonly react: ChatReact;
   /** The reader's edit of their own messages: which stands open, and its presses. */
   readonly edit: ChatEdit;
