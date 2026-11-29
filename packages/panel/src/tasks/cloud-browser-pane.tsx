@@ -34,9 +34,7 @@ import {
   FILL_ELEMENT,
   Fill,
   forkEffect,
-  GAP,
   IconButton,
-  Inline,
   PaneBar,
   PickOutline,
   POPOVER_SIDE,
@@ -113,7 +111,7 @@ import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
 
 /**
- * cloud-browser-pane.tsx -- one Browser tab in an agent's cloud browser, in the side panel: a bar with back, forward, reload, and the address, then Take over and Hand back, and the page drawn live on a canvas; or a draft of one, which opens nothing until its bar opens an address.
+ * cloud-browser-pane.tsx -- one Browser tab in an agent's cloud browser, in the side panel: a bar with back, forward, reload, the address, Comment, and Take over or Hand back, and the page drawn live on a canvas; or a draft of one, which opens nothing until its bar opens an address.
  *
  * Whose browser the tab lives in, which it never leaves, its strip tab
  * says with the agent's glyph and its card in words (`side-panel.tsx`), and
@@ -163,9 +161,9 @@ import { useWindowAccount, windowAccountOf } from "./window-account.js";
  * stood; its note stays in the review.
  */
 
-/** Who has the tab, or why a step was refused, in a quiet line under the bar, Take over or Hand back at its end, so the address keeps the bar. */
+/** Who has the tab, or why a step was refused, in a quiet line under the bar; it holds no presses, which all stand in the bar. */
 const STANDING_CLASS =
-  "cloud-browser-standing flex min-w-0 flex-none items-center justify-between gap-control-gap border-b border-border px-column-inset py-tight-gap";
+  "cloud-browser-standing flex min-w-0 flex-none items-center gap-control-gap border-b border-border px-column-inset py-tight-gap";
 
 /** The body, the page drawn on a canvas of the page's own shape, centered on the window's ground, the panel's own. */
 const BODY_CLASS = "browser-view-body cloud-browser-body items-center justify-center bg-ground";
@@ -300,6 +298,14 @@ function openFailureWords(failure: BrowserTabOpenFailure, agent: string): string
  * `holdTyped`; Escape answers `onEscape` where given, once what is typed has
  * been cleared, and leaves the bar otherwise.
  */
+/** The bar's Take over or Hand back: its words, its glyph, and whether it is off. */
+interface Steer {
+  readonly label: string;
+  readonly icon: React.JSX.Element;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}
+
 function CloudBrowserBar({
   address,
   onStep,
@@ -309,6 +315,7 @@ function CloudBrowserBar({
   holdTyped = false,
   autoFocus = false,
   disabled = false,
+  steer,
   children,
 }: {
   address: string;
@@ -320,6 +327,8 @@ function CloudBrowserBar({
   holdTyped?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** Take over or Hand back, at the bar's end, or an item of the header's ⋯ on a phone. */
+  steer?: Steer | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
@@ -398,6 +407,16 @@ function CloudBrowserBar({
                   onSelect: () => appPlatform().openWeb(address),
                 },
               ],
+          steer === undefined
+            ? []
+            : [
+                {
+                  label: steer.label,
+                  icon: steer.icon,
+                  disabled: steer.disabled,
+                  onSelect: steer.onPress,
+                },
+              ],
         ].filter((group) => group.length > 0)
       : undefined,
   );
@@ -450,7 +469,21 @@ function CloudBrowserBar({
           />
         </>
       }
-      actions={children}
+      actions={
+        <>
+          {children}
+          {phone || steer === undefined ? null : (
+            <Tooltip label={steer.label}>
+              <IconButton
+                icon={steer.icon}
+                label={steer.label}
+                disabled={steer.disabled}
+                onClick={steer.onPress}
+              />
+            </Tooltip>
+          )}
+        </>
+      }
     />
   );
 }
@@ -949,6 +982,21 @@ export function CloudBrowserPane({
         whyOff={stepsOffOf(view)}
         onOpen={live.navigate}
         disabled={!isLive}
+        steer={
+          yours
+            ? {
+                label: "Hand back",
+                icon: <HandIcon aria-hidden="true" />,
+                disabled: false,
+                onPress: live.handBack,
+              }
+            : {
+                label: "Take over",
+                icon: <MousePointerClickIcon aria-hidden="true" />,
+                disabled: !isLive,
+                onPress: live.takeOver,
+              }
+        }
       >
         <Tooltip label={COMMENT_PRESS}>
           <IconButton
@@ -978,28 +1026,6 @@ export function CloudBrowserPane({
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
           {said ?? ""}
         </Text>
-        <Inline gap={GAP.CONTROL} wrap={false}>
-          {yours ? (
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<HandIcon aria-hidden="true" />}
-              onClick={live.handBack}
-            >
-              Hand back
-            </Button>
-          ) : (
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<MousePointerClickIcon aria-hidden="true" />}
-              disabled={!isLive}
-              onClick={live.takeOver}
-            >
-              Take over
-            </Button>
-          )}
-        </Inline>
       </div>
       <PageIntro intro={INTRO.BROWSER} />
       <Fill clip ref={body} className={BODY_CLASS}>

@@ -182,11 +182,7 @@ test("a cloud Browser tab's pane spins while it waits for the page, draws it onc
   };
 
   const press = async (name: string) => {
-    const button = [...document.querySelectorAll("button")].find(
-      (each) => each.textContent === name,
-    );
-
-    assert.ok(button, `a ${name} button`);
+    const button = buttonNamed(name);
     await act(async () => button.click());
   };
 
