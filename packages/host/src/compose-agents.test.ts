@@ -896,6 +896,25 @@ it.effect(
 );
 
 it.effect(
+  "a message sent while the agent's machine boots that the service did not answer stands in its queue alone while it waits to go again, never refused beside it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, answerMessage } = yield* queueFollowed(undefined, {
+        phase: BOOT_PHASE.STARTING,
+        since: NOW,
+      });
+
+      const from = held().length;
+      answerMessage(OFFLINE);
+      const sent = yield* Effect.forkChild(acts.AGENTS_MESSAGE(SENT));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(placesIn(placesOf(held, from, SENT.text)), ["queued"]);
+      yield* Fiber.interrupt(sent);
+    }),
+);
+
+it.effect(
   "a message sent to an agent just made, before its transcript's first page says it boots, stands in its queue too",
   () =>
     Effect.gen(function* () {

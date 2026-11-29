@@ -62,14 +62,19 @@ export function sentUntilAnswered<Answer extends object>(
     const since = yield* Clock.currentTimeMillis;
     let wait = RESEND.FIRST_WAIT;
 
-    // Note that the window is weighed before each wait, so a message is sent once more after any wait it began.
+    /** How long is left of the window, none once it has passed. */
+    const left = Effect.map(Clock.currentTimeMillis, (now) =>
+      Math.max(0, Duration.toMillis(RESEND.WINDOW) - (now - since)),
+    );
+
+    // Note that no wait runs past the window and none is sent once it has passed, so nothing goes after it.
     while (unanswered(answer) && guards.still()) {
-      const waited = (yield* Clock.currentTimeMillis) - since;
+      const before = yield* left;
 
-      if (waited >= Duration.toMillis(RESEND.WINDOW)) return answer;
-      yield* waitOrRegained(wait);
+      if (before === 0) return answer;
+      yield* waitOrRegained(Duration.min(wait, Duration.millis(before)));
 
-      if (!guards.still()) return answer;
+      if (!guards.still() || (yield* left) === 0) return answer;
       answer = yield* attempt;
       wait = Duration.min(Duration.times(wait, 2), RESEND.LONGEST_WAIT);
     }

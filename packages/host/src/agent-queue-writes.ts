@@ -407,11 +407,14 @@ function laid(
   const landed = landedLines(page.messages);
   // Note that a message on its way is drawn for the account that sent it alone, as a sign-out may leave one standing.
   const going = (outbox?.sending ?? []).filter((message) => message.sentBy === reader);
-  // Note that a refused message sent again is drawn on its way alone, under the same id.
+  // Note that a refused message sent again is drawn on its way alone, under the same id, as is one waiting to go again in the queue a booting machine holds it in, under its send key.
+  const queued = new Set((outbox?.queue.messages ?? []).flatMap(({ sendKey }) => sendKey ?? []));
 
   const sending = [
     ...going,
-    ...refused.filter((message) => !going.some((each) => each.id === message.id)),
+    ...refused.filter(
+      (message) => !going.some((each) => each.id === message.id) && !queued.has(message.clientKey),
+    ),
   ].filter((message) => !landed.has(message.id));
 
   return {
@@ -911,10 +914,14 @@ export function agentQueues(
             // Note that a message waiting to go again is kept refused beneath its line on its way, which hides it, so one the host quits on stands Not sent after a relaunch rather than lost.
             const answer = yield* sentUntilAnswered(sends.message(agentId, request), {
               still: () => sender === accountId(),
+              // Note that one sent in a line's place is kept marked rewound, as its refusal below is, so its Retry only sends.
               waiting: (unanswered) =>
                 refusedChanged(sender, agentId, (was) => [
                   ...without(line.id)(was),
-                  { ...line, refused: unanswered },
+                  {
+                    ...line,
+                    refused: rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
+                  },
                 ]),
             });
 
