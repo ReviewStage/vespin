@@ -116,9 +116,13 @@ function fileDetail(file: AgentAttachment): string {
   return chipSize({ name: file.name, mediaType: file.mediaType, url: "" }, file.data);
 }
 
-/** The next picture's name, numbered past every picture held, a pasted text file not counted. */
+/** The next picture's name, numbered past the highest of `offset` more after every picture held, so a gap a picture left out or taken off leaves is never named twice. */
 function nextName(pictures: readonly HeldPicture[], offset: number): string {
-  return pictureName(pictures.filter(({ file }) => !isText(file)).length + offset + 1);
+  const names = pictures.flatMap(({ file }) => (isText(file) ? [] : [file.name]));
+
+  for (let more = 0; more < offset; more += 1) names.push(nextPictureName(names));
+
+  return nextPictureName(names);
 }
 
 /** Deletes a JPEG the manipulator saved, once its bytes are read; one that stays only costs the cache. */
