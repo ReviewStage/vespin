@@ -68,7 +68,7 @@ import {
   useChipMarkOf,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
@@ -176,6 +176,28 @@ function suggestion(
   };
 }
 
+/** How long a field's taking the keyboard may wait for the JavaScript thread to idle before its rows are built anyway, in milliseconds: past the keyboard's rise, and before a first `@` is likely typed. */
+const SETTLE_TIMEOUT = 600;
+
+/**
+ * Whether a field that holds the keyboard has settled into it: true once the
+ * JavaScript thread first idles after the field took the keyboard, or once
+ * `SETTLE_TIMEOUT` has passed, so the work that follows a focus lands after
+ * the keyboard has risen rather than on the tap; false while it does not.
+ */
+function useSettledFocus(focused: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!focused) return setSettled(false);
+    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
+
+    return () => cancelIdleCallback(idle);
+  }, [focused]);
+
+  return focused && settled;
+}
+
 /** What an `@` being typed offers, what stands where nothing matches, and the press that writes one. */
 export interface MentionsOffered {
   /** The words after the `@` it answers, which a native list holds a pick to, so it never acts on a row the words have moved past. */
@@ -230,8 +252,9 @@ function useMentionState(
   const asking = word !== undefined && workspaceId !== undefined;
   // Note that the place's rows are read while its field holds the keyboard as well as while an `@` is typed, and nothing is read otherwise, so a change to any of the account's while the field is idle, as each step of a working agent's turn makes, draws the composer's page nothing again.
   const reading = asking || (pills.focused === true && workspaceId !== undefined);
-  // Note that a field whose native list opens on the keystroke takes the rows while it holds the keyboard, so the list stands with the `@` rather than once the rows are built; any other field takes them only while an `@` is typed.
-  const building = ahead ? reading : asking;
+  const settled = useSettledFocus(ahead && pills.focused === true);
+  // Note that a field whose native list opens on the keystroke takes the rows once its taking the keyboard has settled, so the list stands with the `@` rather than once the rows are built, and the tap that takes the keyboard pays nothing for them; any other field takes them only while an `@` is typed.
+  const building = asking || (settled && reading);
   const shared = useMentionSource(workspaceId, reading, building);
   const acts = useHostActs();
   const readTask = reading ? taskId : undefined;

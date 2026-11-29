@@ -670,7 +670,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   let onPillPress = EventDispatcher()
   let onOffer = EventDispatcher()
 
-  /// The field's own list of what an `@` offers, built once the field first holds what a bare `@` offers, and kept.
+  /// The field's own list of what an `@` offers, built once the field, settled into the keyboard, first holds what a bare `@` offers, and kept.
   private lazy var offerList: OfferController = {
     let list = OfferController()
     list.model.onPick = { [weak self] group, row in self?.offerPress(group: group, row: row) }
@@ -935,9 +935,9 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     tell()
   }
 
+  // Note that the list's view is built once what a bare `@` offers first lands (`takeOfferBare`), which JavaScript hands once the field has settled into the keyboard, never on the tap that takes it.
   func textViewDidBeginEditing(_ textView: UITextView) {
     onFocusChange(["focused": true])
-    if offerBare != nil { offerList.prepare() }
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
