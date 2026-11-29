@@ -1214,6 +1214,9 @@ function OpenedFeed({
   // The cards drawn: the first pages, and as far down as the card a link asked for, however far it stands.
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
+
+  // Note that the cards down to the one a link asked for count as drawn pages, so the next page follows it and they stay drawn once the link lets go.
+  if (focusAt >= paged) setPaged(focusAt + 1);
   const drawn = cards.slice(0, Math.max(paged, focusAt + 1));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
