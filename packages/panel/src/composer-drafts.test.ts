@@ -1351,6 +1351,27 @@ test("a marker another window writes escaped, holding no file of its name, still
   );
 });
 
+test("a marker typed as words beside its file's chip stays words as another window writes another draft", async () => {
+  const words = "[File: notes.md] is what \\[File: notes.md] names";
+  const box = await heldComposer();
+  act(() => box().updateHeld((now) => ({ ...now, text: words })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
+  leaveWindow();
+
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      ...JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]"),
+      keptEntry(DEAN.id, BILLING.plan.id, BILLING.agent.id, "Ship the export"),
+    ]),
+  );
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
+  });
+  await settle();
+  assert.equal(box().heldNow().text, words);
+});
+
 test("files attached in this window stay as its draft when another window lets the words beside them go", async () => {
   const box = await heldComposer();
   act(() => box().updateHeld((now) => ({ ...now, text: "Review this" })));
