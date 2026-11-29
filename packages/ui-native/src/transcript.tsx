@@ -199,7 +199,6 @@ const OLDER_WORDS = {
 const BODY_STEP = MARK_SIZE.GLYPH + SPACE.ROW - 2;
 
 const styles = StyleSheet.create({
-  // Note that the working line's face stands centered in the messages' faces' column, and its chevron and words from the words column, where the turn's work it folds below them stands.
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE.ROW },
   // Note that the face stands centered where the messages' faces stand, and the seat as wide as theirs with its gap, so the chevron and words start from the words column.
   chatWorkingSeat: {
@@ -713,7 +712,6 @@ function CallRow({
   const openAgent = agent === undefined ? undefined : () => drawing.onOpenLink(agent);
   const openChip = openThread ?? openAgent;
   const chipAction = openThread !== undefined ? OPEN_THREAD_ACTION : OPEN_AGENT_ACTION;
-  // Note that a row that opens its agent whole offers no action of its own, since its press already does.
   const opensWhole = item.opensAgent ? openAgent : undefined;
 
   // Note that the row hands the transcript its press, so a reader sent to this call lands on it once the list has scrolled it into view.
@@ -751,6 +749,7 @@ function CallRow({
               ? CALL_HINT
               : SENT_HINT
         }
+        // Note that a row that opens its agent whole offers no action of its own, since its press already does.
         accessibilityActions={
           openChip === undefined || opensWhole !== undefined ? undefined : [chipAction]
         }

@@ -1,4 +1,4 @@
-// task-rows.tsx -- the rows a task's page and the Tasks list draw beside the task rows: a task's head, an agent, a related task, a group, a row that opens somewhere, and a description's words.
+// task-rows.tsx -- the rows a task's page and the Tasks list draw beside the task rows: a task's head, an agent, a related task, a row that opens somewhere, a place, a version, a failed read, and a description's words.
 
 import {
   HStack,
@@ -79,13 +79,14 @@ import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
+import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
 import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What parts the pieces of an agent's line. */
@@ -109,7 +110,7 @@ function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   return colors.TEXT_BODY;
 }
 
-/** A row's words at the line's end, in the time's style,, in the muted ink or the one given, with tabular figures. */
+/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures. */
 function EndWords({ words, ink }: { readonly words: string; readonly ink?: string | undefined }) {
   const colors = useColors();
   // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
@@ -143,8 +144,8 @@ function LeadGlyph({
 }
 
 /**
- * A row's line under its title, in the row line's style,, set in to the title's words, which
- * start past the lead's column as it grows with the reader's text. At an
+ * A row's line under its title, in the row line's style, set in to the
+ * title's words. At an
  * accessibility size each fact stands on a line of its own, as Mail's rows
  * stack, since side by side they broke mid-word.
  */
@@ -325,7 +326,7 @@ function PullRequestMark({
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       <Text
         modifiers={[
@@ -367,7 +368,7 @@ function AgentStateWords({
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {working ? <WorkingMark /> : <FailedMark />}
       <Text
         modifiers={[
@@ -432,7 +433,7 @@ export function AgentRow(props: AgentRowProps) {
         title={name}
         ink={colors.TEXT}
         end={
-          <HStack spacing={SPACE.TIGHT}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
             {props.runsOnGlyph === undefined ? null : (
               <ToneGlyph glyph={props.runsOnGlyph} tone={STATUS_TONE.NEUTRAL} hidden />
             )}
@@ -573,7 +574,7 @@ export function RelationRow({
       ink={faded ? colors.TEXT_MUTED : colors.TEXT_BODY}
       end={
         relation === undefined ? undefined : (
-          <HStack spacing={SPACE.TIGHT}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
             {relationMark === undefined ? null : (
               <ToneGlyph
                 glyph={relationMark.glyph}
@@ -910,7 +911,7 @@ type WordsRowProps = {
   /** How far under the words the next row stands: a page's gap after the last block, a block's own gap between blocks. */
   readonly last?: boolean | undefined;
   /** The address a picture is drawn from, by the address its words name it by, such as a description's picture read through the host; each from the address it names where none is given. */
-  readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   /** The video a picture's address names, played in its place; none where none is given. */
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   /** The file a picture's address names, such as a description's PDF, drawn as its chip in its place. */
@@ -1065,7 +1066,7 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
       {/* Note that the count stands in Apple's least target, the shape on that frame rather than on the button, since a borderless button takes a press only where its label is hit. */}
       {/* Note that it stands at its target's top, set down a little, so it reads level with the block's first line, a heading's or a paragraph's, rather than 22 pt down the target's middle. */}
       <HStack
-        spacing={SPACE.TIGHT}
+        spacing={GLYPH_GAP.COMPACT}
         modifiers={[
           padding({ top: SPACE.TIGHT }),
           frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "top" }),

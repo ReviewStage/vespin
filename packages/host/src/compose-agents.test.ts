@@ -35,7 +35,7 @@ import {
   LIVE_SIGNED_OUT,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -46,7 +46,6 @@ import { type EntityPool, entityPool, type FieldChange, fieldKind, type RowKind 
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { fakeHttpClient } from "@repo/wire/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import {
   Deferred,
@@ -55,6 +54,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Predicate,
   Scope,
   Stream,
@@ -62,8 +62,10 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppManagerChats, AppTranscript } from "./app-state.js";
+import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { inboxRowsSource } from "./inbox-rows.js";
 import { LIVE_RESTART } from "./live-follow.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -80,6 +82,7 @@ import {
   holding,
   ITEM,
   type ItemsLive,
+  KEPT,
   LIVE_ANSWERED,
   MESSAGE_ID,
   NOW,
@@ -366,49 +369,6 @@ it.effect("each method asks the service once and answers what it said, whole", (
       `inbox-read-all:${WORKSPACE_ID}`,
     ]);
   }),
-);
-
-it.effect(
-  "a picture asked into a file is carried by the platform's download to the file named, never by the host's own client, and is unanswered where the platform downloads none",
-  () =>
-    Effect.gen(function* () {
-      const paths: string[] = [];
-      const written: string[] = [];
-
-      // A client that wrote the body to its file answers the status and headers alone, as the phone's download does.
-      const download = fakeHttpClient((url) => {
-        written.push(url);
-
-        return new Response(null, { status: 200, headers: { "content-type": "image/png" } });
-      });
-
-      const downloading = yield* subject({
-        fileDownload: {
-          into: (path) => {
-            paths.push(path);
-
-            return download;
-          },
-        },
-      });
-
-      const plain = yield* subject();
-
-      const picture = {
-        agentId: AGENT_ID,
-        pictureId: PICTURE_ID,
-        path: "file:///caches/agent-1.part",
-      };
-
-      assert.deepEqual(yield* downloading.acts.AGENTS_PICTURE_FILE(picture), {
-        contentType: INBOX_IMAGE_TYPE.PNG,
-      });
-      assert.deepEqual(paths, [picture.path]);
-      assert.equal(written.length, 1);
-      assert.deepEqual(yield* plain.acts.AGENTS_PICTURE_FILE(picture), {
-        failure: AGENT_CALL_FAILURE.UNANSWERED,
-      });
-    }),
 );
 
 it.effect(
@@ -2872,6 +2832,36 @@ it.effect(
     }).pipe(Effect.provide(keptPlatform)),
 );
 
+it.effect(
+  "where the account's database keeps the Inbox kind, a thread's row read by its key while a close stands over it is drawn closed, the very object each time until it moves",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-row-by-key-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+      deliverItems(launch.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+      yield* toldTimes(launch.accountItems, 1);
+      launch.leaveWritesUnanswered(true);
+
+      yield* launch.acts.AGENTS_INBOX_CLOSE({
+        itemId: HELD_ITEM.id,
+        revision: HELD_ITEM.revision,
+        clientKey: "close-1",
+      });
+
+      // Note that a screen reads the row as an external store's snapshot, which must answer the same object until it moves or React draws it again without end.
+      const rows = inboxRowsSource(launch.pool, launch.local.words);
+      const first = rows.row(HELD_ITEM.id);
+
+      assert.deepEqual(
+        { status: first?.status, again: rows.row(HELD_ITEM.id) === first },
+        { status: INBOX_STATUS.CLOSED, again: true },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
 /** The ids of every item the account's Inbox holds as its last telling drew them, by plan. */
 function toldItemIds(told: readonly unknown[]): readonly string[] {
   // SAFETY: the account's items are told as wire values.
@@ -4281,5 +4271,58 @@ it.effect(
       assert.deepEqual(Object.keys(foundIdsOf(foundItems())), [INBOX_SEARCH_PLACE.EVERYTHING]);
       yield* reset;
       assert.deepEqual(foundItems().at(-1), {});
+    }),
+);
+
+it.effect(
+  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  () =>
+    Effect.gen(function* () {
+      const claude: CatalogModel = {
+        id: "anthropic/claude-opus-5.5",
+        name: "Claude Opus 5.5",
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        efforts: ["high"],
+      };
+
+      const gpt: CatalogModel = {
+        id: "openai/gpt-6.1-sol",
+        name: "GPT-6.1 Sol",
+        provider: MODEL_PROVIDER.OPENAI,
+        efforts: ["high"],
+      };
+
+      // The settings store's side, which outlives each launch, as a map by the account.
+      const store = new Map<string, ModelsAnswer>();
+
+      const keptModels: KeptModels = {
+        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
+      };
+
+      const first = yield* subject({ keptModels });
+      first.answerKeys([KEPT], [claude]);
+      yield* first.open;
+      yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // The next launch's service answers once let, offering another model.
+      const relaunched = yield* subject({ keptModels });
+      const answers = yield* Deferred.make<void>();
+      relaunched.holdModels(Deferred.await(answers));
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.open;
+      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );

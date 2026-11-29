@@ -157,6 +157,7 @@ export const GLYPH = {
   // Settings' pages, each the glyph the panel's Settings sidebar leads it with, and About's rows.
   NOTIFICATIONS: system("bell"),
   ENVIRONMENT: lucide(LUCIDE_SYMBOL.CLOUD_COG),
+  EXPERIMENTAL: lucide(LUCIDE_SYMBOL.FLASK_CONICAL),
   WHATS_NEW: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   HELP: system("questionmark.circle"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),
@@ -262,9 +263,9 @@ export const GLYPH = {
   MOVE_DOWN: system("arrow.down"),
   ADD_SECTION: system("folder.badge.plus"),
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
-  /** A section's Change icon and Add icon, the panel's Lucide SmilePlus, which the catalog's Lucide names FaceSlightlySmilingPlus, among every glyph it holds. */
   /** A Manager, as the desktop's Managers head wears it (`GLYPH.MANAGER`). */
   MANAGER: catalogLucide("BriefcaseBusiness"),
+  /** A section's Change icon and Add icon, the panel's Lucide SmilePlus, which the catalog's Lucide names FaceSlightlySmilingPlus, among every glyph it holds. */
   CHANGE_ICON: catalogLucide("FaceSlightlySmilingPlus"),
   /** A section's icon's Color, the colors its glyph may wear, Lucide's Palette, among every glyph the catalog holds. */
   ICON_COLOR: catalogLucide("Palette"),

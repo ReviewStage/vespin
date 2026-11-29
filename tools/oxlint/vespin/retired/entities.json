@@ -153,8 +153,8 @@
       "baseline": {
         "packages/panel/src/desktop/automation-editor.tsx": 1,
         "packages/panel/src/desktop/automations-page.tsx": 1,
-        "packages/panel/src/desktop/section-icon-picker.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
+        "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1,
         "packages/ui/src/components/landing/landing-desktop.tsx": 1,
         "packages/ui/src/components/landing/landing-scenes.tsx": 1
       }

@@ -390,7 +390,10 @@ export function restoreWrites(
  * workspace's, and its rows put back in it in their order. A row put in
  * another section since stays there, since that was chosen anew. Note that
  * each row is given a position, as `placeAllWrites` gives one, because rows
- * put back together are stamped in the same instant.
+ * put back together are stamped in the same instant; and that `current` is
+ * read as the delete leaves it, since an Undo offered as the delete is
+ * pressed may be pressed before the delete is read, when every row still
+ * stands in the section and none would be put back.
  */
 export function undeleteWrites(
   before: TaskSections,
@@ -408,7 +411,8 @@ export function undeleteWrites(
     ...(icon === undefined ? undefined : { icon }),
   };
 
-  const remade = applySectionWrite(current, made, now);
+  const gone = applySectionWrite(current, { kind: TASK_SECTION_WRITE.DELETE, id }, now);
+  const remade = applySectionWrite(gone, made, now);
   const was = workspaceSections(before, workspaceId).findIndex((each) => each.id === id);
   const order = workspaceSections(remade, workspaceId);
   const from = order.findIndex((each) => each.id === id);
@@ -416,7 +420,7 @@ export function undeleteWrites(
   const moved = from === at ? [] : sectionMoveWrites(order, from, at);
 
   const members = sectionRows(before, id).filter(
-    (entry) => sectionOfMember(current, entry) === undefined,
+    (entry) => sectionOfMember(gone, entry) === undefined,
   );
 
   return [made, ...moved, ...placeAllMembers(remade, members, id, now)];

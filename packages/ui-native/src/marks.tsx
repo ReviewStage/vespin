@@ -69,7 +69,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -105,7 +105,7 @@ export function UnreadDot({
 }
 
 /**
- * A glyph in a tone's ink at a text style's size, the caption's unless
+ * A glyph in a tone's ink at a text style's size, the time's unless
  * another is named, so it grows with Dynamic Type beside the words it leads:
  * one of Lucide's from the asset catalog's symbol sets, or an SF Symbol from
  * the system, which SwiftUI sizes, weighs, and sets on the baseline alike.
@@ -341,13 +341,17 @@ export function Avatar({
   picture,
   kind = FACE_KIND.PERSON,
   id = name,
+  placeholder = false,
 }: AvatarProps & {
   /** The address of the person's photo, such as their sign-in picture; their letter alone where none is given. */
   readonly picture?: string | undefined;
   readonly kind?: FaceKind | undefined;
   /** What its letter's hue is read off, such as a member's id; its name where none is given. */
   readonly id?: string | undefined;
+  /** Whether it stands in a skeleton's row, on the hairline's gray rather than a hue, since the system's redaction grays words and glyphs but never a fill a color is given. */
+  readonly placeholder?: boolean | undefined;
 }) {
+  const colors = useColors();
   const dark = useColorScheme() === "dark";
   const pinned = pinnedPictureUrl(picture);
   const [failed, setFailed] = useState<string | undefined>(undefined);
@@ -360,7 +364,7 @@ export function Avatar({
         <>
           <RoundedRectangle
             cornerRadius={corner}
-            modifiers={[foregroundStyle(tileHue(id, dark))]}
+            modifiers={[foregroundStyle(placeholder ? colors.CHIP_EDGE : tileHue(id, dark))]}
           />
           <Text
             modifiers={[
@@ -707,7 +711,7 @@ export function SubTaskProgress({
   const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
-    <HStack spacing={SPACE.TIGHT} modifiers={[accessibilityHidden(true)]}>
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityHidden(true)]}>
       <Gauge
         value={total > 0 ? done / total : 0}
         modifiers={[

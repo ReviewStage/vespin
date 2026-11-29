@@ -164,13 +164,31 @@ export function threadNeedsReader(row: InboxRowWaiting, readerId: string | undef
   );
 }
 
-/** The messages a digest still carries, its open asks and its tail, each once, oldest first: the thread a change is drawn over on a row alone. */
-function carriedThread(digest: InboxDigest): readonly InboxMessage[] {
+/** The messages a digest still carries, its open asks and its tail, each once, oldest first: the thread a change is drawn over on a row alone, and a thread's screen draws before its whole thread is read. */
+export function inboxDigestThread(digest: InboxDigest): readonly InboxMessage[] {
   const byId = new Map(
     [...digest.openAsks, ...digest.tail].map((message) => [message.id, message] as const),
   );
 
   return [...byId.values()].sort(inboxThreadOrder);
+}
+
+/**
+ * The thread a row's screen draws while the messages kept for it load:
+ * `drawn`, the messages it holds so far, with each the digest carries that
+ * they do not hold, by id, oldest first, so a message never stands twice,
+ * and one `drawn` holds, such as a send's own reply with its files, is the
+ * one drawn under its id.
+ */
+export function inboxThreadOfRow(
+  digest: InboxDigest,
+  drawn: readonly InboxMessage[] | undefined,
+): readonly InboxMessage[] {
+  if (drawn === undefined) return inboxDigestThread(digest);
+  const drawnIds = new Set(drawn.map((message) => message.id));
+  const missing = inboxDigestThread(digest).filter((message) => !drawnIds.has(message.id));
+
+  return missing.length === 0 ? drawn : [...drawn, ...missing].sort(inboxThreadOrder);
 }
 
 /**
@@ -188,7 +206,7 @@ export function inboxRowDrawn(
   draw: (item: InboxItem) => InboxItem | undefined,
 ): InboxRow | undefined {
   const { digest, thread: _none, ...fields } = row;
-  const carried: InboxItem = { ...fields, thread: carriedThread(digest) };
+  const carried: InboxItem = { ...fields, thread: inboxDigestThread(digest) };
   const changed = draw(carried);
 
   if (changed === undefined || changed === carried) return undefined;

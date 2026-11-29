@@ -1,5 +1,5 @@
 /**
- * command-palette.tsx -- ⌘K: the tasks, the open task's agents and files, the Inbox's items, the workspace's automations, every command the window can run now, and the Settings pages and settings, found by typing, in a dialog over the window.
+ * command-palette.tsx -- ⌘K: the tasks, the open task's agents and files, the workspace's Managers and agents, the Inbox's items, the workspace's automations, every command the window can run now, and the Settings pages and settings, found by typing, in a dialog over the window.
  *
  * The palette is `@repo/ui`'s command dialog (`@repo/ui/command`), its
  * rows the window's menu rows, under a row of filters as Cursor's palette has them: All, then
@@ -35,6 +35,12 @@
  * files are the open task's repository read whole in the one listing the File
  * tab's search reads, the first time a file is searched, and fuzzy-matched on
  * their paths.
+ *
+ * The Agents filter lists the listed workspace's Managers first, each in its
+ * face, then every unarchived agent of it the window's task list carries,
+ * the one moved last first, each beside its task's name; under All, once
+ * anything is typed, those it found. A Manager opens its page, and an agent
+ * its tab on its task, or its own page where it has no task.
  *
  * The Inbox's items are the listed workspace's, as the window's Inbox lists
  * them, followed the first time the Inbox is searched (`use-inbox-search.ts`):
@@ -95,6 +101,7 @@ import {
   searchTokens,
 } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { orderTasks, repositoryLabel } from "@repo/features/task-list-model";
 import {
   TASK_CREATE_RELATION_KIND,
@@ -255,7 +262,7 @@ import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
 import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
-import { openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
+import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { TaskKey } from "../tasks/task-standing.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
@@ -284,6 +291,7 @@ import {
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
@@ -312,6 +320,7 @@ const PALETTE_FILTER = {
   ALL: "all",
   TASKS: "plans",
   THIS_TASK: "this-task",
+  AGENTS: "agents",
   INBOX: "inbox",
   PEOPLE: "people",
   AUTOMATIONS: "automations",
@@ -336,6 +345,7 @@ const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
   [PALETTE_FILTER.TASKS]: "Tasks",
   [PALETTE_FILTER.THIS_TASK]: "This task",
+  [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
   [PALETTE_FILTER.PEOPLE]: "People",
   [PALETTE_FILTER.AUTOMATIONS]: "Automations",
@@ -1560,7 +1570,7 @@ function goToRows(
   );
 }
 
-/** The workspace's Managers, as a phone's Search page lists them before anything is typed, each opening its page. */
+/** The workspace's Managers, as a phone's Search page lists them before anything is typed and the Agents filter lists them first, each in its face and opening its page. */
 function managerRows(
   managers: readonly ListedAgent[] | undefined,
   open: (agentId: string) => void,
@@ -1569,7 +1579,13 @@ function managerRows(
     const label = agent.title ?? MANAGER_WORD;
 
     return {
-      icon: <GLYPH.MANAGER />,
+      // Note that a Manager wears its face, as its sidebar row does, and the Manager's glyph from a service that names none.
+      icon:
+        agent.face === undefined ? (
+          <GLYPH.MANAGER />
+        ) : (
+          <ManagerGlyph face={agent.face} status={agent.status} />
+        ),
       label,
       terms: [label],
       replayMasked: true,
@@ -1586,12 +1602,12 @@ function tabAgentOf(tab: TasksControl["mainTabs"]["tab"]): string | undefined {
 }
 
 /**
- * An agent opened last, as a phone's Search page lists it under Recent: its
- * tab's glyph and name, and its task's name beside it, as This task's rows
- * name it. Choosing it opens it where it was opened, on its task's tab, or
- * its own page where it has no task.
+ * An agent as a phone's Search page lists it under Recent, and the Agents
+ * filter after the Managers: its tab's glyph and name, and its task's name
+ * beside it, as This task's rows name it. Choosing it opens it where it
+ * lives, on its task's tab, or its own page where it has no task.
  */
-function recentAgentRow(
+function listedAgentRow(
   agent: ListedAgent,
   tasks: TasksControl,
   rows: TaskListRows,
@@ -2563,14 +2579,32 @@ export function CommandPalette({
   const automations = useAutomations(automationsAsked ? tasks.workspace?.id : undefined);
   const now = useMinute();
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, while its Managers experiment is on.
+  // Note that the workspace's Managers and agents are held the first time they are searched, on the Inbox's terms.
+  const agentsAsked =
+    open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
+
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them, while its Managers experiment is on.
   const managersListed =
     useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
 
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && pageEmpty,
+    managersListed && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
+  );
+
+  // Note that the agents are those the window's task list already carries, so the palette asks the service for none.
+  const workspaceAgents = useUnarchivedAgents(
+    agentsAsked && tasks.agentsCarried ? tasks.workspace?.id : undefined,
+  );
+
+  // Note that the agents past the Managers are ordered once for what the list carries rather than on every key, since a workspace may hold hundreds.
+  const listedAgents = useMemo(
+    () =>
+      (workspaceAgents ?? [])
+        .filter((agent) => agent.kind !== AGENT_KIND.MANAGER)
+        .toSorted((a, b) => agentLastMovedAt(b) - agentLastMovedAt(a)),
+    [workspaceAgents],
   );
 
   const drafts = useDraftWriter();
@@ -2657,6 +2691,14 @@ export function CommandPalette({
         ...runRows(runOffer, tasks, rows, onTasks),
       ],
     ],
+    // Note that the Managers are a tier of their own, so every one found ranks above the agents found.
+    [PALETTE_FILTER.AGENTS]: () =>
+      agentsAsked
+        ? [
+            managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+            listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
+          ]
+        : [],
     [PALETTE_FILTER.PEOPLE]: () => [
       peopleRows(members, tasks.me, (userId) => onTasks(() => tasks.onOpenPerson(userId))),
     ],
@@ -2737,6 +2779,9 @@ export function CommandPalette({
   const noticeOf = {
     [PALETTE_FILTER.TASKS]: () => tasksNotice(tasks),
     [PALETTE_FILTER.THIS_TASK]: () => undefined,
+    // Note that the agents are the task list's, so their filter says the list is still read, or failed, as Tasks does; under All, Tasks already says it.
+    [PALETTE_FILTER.AGENTS]: () =>
+      filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
     [PALETTE_FILTER.PEOPLE]: () =>
       peopleNotice(tasks, membersRead, () => {
@@ -2803,7 +2848,7 @@ export function CommandPalette({
       },
     ).map((each) =>
       each.kind === SEARCH_FOUND_KIND.AGENTS
-        ? recentAgentRow(each.row, tasks, rows, directory, onTasks)
+        ? listedAgentRow(each.row, tasks, rows, directory, onTasks)
         : each.row.draw(),
     );
 

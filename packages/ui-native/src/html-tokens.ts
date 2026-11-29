@@ -124,8 +124,6 @@ function commentEnd(html: string, at: number): number | undefined {
  * `=`, and only the same quote closing it, so `alt='13" display'` and
  * `title="a > b"` hold theirs inside; none where it never ends within
  * `MAX_TAG_CHARS`, which drops the rest, as a browser drops a tag left open.
- * Note that each tag is read once from its `<`, and the words after it from
- * its end, so the scan is bounded by the words' length.
  */
 function tagEnd(html: string, at: number): number | undefined {
   const last = Math.min(html.length, at + MAX_TAG_CHARS);

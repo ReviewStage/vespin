@@ -4,9 +4,9 @@
  * The asks are held as the panel's tab holds them, by the shared model
  * (`@repo/features/agent-approval-model`): each the agent's row carries
  * waiting (`pendingApprovals`) is taken in as the page first sees it, an
- * answer goes to the service through the host (`ACT_KIND.AGENTS_ANSWER_APPROVAL`)
- * with its press busy while it is out, and the row then says how it came
- * out, "Allowed" or "Denied"; one that stops waiting with no answer of this
+ * answer goes to the service through the host (`ACT_KIND.AGENTS_ANSWER_APPROVAL`),
+ * the row saying how it came out, "Allowed" or "Denied", in the press's own
+ * frame, and waiting again with why where the answer did not go; one that stops waiting with no answer of this
  * page's says it was denied by a message sent meanwhile, answered elsewhere,
  * or expired. The page offers the panel's answers, Allow, Always allow, which
  * names the command it keeps for every agent where the harness proposed one,
@@ -22,6 +22,7 @@ import {
   heldAbout,
   heldWith,
   markedAsk,
+  pressedAsk,
   SETTLED_WORD,
   sameHeld,
   waitingOnYouWords,
@@ -97,7 +98,12 @@ function answeredAsk(ask: Held, answered: AgentApprovalAnswerView): Held {
     return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approvalStatus] };
   }
 
-  return { ...ask, answering: undefined, error: answerFailedOf(answered.failure).words };
+  return {
+    ...ask,
+    answering: undefined,
+    settled: undefined,
+    error: answerFailedOf(answered.failure).words,
+  };
 }
 
 /** A held ask as its row draws it, answered through `answer`. */
@@ -158,7 +164,8 @@ export function useAgentApprovals(
 
   const answer = useCallback(
     (approvalId: string, press: HeldAnswer, why?: string) => {
-      settle(agentId, approvalId, (ask) => ({ ...ask, answering: press, error: undefined }));
+      // Note that the row says how it came out as it is pressed, since the service settles an ask as its first answer says, and takes that back where the answer did not go.
+      settle(agentId, approvalId, (ask) => pressedAsk(ask, press));
 
       const request: typeof agentApprovalAnswerParamsSchema.Type = {
         agentId,
@@ -168,7 +175,7 @@ export function useAgentApprovals(
 
       // Note that a denial carries why only where the reader said, as the panel's note sends nothing when left empty.
       const said = why === undefined ? request : { ...request, message: why };
-      // Note that an answer refused says why under the call it answered, rather than in the notice. One refused because another reader settled the call first still buzzes as a refusal, since this press did not land, but its row reads settled rather than failed.
+      // Note that an answer refused says why under the call it answered, rather than in the notice, the call waiting again. One refused because another reader settled the call first still buzzes as a refusal, since this press did not land, but its row reads settled as the service says rather than failed.
       write(
         () =>
           acts[ACT_KIND.AGENTS_ANSWER_APPROVAL](said).then((answered) => {
@@ -182,7 +189,9 @@ export function useAgentApprovals(
           unanswered: answerFailedOf(AGENT_CALL_FAILURE.UNANSWERED).words,
           inPlace: (words) =>
             settle(agentId, approvalId, (ask) =>
-              ask.settled === undefined ? { ...ask, answering: undefined, error: words } : ask,
+              ask.answering !== undefined || ask.settled === undefined
+                ? { ...ask, answering: undefined, settled: undefined, error: words }
+                : ask,
             ),
           went: BUZZ.SUCCESS,
         },

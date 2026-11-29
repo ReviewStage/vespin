@@ -7,6 +7,7 @@ import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
@@ -123,6 +124,8 @@ interface PromisedSettingsStore {
   ): Promise<boolean>;
   retireStoredApiKeys(): Promise<void>;
   cacheExperiments(accountEmail: string, choices: ExperimentChoices): Promise<boolean>;
+  keptModels(userId: string): Promise<ModelsAnswer | undefined>;
+  keepModels(userId: string, answer: ModelsAnswer): Promise<void>;
   lastProductEventDay(
     name: string,
     discriminator: string,
@@ -157,6 +160,8 @@ function awaitedStoreOf(
     retireStoredApiKeys: () => awaited(store.retireStoredApiKeys()),
     cacheExperiments: (accountEmail, choices) =>
       awaited(store.cacheExperiments(accountEmail, choices)),
+    keptModels: (userId) => awaited(store.keptModels(userId)),
+    keepModels: (userId, answer) => awaited(store.keepModels(userId, answer)),
     lastProductEventDay: (name, discriminator, account) =>
       awaited(store.lastProductEventDay(name, discriminator, account)),
     keepProductEventDay: (kept) => awaited(store.keepProductEventDay(kept)),
@@ -1075,6 +1080,34 @@ test("a sign-out, or another account's sign-in, leaves no experiment of the last
   await other.cacheExperiments(TEST_ACCOUNT.email, memoryOn);
   await other.setAccount({ ...TEST_ACCOUNT, email: "teammate@example.com" });
   assert.deepEqual((await storeIn(switched).snapshot()).experiments, {});
+});
+
+test("the models the service answered stand for the account signed in across a reopen, and a sign-out or another account's sign-in leaves none", async (t) => {
+  const answer: ModelsAnswer = {
+    models: [
+      {
+        id: "anthropic/claude-opus-5.5",
+        name: "Claude Opus 5.5",
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        efforts: ["high"],
+      },
+    ],
+  };
+
+  const directory = await temporaryDirectory(t, "settings-");
+  const store = storeIn(directory);
+  await store.setAccount(TEST_ACCOUNT);
+  await store.keepModels("user-dana", answer);
+  assert.deepEqual(await storeIn(directory).keptModels("user-dana"), answer);
+  assert.equal(await store.keptModels("user-someone-else"), undefined);
+
+  await store.clearAccount();
+  await store.setAccount(TEST_ACCOUNT);
+  assert.equal(await storeIn(directory).keptModels("user-dana"), undefined);
+
+  await store.keepModels("user-dana", answer);
+  await store.setAccount({ ...TEST_ACCOUNT, email: "teammate@example.com" });
+  assert.equal(await storeIn(directory).keptModels("user-dana"), undefined);
 });
 
 it.effect("two stores on one file, as two browser tabs are, each keep the other's change", () =>

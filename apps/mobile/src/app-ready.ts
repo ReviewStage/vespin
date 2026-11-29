@@ -5,6 +5,7 @@ import {
   PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
+  type ProductLaunchSeconds,
   type ProductReadState,
   productLaunchSeconds,
   productSessionCountBucket,
@@ -68,6 +69,29 @@ const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-accou
 
 /** The build number this build was released as (`CFBundleVersion`), which a rung of the launch is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+
+/**
+ * The launch's stages between its local copy and its Inbox's first grouping,
+ * each on the rung `rung` gives where it was reached: the kept collections
+ * opened, the document first telling the Inbox kept, the kept rows first
+ * read, and the first Inbox items read sent and answered, so both counts say
+ * whether a slow Inbox waited on the disk, the host, or the service.
+ */
+function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
+  const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
+  const keptTold = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_TOLD));
+  const keptRows = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_ROWS));
+  const inboxSent = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_SENT));
+  const inboxAnswered = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_ANSWERED));
+
+  return {
+    ...(kept === undefined ? undefined : { kept_seconds: kept }),
+    ...(keptTold === undefined ? undefined : { kept_told_seconds: keptTold }),
+    ...(keptRows === undefined ? undefined : { kept_rows_seconds: keptRows }),
+    ...(inboxSent === undefined ? undefined : { inbox_sent_seconds: inboxSent }),
+    ...(inboxAnswered === undefined ? undefined : { inbox_answered_seconds: inboxAnswered }),
+  };
+}
 
 /** Where the Inbox's first read stands in `state`: its rows drawn from what the phone kept, the service's answer, failed, or none yet. */
 function inboxReadOf(state: AppStateSnapshot): ProductReadState {
@@ -227,6 +251,13 @@ export function useAppReadyCount(shown: boolean): void {
     const started = phase(LAUNCH_PHASE.STARTED);
     const screens = phase(LAUNCH_PHASE.SCREENS);
     const inbox = phase(LAUNCH_PHASE.INBOX);
+
+    const stages = stageRungs((ms) => {
+      const since = sinceFront(ms);
+
+      return since === undefined ? undefined : productLaunchSeconds(since);
+    });
+
     const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
 
     // Note that only a launch that waited in front ends its trace, since one timed from the front or a sign-in waited from elsewhere.
@@ -257,6 +288,7 @@ export function useAppReadyCount(shown: boolean): void {
       ...(started === undefined ? undefined : { started_seconds: productLaunchSeconds(started) }),
       ...(screens === undefined ? undefined : { screens_seconds: productLaunchSeconds(screens) }),
       ...(inbox === undefined ? undefined : { inbox_seconds: productLaunchSeconds(inbox) }),
+      ...stages,
       ...(activeAt === undefined ? undefined : { active_seconds: productLaunchSeconds(activeAt) }),
       ...(after === PRODUCT_READY_AFTER.SIGN_IN
         ? undefined
@@ -310,6 +342,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
       const started = rung(launchPhaseMs(LAUNCH_PHASE.STARTED));
       const screens = rung(launchPhaseMs(LAUNCH_PHASE.SCREENS));
       const inbox = rung(launchPhaseMs(LAUNCH_PHASE.INBOX));
+      const stages = stageRungs(rung);
       const activeAt = rung(launchActiveAt());
 
       count(PRODUCT_SURFACE_EVENT.APP_NOT_READY, {
@@ -320,6 +353,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         ...(started === undefined ? undefined : { started_seconds: started }),
         ...(screens === undefined ? undefined : { screens_seconds: screens }),
         ...(inbox === undefined ? undefined : { inbox_seconds: inbox }),
+        ...stages,
         ...(activeAt === undefined ? undefined : { active_seconds: activeAt }),
         deliveries: productSessionCountBucket(launchDelivered()),
         ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),

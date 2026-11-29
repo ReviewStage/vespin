@@ -85,6 +85,29 @@ appId: dev.vespin.ios
 # link, and, on the reader's own first comment, Edit and Delete thread. Edit
 # lays its words in the field, Send standing as Save, and Cancel gives the
 # field back to the reply; Delete thread asks first, and Cancel keeps it.
+# Note that the thread's sheet opens at its end, its first comment scrolled
+# up under the sheet's own bar, where a press lands on the bar; so its words
+# are drawn down in slow steps inside the sheet until they stand under the
+# bar's Resolve, then one step more, since words still overlapping the bar
+# already read as under it, before the long press.
+- repeat:
+    times: 6
+    while:
+      notVisible:
+        text: "Should an owner be able to resend an expired invite from this page?"
+        below: "Resolve"
+    commands:
+      - swipe:
+          start: "50%, 72%"
+          end: "50%, 86%"
+          duration: 1500
+- swipe:
+    start: "50%, 72%"
+    end: "50%, 86%"
+    duration: 1500
+- assertVisible:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    below: "Resolve"
 - longPressOn: "Should an owner be able to resend an expired invite from this page?"
 - assertVisible: "Copy link"
 - assertVisible: "Edit"

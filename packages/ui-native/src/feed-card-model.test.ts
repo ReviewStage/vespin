@@ -1,7 +1,7 @@
-// feed-card-model.test.ts -- a feed card's body: the latest replies under a fold of the earlier ones, and where New stands among them.
+// feed-card-model.test.ts -- a feed card's body: the latest replies under a fold of the earlier ones, where New stands among them, and whether its foot is its thread's live box.
 
 import { describe, expect, it } from "vitest";
-import { feedCardBody } from "./feed-card-model.js";
+import { FEED_FOOT, feedCardBody, feedFootOf } from "./feed-card-model.js";
 
 /** A message sent at minute `at`, by the reader where `own`. */
 function sent(id: string, at: number, own = false) {
@@ -52,5 +52,20 @@ describe("feedCardBody", () => {
     });
 
     expect(body.newAt).toBe(1);
+  });
+});
+
+describe("feedFootOf", () => {
+  it.each([
+    { name: "a box on screen", onScreen: true, elsewhere: false, foot: FEED_FOOT.BOX },
+    { name: "the press off screen", onScreen: false, elsewhere: false, foot: FEED_FOOT.PRESS },
+    {
+      name: "the press while the thread's box stands elsewhere",
+      onScreen: true,
+      elsewhere: true,
+      foot: FEED_FOOT.PRESS,
+    },
+  ])("stands $name", ({ onScreen, elsewhere, foot }) => {
+    expect(feedFootOf({ onScreen, elsewhere })).toBe(foot);
   });
 });

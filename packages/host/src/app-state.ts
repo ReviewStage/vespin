@@ -117,6 +117,10 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   /** The same account, its Inbox holding about as many threads as a busy real account (600 beside the staged ones), so launch and a workspace switch are timed at a real account's size. */
   INBOX_LARGE: "inbox-large",
+  /** The same account, its release Manager days into its work: its chat's newest page with older pages past it, and its transcript's newest window, each turn dozens of calls deep, so opening a busy Manager's page is timed at its size. */
+  INBOX_MANAGER_LONG: "inbox-manager-long",
+  /** The same account, its release Manager asking beside its staged questions each shape a decide's controls must stand in: a yes or no too wide for one line, under a title cut inside a link; six long options; two too long to press side by side; and a pick of several. */
+  INBOX_ASKS: "inbox-asks",
   /** The same account, its tasks each a long description, several agents, and a long transcript, any of them opened from the sidebar as a signed-in window opens one, so opening a task is timed at a real task's size. */
   TASKS_OPEN: "tasks-open",
   /** The same account and items, its tasks assigned to it and its agents at work, which its own page lists. */

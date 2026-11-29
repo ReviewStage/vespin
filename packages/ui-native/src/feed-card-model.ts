@@ -90,3 +90,26 @@ export function earlierRepliesWords(count: number | undefined): string {
 
   return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
 }
+
+/** What a card's foot stands: its reply press, which draws no field, or its thread's own box, live. */
+export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
+
+export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
+
+/** What a card's foot is chosen by. */
+export interface FeedFootStanding {
+  /** Whether the card stands on screen, as the list's lazy stack builds it, or near it. */
+  readonly onScreen: boolean;
+  /** Whether the thread's own box already stands elsewhere, such as its own page, so the card's would be a second box over one thread. */
+  readonly elsewhere: boolean;
+}
+
+/**
+ * What a card's foot stands: its thread's box, live, on every card on
+ * screen, as the panel's feed card holds it, while the thread's box stands
+ * nowhere else; the reply press otherwise, which draws no field, so a feed
+ * of many threads builds a field only for the cards in view.
+ */
+export function feedFootOf(standing: FeedFootStanding): FeedFoot {
+  return standing.onScreen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
+}

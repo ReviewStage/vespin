@@ -40,6 +40,7 @@ import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/feat
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
+import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
@@ -175,14 +176,11 @@ const stampedSaid = (managerId: string, answer: WireRecord) =>
     Effect.as(answer),
   );
 
-/** The title an ask's thread takes where the Manager names none: its message's first line, cut to a title's bound. */
+/** The title an ask's thread takes where the Manager names none: its message's first line, cut to a title's bound, never inside a link (`cutLine`). */
 function titleOf(text: string): string {
   const line = (text.split("\n").find((each) => each.trim() !== "") ?? text).replace(/\s+/gu, " ");
-  const words = line.trim();
 
-  if (words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS) return words;
-
-  return `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - 1).trimEnd()}…`;
+  return cutLine(line.trim(), INBOX_BOUNDS.MAX_TITLE_CHARS);
 }
 
 /**

@@ -37,7 +37,7 @@ import {
 } from "@repo/features/tasks-model";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAgentPinned, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
@@ -50,7 +50,8 @@ import {
   useRootNavigationState,
   useRouter,
 } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -180,8 +181,7 @@ function useSubject(signedIn: boolean): Subject {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const agent = useAgentRow(focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined);
 
-  const pinnedOf = useMemo(() => selectAgentPinned(agent?.id ?? ""), [agent?.id]);
-  const agentPinned = useQuery({ ...appStateQuery, select: pinnedOf }).data ?? false;
+  const agentPinned = useAgentPinned(agent?.id ?? "");
 
   // Note that the task in front is read by its key alone, so the menu bar is drawn again only as that task moves, never as any other of the account's tasks does.
   const taskNamed = useHeldTasksNamed(focus.kind === MENU_SUBJECT.TASK ? focus.id : undefined)[0];
@@ -477,7 +477,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         return;
       case MENU_COMMAND.PIN:
         if (subject.agentId !== undefined) {
-          agentActs.pin(subject.agentId, !subject.agentPinned);
+          agentActs.pin(subject.agentId, !subject.agentPinned, subject.task?.id ?? null);
 
           return;
         }

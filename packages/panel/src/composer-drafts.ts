@@ -212,6 +212,8 @@ const storedDraftSchema = Schema.Struct({
   revision: Schema.optionalKey(Schema.Number),
   element: Schema.optionalKey(pageElementSchema),
   suggestion: Schema.optionalKey(draftSuggestionSchema),
+  /** The repository, `owner/name`, a New task's card was set to, as iOS keeps its draft's beside its words (`@repo/features/new-task-draft-model`); none for any other draft, and none an older build kept. */
+  repository: Schema.optionalKey(Schema.String),
 });
 
 /** The drafts as storage keeps them, the latest written last, each entry read on its own (`readStored`). */
@@ -243,6 +245,8 @@ export interface Draft {
   readonly element?: DraftPageElement | undefined;
   /** The suggestion in another agent's reply an agent's box was filled in from, whose send goes through it; none for any other draft. */
   readonly suggestion?: DraftSuggestion | undefined;
+  /** The repository a New task's card was set to, carried as storage holds it so a draft rewritten keeps it; none for any other draft. */
+  readonly repository?: string | undefined;
 }
 
 /** One place's draft. */
@@ -358,7 +362,7 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
   return readStored()
     .filter((kept) => kept.accountId === owner)
     .map(({ place, text, choices = [], values = [], ...rest }) => {
-      const { steps, press, dropped, revision, element, suggestion } = rest;
+      const { steps, press, dropped, revision, element, suggestion, repository } = rest;
 
       return {
         place,
@@ -372,6 +376,7 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
         ...(revision === undefined ? undefined : { revision }),
         ...(element === undefined ? undefined : { element }),
         ...(suggestion === undefined ? undefined : { suggestion }),
+        ...(repository === undefined ? undefined : { repository }),
       };
     })
     .filter(stored);
@@ -390,7 +395,8 @@ function storedAs(owner: Owner, kept: KeptDraft, entry: StoredDraft): boolean {
     Equal.equals(entry.dropped ?? [], kept.dropped ?? []) &&
     entry.revision === kept.revision &&
     Equal.equals(entry.element, kept.element) &&
-    Equal.equals(entry.suggestion, kept.suggestion)
+    Equal.equals(entry.suggestion, kept.suggestion) &&
+    entry.repository === kept.repository
   );
 }
 
@@ -408,6 +414,7 @@ function entryOf(
     revision,
     element,
     suggestion,
+    repository,
   }: KeptDraft,
 ): StoredDraft {
   return {
@@ -422,6 +429,7 @@ function entryOf(
     ...(revision === undefined ? undefined : { revision }),
     ...(element === undefined ? undefined : { element }),
     ...(suggestion === undefined ? undefined : { suggestion }),
+    ...(repository === undefined ? undefined : { repository }),
   };
 }
 
@@ -1197,6 +1205,7 @@ const BESIDE_WORDS: Readonly<Record<BesideWords, true>> = {
   revision: true,
   element: true,
   suggestion: true,
+  repository: true,
 };
 
 /** Whether two drafts hold the very same but for their words, each field by identity, as a change through `update` keeps every field it does not set. */

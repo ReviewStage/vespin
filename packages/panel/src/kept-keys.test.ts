@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { MAX_OPENED_TASKS, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -27,8 +27,10 @@ import { keepViewChoices } from "./testing/view-choices.js";
  * wrote it, and written back under the same name in the same shape, so
  * nobody loses a fold, a width or a filter to the move; and one that moved
  * up to the account is read once from where an earlier build kept it,
- * handed up in the account's shape, and let go here. The stored texts are
- * spelled out here, never computed from the code under test.
+ * handed up in the account's shape, and let go here. The sidebar's folds,
+ * which left the account for the device, start once from the account's and
+ * are kept here alone. The stored texts are spelled out here, never
+ * computed from the code under test.
  */
 
 declare global {
@@ -84,33 +86,75 @@ function keep(name: string, text: string): void {
   window.localStorage.setItem(name, text);
 }
 
-test("the sidebar's folds this Mac kept move up to the account under their own keys, the latest opened tasks within the bound, and leave the Mac", async () => {
-  const opened = Array.from({ length: MAX_OPENED_TASKS + 1 }, (_, at) => `t${at}`);
-  keep("app.sidebarFoldedGroups", '["acme/app",null]');
-  keep("app.sidebarPinnedFolded", "true");
-  keep("app.sidebarFoldedSections", '["s1"]');
-  keep("app.sidebarOpenedTasks", JSON.stringify(opened));
-  const written = keepViewChoices();
+test("a device that keeps no folds yet starts from the account's, keeps them here, and a fold pressed since writes nothing to the account", async () => {
+  const written = keepViewChoices([
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000a1",
+      key: VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS,
+      workspaceId: null,
+      value: ["acme/app", null],
+    },
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000a2",
+      key: VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED,
+      workspaceId: null,
+      value: true,
+    },
+  ]);
+
   const folds = draw(() => useFoldedGroups(false));
   await settleQueries();
 
-  expect(written.map(({ key, workspaceId, value }) => ({ key, workspaceId, value }))).toEqual(
-    expect.arrayContaining([
-      { key: "sidebarFoldedGroups", workspaceId: null, value: ["acme/app", null] },
-      { key: "sidebarPinnedFolded", workspaceId: null, value: true },
-      { key: "sidebarFoldedSections", workspaceId: null, value: ["s1"] },
-      { key: "sidebarOpenedTasks", workspaceId: null, value: opened.slice(1) },
-    ]),
-  );
-  expect(written).toHaveLength(4);
   expect(folds.now().folded("acme/app")).toBe(true);
-  expect(folds.now().folded("acme/other")).toBe(false);
   expect(folds.now().pinnedFolded).toBe(true);
-  expect(folds.now().taskOpened("t0")).toBe(false);
-  expect(folds.now().taskOpened("t1")).toBe(true);
-  expect(kept("app.sidebarFoldedGroups")).toBeNull();
-  expect(kept("app.sidebarPinnedFolded")).toBeNull();
-  expect(kept("app.sidebarOpenedTasks")).toBeNull();
+  expect(kept("app.sidebarFoldedGroups")).toBe('["acme/app",null]');
+  expect(kept("app.sidebarPinnedFolded")).toBe("true");
+  expect(kept("app.sidebarManagersFolded")).toBe("false");
+
+  act(() => folds.now().toggle("acme/other"));
+  act(() => folds.now().togglePinned());
+  await settleQueries();
+
+  expect(folds.now().folded("acme/other")).toBe(true);
+  expect(folds.now().pinnedFolded).toBe(false);
+  expect(kept("app.sidebarFoldedGroups")).toBe('["acme/app",null,"acme/other"]');
+  expect(kept("app.sidebarPinnedFolded")).toBe("false");
+  expect(written).toEqual([]);
+});
+
+test("a fold this device keeps stands over the account's", async () => {
+  keep("app.sidebarPinnedFolded", "false");
+  keepViewChoices([
+    {
+      id: "0a1b2c3d-0000-4000-8000-0000000000a3",
+      key: VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED,
+      workspaceId: null,
+      value: true,
+    },
+  ]);
+
+  const folds = draw(() => useFoldedGroups(false));
+  await settleQueries();
+
+  expect(folds.now().pinnedFolded).toBe(false);
+  expect(kept("app.sidebarPinnedFolded")).toBe("false");
+});
+
+test("a fold another window keeps is drawn here at once, so a press here acts on it", async () => {
+  keepViewChoices();
+  const folds = draw(() => useFoldedGroups(false));
+  await settleQueries();
+  expect(folds.now().pinnedFolded).toBe(false);
+
+  keep("app.sidebarPinnedFolded", "true");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.sidebarPinnedFolded" }));
+  });
+  expect(folds.now().pinnedFolded).toBe(true);
+
+  act(() => folds.now().togglePinned());
+  expect(folds.now().pinnedFolded).toBe(false);
+  expect(kept("app.sidebarPinnedFolded")).toBe("false");
 });
 
 test("a fixture run's folds keep nothing, on the account or the Mac", async () => {
@@ -132,7 +176,7 @@ test("the Inbox opens on Open, addressed to me, where nothing was kept", () => {
   expect(opening.whose).toEqual({ kind: "mine" });
 });
 
-test("the Inbox's choices this Mac kept move up to the account under their own keys, and leave the Mac", async () => {
+test("the Inbox's choices this Mac kept move up to the account under their own keys, and leave the Mac, while its folded runs stay", async () => {
   keep("app.inboxShow", '"all"');
   keep("app.inboxWhose", '{"kind":"person","userId":"u1","name":"Ana"}');
   keep("app.inboxPinnedFirst", "false");
@@ -150,10 +194,9 @@ test("the Inbox's choices this Mac kept move up to the account under their own k
         value: { kind: "person", userId: "u1", name: "Ana" },
       },
       { key: "inboxPinnedFirst", workspaceId: null, value: false },
-      { key: "inboxFoldedRuns", workspaceId: null, value: ["rest"] },
     ]),
   );
-  expect(written).toHaveLength(4);
+  expect(written).toHaveLength(3);
   expect(choices.now().show).toBe("all");
   expect(choices.now().whose).toEqual({ kind: "person", userId: "u1", name: "Ana" });
   expect(choices.now().pinnedFirst).toBe(false);
@@ -161,7 +204,7 @@ test("the Inbox's choices this Mac kept move up to the account under their own k
   expect(kept("app.inboxShow")).toBeNull();
   expect(kept("app.inboxWhose")).toBeNull();
   expect(kept("app.inboxPinnedFirst")).toBeNull();
-  expect(kept("app.inboxFoldedRuns")).toBeNull();
+  expect(kept("app.inboxFoldedRuns")).toBe('["rest"]');
 });
 
 test("the list, the file tree and the Runs panel stand at the widths they were kept at, held to their bounds", () => {

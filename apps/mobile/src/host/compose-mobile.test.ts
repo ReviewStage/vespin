@@ -2,6 +2,8 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AUTH_SESSION_END } from "@repo/credentials";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
+import type { AccountPreferencesAnswerWire } from "@repo/features/account-wire";
 import { AGENT_ATTACHMENT_TYPE, QUEUE_CHANGE } from "@repo/features/agent-wire";
 import { INBOX_SHOW } from "@repo/features/inbox-list-model";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -10,8 +12,18 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { viewChoiceOf } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { OWN_TRANSCRIPT, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import { inboxGroupsIn, selectExperiment, selectInboxHoldings } from "@repo/host/app-state-reads";
+import {
+  type AppStateSnapshot,
+  OWN_TRANSCRIPT,
+  RUN_PROFILE,
+  type RunProfile,
+} from "@repo/host/app-state";
+import {
+  followAppStateOver,
+  inboxGroupsIn,
+  selectExperiment,
+  selectInboxHoldings,
+} from "@repo/host/app-state-reads";
 import { ForegroundClock, foregroundClockOver } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { EXPERIMENT, THEME } from "@repo/settings";
@@ -19,6 +31,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { QueryClient } from "@tanstack/react-query";
 import { Context, Effect, Layer, Option } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vitest";
 import { followAppStateInto } from "./app-state-query.js";
 import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
@@ -207,7 +220,7 @@ it.effect("a phone whose network is down stands offline in the document at once"
 );
 
 it.effect(
-  "a fixture run on the large Inbox lists as many threads as a busy real account, so a timing run measures that size",
+  "a fixture run on the large Inbox lists as many threads and Manager chat threads as a busy real account, so a timing run measures that size",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -215,8 +228,11 @@ it.effect(
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX_LARGE);
 
         const threads = (yield* inboxGroupsOver(bridge)).flatMap(({ items }) => items);
+        const state = yield* Effect.promise(() => bridge.requestAppState());
+        const chats = state[LIVE_READ.MANAGER_THREADS][signedInAccountId(state.account) ?? ""];
 
         expect(threads.length).toBeGreaterThan(600);
+        expect(chats?.rows?.threads.length).toBeGreaterThan(50);
       }),
     ),
 );
@@ -512,5 +528,75 @@ it.effect(
         expect(shared.at(-1)).toBeUndefined();
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
+  },
+);
+
+it.effect(
+  "a live run reads the account's experiments from the service, so the Inbox feed stands where the answer has it on, and not where it names none",
+  () => {
+    // The experiments the service answers the account's preferences with; none names no part at all.
+    let named: Readonly<Record<string, boolean>> | undefined;
+
+    // The account's preferences as the service answers them, then the stub's own for the rest.
+    const answering: typeof globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+
+      if (new URL(request.url).pathname !== HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES) {
+        return stubAuthFetch(request);
+      }
+
+      const answer: AccountPreferencesAnswerWire =
+        named === undefined ? { preferences: {} } : { preferences: {}, experiments: named };
+
+      return Promise.resolve(Response.json(answer));
+    };
+
+    // Whether the Inbox feed stands once a launch signed in has read the account's preferences.
+    const feedOnceRead = Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* ownFolder;
+        const { acts, bridge } = yield* standingHost(root, undefined, stubDevice);
+
+        // Note that the preferences are read from a fiber of their own once the account signs in, so the document is followed from before the sign-in until it says they were read.
+        const read = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const { promise: done, resolve: settle } = Promise.withResolvers<AppStateSnapshot>();
+
+            const followed = followAppStateOver(
+              bridge,
+              (state) => {
+                if (state.settings?.accountRead === true) settle(state);
+
+                return undefined;
+              },
+              () => undefined,
+            );
+
+            return { done, followed };
+          }),
+          ({ followed }) => Effect.sync(() => followed.stop()),
+        );
+
+        yield* Effect.promise(() =>
+          acts[ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]({ provider: ACCOUNT_PROVIDER.GITHUB }),
+        );
+
+        return selectExperiment(EXPERIMENT.INBOX_FEED)(yield* Effect.promise(() => read.done));
+      }),
+    ).pipe(
+      // Note that Effect keeps the first global `fetch` it read as the default for every later call, which an earlier test's stands for, so the host is handed this test's.
+      Effect.provideService(FetchHttpClient.Fetch, answering),
+    );
+
+    return Effect.gen(function* () {
+      // Note that the stub stands as the global `fetch` too, as the app stands it, because the session's renewal reads the global.
+      vi.spyOn(globalThis, "fetch").mockImplementation(answering);
+
+      named = { [EXPERIMENT.INBOX_FEED]: true };
+      expect(yield* feedOnceRead).toBe(true);
+
+      named = undefined;
+      expect(yield* feedOnceRead).toBe(false);
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
   },
 );

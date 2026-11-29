@@ -101,7 +101,7 @@ export type ModelChoices = {
   /** Fast, where the chosen model has a fast version the agent may run; none otherwise. */
   readonly fast?: { readonly on: boolean; readonly onSwitch: (on: boolean) => void } | undefined;
   readonly mode?: ModeChoice | undefined;
-  /** Why the last pick did not take, under the model's section; none while none failed. */
+  /** Why the last pick did not take, under the Effort and Fast section; none while none failed. */
   readonly note?: string | undefined;
 };
 
