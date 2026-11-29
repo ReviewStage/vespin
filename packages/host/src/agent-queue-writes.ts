@@ -40,6 +40,7 @@ import {
 import type { AppTranscript } from "./app-state.js";
 import { type CarriedWaits, carriedWaits, type HeldAnswers } from "./live-collection.js";
 import type { HeldTranscript } from "./transcript-follow.js";
+import { sentUntilAnswered } from "./unanswered-resend.js";
 
 /**
  * agent-queue-writes.ts -- each agent's messages on their way as the sync engine's pool holds them: its queue, fed from its own transcript's pages, and the messages sent and not yet written, every change to either drawn the moment it is asked.
@@ -72,6 +73,10 @@ import type { HeldTranscript } from "./transcript-follow.js";
  * still, until it is sent again under its key, which draws it on its way in
  * the same draw, or let go (`agents.unsend`). The refusal is kept before the
  * write is taken back, so the line never leaves the transcript between.
+ * A message the service left unanswered is sent again under its key before
+ * the write answers (`unanswered-resend.ts`), standing on its way meanwhile
+ * with its refusal kept beneath it, so a quit while it waits leaves it
+ * refused where it went rather than lost.
  * A message the member sends while the agent's first launch boots its
  * machine is drawn in the queue from the moment it is sent, never in the
  * transcript, because that is where the service puts it (`bootHolds`, the
@@ -903,7 +908,15 @@ export function agentQueues(
               } satisfies Refused<AgentAgentAnswer>;
             }
 
-            const answer = yield* sends.message(agentId, request);
+            // Note that a message waiting to go again is kept refused beneath its line on its way, which hides it, so one the host quits on stands Not sent after a relaunch rather than lost.
+            const answer = yield* sentUntilAnswered(sends.message(agentId, request), {
+              still: () => sender === accountId(),
+              waiting: (unanswered) =>
+                refusedChanged(sender, agentId, (was) => [
+                  ...without(line.id)(was),
+                  { ...line, refused: unanswered },
+                ]),
+            });
 
             if ("failure" in answer) {
               const said: AgentMessageRefusal =
