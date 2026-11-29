@@ -13,6 +13,7 @@ import {
   AGENT_KIND,
   type AgentOverviewPullRequest,
   type AgentPullRequest,
+  type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -50,7 +51,14 @@ import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-mo
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { PATH_OPENS, VERB } from "@repo/features/words";
-import { selectExperiment, selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import {
+  selectAgentPinned,
+  selectExperiment,
+  selectInboxReader,
+  selectWorkspaces,
+  workspaceExperimentOnIn,
+} from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -117,8 +125,16 @@ import {
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Option, Schema } from "effect";
+import {
+  type NativeStackHeaderItem,
+  type NativeStackNavigationOptions,
+  Stack,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import {
   memo,
   type ReactNode,
@@ -196,7 +212,7 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
-import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
@@ -257,6 +273,148 @@ const RENAME_WORDS = {
 
 /** What a pull request's card offers beside Review where it may merge now. */
 const MERGE_WORD = "Merge";
+
+/** The agent's page's route in each tab's stack, which the stack declares the page's first bar on (`agentRouteBar`). */
+const AGENT_ROUTE = "tasks/agent/[id]/index";
+
+/** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
+type AgentBarLook = {
+  readonly more: BarMenu | undefined;
+  readonly hideThread: (() => void) | undefined;
+  readonly overview: (() => void) | undefined;
+  readonly archive: { readonly archived: boolean; readonly onPress: () => void } | undefined;
+  readonly pin: { readonly pinned: boolean; readonly onPress: () => void } | undefined;
+};
+
+/** A bar's act as the native stack's button: its glyph alone, heard by its words. */
+function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStackHeaderItem {
+  return {
+    type: "button",
+    label,
+    accessibilityLabel: label,
+    icon: { type: "sfSymbol", name: glyphSymbol(glyph) },
+    onPress,
+    sharesBackground: true,
+  };
+}
+
+/**
+ * The items an agent's bar ends with, the one build both the stack's first
+ * bar and the page's own stand, so the two never differ in what they draw.
+ * Note that a right bar's first item stands at its edge, so the ⋯ leads the
+ * list and Archive then Pin stand before it, as Mail stands its acts before
+ * More. Each glyph is named as the ⋯'s is, since a top bar loads an
+ * `xcasset` icon through React Native's image loader, which reads no symbol
+ * set, and drew an empty capsule. A thread open beside the chat is hidden
+ * from the chat's own bar, as an iPad's apps stand the inspector's toggle in
+ * the content's toolbar, since the system draws no close of its own on the
+ * inspector; and a Manager's Overview stands as a glyph in every window,
+ * nearest the ⋯, since on the desktop it is never hidden beside the chat.
+ */
+function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
+  const { more, hideThread, overview, archive, pin } = look;
+
+  return [
+    ...(more === undefined
+      ? []
+      : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
+    ...(hideThread === undefined
+      ? []
+      : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
+    ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
+    ...(archive === undefined
+      ? []
+      : [
+          archive.archived
+            ? barButton(MENU_WORDS.UNARCHIVE, GLYPH.UNARCHIVE, archive.onPress)
+            : barButton(MENU_WORDS.ARCHIVE, GLYPH.ARCHIVE, archive.onPress),
+        ]),
+    ...(pin === undefined
+      ? []
+      : [
+          pin.pinned
+            ? barButton(MENU_WORDS.UNPIN, GLYPH.UNPIN, pin.onPress)
+            : barButton(MENU_WORDS.PIN, GLYPH.PIN, pin.onPress),
+        ]),
+  ];
+}
+
+/** Nothing done: the press of the first bar's items, which stand only while the push slides, when UIKit takes no touch. */
+const NO_PRESS = (): void => {};
+
+/** The ⋯ the first bar stands, which opens nothing until the page's own replaces it as the push ends. */
+const FIRST_MORE: BarMenu = {
+  label: MENU_WORDS.MORE,
+  symbol: GLYPH.MORE,
+  choices: [],
+  actions: [],
+};
+
+/** A bar that ends with nothing, as an agent the list doesn't hold stands until its page reads it. */
+const NO_BAR_ITEMS: AgentBarLook = {
+  more: undefined,
+  hideThread: undefined,
+  overview: undefined,
+  archive: undefined,
+  pin: undefined,
+};
+
+/** The agent's route's params the first bar reads: the agent, and the words a start sheet started it on, which name it until the list does. */
+const agentRouteParams = Schema.Struct({
+  id: Schema.String,
+  brief: Schema.optional(Schema.String),
+});
+
+/** The agent's route's params as the stack hands them, or none where they name no agent. */
+const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
+
+/** What the first bar reads as the stack draws the push (`useAgentRouteBarReads`). */
+type AgentRouteBarReads = {
+  readonly agentOf: (agentId: string) => ListedAgent | undefined;
+  readonly document: () => AppStateSnapshot | undefined;
+  readonly regular: boolean;
+};
+
+/**
+ * The bar an agent's page stands from the push's first frame, read from the
+ * agent's row the list holds as the push is drawn: its name, or the words a
+ * start sheet started it on, and the items its page will stand, a Manager's
+ * Overview among them, each as the page's own would draw it. Note that it
+ * reads only what the page reads its own bar from, so the page's bar, which
+ * lands a commit after the push mounts and which the system then holds back
+ * to the slide's end, replaces it with the same bar; one the list doesn't
+ * hold stands no name until its page reads one.
+ */
+function agentFirstBar(
+  reads: AgentRouteBarReads,
+  params: typeof agentRouteParams.Type | undefined,
+): NativeStackNavigationOptions {
+  const id = params?.id ?? "";
+  const agent = id === "" ? undefined : reads.agentOf(id);
+  const state = reads.document();
+  const words = agent === undefined ? (params?.brief ?? "") : agentName(agent);
+
+  const look: AgentBarLook =
+    agent === undefined
+      ? NO_BAR_ITEMS
+      : {
+          more: FIRST_MORE,
+          hideThread: undefined,
+          overview:
+            agent.kind === AGENT_KIND.MANAGER &&
+            workspaceExperimentOnIn(state, agent.workspaceId, EXPERIMENT.MANAGERS)
+              ? NO_PRESS
+              : undefined,
+          archive: reads.regular
+            ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
+            : undefined,
+          pin: reads.regular
+            ? { pinned: state !== undefined && selectAgentPinned(id)(state), onPress: NO_PRESS }
+            : undefined,
+        };
+
+  return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
+}
 
 /** The agent's address on vespin.dev, under its workspace and its task, once the agent is read; none before its workspace is known. */
 function useAgentAddress(
@@ -610,6 +768,45 @@ function suggestedSendOf(
         MESSAGE_SUGGESTION_REFUSAL,
       ),
   };
+}
+
+/**
+ * What the stack reads an agent's first bar from as it draws a push: the
+ * rows the list holds and the document, each read at that moment with
+ * nothing heard (`useHeldAgentOf`), so the stack is drawn again for none of
+ * it, and the window's size class.
+ */
+export function useAgentRouteBarReads(): AgentRouteBarReads {
+  const agentOf = useHeldAgentOf();
+  const queryClient = useQueryClient();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+
+  return useMemo(
+    () => ({
+      agentOf,
+      document: () => queryClient.getQueryData(appStateQuery.queryKey),
+      regular,
+    }),
+    [agentOf, queryClient, regular],
+  );
+}
+
+/**
+ * The agent's page's route as a tab's stack declares it, standing the bar
+ * its page will stand from the push's first frame (`agentFirstBar`). Note
+ * that it is a call rather than a component, since the stack reads its
+ * children's element types.
+ */
+export function agentRouteBar(reads: AgentRouteBarReads) {
+  return (
+    <Stack.Screen
+      key={AGENT_ROUTE}
+      name={AGENT_ROUTE}
+      options={({ route }) =>
+        agentFirstBar(reads, Option.getOrUndefined(readAgentRouteParams(route.params)))
+      }
+    />
+  );
 }
 
 /**
@@ -1606,7 +1803,20 @@ const AgentConversation = memo(function AgentConversation({
         ])
       : undefined;
 
-  const barOptions = { title, headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT } };
+  const barLook: AgentBarLook = {
+    more: moreMenu,
+    hideThread: threadPanel.open ? threadPanel.close : undefined,
+    overview: openOverview,
+    archive: barActs ? { archived, onPress: archived ? actions.unarchive : askArchive } : undefined,
+    pin: barActs ? { pinned: actions.pinned, onPress: actions.pin } : undefined,
+  };
+
+  // Note that the page stands its bar as the stack's first bar stood it (`agentRouteBar`), from the one build of its items, so the bar the push slid in under is the bar it keeps.
+  const barOptions = {
+    title,
+    headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    unstable_headerRightItems: () => agentBarItems(barLook),
+  };
 
   return (
     <>
@@ -1627,52 +1837,6 @@ const AgentConversation = memo(function AgentConversation({
               }
         }
       />
-      <Stack.Toolbar placement="right">
-        {moreMenu === undefined ? null : (
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={moreMenu} />
-          </Stack.Toolbar.View>
-        )}
-        {/* Note that a right bar's first item stands at its edge, so the ⋯ leads the list and Archive then Pin stand before it, as Mail stands its acts before More. Each glyph is named as the ⋯'s is, since a top bar loads an `xcasset` icon through React Native's image loader, which reads no symbol set, and drew an empty capsule. */}
-        {/* Note that a thread open beside the chat is hidden from the chat's own bar, as an iPad's apps stand the inspector's toggle in the content's toolbar, since the system draws no close of its own on the inspector. */}
-        {threadPanel.open ? (
-          <Stack.Toolbar.Button
-            icon={glyphSymbol(GLYPH.INSPECTOR)}
-            accessibilityLabel={MENU_WORDS.HIDE_THREAD}
-            onPress={threadPanel.close}
-          >
-            {MENU_WORDS.HIDE_THREAD}
-          </Stack.Toolbar.Button>
-        ) : null}
-        {/* Note that a Manager's Overview stands as a glyph in every window, nearest the ⋯, since on the desktop it is never hidden beside the chat. */}
-        {openOverview === undefined ? null : (
-          <Stack.Toolbar.Button
-            icon={glyphSymbol(GLYPH.LIST)}
-            accessibilityLabel={MENU_WORDS.OVERVIEW}
-            onPress={openOverview}
-          >
-            {MENU_WORDS.OVERVIEW}
-          </Stack.Toolbar.Button>
-        )}
-        {barActs ? (
-          <Stack.Toolbar.Button
-            icon={glyphSymbol(archived ? GLYPH.UNARCHIVE : GLYPH.ARCHIVE)}
-            accessibilityLabel={archived ? MENU_WORDS.UNARCHIVE : MENU_WORDS.ARCHIVE}
-            onPress={archived ? actions.unarchive : askArchive}
-          >
-            {archived ? MENU_WORDS.UNARCHIVE : MENU_WORDS.ARCHIVE}
-          </Stack.Toolbar.Button>
-        ) : null}
-        {barActs ? (
-          <Stack.Toolbar.Button
-            icon={glyphSymbol(actions.pinned ? GLYPH.UNPIN : GLYPH.PIN)}
-            accessibilityLabel={actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN}
-            onPress={actions.pin}
-          >
-            {actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN}
-          </Stack.Toolbar.Button>
-        ) : null}
-      </Stack.Toolbar>
       {/* Note that the transcript stands as the screen's root rather than in its SwiftUI host, since the list is React Native's own and sizes itself to the screen; the composer floats over its foot. */}
       <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
       {asks}

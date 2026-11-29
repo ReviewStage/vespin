@@ -52,7 +52,7 @@ import {
   taskWindowWhere,
 } from "@repo/host/task-list-windows";
 import { type IR, inArray, type Ref } from "@tanstack/react-db";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
   useTaskListCollections,
   useTaskListHoldsAny,
@@ -753,4 +753,27 @@ export function useTaskListMarks(): TaskListMarks {
     copiedAgentMoves,
     keptAgentMoves,
   ]);
+}
+
+/**
+ * The agent `agentId` names among those the list holds in memory, read at
+ * the moment it is asked, with nothing heard: for a read taken as a screen
+ * is declared, such as a pushed page's first bar (`agentRouteBar`), which
+ * the stack asks for as it draws the push. Note that it subscribes to
+ * nothing, because the stack it serves would otherwise draw every screen
+ * it holds again each time an agent moved; the page refines what it read.
+ */
+export function useHeldAgentOf(): (agentId: string) => ListedAgent | undefined {
+  const source = useTaskListRowsSource();
+  const { agents } = useTaskListCollections();
+
+  return useCallback(
+    (agentId: string) => {
+      if (!source.stored) return agents.get(agentId);
+      const row = heldRowOf(source.agents(), source.coldAgents(), agentId);
+
+      return row === undefined ? undefined : listedAgentNow(row, Date.now());
+    },
+    [source, agents],
+  );
 }

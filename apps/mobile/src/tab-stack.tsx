@@ -2,6 +2,7 @@
 
 import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
+import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -56,10 +57,19 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
  * a split view mounting under the header's frame on iPadOS 26 kept its height
  * as a gap above both columns: Tasks', mounted on its first visit with its
  * rows already read, where the Inbox's mounts behind the launch's wait.
+ *
+ * A pushed page whose bar is drawn from what the stack already holds is
+ * declared here too, as its screen module builds it (`agentRouteBar`), so
+ * its bar stands from the push's first frame. Note that a page's own
+ * `Stack.Screen` and `Stack.Toolbar` land a commit after the push mounts,
+ * and react-native-screens applies a bar that moves mid-push only as the
+ * slide ends, so a Manager's chat slid in under the Tasks list's bar items
+ * and swapped to its own as it stood.
  */
 export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
+  const agentBarReads = useAgentRouteBarReads();
 
   return (
     <Stack
@@ -78,6 +88,8 @@ export function TabStack() {
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
       })}
-    />
+    >
+      {agentRouteBar(agentBarReads)}
+    </Stack>
   );
 }
