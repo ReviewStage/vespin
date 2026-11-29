@@ -309,6 +309,8 @@ export function runsOnOf(place: string) {
 export interface RepositoryPick {
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
+  /** The repository chosen for this task, picked or the draft's, as a draft keeps it; none where `picked` is the starting default. */
+  readonly chosen: string | undefined;
   readonly pick: (repository: string) => void;
   /** Whether the repositories were read, so none listed means the workspace reaches none. */
   readonly read: boolean;
@@ -375,8 +377,10 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
  * The repositories the workspace's GitHub reaches, followed while the sheet
  * stands, and the one a task starts in: the pick, else the newest the
  * account's tasks were about that the workspace reaches, else the first it
- * lists, as Home's chip starts. A draft's repository (`drafted`) stands as
- * the first pick while the workspace reaches it, and gives way otherwise.
+ * lists, as Home's chip starts. A draft's repository (`drafted`) stands
+ * until another is picked while the workspace reaches it, and gives way
+ * otherwise; it may be named after the sheet opens, as a saved draft is
+ * once its workspace is known.
  */
 export function useRepositoryPick(
   workspace: Workspace | undefined,
@@ -386,7 +390,7 @@ export function useRepositoryPick(
   const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
   const tasks = useRecentTasks();
-  const [picked, setPicked] = useState<string | undefined>(drafted);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
   const recent = useMemo(() => recentRepositories(tasks), [tasks]);
 
   const reached = (repository: string) =>
@@ -396,7 +400,7 @@ export function useRepositoryPick(
 
   const starting = recent.find(reached) ?? listed[0];
   // Note that a draft's repository may be one the workspace it opens in no longer reaches, so it stands only while it does.
-  const kept = picked !== undefined && picked === drafted && !reached(picked) ? undefined : picked;
+  const chosen = picked ?? (drafted !== undefined && reached(drafted) ? drafted : undefined);
 
   return {
     options: listed.map((repository) => ({
@@ -404,7 +408,8 @@ export function useRepositoryPick(
       label: repository,
       lead: { kind: CHOICE_MARK.REPOSITORY, repository, picture: pictureOf(repository) },
     })),
-    picked: kept ?? starting,
+    picked: chosen ?? starting,
+    chosen,
     pick: setPicked,
     read,
     // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
