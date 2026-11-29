@@ -215,7 +215,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   source: EffectSchema.optionalKey(EffectSchema.NullOr(agentSourceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
-  /** The reader's read mark (`read-mark.ts`): their look at a Manager's chat, else its start; absent from a service before read marks were kept. */
+  /** The reader's read mark (`read-mark.ts`): their look at the agent (a Manager's chat, or a coder marked read), else its start; absent from a service before read marks were kept. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** When a Manager last sent its chat a message (`send_to_user`); null before its first and for a coder, and absent from a statement before it was carried. */
@@ -966,13 +966,9 @@ function agentSummaryOf(
     ...(runtime === undefined ? undefined : { runtime }),
     title: row.title,
     ...(row.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
-    // Note that only a Manager's chat is read by a mark, so a coder's row carries none.
-    ...(row.kind === AGENT_KIND.MANAGER && row.readThrough !== undefined
-      ? { readThrough: row.readThrough }
-      : undefined),
-    ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
-      ? { markedUnread: true as const }
-      : undefined),
+    // Note that a coder's mark is carried too, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
       : undefined),

@@ -183,6 +183,7 @@
     "./inbox-draft": "./src/inbox-draft.js",
     "./inbox-settled-asks": "./src/inbox-settled-asks.js",
     "./inbox-undelivered": "./src/inbox-undelivered.js",
+    "./inbox-feed-model": "./src/inbox-feed-model.js",
     "./inbox-list-model": "./src/inbox-list-model.js",
     "./inbox-digest": "./src/inbox-digest.js",
     "./inbox-widget-model": "./src/inbox-widget-model.js",
