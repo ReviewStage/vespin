@@ -1,0 +1,113 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow picture-scroll
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Recorded the invite flow" is visible... COMPLETED
+Tap on "Recorded the invite flow"... COMPLETED
+Run subflows/scroll-to.yaml...
+  Run flow when ${BELOW != '' && BESIDE != 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${BELOW != '' && BESIDE == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE != ''} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION == 'UP'} is true...
+    Scrolling UP until "${ELEMENT}" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION == 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION != 'UP'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end within 5000 ms... COMPLETED
+Run subflows/scroll-to.yaml... COMPLETED
+Repeat 3 times...
+  Run subflows/scroll-to.yaml...
+    Run flow when ${BELOW != '' && BESIDE != 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${BELOW != '' && BESIDE == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${ABOVE != ''} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION == 'UP'} is true...
+      Scrolling UP until "${ELEMENT}" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... COMPLETED
+    Run flow when true is true... COMPLETED
+    Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION != 'UP'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION == 'UP'} is true...
+    Run flow when false is true... SKIPPED
+    Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION != 'UP'} is true...
+    Run flow when false is true... SKIPPED
+    Wait for animation to end within 5000 ms... COMPLETED
+  Run subflows/scroll-to.yaml... COMPLETED
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Run subflows/picture-at.yaml...
+      Long press on point (${POINT})... COMPLETED
+      Assert that "Save to Photos" is visible... COMPLETED
+      Run dismiss.yaml...
+        Tap on point (${POINT})... COMPLETED
+        Wait for animation to end... COMPLETED
+      Run dismiss.yaml... COMPLETED
+      Assert that "Save to Photos" is not visible... COMPLETED
+      Assert that id: picture-viewer-close is not visible... COMPLETED
+    Run subflows/picture-at.yaml... COMPLETED
+    Swipe from (46%, 44%) to (46%, 36%) in 250 ms... COMPLETED
+    Wait for animation to end... COMPLETED
+    Assert that id: picture-viewer-close is not visible... COMPLETED
+    Assert that "Recorded the invite flow" is visible... COMPLETED
+    Run subflows/scroll-to.yaml...
+      Run flow when ${BELOW != '' && BESIDE != 'true'} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${BELOW != '' && BESIDE == 'true'} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${ABOVE != ''} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION == 'UP'} is true...
+        Scrolling UP until "${ELEMENT}" is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... COMPLETED
+      Run flow when true is true... COMPLETED
+      Run flow when ${ABOVE == '' && BELOW == '' && BESIDE != 'true' && DIRECTION != 'UP'} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true'} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION == 'UP'} is true...
+      Run flow when false is true... SKIPPED
+      Run flow when ${ABOVE == '' && BELOW == '' && BESIDE == 'true' && DIRECTION != 'UP'} is true...
+      Run flow when false is true... SKIPPED
+      Wait for animation to end within 5000 ms... COMPLETED
+    Run subflows/scroll-to.yaml... COMPLETED
+    Run subflows/picture-at.yaml...
+      Long press on point (${POINT})... COMPLETED
+      Assert that "Save to Photos" is visible... COMPLETED
+      Run dismiss.yaml...
+        Tap on point (${POINT})... COMPLETED
+        Wait for animation to end... COMPLETED
+      Run dismiss.yaml... COMPLETED
+      Assert that "Save to Photos" is not visible... COMPLETED
+      Assert that id: picture-viewer-close is not visible... COMPLETED
+    Run subflows/picture-at.yaml... COMPLETED
+    Swipe from (46%, 38%) to (46%, 46%) in 250 ms... COMPLETED
+    Wait for animation to end... COMPLETED
+    Assert that id: picture-viewer-close is not visible... COMPLETED
+    Assert that "Recorded the invite flow" is visible... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+Repeat 3 times... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot picture-scrolled... COMPLETED
+Tap on "The invite page"... COMPLETED
+Assert that id: picture-viewer-close is visible... COMPLETED
+Tap on id: picture-viewer-close... COMPLETED
+Wait for animation to end... COMPLETED
+Assert that "Recorded the invite flow" is visible... COMPLETED

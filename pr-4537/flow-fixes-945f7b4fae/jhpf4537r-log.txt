@@ -1,0 +1,18 @@
+-- jhpf4537r: main pinned to 53f0f32778: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 1e9f2ef9fa
+== bundle PJjhpf4537r base 1e9f2ef9fa
+  built 1e9f2ef9fa base app Vjnat4537c.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+flows from 945f7b4fae, description-comment from b2b73a2810 (97ab97c8 07:05), app tree 1e9f2ef9fa
+iphone-dark-description-scroll: fails 0 shots 1 
+iphone-dark-picture-scroll: fails 0 shots 1 
+iphone-dark-description-comment: fails 1 shots 7 Assert that "Reply" is not visible... FAILED
+iphone-light-description-scroll: fails 0 shots 1 
+iphone-light-picture-scroll: fails 0 shots 1 
+iphone-light-description-comment: fails 1 shots 7 Assert that "Reply" is not visible... FAILED
+ipad27-light-description-scroll: fails 2 shots 3   Assert that ".*Usage alerts", Below "Links" is visible... FAILED
+ipad27-light-picture-scroll: fails 0 shots 1 
+ipad27-light-description-comment: fails 1 shots 7 Assert that "Reply" is not visible... FAILED
