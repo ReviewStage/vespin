@@ -16,6 +16,7 @@ import {
 } from "../core.js";
 import { HOSTED_REFUSAL, type HostedRefusal, upstreamRefused } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   type PosthogBatch,
   type PosthogBatchItem,
@@ -238,7 +239,7 @@ export function recordEvents(
 
     // A failed read costs the person's name, never the counts.
     const read = options.readPerson
-      ? yield* Effect.option(options.readPerson(userId))
+      ? yield* Effect.option(options.readPerson(userId).pipe(Effect.tapError(logStoreFailure)))
       : Option.none<PosthogPerson | undefined>();
 
     // Note that a read finding no row is an account deleted since its caller
@@ -251,6 +252,7 @@ export function recordEvents(
 
     // A failed read costs the workspace's group, never the counts.
     const workspaceId = yield* batchWorkspaceOf(userId).pipe(
+      Effect.tapError(logStoreFailure),
       Effect.orElseSucceed((): string | undefined => undefined),
     );
 

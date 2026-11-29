@@ -122,7 +122,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -1679,8 +1679,9 @@ const publishedOf = (
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > =>
-  Effect.map(Effect.result(agentPublishedUnwritten(userId, agent)), (read) =>
-    Result.isSuccess(read) ? read.success : undefined,
+  Effect.map(
+    Effect.result(Effect.tapError(agentPublishedUnwritten(userId, agent), logStoreFailureAmong)),
+    (read) => (Result.isSuccess(read) ? read.success : undefined),
   );
 
 /** The coding agent calling; none for a member, who is never one of the agents a tool reaches as itself. */

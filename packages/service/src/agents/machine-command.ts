@@ -38,6 +38,7 @@ import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { heldUntil } from "../http/held-read.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   MACHINE_ROUTE,
@@ -363,10 +364,17 @@ export function askMacWithin(
       );
 
       return Option.flatMap(held, ({ read }) => read);
-    }).pipe(Effect.ensuring(Effect.ignore(withdrawMachineCommand(userId, command.id))));
+    }).pipe(
+      Effect.ensuring(
+        withdrawMachineCommand(userId, command.id).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        ),
+      ),
+    );
   });
 
-  return Effect.catch(run, () => Effect.succeed(Option.none()));
+  return Effect.catch(Effect.tapError(run, logStoreFailure), () => Effect.succeed(Option.none()));
 }
 
 /** What a call heard back: what the command came to, and a stopped recording's video, where the Mac posted one. */
@@ -425,7 +433,14 @@ export function askMacHeard(
       }
 
       return Option.map(result, (each) => ({ result: each, recording: undefined }));
-    }).pipe(Effect.ensuring(Effect.ignore(withdrawMachineCommand(userId, queued.id))));
+    }).pipe(
+      Effect.ensuring(
+        withdrawMachineCommand(userId, queued.id).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        ),
+      ),
+    );
 
     if (heard === undefined) return notRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 
@@ -444,7 +459,9 @@ export function askMacHeard(
     return recording === undefined ? { answer } : { answer, recording };
   });
 
-  return Effect.catch(run, () => Effect.succeed(notRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE)));
+  return Effect.catch(Effect.tapError(run, logStoreFailure), () =>
+    Effect.succeed(notRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE)),
+  );
 }
 
 /** Where a call of the kind given goes from the conversation given (`machine-routing.ts`). */
@@ -518,14 +535,16 @@ export function runOnMacTool(
       : { kind, command, timeoutSeconds: timeout_seconds };
 
   return Effect.gen(function* () {
-    const route = yield* Effect.result(routedCall(target, kind));
+    const route = yield* Effect.result(Effect.tapError(routedCall(target, kind), logStoreFailure));
 
     // Note that a read that fails refuses, because a command run on a guess could land on the wrong Mac.
     if (Result.isFailure(route)) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 
     // Note that the agent rides along so its owner's devices draw the command's ask on it; a read that fails leaves the ask on no agent.
     const agent = yield* Effect.option(
-      readAgentHeaderOfConversation(target.userId, target.conversationId),
+      readAgentHeaderOfConversation(target.userId, target.conversationId).pipe(
+        Effect.tapError(logStoreFailure),
+      ),
     );
 
     const agentId = Option.getOrUndefined(Option.flatten(agent))?.id;

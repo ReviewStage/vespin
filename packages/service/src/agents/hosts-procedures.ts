@@ -83,6 +83,7 @@ import {
   hostPairingHeld,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { logStoreFailureAmong } from "../http/store-failure.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { steerMemberWords } from "./coder-host/steer.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
@@ -181,7 +182,7 @@ const toldToTryAgain = (
       clientKey: askId,
       metadata: { channel: MESSAGE_CHANNEL.TYPED, app_words: true },
     });
-  }).pipe(Effect.ignore);
+  }).pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore);
 
 const removedOrNotFound = (txid: string | undefined) =>
   txid === undefined ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.succeed({ ...DONE, txid });
