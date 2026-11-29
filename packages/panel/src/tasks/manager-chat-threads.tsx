@@ -4,7 +4,8 @@
  * A Manager's chat is a team channel (`@repo/features/manager-chat-view`):
  * anyone may answer a message in its thread, the Manager with
  * `chat_send`'s `thread_ts` and a person from the thread's tab. Each
- * message of the chat offers Reply in thread beside its Copy, and one others
+ * message of the chat offers Reply in thread among its actions
+ * (`chat-message-actions.tsx`), and one others
  * answered says so under its words with the faces of who answered
  * (`ThreadSummary`); either opens its thread in a Thread tab of the page's
  * side panel (`ThreadDoorsProvider`), the panel every page opens beside it,
@@ -18,24 +19,13 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { ThreadReplies } from "@repo/ui";
-import { MessageSquareTextIcon } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { MessageAction } from "../ai-elements/message.js";
 import { usePerson } from "../member-directory.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
-
-/** Reply in thread beside a message's Copy, which opens its thread (`onOpen`). */
-export function ThreadReplyAction({ onOpen }: { onOpen: () => void }): ReactNode {
-  return (
-    <MessageAction label={THREAD_WORDS.REPLY} tooltip={THREAD_WORDS.REPLY} onClick={onOpen}>
-      <MessageSquareTextIcon />
-    </MessageAction>
-  );
-}
 
 /** A person's face beside a thread's summary, as their account stands. */
 function PersonFace({ userId, name }: { userId: string | null; name: string }): ReactNode {

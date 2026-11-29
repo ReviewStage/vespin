@@ -174,6 +174,7 @@ import {
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { useChatMessageActions } from "./chat-message-actions.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
   AnsweredCard,
@@ -191,6 +192,7 @@ import {
   type ManagerAsks,
   ManagerAsksProvider,
 } from "./manager-chat-ask.js";
+import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -1192,20 +1194,30 @@ export function InboxThreadTab({
   );
 }
 
-/** One message of a Manager's thread in its card, its ask under it as the chat stands one. */
+/** One message of a Manager's thread in its card, its ask under it and its reactions as the chat stands them, offering what the chat's messages offer (`useChatMessageActions`), its Reply in thread opening the thread. */
 function ThreadMessageLine({
   thread,
   message,
+  react,
   onView,
   onMarkUnread,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
+  react: ChatReact;
   onView: () => void;
   onMarkUnread: () => void;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const face = thread.managerFace;
+
+  const actions = useChatMessageActions({
+    message,
+    react,
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
+    onMarkUnread,
+  });
 
   const avatar = byManager ? (
     face === null ? (
@@ -1224,26 +1236,32 @@ function ThreadMessageLine({
   );
 
   return (
-    <ChannelMessage
-      messageId={message.id}
-      avatar={avatar}
-      name={message.authorName}
-      at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
-      actions={<MessageActs onView={onView} onMarkUnread={onMarkUnread} />}
-      under={
-        <>
-          <ChatMessageFiles message={message} />
-          <ChatMessageAsk messageId={message.id} />
-        </>
-      }
-      edited={message.editedAt !== null}
-    >
-      {message.text === "" ? null : (
-        <LineClamp>
-          <TranscriptWords text={message.text} />
-        </LineClamp>
-      )}
-    </ChannelMessage>
+    <>
+      <ChannelMessage
+        messageId={message.id}
+        avatar={avatar}
+        name={message.authorName}
+        at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
+        actions={actions.bar}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        under={
+          <>
+            <ChatMessageFiles message={message} />
+            <ChatMessageAsk messageId={message.id} />
+            <ChatReactions message={message} react={react} />
+          </>
+        }
+        edited={message.editedAt !== null}
+      >
+        {message.text === "" ? null : (
+          <LineClamp>
+            <TranscriptWords text={message.text} />
+          </LineClamp>
+        )}
+      </ChannelMessage>
+      {actions.menu}
+    </>
   );
 }
 
@@ -1348,6 +1366,7 @@ function ManagerThreadCard({
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
+  const react = useChatReact(thread.agentId);
 
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
@@ -1388,6 +1407,7 @@ function ManagerThreadCard({
       key={message.id}
       thread={thread}
       message={message}
+      react={react}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
     />

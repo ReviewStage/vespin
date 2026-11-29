@@ -48,11 +48,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import {
-  AGENT_STATUS,
-  type AgentSummary,
-  type AgentTranscriptMessage,
-} from "@repo/features/agent-wire";
+import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
@@ -145,30 +141,14 @@ import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
-import { useChatMessageMenu } from "./chat-message-menu.js";
-import { type ChatWorkToggle, WorkMessageAction } from "./chat-work.js";
+import { useChatMessageActions } from "./chat-message-actions.js";
+import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { CopyMessageAction } from "./copy-message.js";
 import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
-import {
-  type ChatEdit,
-  ChatEditField,
-  EditChatMessageAction,
-  useChatEdit,
-} from "./manager-chat-edit.js";
+import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
-import {
-  type ChatReact,
-  ChatReactions,
-  ReactMessageActions,
-  useChatReact,
-} from "./manager-chat-reactions.js";
-import {
-  THREAD_WORDS,
-  ThreadReplyAction,
-  ThreadSummary,
-  useThreadDoors,
-} from "./manager-chat-threads.js";
+import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
+import { THREAD_WORDS, ThreadSummary, useThreadDoors } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
 import { SentMessage } from "./skill-chip.js";
@@ -200,8 +180,6 @@ interface ChatDoors {
   readonly manager: ChatManagerLook;
   readonly readerId: string | undefined;
   readonly delegation: DelegationDoors;
-  /** The transcript's lines by their ids, which a person's message opens for writing again by its line (`lineId`). */
-  readonly lines: ReadonlyMap<string, AgentTranscriptMessage>;
   /** The chat's threads, which its rows open; none in a thread's own tab, whose rows open no thread, nor where nothing beside the chat shows a thread. */
   readonly thread?: ChatThreadDoors | undefined;
   /** Gives a message the reader's 👍 or 👎, or takes it off. */
@@ -219,11 +197,10 @@ interface ChatThreadDoors {
   readonly onOpen: (root: string) => void;
 }
 
-/** What a row offers of its thread: Reply in thread beside its Copy, and the summary of its replies under it; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
+/** What a row offers of its thread: the summary of its replies under it, and the press its actions' Reply in thread opens it by; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
 interface RowThread {
-  readonly action: ReactNode;
   readonly summary: ReactNode;
-  /** Opens the thread, which its menu's Reply in thread presses; none in a thread's tab. */
+  /** Opens the thread, which its actions' Reply in thread presses; none in a thread's tab. */
   readonly onOpen: (() => void) | undefined;
   /** Whether this message's thread stands open beside the chat. */
   readonly open: boolean;
@@ -232,14 +209,13 @@ interface RowThread {
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
   const { thread } = doors;
 
-  if (thread === undefined) return { action: null, summary: null, onOpen: undefined, open: false };
+  if (thread === undefined) return { summary: null, onOpen: undefined, open: false };
   const root = message.threadRoot ?? message.id;
   const onOpen = () => thread.onOpen(root);
 
   return {
     onOpen,
     open: thread.open === root,
-    action: <ThreadReplyAction onOpen={onOpen} />,
     summary: (
       <ThreadSummary
         replies={thread.replies.get(root)}
@@ -359,11 +335,10 @@ function ManagerGreeting({
 
 /**
  * One of the Manager's messages: its words in a bubble at the column's left,
- * under its name where it opens its run, beside its face, with Reply in
- * thread and Copy beside it and in its menu, and Mark as unread in its menu
- * where the chat offers it; Show work there too where it is the
- * first the Manager sent in a turn that did work, which opens the turn's
- * work under it; its files over the words; when it was sent under the run's
+ * under its name where it opens its run, beside its face, with the actions
+ * every message of the chat offers (`useChatMessageActions`), Show work in
+ * its menu where it is the first the Manager sent in a turn that did work,
+ * which opens the turn's work under it; its files over the words; when it was sent under the run's
  * last.
  */
 function ManagerMessage({
@@ -382,8 +357,16 @@ function ManagerMessage({
   const link = chatMessagePlace(doors, message.id);
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, workToggle, link, onMarkUnread);
-  const workAction = workToggle === undefined ? null : <WorkMessageAction toggle={workToggle} />;
+
+  const actions = useChatMessageActions({
+    message,
+    react: doors.react,
+    onThread: thread.onOpen,
+    link,
+    onMarkUnread,
+    work: workToggle,
+  });
+
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
   const finding = useFindOpen();
   const workDrawn = work !== null && (toggle.shown || finding);
@@ -394,7 +377,6 @@ function ManagerMessage({
   // Note that the Manager's pictures kept with their size stand as the set it showed, as the transcript draws a shown set.
   const shown = shownOf(message);
   const files = fileChipsOf(message, shown);
-  const reactions = <ReactMessageActions message={message} react={doors.react} />;
 
   return (
     <>
@@ -405,30 +387,9 @@ function ManagerMessage({
         at={sentTime(message.createdAt)}
         continues={!place.opens}
         open={thread.open}
-        contextMenu={menu.contextMenu}
-        actions={
-          // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its work alone.
-          message.text === "" ? (
-            <>
-              {reactions}
-              {thread.action}
-              {workAction}
-            </>
-          ) : (
-            <CopyMessageAction
-              words={message.text}
-              // Note that a turn's journal stands under the turn's own id, which its Copy link names it by; a Manager's chat offers no rewind, as a channel takes nothing back.
-              messageId={place.closes && message.turnId !== null ? message.turnId : undefined}
-              lead={
-                <>
-                  {reactions}
-                  {thread.action}
-                  {workAction}
-                </>
-              }
-            />
-          )
-        }
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        actions={actions.bar}
         under={
           <>
             {shown.length === 0 && files.length === 0 ? null : (
@@ -451,7 +412,7 @@ function ManagerMessage({
       >
         {message.text === "" ? null : <TranscriptWords text={message.text} />}
       </ChannelMessage>
-      {menu.menu}
+      {actions.menu}
     </>
   );
 }
@@ -460,10 +421,9 @@ function ManagerMessage({
  * A person's message: the reader's own in a bubble at the column's right,
  * and anyone else's at its left, under their name where it opens their run
  * and beside their picture, each of which opens their page as their name
- * does wherever the window names them (`ActorRef`), its files over the words, Reply in thread and
- * Copy beside it and in its menu, as every message of the chat offers them, Mark as unread in
- * its menu where the chat offers it, and when it
- * was sent under the run's last. The reader's own offers Edit beside them,
+ * does wherever the window names them (`ActorRef`), its files over the words, the actions
+ * every message of the chat offers (`useChatMessageActions`), and when it
+ * was sent under the run's last. The reader's own offers Edit in its menu,
  * which opens its words in a box where they stand; one edited says so after
  * its words.
  */
@@ -478,17 +438,20 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   );
 
   const files = fileChipsOf(message, NONE_SHOWN);
-  const lineId = own ? (message.lineId ?? undefined) : undefined;
-  const ownLine = lineId === undefined ? undefined : doors.lines.get(lineId);
   const thread = threadOf(message, doors);
   const link = chatMessagePlace(doors, message.id);
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, undefined, link, onMarkUnread);
-  const reactions = <ReactMessageActions message={message} react={doors.react} />;
   const { edit } = doors;
 
-  const editAction = own ? <EditChatMessageAction onEdit={() => edit.onOpen(message.id)} /> : null;
+  const actions = useChatMessageActions({
+    message,
+    react: doors.react,
+    onThread: thread.onOpen,
+    link,
+    onEdit: own ? () => edit.onOpen(message.id) : undefined,
+    onMarkUnread,
+  });
 
   // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
   if (own && edit.editing === message.id) {
@@ -527,30 +490,10 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             at={sentTime(message.createdAt)}
             continues={!place.opens}
             open={thread.open}
-            contextMenu={menu.contextMenu}
+            contextMenu={actions.contextMenu}
+            held={actions.held}
             edited={message.editedAt !== null}
-            actions={
-              // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its Edit alone.
-              message.text === "" ? (
-                <>
-                  {reactions}
-                  {thread.action}
-                  {editAction}
-                </>
-              ) : (
-                <CopyMessageAction
-                  words={message.text}
-                  messageId={ownLine === undefined ? undefined : lineId}
-                  lead={
-                    <>
-                      {reactions}
-                      {thread.action}
-                      {editAction}
-                    </>
-                  }
-                />
-              )
-            }
+            actions={actions.bar}
             under={
               <>
                 <ChatReactions message={message} react={doors.react} />
@@ -563,7 +506,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           </ChannelMessage>
         )}
       </SentMessage>
-      {menu.menu}
+      {actions.menu}
     </>
   );
 }
@@ -995,11 +938,6 @@ function useManagerChatBox({
     [control.models, onOpenTarget, cards],
   );
 
-  const lines = useMemo(
-    () => new Map(transcript.messages.map((line) => [line.id, line])),
-    [transcript.messages],
-  );
-
   const react = useChatReact(agent.id);
 
   // Note that the edit box reads what the chat's own box reads, so it offers the same lists and dictation.
@@ -1012,8 +950,8 @@ function useManagerChatBox({
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, lines, react, edit }),
-    [agent.id, manager, control.me, delegation, lines, react, edit],
+    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, react, edit }),
+    [agent.id, manager, control.me, delegation, react, edit],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */

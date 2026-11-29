@@ -29,10 +29,12 @@ import { act, createElement, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { copyingInto, fakeAppPlatform } from "../testing/app-platform.js";
 import { handMembers, handState } from "../testing/app-state.js";
 import {
   editorBundleLanded,
@@ -56,7 +58,9 @@ import { ThreadDoorsProvider } from "./manager-chat-threads.js";
  * the left, each sender named over their run; an ended turn's work a press
  * away from the Manager's first message of the turn, and found by ⌘F; a call the Manager holds for an answer standing at the chat's
  * foot with its answers; Retry sending a refused message again with its
- * files; a 👍 drawn under its message from its press until its ask settles; and a thread opening beside the chat, as the page's side panel
+ * files; a 👍 drawn under its message from its press until its ask settles; each message's
+ * bar over its corner, whose Copy link copies its link and whose ⋯ opens the menu its
+ * right-click does; and a thread opening beside the chat, as the page's side panel
  * opens it, its box the chat's own composer replying in it; and New over
  * the first message after the reader's mark, which Mark as unread moves
  * back and holds there as the page closes. Synthetic words.
@@ -177,6 +181,8 @@ async function drawChat(
     readonly reactAnswer?: Promise<FakeActAnswer>;
     /** The message whose Mark as unread the service refuses, by its id. */
     readonly unreadRefused?: string;
+    /** The workspace the page writes its links under, by slug; none where it hands down none. */
+    readonly linkedUnder?: string;
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -277,15 +283,19 @@ async function drawChat(
             workspace: { id: "workspace-acme", memberCount: 2 },
             readerId: DEAN.userId,
             children: createElement(
-              FindScope,
-              { active: held.findable === true, subject: { agent: manager.id } },
-              createElement(ChatBesideThread, {
-                agent: manager,
-                control,
-                opened: held.opened,
-                alone: held.alone === true,
-              }),
-              createElement(ToastHost),
+              LinkWorkspaceProvider,
+              { value: held.linkedUnder },
+              createElement(
+                FindScope,
+                { active: held.findable === true, subject: { agent: manager.id } },
+                createElement(ChatBesideThread, {
+                  agent: manager,
+                  control,
+                  opened: held.opened,
+                  alone: held.alone === true,
+                }),
+                createElement(ToastHost),
+              ),
             ),
           }),
         ),
@@ -406,6 +416,63 @@ test("a message's menu, a right-click or a long press, leads with Reply in threa
 
   assert.ok(container.querySelector("[data-thread-tab]"), "the thread opens beside the chat");
 });
+
+/** The ⋯ over a message's corner, which opens its menu. */
+function messageMore(message: Element): HTMLButtonElement {
+  return (
+    message.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
+    assert.fail("the message's ⋯ stands")
+  );
+}
+
+test("a message's bar offers its reactions, Reply in thread, Copy link, which copies the message's link, and a ⋯ opening the menu its right-click opens", async () => {
+  const copied: string[] = [];
+  const restore = fakeAppPlatform(copyingInto(copied));
+  const { container } = await drawChat([row("first", 1, "On it.")], { linkedUnder: "acme" });
+
+  const message =
+    container.querySelector('[data-message-id="first"]') ?? assert.fail("the message stands");
+
+  pointerCross(document.body, message);
+
+  const bar = message.querySelector(".ui-channel-message-actions") ?? assert.fail("its bar stands");
+
+  assert.deepEqual(
+    [...bar.querySelectorAll("button")].map((each) => each.getAttribute("aria-label")),
+    ["Thumbs up", "Thumbs down", "Reply in thread", "Copy link", "Message actions"],
+  );
+
+  await act(async () => button(bar, "Copy link").click());
+  assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
+
+  const items = () =>
+    [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].map(
+      (item) => item.textContent,
+    );
+
+  act(() => messageMore(message).click());
+  const fromMore = items();
+  act(() => messageMore(message).click());
+
+  act(() => {
+    message
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+      );
+  });
+  assert.deepEqual(fromMore, items());
+  assert.deepEqual(fromMore.slice(0, 3), ["Reply in thread", "Copy", "Copy link"]);
+  restore();
+});
+
+/** The button in `scope` named `label`. */
+function button(scope: Element, label: string): HTMLButtonElement {
+  return (
+    scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+    assert.fail(`${label} stands`)
+  );
+}
 
 /** The words of the row New stands over, none where it stands nowhere. */
 function newOver(container: Element): string | null | undefined {
@@ -627,7 +694,7 @@ test("a thread whose message is gone from the chat, its start read, says so rath
   assert.match(thread.textContent ?? "", /This thread is no longer in the chat\./u);
 });
 
-test("an ended turn's work is offered as Show work beside the Manager's first message of the turn and in its menu, which opens it under the message and folds it again", async () => {
+test("an ended turn's work is offered as Show work in the menu of the Manager's first message of the turn, its ⋯'s and its right-click's alike, which opens it under the message and folds it again", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "What first?", DEAN),
@@ -665,19 +732,19 @@ test("an ended turn's work is offered as Show work beside the Manager's first me
   assert.equal(first.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
 
   pointerCross(document.body, then);
+  act(() => messageMore(then).click());
   assert.equal(
-    then.querySelector('button[aria-label="Show work"]'),
-    null,
+    [...document.querySelectorAll("[role='menuitem']")].find(
+      (item) => item.textContent === "Show work",
+    ),
+    undefined,
     "only the turn's first message offers its work",
   );
+  act(() => messageMore(then).click());
 
   pointerCross(then, first);
-
-  const show =
-    first.querySelector<HTMLButtonElement>('button[aria-label="Show work"]') ??
-    assert.fail("Show work stands beside the message");
-
-  await act(async () => show.click());
+  act(() => messageMore(first).click());
+  await act(async () => menuItem("Show work").click());
   await settleQueries();
 
   const bubble =
@@ -772,10 +839,8 @@ test("⌘F finds words in an ended turn's work while it stands closed, deep in a
 
   const told = container.querySelector('[data-message-id="told"]') ?? assert.fail("the message");
   pointerCross(document.body, told);
-  assert.ok(
-    told.querySelector('button[aria-label="Hide work"]'),
-    "its press now folds the work away, as once Show work opened it",
-  );
+  act(() => messageMore(told).click());
+  assert.ok(menuItem("Hide work"), "its menu now folds the work away, as once Show work opened it");
 });
 
 test("a 👍 pressed beside a message stands under it at once as the reader's, and goes once the service refuses it, saying so", async () => {

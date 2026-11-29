@@ -1,0 +1,177 @@
+import { REWIND_WORDS } from "@repo/features/agent-rewind-model";
+import type { LinkDestination } from "@repo/features/link-grammar";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { chatWorkWords } from "@repo/features/manager-chat-view";
+import type { ContextMenuProps } from "@repo/ui";
+import { BUTTON_SIZE, CopyIcon, HeldMessageAction, MoreButton, moreLabel, useMenu } from "@repo/ui";
+import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
+import type { ReactNode } from "react";
+import { MessageAction } from "../ai-elements/message.js";
+import { commandAction, PANEL_COMMAND } from "../command-items.js";
+import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
+import { useLinkItems, usePlaceLink } from "../copy-link-item.js";
+import { ActionMenu } from "../desktop/action-menu.js";
+import type { ChatWorkToggle } from "./chat-work.js";
+import { type ChatReact, ReactMessageActions } from "./manager-chat-reactions.js";
+import { THREAD_WORDS } from "./manager-chat-threads.js";
+
+/**
+ * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍 and 👎, Reply in thread, Copy link, and ⋯), and the menu its ⋯, a right-click, or a long press opens (Reply in thread, Copy, Copy link, Edit, Mark as unread, and Show work).
+ *
+ * The chat, a thread's tab, and the Inbox feed's Manager cards draw every
+ * message's actions from here, so a message offers the same wherever it
+ * stands. The bar is a channel's: the reactions first, then Reply in
+ * thread and Copy link, the two a reader reaches for most, then the ⋯ that
+ * opens the whole menu, the same one a right-click opens, so nothing the
+ * bar leaves out is out of reach. A message is answered in its thread
+ * (Reply in thread), never by a quote of it laid into the box.
+ */
+
+/** The words of a chat message's actions. */
+const ACTION_WORDS = {
+  COPY: "Copy",
+  COPIED: "Message copied",
+  /** What its ⋯ and its menu are named by: "Message actions" (`moreLabel`). */
+  THING: "Message",
+} as const;
+
+/** What a message offers, each only where it is given. */
+export interface ChatMessageOffers {
+  readonly message: ManagerChatLiveMessage;
+  /** Gives the message the reader's 👍 or 👎, or takes it off; none where reactions are not offered. */
+  readonly react?: ChatReact | undefined;
+  /** Opens the message's thread, which Reply in thread presses; none where no thread opens from here. */
+  readonly onThread?: (() => void) | undefined;
+  /** The place the message is linked by, which Copy link copies; none where it has no link. */
+  readonly link?: LinkDestination | undefined;
+  /** Opens the reader's own message for writing again; none on anyone else's. */
+  readonly onEdit?: (() => void) | undefined;
+  /** Moves the reader's mark back to just before the message; none where the mark does not move from here. */
+  readonly onMarkUnread?: (() => void) | undefined;
+  /** Shows or hides the work of the turn the message opens; none on a message that opens no work. */
+  readonly work?: ChatWorkToggle | undefined;
+}
+
+/** A chat message's actions: the bar over its corner (`ChannelMessage`'s `actions`), none where it offers nothing, what its row spreads to open its menu on a right-click, none where it offers nothing, and the menu to draw beside the row. */
+export interface ChatMessageActions {
+  readonly bar: ReactNode;
+  readonly contextMenu: ContextMenuProps | undefined;
+  /** Whether its menu stands open, which holds its row lit and its bar up (`ChannelMessage`'s `held`). */
+  readonly held: boolean;
+  readonly menu: ReactNode;
+}
+
+/**
+ * A chat message's actions, its bar and its menu built from one set of
+ * offers. The menu leads with Reply in thread, as the bar does, then Copy
+ * of its Markdown words, where it has any, then Copy link to the message
+ * and Open in new tab, as Slack's menu offers it, where the surface hands
+ * down a workspace to write it under; then apart Edit on the reader's own,
+ * Mark as unread, and Show work or Hide work where the message opens a turn
+ * that did work.
+ */
+export function useChatMessageActions({
+  message,
+  react,
+  onThread,
+  link,
+  onEdit,
+  onMarkUnread,
+  work,
+}: ChatMessageOffers): ChatMessageActions {
+  const copy = useCopyToast();
+  const menu = useMenu(true);
+  const linkItemsOf = useLinkItems();
+  const placeLink = usePlaceLink();
+  const words = message.text;
+  const linkItems = link === undefined ? [] : linkItemsOf(link);
+  const linked = link === undefined ? undefined : placeLink(link);
+
+  const items = [
+    ...(onThread === undefined
+      ? []
+      : [
+          {
+            label: THREAD_WORDS.REPLY,
+            icon: <MessageSquareTextIcon aria-hidden="true" />,
+            onSelect: onThread,
+          },
+        ]),
+    ...(words === ""
+      ? []
+      : [
+          {
+            label: ACTION_WORDS.COPY,
+            icon: <CopyIcon aria-hidden="true" />,
+            onSelect: () => copy(words, ACTION_WORDS.COPIED),
+          },
+        ]),
+    ...linkItems,
+  ];
+
+  const editItems =
+    onEdit === undefined
+      ? []
+      : [{ label: REWIND_WORDS.EDIT, icon: <GLYPH.RENAME aria-hidden="true" />, onSelect: onEdit }];
+
+  const readItems =
+    onMarkUnread === undefined
+      ? []
+      : [commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined)];
+
+  const workItems =
+    work === undefined
+      ? []
+      : [
+          {
+            label: chatWorkWords(work.shown),
+            icon: <ListTreeIcon aria-hidden="true" />,
+            onSelect: work.onToggle,
+          },
+        ];
+
+  const groups = [items, editItems, readItems, workItems].filter((group) => group.length > 0);
+  const offered = groups.length > 0;
+  const barred = react !== undefined || onThread !== undefined || linked !== undefined || offered;
+
+  const bar = !barred ? null : (
+    <>
+      {react === undefined ? null : <ReactMessageActions message={message} react={react} />}
+      {onThread === undefined ? null : (
+        <MessageAction label={THREAD_WORDS.REPLY} tooltip onClick={onThread}>
+          <MessageSquareTextIcon />
+        </MessageAction>
+      )}
+      {linked === undefined ? null : (
+        <MessageAction
+          label={LINK_COPY.LABEL}
+          tooltip
+          onClick={() => copy(linked, LINK_COPY.COPIED)}
+        >
+          <GLYPH.LINK />
+        </MessageAction>
+      )}
+      {offered ? (
+        <HeldMessageAction>
+          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...menu.trigger()} />
+        </HeldMessageAction>
+      ) : null}
+    </>
+  );
+
+  return {
+    bar,
+    contextMenu: offered ? menu.contextMenu() : undefined,
+    held: menu.open !== undefined,
+    menu:
+      !offered || menu.drawn === undefined ? null : (
+        <ActionMenu
+          label={moreLabel(ACTION_WORDS.THING)}
+          menu={menu.drawn}
+          groups={groups}
+          replayUnmasked
+          onClose={menu.close}
+        />
+      ),
+  };
+}
