@@ -36,6 +36,14 @@
  * narrows it to what is unread, keeping a card read while it stands
  * (`feedUnreads`). Only the newest page of Manager threads is held
  * (`MANAGER_THREADS_PAGE`); older ones are not paged.
+ *
+ * A reader in hundreds of threads would freeze the window were every card
+ * drawn at once, each with a live box, so the feed draws its cards a page at
+ * a time (`FEED_PAGE`), the next as the last drawn comes within a screenful
+ * of the screen, and a card's box only while the card stands near the screen
+ * (`@repo/ui`'s `useNearView`). Unreads' count and Mark all as read still
+ * read every card the feed holds, drawn or not, and a card a link asks for
+ * is drawn however far down it stands.
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
@@ -106,6 +114,7 @@ import {
   Tooltip,
   useMenu,
   useMinute,
+  useNearView,
 } from "@repo/ui";
 import {
   AlarmClockIcon,
@@ -119,7 +128,16 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { absurd } from "effect";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
@@ -189,6 +207,9 @@ function earlierWords(count: number): string {
 /** How many of a thread's latest replies its card shows, as many as the threads read carries of a Manager's. */
 const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
 
+/** How many cards the feed draws at first, and how many more each time the last drawn comes near the screen. */
+const FEED_PAGE = 20;
+
 /** No Manager thread, before the threads read lands. */
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
@@ -227,11 +248,14 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
 
-  return {
-    marks,
-    markAgent: (input) => markAgent(input),
-    remindThread: (input) => remindThread(input),
-  };
+  return useMemo(
+    () => ({
+      marks,
+      markAgent: (input) => markAgent(input),
+      remindThread: (input) => remindThread(input),
+    }),
+    [marks, markAgent, remindThread],
+  );
 }
 
 /** Reads an entry: its item or thread or agent marked read, and a reminder come due let go, since an item keeps no mark to read it past. */
@@ -544,10 +568,13 @@ function TaskThreadCard({
   entry,
   whole,
   doors,
+  near,
 }: {
   entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
   whole: InboxItem | undefined;
   doors: CardDoors;
+  /** Whether the card stands near the screen, which alone draws its box. */
+  near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, now } = doors;
   const { holder } = entry;
@@ -684,22 +711,25 @@ function TaskThreadCard({
                 {message(each, true)}
               </div>
             ))}
-            <div ref={pane} className="min-w-0">
-              <AskSends inbox={inbox} item={item} />
-              <InboxAnswerBox
-                item={item}
-                readerId={readerId}
-                control={inbox}
-                agent={row}
-                agents={agents}
-                thread={thread}
-                controls={question}
-                skills={agents.readSkills}
-                keywords={agents.keywords}
-                replyScope={scope}
-                onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-              />
-            </div>
+            {/* Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card. */}
+            {near ? (
+              <div ref={pane} className="min-w-0">
+                <AskSends inbox={inbox} item={item} />
+                <InboxAnswerBox
+                  item={item}
+                  readerId={readerId}
+                  control={inbox}
+                  agent={row}
+                  agents={agents}
+                  thread={thread}
+                  controls={question}
+                  skills={agents.readSkills}
+                  keywords={agents.keywords}
+                  replyScope={scope}
+                  onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
+                />
+              </div>
+            ) : null}
           </InboxPictures>
         )}
       </div>
@@ -771,9 +801,12 @@ function ThreadMessageLine({
 function ManagerThreadCard({
   entry,
   doors,
+  near,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
+  /** Whether the card stands near the screen, which alone draws its box. */
+  near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, now } = doors;
   const { thread } = entry;
@@ -876,7 +909,8 @@ function ManagerThreadCard({
             ))}
           </div>
         </AgentPicturesProvider>
-        {manager === undefined ? null : (
+        {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
+        {manager === undefined || !near ? null : (
           <ManagerThreadBox
             agent={manager}
             control={agents}
@@ -961,22 +995,57 @@ function FeedEntryCard({
   entry,
   whole,
   doors,
+  near,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
+  near: boolean;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
-      return <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} />;
+      return (
+        <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
+      );
     case FEED_ENTRY.MANAGER_THREAD:
-      return <ManagerThreadCard entry={entry} doors={doors} />;
+      return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
     case FEED_ENTRY.AGENT_FAILED:
       return <AgentFailedCard entry={entry} doors={doors} />;
     default:
       return absurd(entry);
   }
 }
+
+/**
+ * One card in its place in the feed, which follows whether it stands near the
+ * screen: its box is drawn only while it does, and the last card drawn asks
+ * for the next page as it comes near (`onNear`). Note that it is drawn again
+ * only as what it is handed changes, so a page laid in under it draws none
+ * of the cards above.
+ */
+const FeedSlot = memo(function FeedSlot({
+  entry,
+  whole,
+  doors,
+  onNear,
+}: {
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+  whole: ReadonlyMap<string, InboxItem>;
+  doors: CardDoors;
+  onNear: (() => void) | undefined;
+}): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear?.();
+  }, [near, onNear]);
+
+  return (
+    <div ref={place} data-feed-key={entry.key}>
+      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} />
+    </div>
+  );
+});
 
 /** The feed's cards, one under another. */
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
@@ -1142,6 +1211,11 @@ function OpenedFeed({
 
   const cards = listed?.entries ?? ordered.entries;
   const unread = feedUnreadCount(ordered.entries);
+  // The cards drawn: the first pages, and as far down as the card a link asked for, however far it stands.
+  const [paged, setPaged] = useState(FEED_PAGE);
+  const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
+  const drawn = cards.slice(0, Math.max(paged, focusAt + 1));
+  const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
   const toggleUnreads = () => {
     heldUnreads.current = [];
@@ -1202,7 +1276,11 @@ function OpenedFeed({
     </>
   );
 
-  const doors: CardDoors = { tasks, agents, acts, now };
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, now }),
+    [tasks, agents, acts, now],
+  );
+
   const stream = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
 
@@ -1257,10 +1335,16 @@ function OpenedFeed({
             )
           ) : (
             <FeedCards>
-              {cards.map((entry) => (
-                <div key={entry.key} data-feed-key={entry.key}>
-                  <FeedEntryCard entry={entry} whole={whole} doors={doors} />
-                </div>
+              {drawn.map((entry, at) => (
+                <FeedSlot
+                  key={entry.key}
+                  entry={entry}
+                  whole={whole}
+                  doors={doors}
+                  onNear={
+                    at === drawn.length - 1 && drawn.length < cards.length ? nextPage : undefined
+                  }
+                />
               ))}
             </FeedCards>
           )}
