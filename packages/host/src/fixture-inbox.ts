@@ -326,6 +326,7 @@ const DAY = 24 * HOUR;
 const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
+  RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
@@ -1002,6 +1003,96 @@ const AGENT_INBOXES = {
       ),
     ]),
   ],
+} satisfies Readonly<Record<string, readonly InboxItem[]>>;
+
+/**
+ * The release Manager's questions the asks Inbox lays beside its staged
+ * ones, each a shape a decide's controls must stand in on an iPhone and an
+ * iPad at every text size: a yes or no whose presses run past the line,
+ * under a title the service cut inside a link, as a Manager's question
+ * named its thread before titles were cut on a link's edge; six options with
+ * long labels; two options too long to press side by side; and a pick of
+ * several.
+ */
+const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
+  item(
+    70,
+    AGENT.MANAGER,
+    "approve-screenshots",
+    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pul…",
+    [
+      agentSaid(
+        700,
+        5 * MINUTE,
+        "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pull/128): approve the screenshots, or ask for changes?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Approve" }, { label: "Request changes" }],
+          recommended: "Approve",
+          ...OPEN,
+        },
+      ),
+    ],
+  ),
+  item(
+    71,
+    AGENT.MANAGER,
+    "digest-unsubscribe",
+    "Where should the digest's unsubscribe link stand?",
+    [
+      agentSaid(
+        710,
+        6 * MINUTE,
+        "The digest needs an unsubscribe link the mail provider can find. Where should it stand?",
+        {
+          type: INBOX_ASK.DECIDE,
+          options: [
+            { label: "At the foot of every digest, under the summary" },
+            { label: "In the header, beside the workspace's name" },
+            { label: "Only in the List-Unsubscribe header the provider reads" },
+            { label: "At the foot, and in the List-Unsubscribe header" },
+            { label: "On a settings page the digest links to" },
+            { label: "Leave it to the provider's own footer" },
+          ],
+          recommended: "At the foot, and in the List-Unsubscribe header",
+          ...OPEN,
+        },
+      ),
+    ],
+  ),
+  item(72, AGENT.MANAGER, "digest-wording", "Which wording for the digest's button?", [
+    agentSaid(
+      720,
+      7 * MINUTE,
+      "The button under each digest reads long on a phone. Keep it, or take the shorter one?",
+      {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Keep the current wording" }, { label: "Use the shorter wording" }],
+        recommended: "Use the shorter wording",
+        ...OPEN,
+      },
+    ),
+  ]),
+  item(73, AGENT.MANAGER, "digest-sections", "Which sections go in the digest?", [
+    agentSaid(730, 8 * MINUTE, "Pick every section the weekly digest should carry.", {
+      type: INBOX_ASK.DECIDE,
+      options: [
+        { label: "Merged pull requests" },
+        { label: "Tasks finished this week" },
+        { label: "Questions still waiting on you" },
+        { label: "New members" },
+      ],
+      multiple: true,
+      recommended: "Questions still waiting on you",
+      ...OPEN,
+    }),
+  ]),
+];
+
+/** The agents on no task's inbox as the asks Inbox stands it: the release Manager's staged questions and the shapes beside them. */
+const ASKS_AGENT_INBOXES = {
+  ...AGENT_INBOXES,
+  [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 /** How many threads the large Inbox adds beside the staged ones, about as many as a busy real account holds (639 on the one that was timed). */
@@ -3396,7 +3487,10 @@ export function inboxAppState(
     ...(state.settings === undefined ? undefined : { settings: stagedSettings(state.settings) }),
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
-      rows: { [INBOX_SCOPE_KIND.TASK]: fed, agents: AGENT_INBOXES },
+      rows: {
+        [INBOX_SCOPE_KIND.TASK]: fed,
+        agents: state.run.profile === RUN_PROFILE.INBOX_ASKS ? ASKS_AGENT_INBOXES : AGENT_INBOXES,
+      },
     },
     ...(olderPagesRead === 0 ? undefined : { [LIVE_READ.INBOX_OLDER]: { rows: olderItemsRead() } }),
     [LIVE_READ.INBOX_FOUND]: Object.fromEntries(
