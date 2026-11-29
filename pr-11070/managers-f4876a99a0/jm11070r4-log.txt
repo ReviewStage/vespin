@@ -1,0 +1,13 @@
+-- jm11070r4: main pinned to 1da0a690d4: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 8eb5d17187
+== bundle PJjm11070r4 base 8eb5d17187d
+  built 8eb5d17187d base app V11070s.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+rig 8eb5d17187 over V11070s.app; zmanagers11070: 28 shots
+p11070-iphone18pro-light-managers: fails 3 shots 25     Assert that id: ${TAB.toLowerCase()}-tab is visible... FAILED
+  p11070-iphone18pro-light-managers shots: managers-change-face.png managers-chat.png managers-face-colors.png managers-face-emoji-colors.png managers-face-emoji.png managers-face-picker.png managers-face-search.png managers-list-face.png managers-list.png managers-new.png managers-overview.png managers-page-face.png managers-pinned-by-swipe.png managers-pinned-order.png managers-placed.png managers-preview.png managers-search.png managers-settings-emoji.png managers-settings-face.png managers-settings.png managers-swipe-pin.png managers-swipe-unpin.png 
+p11070-iphone18pro-dark-managers: fails 3 shots 25     Assert that id: ${TAB.toLowerCase()}-tab is visible... FAILED
+  p11070-iphone18pro-dark-managers shots: managers-change-face.png managers-chat.png managers-face-colors.png managers-face-emoji-colors.png managers-face-emoji.png managers-face-picker.png managers-face-search.png managers-list-face.png managers-list.png managers-new.png managers-overview.png managers-page-face.png managers-pinned-by-swipe.png managers-pinned-order.png managers-placed.png managers-preview.png managers-search.png managers-settings-emoji.png managers-settings-face.png managers-settings.png managers-swipe-pin.png managers-swipe-unpin.png 
