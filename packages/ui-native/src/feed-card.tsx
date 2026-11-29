@@ -52,7 +52,6 @@ const CARD_GAP = SPACE.EDGE;
 /** How round a card's reply press stands, as the composer's field. */
 const FOOT_RADIUS = 18;
 
-/** How tall a card's reply press stands. */
 const FOOT_HEIGHT = 36;
 
 /** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */

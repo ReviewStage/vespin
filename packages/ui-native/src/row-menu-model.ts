@@ -78,7 +78,7 @@ export function menuPhotoFile(address: string): MenuPhotoFile | undefined {
   return address as MenuPhotoFile;
 }
 
-/** What an entity's choice is led by, each drawn as its rows draw it: a task's status, a task's priority, a person, no one, a section's emoji or glyph, an integration, a Manager's face, an agent's harness, or a repository. */
+/** What an entity's choice is led by, each drawn as its rows draw it. */
 export const CHOICE_MARK = {
   STATUS: "status",
   PRIORITY: "priority",

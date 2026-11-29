@@ -304,7 +304,7 @@ export type TranscriptNotice =
       readonly pause: boolean;
     };
 
-/** Which piece of a row an item draws: its line, or what stands with it, such as the page or pull request it showed, its media, or its foot. */
+/** Which piece of a row an item draws: its line, or what stands with it. */
 export const TRANSCRIPT_PIECE = {
   LINE: "line",
   PAGE: "page",
@@ -354,7 +354,6 @@ export const CALL_STANDING = {
 
 export type CallStanding = (typeof CALL_STANDING)[keyof typeof CALL_STANDING];
 
-/** One block of an open call's body, as its card draws it: its title and its words. */
 interface CallBodyBlock {
   readonly title: string;
   readonly text: string;
