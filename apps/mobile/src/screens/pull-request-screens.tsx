@@ -467,7 +467,10 @@ function pickerNote(options: ReviewOptions, offered: number, none: string): read
  * The heading's "+ Reviewer" and "+ Label", as the panel's pickers: each a
  * menu of what the repository offers, what stands now checked, a pick
  * asking or no longer asking a review of a person or a team, or putting a
- * label on or taking it off, sent through `write`. A pull request merged
+ * label on or taking it off, sent through `write`; while a change is out
+ * (`busy`), until it and the read after it land, each stands with no menu,
+ * so a second pick never waits behind the first and goes unsent, as the
+ * panel's pickers stand disabled then. A pull request merged
  * or closed asks no review, so only its labels are offered; its author is
  * never offered, since GitHub asks no one to review their own.
  */
@@ -475,6 +478,7 @@ function headPickersOf(
   pullRequest: AgentOverviewPullRequest,
   options: ReviewOptions,
   write: (request: PullRequestActionRequest) => void,
+  busy: boolean,
 ): readonly HeadPicker[] {
   const offered = landedAnswer(options.read);
   const labels = offered?.labels ?? [];
@@ -536,7 +540,9 @@ function headPickersOf(
     },
   };
 
-  return isLivePullRequest(pullRequest) ? [reviewer, label] : [label];
+  const shown = isLivePullRequest(pullRequest) ? [reviewer, label] : [label];
+
+  return busy ? shown.map((picker) => ({ ...picker, menu: undefined })) : shown;
 }
 
 /**
@@ -1243,7 +1249,12 @@ function PullRequestPage({
             pickers={
               pullRequest === undefined
                 ? undefined
-                : headPickersOf(pullRequest, reviewOptions, (request) => void writes.write(request))
+                : headPickersOf(
+                    pullRequest,
+                    reviewOptions,
+                    (request) => void writes.write(request),
+                    writes.pending !== undefined,
+                  )
             }
             reviewers={reviewers.map((reviewer) => ({
               by: githubFace(reviewer.by),

@@ -169,10 +169,10 @@ export type HeadStack = {
   readonly menu: FieldMenu;
 };
 
-/** One of a pull request's heading's pickers: what it adds, in a word ("Reviewer"), and the menu that asks for it, what stands now checked. */
+/** One of a pull request's heading's pickers: what it adds, in a word ("Reviewer"), and the menu that asks for it, what stands now checked; none while it may not be pressed, as while a change is out, where it stands as a chip that only says. */
 export type HeadPicker = {
   readonly label: string;
-  readonly menu: FieldMenu;
+  readonly menu: FieldMenu | undefined;
 };
 
 /** A reviewer as a pull request's heading draws them: by their face, and where their reviews leave them. */
