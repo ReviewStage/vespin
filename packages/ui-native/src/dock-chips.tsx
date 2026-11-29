@@ -22,6 +22,7 @@ import { useScaledSize } from "./accessibility.js";
 import { useDockLatest } from "./dock-latest.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { NEW_ITEMS_TOWARD, NewItemsPill } from "./new-above.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -47,16 +48,6 @@ const JUMP_TO_LATEST = "Jump to latest";
 
 /** The words that set a line's height in Jump to latest, unseen: one space, in a capsule's style. */
 const LINE_OF_WORDS = " ";
-
-/** What Jump to latest says of `count` rows landed below the reader, as the panel's way back says them ("↓ 3 new"). */
-function newWords(count: number): string {
-  return `${count} new`;
-}
-
-/** What Jump to latest is called once `count` rows landed below the reader. */
-function jumpToNewLabel(count: number): string {
-  return `Jump to ${count} new`;
-}
 
 /** One capsule of the row: what it holds, as a glyph and a few words, and what a press on it does. */
 export type DockChip = {
@@ -159,13 +150,13 @@ function Capsule({ chip }: { readonly chip: DockChip }) {
 
 /**
  * The press that brings the newest row into view, at the row's end: the
- * system's glass button, as a capsule is, holding the down arrow alone, and
- * after it how many rows landed below the reader once any did ("↓ 3 new"),
- * as the panel's way back counts them. Note that the arrow alone stands over
- * an unseen line of a capsule's words, so the press stands exactly as tall
- * as the capsules beside it at every text size, as SwiftUI lays the two out
- * alike. iOS draws its glass solid where the reader turned on Reduce
- * Transparency.
+ * system's glass button, as a capsule is, holding the down arrow alone, or,
+ * once rows landed below the reader, the one "↓ 3 new" pill, filled in the
+ * attention ink, as the panel's way back counts them (`NewItemsPill`). Note
+ * that the arrow alone stands over an unseen line of a capsule's words, so
+ * the press stands exactly as tall as the capsules beside it at every text
+ * size, as SwiftUI lays the two out alike. iOS draws its glass solid where
+ * the reader turned on Reduce Transparency.
  */
 function JumpToLatest({
   onPress,
@@ -177,38 +168,23 @@ function JumpToLatest({
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
 
+  if (count > 0) {
+    return <NewItemsPill toward={NEW_ITEMS_TOWARD.DOWN} count={count} onShow={onPress} />;
+  }
+
   return (
     <Button
       onPress={onPress}
-      modifiers={[
-        buttonStyle("glass"),
-        tint(colors.TEXT),
-        accessibilityLabel(count === 0 ? JUMP_TO_LATEST : jumpToNewLabel(count)),
-      ]}
+      modifiers={[buttonStyle("glass"), tint(colors.TEXT), accessibilityLabel(JUMP_TO_LATEST)]}
     >
-      {count === 0 ? (
-        <ZStack>
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), hidden(), accessibilityHidden()]}
-          >
-            {LINE_OF_WORDS}
-          </Text>
-          <Image {...glyphImage(GLYPH.JUMP_DOWN)} size={glyph} />
-        </ZStack>
-      ) : (
-        <HStack spacing={GLYPH_GAP.REGULAR}>
-          <Image {...glyphImage(GLYPH.JUMP_DOWN)} size={glyph} />
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
-              foregroundStyle(colors.TEXT_BODY),
-              lineLimit(1),
-            ]}
-          >
-            {newWords(count)}
-          </Text>
-        </HStack>
-      )}
+      <ZStack>
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), hidden(), accessibilityHidden()]}
+        >
+          {LINE_OF_WORDS}
+        </Text>
+        <Image {...glyphImage(GLYPH.JUMP_DOWN)} size={glyph} />
+      </ZStack>
     </Button>
   );
 }
