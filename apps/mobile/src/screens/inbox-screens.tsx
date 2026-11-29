@@ -76,6 +76,7 @@ import {
   noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
+  readingWords,
   SELECTION_WORDS,
   selectedWords,
   TERM,
@@ -220,8 +221,38 @@ import {
 } from "./inbox-ask.js";
 import { useRemind } from "./inbox-remind.js";
 
-/** The Inbox's name, at its head and on its back button. */
-const INBOX_TITLE = "Inbox";
+/** The Inbox's name, Activity, at its head and on its back button, as its tab and its sidebar place name it. */
+const INBOX_TITLE = "Activity";
+
+/** What Activity says while the account's feed of its threads is first read, in the tab's own word where the panel's says "inbox". */
+const READING_ACTIVITY = `${readingWords("your activity")}…`;
+
+/** What Activity says where a read of its threads did not answer, in the tab's own word where the panel's says "inbox". */
+const ACTIVITY_NOT_READ = "Activity could not be read.";
+
+/** What Activity's search is named and says before anything is typed, in the tab's own word where the panel's says "inbox". */
+const SEARCH_ACTIVITY = "Search activity";
+
+/** The words a list of threads says while it reads, where a read failed, and in its search: Activity's in the tab, and the panel's own on an agent's own Inbox, which is pushed over the agent rather than standing in the tab. */
+const LIST_WORDS = {
+  ACTIVITY: {
+    reading: READING_ACTIVITY,
+    notRead: ACTIVITY_NOT_READ,
+    search: SEARCH_ACTIVITY,
+    glyph: GLYPH.ACTIVITY,
+  },
+  AGENT_INBOX: {
+    reading: READING_INBOX,
+    notRead: INBOX_NOT_READ,
+    search: SEARCH_INBOX,
+    glyph: GLYPH.INBOX,
+  },
+} as const;
+
+type ListWords = (typeof LIST_WORDS)[keyof typeof LIST_WORDS];
+
+/** What an agent's own Inbox is named under the agent's name in its bar, as the panel's agent page names its tab. */
+const AGENT_INBOX_WORDS = "Inbox";
 
 /** The act under a read that failed, as the app's other failures say it, rather than the panel's Retry. */
 const TRY_AGAIN = "Try again";
@@ -619,7 +650,10 @@ function InboxEmpty({
   onRetry,
   onShow,
   whose,
+  words = LIST_WORDS.ACTIVITY,
 }: {
+  /** The list's words, Activity's unless an agent's own Inbox draws it. */
+  readonly words?: ListWords;
   readonly show: InboxShow;
   /** Whom the items listed are addressed to, in whose words the list says it holds none. */
   readonly whose: InboxWhose;
@@ -632,12 +666,12 @@ function InboxEmpty({
 }) {
   // Note that a feed that failed stays failed, but one that answered still reads until the screen's own rows answered, since the kept rows load after the document says the feed stands.
   if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
-    return <EmptyState title={READING_INBOX} symbol={GLYPH.INBOX} loading />;
+    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
     return (
       <EmptyState
-        title={INBOX_NOT_READ}
+        title={words.notRead}
         symbol={GLYPH.FAILED}
         readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
@@ -660,7 +694,7 @@ function InboxEmpty({
   return (
     <EmptyState
       title={INBOX_SHOW_EMPTY[whose.kind][show]}
-      symbol={GLYPH.INBOX}
+      symbol={words.glyph}
       action={
         instead === undefined
           ? undefined
@@ -1431,12 +1465,12 @@ function ThreadNotDrawn({
   readonly onRetry: () => void;
 }) {
   if (feed === INBOX_FEED.READING)
-    return <EmptyState title={READING_INBOX} symbol={GLYPH.INBOX} loading />;
+    return <EmptyState title={READING_ACTIVITY} symbol={GLYPH.INBOX} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
     return (
       <EmptyState
-        title={INBOX_NOT_READ}
+        title={ACTIVITY_NOT_READ}
         symbol={GLYPH.FAILED}
         readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
@@ -1597,6 +1631,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
 
   const field = useRefilledSearchField(search);
   const placement = useHeldSearchPlacement(search);
+  const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.
   // Note that the count stands inline in the bar, as Photos' Select Items does, rather than in the large title, because iOS left the large title blank once its words changed under it.
@@ -1612,7 +1647,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
         {choosing !== undefined ? null : (
           <Stack.SearchBar
             ref={field}
-            placeholder={SEARCH_INBOX}
+            placeholder={words.search}
             placement={placement}
             allowToolbarIntegration={false}
             onChangeText={(event) => setSearch(event.nativeEvent.text)}
@@ -1623,7 +1658,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       {/* Note that an agent's own Inbox names the agent in the bar, "Inbox" under it, as its page names it over its state, since no tab around it says whose threads it holds. */}
       {heading === undefined || choosing !== undefined ? null : (
         <StackSubtitle
-          words={INBOX_TITLE}
+          words={AGENT_INBOX_WORDS}
           leading={regular}
           face={
             heading.face === undefined
@@ -1737,6 +1772,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
                 counts={listing.counts}
                 onRetry={() => void acts.refresh()}
                 onShow={choose}
+                words={words}
               />
             ) : undefined
           }
@@ -1811,7 +1847,7 @@ function inboxListColumn(
         ? {
             title: INBOX_TITLE,
             menu,
-            search: { placeholder: SEARCH_INBOX, text: search, onChange: setSearch },
+            search: { placeholder: SEARCH_ACTIVITY, text: search, onChange: setSearch },
           }
         : {
             title: choosing.title,
