@@ -8,9 +8,11 @@
  * - A Manager's chat thread the reader is in (`manager-threads-live.ts`),
  *   with every Inbox item its Manager keyed by one of the thread's
  *   messages (`chatAskMessage`) folded into it, so an ask in a thread is one
- *   entry, not two. A Manager's item keyed by a message the read does not
- *   hold (a root with no reply yet, or a reply older than the three a
- *   thread's row carries) stands as an entry of its own.
+ *   entry, not two: by its root, its latest replies, or an older reply the
+ *   read carries because an ask is keyed by it (`askedEarlier`). A
+ *   Manager's item keyed by a message the read does not hold (one of a
+ *   thread the reader is not in, or from a service before those) stands as
+ *   an entry of its own.
  * - An agent the reader started that failed (`AGENT_STATUS.FAILED`), at the
  *   end of its newest turn, read by the reader's agent read mark
  *   (`read-mark.ts`). It is the one activity the client reads without new
@@ -205,7 +207,8 @@ function threadsByMessage(
   for (const thread of threads) {
     const byMessage = byAgent.get(thread.agentId) ?? new Map<string, ManagerThreadView>();
 
-    for (const message of [thread.root, ...thread.replies]) byMessage.set(message.id, thread);
+    for (const message of [thread.root, ...thread.askedEarlier, ...thread.replies])
+      byMessage.set(message.id, thread);
     byAgent.set(thread.agentId, byMessage);
   }
 

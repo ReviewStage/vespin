@@ -2509,7 +2509,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread",
+    "a file sent with a reply in one of a Manager's chat's threads lands on the reply's own row, in that thread, and a reply also sent to the chat is kept as broadcast",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -2544,6 +2544,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
                 text: "Here's the list.",
                 clientKey: randomUUID(),
                 threadRoot: root.messageId,
+                broadcast: true,
                 // "hello" in base64.
                 attachments: [
                   { name: "invites.txt", mediaType: AGENT_ATTACHMENT_TYPE.TEXT, data: "aGVsbG8=" },
@@ -2557,9 +2558,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const reply = page.find((message) => message.text === "Here's the list.");
 
         assert.deepEqual(
-          { threadRoot: reply?.threadRoot, attachments: reply?.attachments },
+          {
+            threadRoot: reply?.threadRoot,
+            broadcast: reply?.broadcast,
+            attachments: reply?.attachments,
+          },
           {
             threadRoot: root.messageId,
+            broadcast: true,
             attachments: [
               {
                 name: "invites.txt",

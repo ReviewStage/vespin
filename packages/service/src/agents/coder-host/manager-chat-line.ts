@@ -100,7 +100,8 @@ function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): 
 
 /**
  * The chat message a line to the agent is, as the writer writes it beside
- * the line: a fresh id, in the thread the send names; none for an agent
+ * the line: a fresh id, in the thread the send names, standing at the
+ * chat's top too where a reply is sent there (`broadcast`); none for an agent
  * that is no Manager, which keeps no chat, or a line that is no person's
  * own words.
  */
@@ -109,12 +110,15 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   line: Pick<SteerLine, "sender" | "metadata" | "adopts">,
   threadRoot?: string,
+  broadcast?: boolean,
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
+  const root = yield* threadRootOf(userId, agent.id, threadRoot);
 
   const chat: SteerChat = {
     id: mintedChatId(),
-    threadRoot: yield* threadRootOf(userId, agent.id, threadRoot),
+    threadRoot: root,
+    broadcast: root !== null && broadcast === true,
   };
 
   return chat;
