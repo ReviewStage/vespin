@@ -71,6 +71,7 @@ import {
   MARK_ALL_READ,
 } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
+import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
@@ -121,6 +122,7 @@ import {
   useMinute,
   useNearView,
 } from "@repo/ui";
+import { ACTOR_KIND } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -182,7 +184,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
 import { answerKeywords } from "./inbox-answer-box.js";
 import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
-import { MessageWords } from "./inbox-message.js";
+import { MessageWords, SendingReplyWords, useReader } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
 import {
@@ -190,6 +192,8 @@ import {
   ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
+  SENDING,
+  UndeliveredMark,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
@@ -206,7 +210,10 @@ import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inb
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
+  type PendingInboxReply,
+  pendingRepliesOn,
   type TaskInboxControl,
+  undeliveredRepliesOn,
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -536,10 +543,30 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   return task?.name ?? holderName(holder);
 }
 
-/** One message of an item's thread in its card. */
+/** What a line of an item's thread in its card is: a message the item holds, or one of the reader's replies the window holds until the item does, on its way or not delivered. */
+const ITEM_LINE = {
+  HELD: "held",
+  SENDING: "sending",
+  UNDELIVERED: "undelivered",
+} as const;
+
+type ItemLine =
+  | { readonly kind: typeof ITEM_LINE.HELD; readonly message: InboxMessage }
+  | { readonly kind: typeof ITEM_LINE.SENDING; readonly reply: PendingInboxReply }
+  | { readonly kind: typeof ITEM_LINE.UNDELIVERED; readonly reply: UndeliveredReply };
+
+/**
+ * One line of an item's thread in its card: a message the item holds, or a
+ * reply of the reader's on its way or not delivered, drawn as the message
+ * it becomes is, under the reader's face and name at the same indent, with
+ * "Sending" or "Not delivered" where its time will stand, so nothing moves
+ * as it lands.
+ */
 function ItemMessage({
   item,
-  message,
+  line,
+  reader,
+  inbox,
   agentLabel,
   agentAvatar,
   clamp,
@@ -549,7 +576,11 @@ function ItemMessage({
   onMarkUnread,
 }: {
   item: InboxItem;
-  message: InboxMessage;
+  line: ItemLine;
+  /** The reader as their own replies name them; none where nothing names them. */
+  reader: { userId: string; name: string } | undefined;
+  /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
+  inbox: TaskInboxControl | undefined;
   agentLabel: string;
   /** The item's agent's picture on its messages: a Manager's face, else the agent's glyph. */
   agentAvatar: ReactNode;
@@ -559,6 +590,35 @@ function ItemMessage({
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
 }): React.JSX.Element {
+  if (line.kind !== ITEM_LINE.HELD) {
+    const { reply } = line;
+    const sending = line.kind === ITEM_LINE.SENDING;
+
+    return (
+      <ChannelMessage
+        avatar={<PersonAvatar who={reader} />}
+        name={reader?.name ?? ""}
+        at={
+          sending || inbox === undefined ? (
+            SENDING
+          ) : (
+            <UndeliveredMark inbox={inbox} item={item} reply={line.reply} />
+          )
+        }
+        faded={!sending}
+      >
+        <Clamped clamp={clamp}>
+          <SendingReplyWords
+            text={reply.text}
+            attachments={reply.attachments}
+            uploading={sending}
+          />
+        </Clamped>
+      </ChannelMessage>
+    );
+  }
+
+  const { message } = line;
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
   return (
@@ -914,8 +974,15 @@ function TaskThreadBody({
   inbox: TaskInboxControl | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
+  const readerActor = useReader(readerId);
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
+
+  // Note that the reader's own replies are headed by the name their messages carry, never the You a sentence names them by.
+  const reader =
+    readerId === undefined || readerActor.kind !== ACTOR_KIND.PERSON
+      ? undefined
+      : { userId: readerId, name: readerActor.name };
 
   const agentLabel =
     agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models);
@@ -950,6 +1017,13 @@ function TaskThreadBody({
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const thread = item?.thread ?? NO_MESSAGES;
+
+  const pending =
+    inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
+
+  const undelivered =
+    inbox === undefined || item === undefined ? [] : undeliveredRepliesOn(inbox, item);
+
   const [root, ...replies] = thread;
   const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
   const shown = replies.slice(earlier.length);
@@ -985,21 +1059,25 @@ function TaskThreadBody({
       />
     );
 
-  const message = (each: InboxMessage) =>
+  const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
       <ItemMessage
-        key={each.id}
+        key={key}
         item={item}
-        message={each}
+        line={line}
+        reader={reader}
+        inbox={inbox}
         agentLabel={agentLabel}
         agentAvatar={agentAvatar}
         clamp={!allReplies}
         images={images}
-        under={each.id === askedAt ? askUnder : undefined}
+        under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
       />
     );
+
+  const message = (each: InboxMessage) => lineOf(each.id, { kind: ITEM_LINE.HELD, message: each });
 
   if (item === undefined) return <>{frame(null, null)}</>;
 
@@ -1015,6 +1093,9 @@ function TaskThreadBody({
               {message(each)}
             </div>
           ))}
+          {/* Note that the reader's replies the item does not hold yet stand as its thread's last messages, where each lands, the ones that did not go first, as the Inbox's thread stands them, each under its key, which no other reply shares. */}
+          {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
+          {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
         </div>,
         // Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card.
         !boxed || inbox === undefined ? null : (

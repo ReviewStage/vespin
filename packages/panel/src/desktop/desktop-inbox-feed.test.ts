@@ -35,6 +35,7 @@ import {
   openOptions,
   pushAgain,
   READER,
+  repliedOn,
   SHARED_MEMBERS,
   SHARED_WORKSPACE,
   settle,
@@ -316,10 +317,49 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   assert.ok(undeliveredIn(card).includes("Second"), "the reply stands Not delivered");
 });
 
-/** The words of each reply in `within` marked Not delivered over its box, in the order they stand. */
+/** Each message of the threads in `within` as its row heads it and says it, first to last: who it is by, and its words. */
+function messagesIn(within: HTMLElement): { by: string; words: string }[] {
+  return [...within.querySelectorAll(".ui-channel-message")].map((row) => ({
+    by: row.querySelector(".ui-channel-message-head")?.firstElementChild?.textContent ?? "",
+    words: row.querySelector(".ui-channel-message-words")?.textContent ?? "",
+  }));
+}
+
+test("a reply from a card stands at once as its thread's last message, under the reader's name as it does once it lands, and lands there once", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedWorkspace = SHARED_WORKSPACE;
+  world.members = SHARED_MEMBERS;
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const { sent, answer } = gatedAnswers();
+  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card");
+
+  await reply(card, "Raise it to 90%");
+  await settle();
+  assert.deepEqual(
+    messagesIn(card).at(-1),
+    { by: READER.name, words: "Raise it to 90%" },
+    "the reply on its way is the thread's last message, under the reader's name",
+  );
+
+  const asked = sent[0] ?? assert.fail("the reply is sent");
+  await act(async () =>
+    answer(repliedOn(THRESHOLD, "e1b2c3d4-0000-4000-8000-000000000031")(asked)),
+  );
+  await settle();
+  assert.deepEqual(
+    messagesIn(card).filter((message) => message.words === "Raise it to 90%"),
+    [{ by: READER.name, words: "Raise it to 90%" }],
+    "landed, it stands once, as it stood",
+  );
+});
+
+/** The words of each reply in `within` marked Not delivered on its thread, in the order they stand. */
 function undeliveredIn(within: HTMLElement): (string | null)[] {
   return [...within.querySelectorAll<HTMLElement>('button[aria-label="Not delivered"]')].map(
-    (mark) => mark.parentElement?.textContent?.replace("Not delivered", "") ?? null,
+    (mark) =>
+      mark.closest(".ui-channel-message")?.querySelector(".ui-channel-message-words")
+        ?.textContent ?? null,
   );
 }
 

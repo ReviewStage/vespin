@@ -25,6 +25,7 @@ import {
   filesLost,
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
+  type UndeliveredReply,
 } from "@repo/features/inbox-undelivered";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -188,19 +189,80 @@ export function useOpenManagerAsk(
   };
 }
 
-/** What a reply on its way says at its head's end. */
-const SENDING = "Sending";
+/** What a reply on its way says beside it. */
+export const SENDING = "Sending";
+
+/**
+ * What a reply of the reader's that did not go wears beside its words, as
+ * the Inbox's thread keeps one: "Not delivered" and the mark whose menu
+ * says why and offers Retry, Edit, and Delete, wherever the reply stands.
+ */
+export function UndeliveredMark({
+  inbox,
+  item,
+  reply,
+}: {
+  inbox: TaskInboxControl;
+  item: InboxItem;
+  reply: UndeliveredReply;
+}): React.JSX.Element {
+  return (
+    <>
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
+        {UNDELIVERED_WORDS.NOT_DELIVERED}
+      </Text>
+      <MessageFailedMark
+        label={UNDELIVERED_WORDS.NOT_DELIVERED}
+        reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
+        replayUnmasked
+        groups={[
+          [
+            // Note that one a relaunch took the files from never goes without them; Edit attaches them again.
+            ...(filesLost(reply)
+              ? []
+              : [
+                  {
+                    label: UNDELIVERED_WORDS.RETRY,
+                    icon: <GLYPH.RETRY />,
+                    onSelect: () => inbox.onRetryUndelivered(item, reply.key),
+                  },
+                ]),
+            {
+              label: UNDELIVERED_WORDS.EDIT,
+              icon: <GLYPH.RENAME />,
+              onSelect: () => inbox.onEditUndelivered(item, reply.key),
+            },
+          ],
+          [
+            {
+              label: UNDELIVERED_WORDS.DELETE,
+              icon: <GLYPH.DELETE />,
+              danger: true,
+              onSelect: () => inbox.onDropUndelivered(reply.key),
+            },
+          ],
+        ]}
+        failure={failureShown({
+          surface: FAILURE_SURFACE.INBOX_ANSWER,
+          cause: FAILURE_CONDITION.NOT_KEPT,
+          about: { inboxItemId: item.id },
+        })}
+      />
+    </>
+  );
+}
 
 /**
  * The reader's answers to the ask on their way, and those that did not go,
  * over the box, since the box lets go of an answer as it is sent and the
  * thread above is the chat's: each its words, "Sending" while it goes, or
  * "Not delivered" and the mark whose menu says why and offers Retry, Edit,
- * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`). An Inbox
- * feed's card draws an item's replies the same way (`inbox-feed.tsx`),
- * since it draws only the item's thread as the service holds it.
+ * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`). Note
+ * that a Manager's chat holds no message an answer becomes, so its words
+ * stand here alone; an Inbox feed's card, whose thread is the item's own,
+ * draws them as its thread's last messages instead (`inbox-feed.tsx`).
  */
-export function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
+function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
   const pending = pendingRepliesOn(inbox.pendingReplies, item);
   const undelivered = undeliveredRepliesOn(inbox, item);
 
@@ -226,46 +288,7 @@ export function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: Inbox
           <div className="min-w-0 flex-1">
             <SentWords text={reply.text} />
           </div>
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
-            {UNDELIVERED_WORDS.NOT_DELIVERED}
-          </Text>
-          <MessageFailedMark
-            label={UNDELIVERED_WORDS.NOT_DELIVERED}
-            reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-            replayUnmasked
-            groups={[
-              [
-                // Note that one a relaunch took the files from never goes without them; Edit attaches them again.
-                ...(filesLost(reply)
-                  ? []
-                  : [
-                      {
-                        label: UNDELIVERED_WORDS.RETRY,
-                        icon: <GLYPH.RETRY />,
-                        onSelect: () => inbox.onRetryUndelivered(item, reply.key),
-                      },
-                    ]),
-                {
-                  label: UNDELIVERED_WORDS.EDIT,
-                  icon: <GLYPH.RENAME />,
-                  onSelect: () => inbox.onEditUndelivered(item, reply.key),
-                },
-              ],
-              [
-                {
-                  label: UNDELIVERED_WORDS.DELETE,
-                  icon: <GLYPH.DELETE />,
-                  danger: true,
-                  onSelect: () => inbox.onDropUndelivered(reply.key),
-                },
-              ],
-            ]}
-            failure={failureShown({
-              surface: FAILURE_SURFACE.INBOX_ANSWER,
-              cause: FAILURE_CONDITION.NOT_KEPT,
-              about: { inboxItemId: item.id },
-            })}
-          />
+          <UndeliveredMark inbox={inbox} item={item} reply={reply} />
         </div>
       ))}
     </div>
@@ -278,8 +301,7 @@ type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
 /**
  * An Inbox item's box off the Inbox's own pane, as a feed card on a task's
  * thread and a Manager's thread holding an ask draw it, the one way: the
- * replies on their way and those that did not go over it (`AskSends`), and
- * the Inbox's box, the ask waiting on the reader inside it, its controls
+ * Inbox's box, the ask waiting on the reader inside it, its controls
  * over the field, Enter in a field of theirs sending the box.
  */
 export function ItemReplyBox({
@@ -337,7 +359,6 @@ export function ItemReplyBox({
 
   return (
     <div ref={pane} className="min-w-0">
-      <AskSends inbox={inbox} item={item} />
       <InboxAnswerBox
         item={item}
         readerId={readerId}
@@ -356,7 +377,7 @@ export function ItemReplyBox({
   );
 }
 
-/** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field. */
+/** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field, and the answers on their way or that did not go over it (`AskSends`). */
 function AskBox({
   asks,
   item,
@@ -374,6 +395,7 @@ function AskBox({
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
+      <AskSends inbox={inbox} item={item} />
       <ItemReplyBox
         inbox={inbox}
         agents={agents}
