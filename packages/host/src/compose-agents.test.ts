@@ -2333,6 +2333,45 @@ it.effect(
 );
 
 it.effect(
+  "a message to a Manager's chat still on its way as the host quits is drawn Not sent where it went after a relaunch, from the account's local database",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const before = yield* subject();
+      const first = yield* signedInLocal(stateRoot, before);
+      before.answerChat(OFFLINE);
+
+      yield* Effect.forkChild(
+        before.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Ship it.",
+          clientKey: "send-1",
+          threadRoot: "c0ffee00",
+        }),
+      );
+
+      yield* settled;
+      yield* first.quit;
+
+      const after = yield* subject();
+      yield* (yield* signedInLocal(stateRoot, after)).quit;
+      after.live.managerChat.set({ messages: chatRows(3, 1) });
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(after.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending, [
+        {
+          clientKey: "send-1",
+          text: "Ship it.",
+          sentAt: NOW,
+          threadRoot: "c0ffee00",
+          sentBy: "user-dana",
+          refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+        },
+      ]);
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "a reaction the service takes stands in the Manager's chat held from its answer, before a read carries it, and one refused leaves the chat as it stood",
   () =>
     Effect.gen(function* () {

@@ -462,7 +462,7 @@ export interface AgentsComposer extends Composer {
   readonly reset: Effect.Effect<void>;
   /** The row writes this composer declares that may wait for the service, which a queue kept on disk is laid back by. */
   readonly queueable: readonly AnyWrite[];
-  /** The messages the service refused, as the account's local database keeps them (`local-copy.ts`). */
+  /** The messages the service refused, and those on their way to a Manager's chat, as the account's local database keeps them (`local-copy.ts`). */
   readonly refused: {
     /** The signed-in account's, as the database keeps them. */
     readonly kept: () => readonly unknown[];
@@ -2065,10 +2065,15 @@ function composed(
     lifetime: Effect.void,
     open,
     reset,
+    // Note that the messages on their way to a Manager's chat are kept beside the refused agent messages, each under a shape the other never reads, so one table keeps both.
     refused: {
-      kept: queues.refusedKept,
-      moves: queues.refusedMoves,
-      restored: queues.refusedRestored,
+      kept: () => [...queues.refusedKept(), ...managerChats.keptSends()],
+      moves: Stream.merge(queues.refusedMoves, managerChats.sendsMoved),
+      restored: (account, kept) =>
+        Effect.andThen(
+          queues.refusedRestored(account, kept),
+          managerChats.sendsRestored(account, kept),
+        ),
       forgotten: queues.refusedForgotten,
     },
     queueable: [anyWrite(started), anyWrite(renamed), anyWrite(pinned), ...inboxWrites.queueable],
