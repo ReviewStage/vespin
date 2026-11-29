@@ -94,7 +94,12 @@ import {
   OWN_TRANSCRIPT,
 } from "../app-state.js";
 import { type AccountAsksClient, composeAccountAsks } from "../compose-account-asks.js";
-import { type AgentClient, composeAgents, type PullRequestClient } from "../compose-agents.js";
+import {
+  type AgentClient,
+  composeAgents,
+  type KeptModels,
+  type PullRequestClient,
+} from "../compose-agents.js";
 import type { FileDownloadSeam } from "../effect/seams.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
@@ -321,6 +326,8 @@ function fakeService() {
 
   /** The models the account is offered, as the service answers them; the one Claude model from the start. */
   let offeredModels: readonly CatalogModel[] = MODELS;
+  /** What each read of the models waits on before the service answers it. */
+  let modelsGate: Effect.Effect<void> = Effect.void;
   /** The account's provider keys, as the service answers them; the one Claude key from the start. */
   let keptKeys: readonly ProviderKeySummary[] = [KEPT];
   // Each page read at once, in turn; the last stands once the others are read.
@@ -467,11 +474,13 @@ function fakeService() {
 
   const client: AgentClient & AccountAsksClient = {
     models: () =>
-      Effect.sync(() => {
-        asked.push("models");
-
-        return { models: offeredModels };
-      }),
+      Effect.andThen(
+        Effect.sync(() => void asked.push("models")),
+        Effect.andThen(
+          modelsGate,
+          Effect.sync(() => ({ models: offeredModels })),
+        ),
+      ),
     writeDefault: (choice) =>
       Effect.sync(() => {
         asked.push(`default:${choice.model}:${choice.effort}`);
@@ -1265,6 +1274,10 @@ function fakeService() {
     answerPresence: (next: DevicePresenceAnswerView) => {
       presence = Effect.succeed(next);
     },
+    /** What each read of the models waits on before the service answers it, from now on. */
+    holdModels: (gate: Effect.Effect<void>) => {
+      modelsGate = gate;
+    },
     /** The account's provider keys and the models it is offered as the service answers them from now on. */
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
@@ -1517,6 +1530,7 @@ export function subject(
     fileDownload?: FileDownloadSeam;
     inboxKeeping?: InboxKeeping;
     keptWords?: KeptWords;
+    keptModels?: KeptModels;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
   } = {},
@@ -1547,6 +1561,7 @@ export function subject(
       kernel,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
+      ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1651,6 +1666,7 @@ export function subject(
       answerPresence: service.answerPresence,
       holdCommandAdds: service.holdCommandAdds,
       answerKeys: service.answerKeys,
+      holdModels: service.holdModels,
       markKeys: service.markKeys,
       answerMarks: service.answerMarks,
       failPresence: service.failPresence,
