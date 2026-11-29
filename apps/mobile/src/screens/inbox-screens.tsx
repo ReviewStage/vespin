@@ -1631,8 +1631,10 @@ type InboxHeld = {
  * Lets the launch's splash go once the Inbox it landed on drew its first read
  * (`holdSplashForLanding`): rows, the feed's answer or its failure, or, where
  * the phone keeps the Inbox on disk, its reading state over a kept read that
- * held none. Note that the document's own items, which the Inbox reads before
- * the host says it keeps them, are no first read: they stand empty at once.
+ * held none; or as the Inbox goes before it drew, taken away by a guard or
+ * turned off, so the splash never waits on a list no longer standing. Note
+ * that the document's own items, which the Inbox reads before the host says
+ * it keeps them, are no first read: they stand empty at once.
  */
 function useInboxLandingDrawn(listed: boolean, feed: InboxFeed, read: boolean): void {
   const { data: stored = false } = useQuery({
@@ -1645,6 +1647,7 @@ function useInboxLandingDrawn(listed: boolean, feed: InboxFeed, read: boolean): 
   useEffect(() => {
     if (drawn) releaseSplashForLanding();
   }, [drawn]);
+  useEffect(() => releaseSplashForLanding, []);
 }
 
 /** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */

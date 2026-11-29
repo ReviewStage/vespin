@@ -95,8 +95,9 @@ export function holdSplashForLanding(): void {
 }
 
 /**
- * Says that the list the launch landed on drew its first read, or that the
- * host will read it none, so the splash goes a frame later, its rows laid
+ * Says that the list the launch landed on drew its first read, that the host
+ * will read it none, or that it no longer stands, a guard's screen or a
+ * failure in its place, so the splash goes a frame later, what stands laid
  * out under the fade; nothing where no list held it.
  */
 export function releaseSplashForLanding(): void {
