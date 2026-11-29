@@ -152,6 +152,30 @@
       var(--ui-shadow-card);
   }
 
+  /* Underlined, no tab is lifted: the chosen one is marked by a bar under it
+     standing on the row's foot, `--ui-tabs-underline-drop` under the tab
+     (none where unset), in the text's ink, as a chat app marks the tab a
+     conversation shows. */
+  .ui-tabs[data-mark="underline"] .ui-tab {
+    position: relative;
+  }
+
+  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
+    background: none;
+    box-shadow: none;
+  }
+
+  .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"]::after {
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * var(--ui-tabs-underline-drop, 0px));
+    left: 0;
+    height: var(--ui-space-2);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-text);
+    content: "";
+  }
+
   /* A chosen tab alone in its strip keeps no share for others: it takes a
      tab's own width, as any tab does. */
   .ui-tab[data-selected="true"]:only-child {

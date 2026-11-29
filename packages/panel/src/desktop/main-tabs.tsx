@@ -21,6 +21,7 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
+  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -883,6 +884,7 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
+            mark={TABS_MARK.UNDERLINE}
             onMove={(from, to) => {
               const entry = strip[from];
 

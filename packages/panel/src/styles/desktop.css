@@ -2447,3 +2447,78 @@ body,
   :is(.inbox-search, .inbox-head-row) {
   padding-top: var(--ui-block-gap);
 }
+
+/* The conversation's header ---------------------------------------------------
+
+   A page's head reads as a chat app's conversation header, restyled from what
+   it already holds: its face (24) or glyph and a title a step over the bar's on the
+   top row, its own presses as quiet glyphs at the row's end, and its views or
+   agents as tabs under it, the one shown underlined on the head's one
+   hairline, with no line between the title and the tabs. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  :is(.agent-page > .ui-toolbar, .task-topbar > .ui-toolbar)
+  h1.ui-toolbar-title {
+  font-size: calc(var(--ui-type-toolbar-title-size) + var(--ui-tight-gap));
+  line-height: var(--ui-space-24);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  .ui-toolbar-lead {
+  --state-glyph-size: var(--ui-space-24);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  .ui-toolbar-lead
+  .ui-manager-face {
+  width: 100%;
+  height: 100%;
+}
+
+/* A Manager's head is one block on one hairline, its views' bar's. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  > .agent-page::before {
+  box-shadow: none;
+}
+
+/* With no pill, a view's glyph and name are words, so they start on the
+   words' edge under the face, and the views stretch down to the hairline,
+   which their underline stands on. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-pane-bar {
+  padding-inline-start: var(--content-inset);
+  padding-bottom: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-pane-bar
+  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar) {
+  align-self: stretch;
+}
+
+/* A task's agent shown is underlined on the hairline a tight gap under it. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task
+  > .task-tabs {
+  --ui-tabs-underline-drop: var(--ui-tight-gap);
+}
