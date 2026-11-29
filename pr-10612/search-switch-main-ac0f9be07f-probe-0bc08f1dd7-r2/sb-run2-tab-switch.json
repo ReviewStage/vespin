@@ -1,0 +1,24 @@
+[
+  {
+    "at": "2026-11-29T17:43:44.994Z",
+    "order": 1,
+    "visit": "first",
+    "heardWallMs": 1795974219978,
+    "heardToFrameMs": 259,
+    "heardToRecentMs": 259,
+    "recentRows": 0,
+    "maxFrameGapMs": 259,
+    "heldMs": 499
+  },
+  {
+    "at": "2026-11-29T17:44:19.242Z",
+    "order": 2,
+    "visit": "return",
+    "heardWallMs": 1795974254226,
+    "heardToFrameMs": 37,
+    "heardToRecentMs": 37,
+    "recentRows": 0,
+    "maxFrameGapMs": 47,
+    "heldMs": 103
+  }
+]
