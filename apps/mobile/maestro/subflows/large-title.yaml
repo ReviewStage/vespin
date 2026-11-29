@@ -38,10 +38,14 @@ appId: dev.vespin.ios
 - scroll
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}-scrolled
-# Scrolled, the large title is gone from under the bar.
+# Scrolled, the large title is gone from under the bar,
 - assertNotVisible:
     text: "${TITLE}"
     below:
       id: "workspace-switcher"
     leftOf:
       id: "workspace-switcher"
+# and the title still stands somewhere, so one gone outright fails. Note
+# that the tab bar's item keeps the tab's name too, so this holds only that
+# the words did not vanish, never where they stand.
+- assertVisible: "${TITLE}"
