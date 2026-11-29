@@ -270,6 +270,24 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="channel-message-replied-to"
+        title="A reply posted to the channel too: replied to a thread and its message's words over its own, which open the thread"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            repliedTo={{
+              excerpt: "Wanna do standup now? Ada and Grace are both free until four.",
+              onOpen: () => {},
+            }}
+          >
+            <Text>Standup is at three, in the usual room.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="channel-message-not-sent"
         title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
       >
