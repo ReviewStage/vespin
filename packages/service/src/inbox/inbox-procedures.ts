@@ -625,13 +625,21 @@ function replyChatOf(
   userId: string,
   agent: Agent,
   item: InboxItem,
-  reply: { readonly text: string; readonly clientKey: string },
+  reply: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly broadcast?: boolean | undefined;
+  },
 ) {
   const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
 
   return written === undefined
     ? Effect.succeed(undefined)
-    : inboxReplyChat(userId, agent, item.key, { text: reply.text, inboxMessageId: written.id });
+    : inboxReplyChat(userId, agent, item.key, {
+        text: reply.text,
+        inboxMessageId: written.id,
+        broadcast: reply.broadcast === true,
+      });
 }
 
 /**
@@ -677,9 +685,11 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
+    /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top. */
+    readonly broadcast?: boolean | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision } = asked;
+  const { text, clientKey, attachments, answers, revision, broadcast } = asked;
 
   if (answers !== undefined) {
     return yield* answeredByReply(writer, userId, itemId, {
@@ -713,7 +723,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
-    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
+    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey, broadcast });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
@@ -937,7 +947,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      const { text, clientKey, attachments = [], answers, revision } = input.body;
+      const { text, clientKey, attachments = [], answers, revision, broadcast } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
         text,
@@ -945,6 +955,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         attachments,
         answers,
         revision,
+        broadcast,
       });
     }),
     start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({

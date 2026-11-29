@@ -1441,6 +1441,8 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   /** The revision of the notice the reply was written on, which it settles where the notice still stands there; absent where it settles none, as from a client before it. */
   revision: EffectSchema.optionalKey(countedNumber),
+  /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top, as Slack's "Also send to channel"; ignored on any other reply. */
+  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
     ({ text, attachments, answers }) => answers !== undefined || hasWordsOrFiles(text, attachments),
