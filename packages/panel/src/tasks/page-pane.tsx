@@ -110,7 +110,12 @@ import {
   threadsByElement,
   withQuote,
 } from "./description-comments.js";
-import { type PageReviewControl, PageReviewPress, usePageReview } from "./page-review.js";
+import {
+  CommentReviewPress,
+  PAGE_REVIEW_LEAD,
+  type PageReviewControl,
+  usePageReview,
+} from "./page-review.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -1160,8 +1165,9 @@ export function PagePane({
                         onClick={comment}
                       />
                     </Tooltip>
-                    <PageReviewPress
+                    <CommentReviewPress
                       review={review}
+                      lead={PAGE_REVIEW_LEAD}
                       pendingOf={(held, busy) => (
                         <PendingPageComment
                           comment={held}
