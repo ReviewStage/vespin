@@ -147,6 +147,7 @@ import {
 import type {
   ManagerThreadMessage,
   ManagerThreadsPageView,
+  ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
@@ -2925,6 +2926,44 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
   ],
 };
 
+/** How many Manager chat threads the large Inbox lays past the staged one, as many as a busy account's Managers hold. */
+const LARGE_MANAGER_THREADS = 50;
+
+/** The `n`th Manager chat thread of the large Inbox: the release Manager's staged thread under a root of its own, a day further back each, every fourth unread. */
+function largeManagerThread(n: number): ManagerThreadView {
+  const [staged] = MANAGER_THREADS.threads;
+
+  if (staged === undefined) throw new Error("The release Manager holds no staged thread.");
+  const rootId = `bulk-root-${n}`;
+  const back = (n + 1) * DAY;
+  const at = (message: ManagerThreadMessage) => message.createdAt - back;
+
+  return {
+    ...staged,
+    rootId,
+    rootSeq: 1000 + n * 10,
+    latestSeq: 1000 + n * 10 + 2,
+    lastActivityAt: staged.lastActivityAt - back,
+    unread: n % 4 === 0,
+    readThrough: n % 4 === 0 ? (staged.readThrough ?? 0) - back : null,
+    root: { ...staged.root, id: rootId, createdAt: at(staged.root) },
+    replies: staged.replies.map((reply, index) => ({
+      ...reply,
+      id: `${rootId}-reply-${index}`,
+      threadRoot: rootId,
+      createdAt: at(reply),
+    })),
+  };
+}
+
+/** The large Inbox's Manager chat threads: the staged one, then `LARGE_MANAGER_THREADS` older ones under the same Manager, the latest active first. */
+const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
+  threads: [
+    ...MANAGER_THREADS.threads,
+    ...Array.from({ length: LARGE_MANAGER_THREADS }, (_, n) => largeManagerThread(n)),
+  ],
+};
+
 /** The account's reactions given the release Manager's chat or taken off it in this run, oldest pressed first, which the chat stands with, as the service would. */
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
@@ -3506,7 +3545,14 @@ export function inboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: { rows: reactedManagerChat() },
     },
-    [LIVE_READ.MANAGER_THREADS]: { [ADA.userId]: { rows: MANAGER_THREADS } },
+    [LIVE_READ.MANAGER_THREADS]: {
+      [ADA.userId]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_LARGE
+            ? LARGE_MANAGER_THREADS_PAGE
+            : MANAGER_THREADS,
+      },
+    },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,

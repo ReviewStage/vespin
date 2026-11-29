@@ -1,4 +1,4 @@
-# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and a reply press at its foot, naming the open ask that waits on the account where one does; its ⋯ holding Unreads and Mark all as read; and the Manager's ask on its chat message opening that message's thread, whose box holds the ask.
+# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; and its ⋯ holding Unreads and Mark all as read.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -42,26 +42,17 @@ env:
     timeout: 5000
 - takeScreenshot: inbox-feed-manager-thread
 # The Manager's ask on its chat message stands as a card of its own, since
-# no one replied to that message yet, its foot naming the ask that waits on
-# the account.
+# no one replied to that message yet, its foot the thread's own box with the
+# ask's options over its field, as the thread's page holds them.
 - scrollUntilVisible:
     element: "The Resend button lands today.*"
     direction: DOWN
     timeout: 20000
 - scrollUntilVisible:
-    element: "Pick one"
+    element: "Ship without it"
     direction: DOWN
-    timeout: 10000
+    timeout: 15000
+- assertVisible: "Hold for the audit log"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-ask
-# Its foot opens the ask where it stands, its message's thread in the
-# Manager's chat, whose box holds the ask's options over its field.
-- tapOn: "Pick one"
-- extendedWaitUntil:
-    visible: "Ship without it"
-    timeout: 15000
-- assertVisible: "Left before it ships.*"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: inbox-feed-ask-opened

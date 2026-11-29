@@ -207,7 +207,7 @@ it.effect("a phone whose network is down stands offline in the document at once"
 );
 
 it.effect(
-  "a fixture run on the large Inbox lists as many threads as a busy real account, so a timing run measures that size",
+  "a fixture run on the large Inbox lists as many threads and Manager chat threads as a busy real account, so a timing run measures that size",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -215,8 +215,11 @@ it.effect(
         const { bridge } = yield* standingHost(root, RUN_PROFILE.INBOX_LARGE);
 
         const threads = (yield* inboxGroupsOver(bridge)).flatMap(({ items }) => items);
+        const state = yield* Effect.promise(() => bridge.requestAppState());
+        const chats = state[LIVE_READ.MANAGER_THREADS][signedInAccountId(state.account) ?? ""];
 
         expect(threads.length).toBeGreaterThan(600);
+        expect(chats?.rows?.threads.length).toBeGreaterThan(50);
       }),
     ),
 );
