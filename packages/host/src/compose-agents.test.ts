@@ -36,6 +36,7 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
@@ -2070,6 +2071,55 @@ function chatRow(seq: number) {
     editedAt: null,
   };
 }
+
+it.effect(
+  "draws a thread's look and reminder on its row of the account's Manager threads as each is sent, before the read carries it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, asked, live, managerThreads } = yield* subject();
+      const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
+      const reply = { ...chatRow(2), threadRoot: root.id };
+
+      const thread = {
+        agentId: AGENT_ID,
+        rootId: root.id,
+        rootSeq: 1,
+        latestSeq: 2,
+        replyCount: 1,
+        managerTitle: "Release manager",
+        managerFace: null,
+        lastActivityAt: 2,
+        unread: true,
+        readThrough: null,
+        markedUnread: false,
+        remindAt: null,
+        remindThrough: null,
+      };
+
+      const drawn = () => managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0];
+
+      live.managerThreads.set({
+        threads: [thread],
+        messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
+      });
+      yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.equal(drawn()?.unread, true);
+
+      yield* acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: root.id,
+      });
+      yield* acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: root.id, until: NOW + 60_000 });
+
+      assert.deepEqual(
+        [drawn()?.unread, drawn()?.readThrough, drawn()?.remindAt, drawn()?.remindThrough],
+        [false, NOW, NOW + 60_000, 2],
+      );
+      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}`));
+    }),
+);
 
 /** The `seq`s from `newest` down to `oldest`, newest first. */
 function seqs(newest: number, oldest: number): readonly number[] {

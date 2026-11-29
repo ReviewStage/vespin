@@ -62,6 +62,7 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -87,6 +88,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
+  type AppManagerThreads,
   type AppTranscript,
   type AppTranscripts,
   OWN_TRANSCRIPT,
@@ -297,6 +299,8 @@ function fakeService() {
       ["messages"],
     ),
     managerChatOlder: polledLive(["messages"]),
+    // The Manager chat threads the account is in: their newest page, followed.
+    managerThreads: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     // Note that the account stored no preferences and keeps no clip until a test sets a row, as a new account has none.
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
@@ -523,6 +527,10 @@ function fakeService() {
             if (poll === undefined) asked.push(`manager-chat-live:${params.id}`);
 
             return answered(live.managerChat);
+          case MANAGER_THREADS_READ.name:
+            if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
+
+            return answered(live.managerThreads);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -1715,6 +1723,10 @@ export function subject(
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
+      /** Every telling of the Manager chat threads the host holds for the windows, whole, in order. */
+      managerThreads: () =>
+        // SAFETY: the held threads are the host's own, told as built.
+        toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       /** The account gate opening, as the host opens it. */
       open: Effect.andThen(composer.open, accountAsks.open),
       /** The account gate closing, as the host closes it. */

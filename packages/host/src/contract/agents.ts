@@ -753,6 +753,16 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the Manager's chat again on this system.",
     },
   }),
+  AGENTS_MANAGER_THREADS_FOLLOW: liveFollow({
+    slice: LIVE_READ.MANAGER_THREADS,
+    hold: HOLD.ACCOUNT,
+    refusal: "Could not follow your Manager threads on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_MANAGER_THREADS_RETRY",
+      refusal: "Could not read your Manager threads again on this system.",
+    },
+  }),
   AGENTS_PULL_REQUEST_FOLLOW: liveFollow({
     slice: LIVE_READ.PULL_REQUEST_PUBLISHED,
     hold: HOLD.WINDOW,
