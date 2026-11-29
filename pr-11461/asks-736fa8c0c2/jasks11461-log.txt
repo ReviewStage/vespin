@@ -1,0 +1,20 @@
+-- jasks11461: main pinned to e030ca2834: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 736fa8c0c2
+== bundle PJjasks11461 base 736fa8c0c2
+  built 736fa8c0c2 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+after-iphone-light: fails 2 shots 2   Assert that "Cut the release\?" is visible... FAILED
+after-iphone-dark: fails 2 shots 2   Assert that "Cut the release\?" is visible... FAILED
+after-ipad-light: fails 2 shots 11   Assert that "Cut the release\?" is visible... FAILED
+after-ipad-dark: fails 2 shots 11   Assert that "Cut the release\?" is visible... FAILED
+== bundle PJjasks11461b base c804ac7b44
+  built c804ac7b44 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+before-iphone-light: fails 2 shots 2   Assert that "Cut the release\?" is visible... FAILED
+before-iphone-dark: fails 2 shots 2   Assert that "Cut the release\?" is visible... FAILED
