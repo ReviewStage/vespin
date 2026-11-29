@@ -1,5 +1,5 @@
 /**
- * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, and an order that holds while the reader stays.
+ * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, an order that holds while the reader stays, and the place each thread's links read under.
  */
 
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
   FEED_ENTRY,
   type FeedAgent,
   feedOrder,
+  feedThreadPlace,
   feedUnreads,
   inboxFeedEntries,
 } from "./inbox-feed-model.js";
@@ -213,5 +214,40 @@ describe("feedUnreads", () => {
 
     const read = feedUnreads([{ ...unread, unread: false }], shown.held);
     expect(read.entries.map((each) => each.key)).toEqual(["a"]);
+  });
+});
+
+describe("feedThreadPlace", () => {
+  it("reads a task thread's links under what holds it and a Manager thread's under the Manager's own, none before the Manager is listed", () => {
+    const coder = { agent: { ...HOLDER.agent, repository: "acme/relay" } };
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: coder, items: [item("notice", { updatedAt: 2_000 })] }],
+      threads: [thread()],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    const manager = { workspaceId: "workspace-2", repository: "acme/ledger" };
+
+    const places = Object.fromEntries(
+      entries.flatMap((entry) =>
+        entry.kind === FEED_ENTRY.AGENT_FAILED
+          ? []
+          : [[entry.kind, [feedThreadPlace(entry, manager), feedThreadPlace(entry, undefined)]]],
+      ),
+    );
+
+    expect(places).toEqual({
+      [FEED_ENTRY.MANAGER_THREAD]: [
+        { workspaceId: "workspace-2", repository: "acme/ledger" },
+        undefined,
+      ],
+      [FEED_ENTRY.TASK_THREAD]: [
+        { workspaceId: "workspace-1", repository: "acme/relay" },
+        { workspaceId: "workspace-1", repository: "acme/relay" },
+      ],
+    });
   });
 });
