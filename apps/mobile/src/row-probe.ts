@@ -59,5 +59,33 @@ function stageTimed(stage: string, ms: number, size: number): void {
 
 (globalThis as { __vespinStageProbe?: typeof stageTimed }).__vespinStageProbe = stageTimed;
 
+/** How often the stall monitor asks to run, in milliseconds. */
+const LAG_TICK_MS = 50;
+
+/**
+ * Stalls of the JS thread, as a timer that asked to run every 50 ms ran late:
+ * each one past 50 ms is counted under `stall` by the second it ended in,
+ * with its length, so a second's stall time stands beside the row stages
+ * timed in it. Note that the timer is a macrotask, so a stall it reports is
+ * everything that ran in between, React's commit and any host fibers
+ * chained through microtasks alike, which the stages beside it tell apart.
+ */
+function watchStalls(): void {
+  let expected = performance.now() + LAG_TICK_MS;
+
+  const tick = () => {
+    const now = performance.now();
+    const late = now - expected;
+
+    if (late > LAG_TICK_MS) stageTimed("stall", late, 0);
+    expected = now + LAG_TICK_MS;
+    setTimeout(tick, LAG_TICK_MS);
+  };
+
+  setTimeout(tick, LAG_TICK_MS);
+}
+
+watchStalls();
+
 // Note that the rows live in `@repo/ui-native`, which cannot import the app, so they call the probe through a global the app sets as it loads.
 (globalThis as { __vespinRowProbe?: typeof rowCommitted }).__vespinRowProbe = rowCommitted;
