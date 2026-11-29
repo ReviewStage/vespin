@@ -82,10 +82,11 @@ import {
  * (`VIRTUAL_ROWS_ANCHOR.START`, unless said): it opens wherever its scroller
  * stands, and rows growing or shrinking above the view move the scroll by
  * as much, as the end-anchored run's do; rows landing, leaving, or moving
- * above the row the reader is on, in the run or in a run above it in the
- * scroller, leave that row where it stood, as TanStack Virtual keeps a run
- * anchored to its end, unless the reader stands at the very top, where a
- * row landing is seen. Several runs may stand in one
+ * above the row the reader is on in the run leave that row where it stood,
+ * as TanStack Virtual keeps a run anchored to its end, unless the reader
+ * stands at the very top, where a row landing is seen. A run above it in
+ * the scroller growing is the page's to answer (`useNewAbove`), which reads
+ * the run's rows as its entries. Several runs may stand in one
  * scroller, a list's groups each a run, each counting its rows from where
  * it stands in the scroller; a box whose resizing moves where a run stands,
  * the list around the runs, is heard as the scroller's own size is
@@ -630,12 +631,13 @@ export function VirtualRows({
   const [seed] = useState(() => [...measurements]);
   // The virtualizer, once made, which the run's first offset is read from.
   const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
-  // Note that a run read from its top keeps the row the reader is on where it stood as rows land or move above it, in this run or in a run above it in the scroller, which moves where this one stands (`scrollMargin`), as TanStack Virtual keeps a run anchored to its end: the row is read as the rows last stood, before the virtualizer is handed the new ones, and put back once it lays them out.
-  const laidOut = useRef({ keys: steady, margin });
+  // Note that a run read from its top keeps the row the reader is on where it stood as rows land or move above it in the run, as TanStack Virtual keeps a run anchored to its end: the row is read as the rows last stood, before the virtualizer is handed the new ones, and put back once it lays them out.
+  // A run above it in the scroller growing, which moves where this one stands, is the page's to answer (`useNewAbove`), so the reader's place is put back once.
+  const laidOut = useRef(steady);
   const held = useRef<HeldRow | undefined>(undefined);
 
-  if (!fromEnd && (laidOut.current.keys !== steady || laidOut.current.margin !== margin)) {
-    laidOut.current = { keys: steady, margin };
+  if (!fromEnd && laidOut.current !== steady) {
+    laidOut.current = steady;
     held.current = made.current === null ? undefined : heldRowOf(made.current);
   }
 
@@ -682,7 +684,7 @@ export function VirtualRows({
     const drift = placed.start + row.into - top;
 
     if (Math.abs(drift) >= HELD_DRIFT) virtualizer.scrollToOffset(top + drift);
-  }, [steady, margin, virtualizer]);
+  }, [steady, virtualizer]);
 
   // What the run measured is handed back as it is let go, the rows it measured alone (`takeSnapshot()`).
   const heard = useRef(onMeasurements);

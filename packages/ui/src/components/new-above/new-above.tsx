@@ -215,8 +215,10 @@ export function useNewAbove({
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
     } else if (at !== undefined) {
-      const stood = new Set(keysBefore(was.keys, at.key));
-      const landed = keysBefore(keys, at.key).filter((key) => !stood.has(key));
+      // Note that an entry held that the list never named, as a row of a section under it does, stands below every entry it names, so each new one landed above it.
+      const named = was.keys.includes(at.key) || keys.includes(at.key);
+      const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
+      const landed = (named ? keysBefore(keys, at.key) : keys).filter((key) => !stood.has(key));
 
       setCounted((count) => {
         const kept = [...count].filter((key) => listed.has(key));

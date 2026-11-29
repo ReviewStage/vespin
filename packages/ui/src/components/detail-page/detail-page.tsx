@@ -139,8 +139,24 @@ export function DetailPage({
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
 
+  // Which box scrolls the main content: its column, or, in a pane too narrow for two, the body holding both (`detail-page.css`), read again as the page is sized anew.
+  const listing = newAbove !== undefined;
+  const [bodyScrolls, setBodyScrolls] = useState(false);
+
+  useEffect(() => {
+    const element = body.current;
+
+    if (!listing || element === null) return undefined;
+    const read = () => setBodyScrolls(getComputedStyle(element).overflowY !== "visible");
+    read();
+    const heard = new ResizeObserver(read);
+    heard.observe(element);
+
+    return () => heard.disconnect();
+  }, [listing]);
+
   const landed = useNewAbove({
-    scroller: newAbove === undefined ? NO_SCROLLER : main,
+    scroller: listing ? (bodyScrolls ? body : main) : NO_SCROLLER,
     keys: newAbove?.keys ?? NO_KEYS,
     narrowing: newAbove?.narrowing,
   });
@@ -166,8 +182,12 @@ export function DetailPage({
         <Toolbar pickUp={{ name: named.name, shown: named.away }} />
       )}
       <div ref={body} className="ui-detail-page-body relative flex-1 min-h-0">
-        {/* Note that "↑ N new" floats over the top of the columns, out of their flow, so it moves no row as it comes and goes. */}
-        {newAbove === undefined ? null : <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...landed} />}
+        {/* Note that "↑ N new" floats from a holder of no height at the top of the body, across its columns, which sticks there where the body itself scrolls (`detail-page.css`), so it stands over the top of whichever box scrolls and moves no row as it comes and goes. */}
+        {listing ? (
+          <div className="ui-detail-page-new-above">
+            <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...landed} />
+          </div>
+        ) : null}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a column scrolls on its own, and a column of words holds nothing else a keyboard could reach to scroll it by. */}
         <div ref={main} className={`ui-detail-page-main ${COLUMN_CLASS}`} tabIndex={0}>
           {underToolbar ? null : (

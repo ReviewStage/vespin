@@ -154,9 +154,26 @@
     overflow-x: auto;
   }
 
+  /* What "↑ N new" floats from (`newAbove`): a holder of no height over
+     the top of the columns, out of the body's grid, so it takes no room of
+     it. */
+  .ui-detail-page-new-above {
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    top: 0;
+    height: 0;
+  }
+
   /* In a pane too narrow for two columns, the secondary one follows the
      main in the one scroll, both at the page's inset. */
   @container (width < 720px) {
+    /* Where the body scrolls both columns itself, the holder sticks to its
+       top, ahead of the main one, so the pill stays in view. */
+    .ui-detail-page-new-above {
+      position: sticky;
+    }
+
     .ui-detail-page-body,
     .ui-detail-page-body:has(> .ui-detail-page-secondary) {
       display: block;
