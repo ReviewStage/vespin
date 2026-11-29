@@ -55,6 +55,7 @@ import type {
   AppInboxSlice,
   AppInboxTask,
   AppInboxTaskHolding,
+  AppStateDelivery,
 } from "@repo/host/app-state";
 import { NO_HOLDER_INBOXES, UNREAD } from "@repo/host/app-state";
 import { AGENT_INBOX_ACT_KIND, type PortActResult } from "@repo/host/contract";
@@ -326,6 +327,8 @@ class InboxWorld {
   feedLeavesOut: ReadonlySet<string> = new Set();
   /** Delivers the account's feed to the window as it now stands, as main delivers a move of it; nothing before a mount. */
   deliverFeed: (read: AppHostRead<AppInboxItems>) => void = () => undefined;
+  /** Delivers any other of the host's reads to the window, as main delivers a move of them; nothing before a mount. */
+  deliverParts: (entries: AppStateDelivery["entries"]) => void = () => undefined;
   /** Delivers the holders' own inboxes to the window as the host holds them, as main delivers a move of them; nothing before a mount. */
   deliverHolders: (held: AppHolderInboxes) => void = () => undefined;
   /** The pages of the account's older items the host reads All, by the cursor each reads past, the first under none; a page none names answers none after it and reads nothing. */
@@ -854,6 +857,7 @@ export function mount({
   };
 
   world.deliverFeed = reads.deliverItems;
+  world.deliverParts = reads.deliverParts;
   world.deliverHolders = reads.deliverHolders;
   world.deliverOlder = reads.deliverOlder;
   world.deliverFound = reads.deliverFound;

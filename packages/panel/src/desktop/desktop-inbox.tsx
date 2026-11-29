@@ -19,9 +19,15 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { CodeRef } from "@repo/features/task-wire";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { backToWords, readFailedWords } from "@repo/features/words";
-import { HOST_CAPABILITY } from "@repo/settings";
+import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
-import { ERROR_STATE_PLACEMENT, ErrorState, Toolbar } from "@repo/ui";
+import {
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  TOOLBAR_CORNERS,
+  TOOLBAR_INSET,
+  Toolbar,
+} from "@repo/ui";
 import {
   agentTab,
   changesTab,
@@ -32,7 +38,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -54,6 +60,7 @@ import {
   INBOX_VIEW_ITEMS,
   useInboxColumns,
 } from "../tasks/inbox-columns.js";
+import { InboxFeed } from "../tasks/inbox-feed.js";
 import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js";
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
@@ -84,8 +91,9 @@ import type { FileReads, SidePanelControl, SidePanelTab } from "../tasks/use-sid
 import { type HeldTaskInboxControl, useInboxCardDrafts } from "../tasks/use-task-inbox.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useCloudTerminalTab } from "../tasks/use-terminal-session.js";
-import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { appStateQuery, selectCapability, selectExperiment } from "../use-app-state.js";
 import { AgentPane } from "./main-tabs.js";
+import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
   SidePanel,
@@ -189,18 +197,108 @@ function useHeldWhile<Drawn>(holding: boolean, drawn: Drawn): Drawn {
   return shown;
 }
 
-/** The window's Inbox, in the task's place: every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
-export const DesktopInbox = memo(function DesktopInbox({
-  tasks,
-  room = SHELL_ROOM.WIDE,
-  phoneStart = null,
-}: {
+/** What the window's Inbox is drawn with. */
+interface DesktopInboxProps {
   tasks: TasksControl;
   /** The room the stage gives; narrow, a phone's, the list is headed as a phone's page is (`phone-head.tsx`). */
   room?: ShellRoom;
   /** What a phone's head leads with, the reader's face (`phone-account.tsx`); none elsewhere. */
   phoneStart?: React.ReactNode;
-}): React.JSX.Element {
+}
+
+/** The window's Inbox, in the task's place: one feed of cards where the reader has the Inbox feed on (`EXPERIMENT.INBOX_FEED`), else every task's items, and the chosen one read beside them; a memo boundary, as the module's head says. */
+export const DesktopInbox = memo(function DesktopInbox(
+  props: DesktopInboxProps,
+): React.JSX.Element {
+  const feed =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
+
+  return feed ? <FeedInbox {...props} /> : <ListInbox {...props} />;
+});
+
+/**
+ * The window's Inbox as one feed (`inbox-feed.tsx`), read as the list reads
+ * its items (`use-inbox-listing.ts`), under the Inbox's head: Unreads and
+ * Mark all as read at its end, a phone's as glyphs between its corners.
+ */
+function FeedInbox({
+  tasks,
+  room = SHELL_ROOM.WIDE,
+  phoneStart = null,
+}: DesktopInboxProps): React.JSX.Element {
+  const { groups, whole, marks, reading, failed, onRetry, named, chosen, chosenItem } =
+    useInboxListing(tasks);
+
+  // Note that an item a link asked for stands in the feed though the feed's reads hold it no more, a settled item older than they reach, as the list stands it.
+  const shownGroups = useMemo(
+    () =>
+      chosen === undefined ||
+      groups.some(({ items }) => items.some((item) => item.id === chosen.item.id))
+        ? groups
+        : [...groups, { holder: chosen.holder, items: [chosen.item] }],
+    [groups, chosen],
+  );
+
+  const shownWhole = useMemo(
+    () =>
+      chosenItem === undefined || whole.has(chosenItem.id)
+        ? whole
+        : new Map(whole).set(chosenItem.id, chosenItem),
+    [whole, chosenItem],
+  );
+
+  const phone = room === SHELL_ROOM.NARROW;
+
+  const head = (actions: React.ReactNode) =>
+    phone ? (
+      <PhoneHead
+        place="inbox"
+        start={phoneStart}
+        title={INBOX_TITLE}
+        titleReplayUnmasked
+        end={actions}
+        corners={TOOLBAR_CORNERS.FIT}
+      />
+    ) : (
+      <Toolbar
+        title={INBOX_TITLE}
+        titleReplayUnmasked
+        actions={actions}
+        end={TOOLBAR_INSET.COLUMN}
+      />
+    );
+
+  return (
+    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        <div className="desktop-task relative flex min-h-0 flex-1" data-page="inbox">
+          <InboxFeed
+            tasks={tasks}
+            agents={named}
+            groups={shownGroups}
+            whole={shownWhole}
+            marks={marks}
+            reading={reading}
+            failed={failed}
+            onRetry={onRetry}
+            shown={tasks.shown}
+            workspaceId={tasks.workspace?.id}
+            focus={chosen?.item.id}
+            head={head}
+            phone={phone}
+          />
+        </div>
+      </MemberDirectory>
+    </LinkWorkspaceProvider>
+  );
+}
+
+/** The window's Inbox as a list beside the chosen item. */
+function ListInbox({
+  tasks,
+  room = SHELL_ROOM.WIDE,
+  phoneStart = null,
+}: DesktopInboxProps): React.JSX.Element {
   // New task is the way on from an Inbox with nothing in it, wherever an account can start one.
   const newTask = tasks.signedIn ? tasks.newTask.onOpen : undefined;
   const inbox = useInboxDoor(tasks);
@@ -752,7 +850,10 @@ export const DesktopInbox = memo(function DesktopInbox({
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );
-});
+}
+
+/** What the Inbox's head names it. */
+const INBOX_TITLE = "Inbox";
 
 /** The key the Inbox offers on the item shown's task, which opens it in its full place. */
 const OPEN_IN_TASK_KEYS: readonly KeyedCommand[] = [APP_COMMAND.OPEN_IN_TASK];
