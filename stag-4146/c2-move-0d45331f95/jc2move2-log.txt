@@ -1,0 +1,50 @@
+-- jc2move2: main pinned to 1da0a690d4: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 0d45331f95
+== bundle PJjc2move2 base 0d45331f959
+  built 0d45331f959 base app Vmain23.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain23.app refused (head 0d45331f95 changes native files since Vmain23.app (built from 3376fb6e1b): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/expo-module.config.json ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJjc2moveM base 49a0eca2d89
+  built 49a0eca2d89 base app Vmain23.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain23.app refused (head 49a0eca2d8 changes native files since Vmain23.app (built from 3376fb6e1b): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/expo-module.config.json ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+M-1 (1x, 49a0eca2d8944d0b89fda34607304ce568f71fa8): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1115 ms (Maestro line stamps)
+  M-1 holds 0-60 s: JS thread: 5185 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 17, total 2032 ms, longest 258 ms holds over 50 ms (start s after first JS sample, ms): 17.99s 258, 44.72s 230, 27.61s 210, 33.38s 201, 50.50s 193, 16.36s 136, 0.41s 135, 10.68s 106, 0.28s 69, 46.94s 66, 1.56s 65, 30.34s 63 
+  M-1 holds 60-180 s: JS thread: 8384 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 28, total 4633 ms, longest 295 ms holds over 50 ms (start s after first JS sample, ms): 165.05s 295, 78.92s 294, 170.89s 280, 130.55s 269, 136.39s 265, 119.15s 263, 113.33s 260, 96.15s 257, 101.95s 254, 153.63s 248, 84.77s 246, 147.78s 242 
+  M-1 holds per minute 60-180 s:   60-120 s: 16 holds, median 197 ms, p95 263 ms, total 2571 ms;  120-180 s: 12 holds, median 242 ms, p95 280 ms, total 2062 ms;
+  M-1 launch:load: {"long_tasks":30,"long_task_ms":5000,"cold_reads":300,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":2114.4950828552246,"local_ms":426.1426658630371,"started_ms":941.7068328857422,"screens_ms":1677.795749783516,"inbox_ms":1334.5798748731613,"active_ms":313.2893328666687,"first_rows":"kept"}
+  M-1 coldReads: missing from launch-load.json
+M-3 (3x, 49a0eca2d8944d0b89fda34607304ce568f71fa8): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1016 ms (Maestro line stamps)
+  M-3 holds 0-60 s: JS thread: 14498 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 32, total 6189 ms, longest 746 ms holds over 50 ms (start s after first JS sample, ms): 33.63s 746, 1.77s 689, 32.99s 634, 0.86s 441, 1.31s 438, 2.57s 291, 54.36s 253, 37.01s 252, 3.09s 228, 48.51s 221, 2.87s 192, 31.18s 179 
+  M-3 holds 60-180 s: JS thread: 16160 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 38, total 11277 ms, longest 1446 ms holds over 50 ms (start s after first JS sample, ms): 64.37s 1446, 79.19s 683, 143.36s 486, 178.95s 484, 161.15s 477, 172.85s 474, 119.48s 471, 125.57s 467, 137.29s 467, 155.05s 466, 83.89s 463, 101.65s 452 
+  M-3 holds per minute 60-180 s:   60-120 s: 21 holds, median 246 ms, p95 683 ms, total 6830 ms;  120-180 s: 17 holds, median 129 ms, p95 484 ms, total 4447 ms;
+  M-3 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":300,"cold_read_ms":2000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":3786.538582444191,"local_ms":439.99066638946533,"started_ms":2014.5041244029999,"screens_ms":3507.2451664209366,"inbox_ms":3073.597291469574,"active_ms":298.2472494840622,"first_rows":"kept"}
+  M-3 coldReads: missing from launch-load.json
+C2-1 (1x, 0d45331f95): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 2556 ms (Maestro line stamps)
+  C2-1 holds 0-60 s: JS thread: 11073 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 33, total 7266 ms, longest 1002 ms holds over 50 ms (start s after first JS sample, ms): 8.15s 1002, 33.85s 806, 52.23s 791, 45.86s 783, 27.55s 743, 15.81s 494, 9.76s 227, 10.00s 176, 10.32s 152, 29.07s 130, 32.83s 110, 45.33s 107 
+  C2-1 holds 60-180 s: JS thread: 31422 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 90, total 28824 ms, longest 1736 ms holds over 50 ms (start s after first JS sample, ms): 148.46s 1736, 141.31s 1584, 161.35s 1534, 128.74s 1472, 121.73s 1431, 109.19s 1177, 102.23s 1168, 89.73s 1164, 169.20s 991, 82.77s 984, 70.80s 857, 168.43s 732 
+  C2-1 holds per minute 60-180 s:   60-120 s: 52 holds, median 213 ms, p95 984 ms, total 13481 ms;  120-180 s: 38 holds, median 232 ms, p95 1534 ms, total 15343 ms;
+  C2-1 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":300,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":11014.585832357407,"local_ms":499.04458236694336,"started_ms":654.3397493362427,"screens_ms":1207.0210824012756,"inbox_ms":956.7787493467331,"active_ms":339.9547073841095,"first_rows":"kept"}
+  C2-1 coldReads: missing from launch-load.json
+C2-3 (3x, 0d45331f95): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1841 ms (Maestro line stamps)
+  C2-3 holds 0-60 s: JS thread: 16191 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 32, total 11014 ms, longest 2590 ms holds over 50 ms (start s after first JS sample, ms): 27.50s 2590, 38.15s 1682, 58.42s 1584, 51.20s 1570, 32.09s 460, 32.86s 304, 0.00s 250, 27.27s 222, 0.95s 207, 0.35s 174, 0.67s 146, 43.80s 118 
+  C2-3 holds 60-180 s: JS thread: 55735 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 108, total 49239 ms, longest 3309 ms holds over 50 ms (start s after first JS sample, ms): 163.81s 3309, 125.39s 3115, 172.73s 2980, 140.45s 2794, 93.62s 2737, 102.58s 2340, 123.18s 1653, 149.47s 1509, 91.97s 1475, 116.61s 1342, 151.07s 1330, 118.00s 1288 
+  C2-3 holds per minute 60-180 s:   60-120 s: 63 holds, median 146 ms, p95 1342 ms, total 22258 ms;  120-180 s: 45 holds, median 412 ms, p95 2980 ms, total 26981 ms;
+  C2-3 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":300,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":31467.931458115578,"local_ms":448.8732490539551,"started_ms":806.1103330850601,"screens_ms":1990.2065830230713,"inbox_ms":1744.7159579992294,"active_ms":325.5332490205765,"first_rows":"kept"}
+  C2-3 coldReads: missing from launch-load.json
+c2-write-inbox: fails 2 shots 13   Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+  c2-write-inbox shots: inbox-file.png inbox-list.png inbox-more.png inbox-pdf.png inbox-picture.png inbox-preview.png inbox-swipe-trailing.png inbox-swipe.png inbox-thread-remind.png inbox-thread.png inbox-video.png 
+c2-write-tasks: fails 4 shots 10       Scrolling DOWN until "${ROW}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+  c2-write-tasks shots: tasks-list-folded.png tasks-list-unfolded.png tasks-list.png tasks-marked-done.png tasks-menu.png tasks-swipe-leading.png 
+c2-write-tasks-view: fails 0 shots 4 
+  c2-write-tasks-view shots: tasks-view-completed-sub-tasks.png tasks-view-menu.png tasks-view-none.png tasks-view-repository.png 
+c2-write-navigation: fails 2 shots 3   Tap on id: switcher-settings... FAILED
+  c2-write-navigation shots: switcher-settings.png 
+c2-write-new-task: fails 0 shots 8 
+  c2-write-new-task shots: new-task-add.png new-task-draft-kept.png new-task-filled.png new-task-picker.png new-task-relation.png new-task-repositories.png new-task-sheet.png new-task-started.png 
