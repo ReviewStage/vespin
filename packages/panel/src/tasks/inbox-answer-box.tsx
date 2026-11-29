@@ -10,8 +10,10 @@ import {
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { Checkbox, type ComposerNote, STATUS_TONE } from "@repo/ui";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { Equal } from "effect";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -127,6 +129,8 @@ interface SendFacts {
   readonly nod: boolean;
   readonly sendable: boolean;
   readonly missing: InboxMissing | undefined;
+  /** Whether the send answers the thread's open ask, which never goes to a Manager's chat too. */
+  readonly answers: boolean;
 }
 
 /**
@@ -147,7 +151,12 @@ function sendFacts(
     ? !emptyBox(draft) && draft.note.trim().length <= INBOX_BOUNDS.MAX_MESSAGE_CHARS
     : nod || inboxThreadSend(thread, draft) !== undefined;
 
-  return { nod, sendable, missing: starts || nod ? undefined : inboxMissing(thread, draft) };
+  return {
+    nod,
+    sendable,
+    missing: starts || nod ? undefined : inboxMissing(thread, draft),
+    answers: !starts && !nod && inboxThreadSend(thread, draft)?.answers !== undefined,
+  };
 }
 
 /** Whether two sends say the same. */
@@ -155,6 +164,7 @@ function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
   return (
     one.nod === other.nod &&
     one.sendable === other.sendable &&
+    one.answers === other.answers &&
     Equal.equals(one.missing, other.missing)
   );
 }
@@ -272,13 +282,16 @@ function AnswerCard({
   const row = inboxRowOf(item);
   const nodded = acknowledgedOnOpen(row, readerId) && !control.failed;
 
-  const { nod, sendable, missing } = useWordsOf(
+  const { nod, sendable, missing, answers } = useWordsOf(
     typed,
     (note) => sendFacts({ ...beside, note }, thread, awaitsNod(row) && !nodded, starts),
     sameSendFacts,
   );
 
   const [wanting, setWanting] = useState(false);
+  // Note that a plain reply in a Manager's thread may go to its chat's top too, as the thread's own box offers, and never an answer or a new thread.
+  const [alsoSend, setAlsoSend] = useState(false);
+  const offersAlsoSend = threadReply === true && !starts && !nod && !answers;
 
   if (wanting && missing === undefined) setWanting(false);
   const box = useRef<HTMLDivElement>(null);
@@ -335,8 +348,18 @@ function AnswerCard({
 
   const message = () => {
     setRefusal(undefined);
-    control.onMessage(item, control.draftOf(item));
+    control.onMessage(item, control.draftOf(item), { broadcast: offersAlsoSend && alsoSend });
+    setAlsoSend(false);
   };
+
+  /** What stands after the box's +: Also send to chat, where it offers it, else the chips its agent's box draws there. */
+  const tools = offersAlsoSend
+    ? () => (
+        <Checkbox checked={alsoSend} onChange={setAlsoSend}>
+          <ReplayUnmask>{CHAT_THREAD_WORDS.ALSO_SEND}</ReplayUnmask>
+        </Checkbox>
+      )
+    : agentBox.tools;
 
   const acknowledge = () => {
     setRefusal(undefined);
@@ -399,6 +422,7 @@ function AnswerCard({
     <div ref={box}>
       <AgentComposer
         {...agentBox}
+        tools={tools}
         // Note that an empty box's Send stays Send, or reads Got it, and never Stop, because an empty Send here settles a notice or says what an answer lacks.
         stoppable={false}
         // Note that the box runs none of the `/` list's session commands, `/model` alone, because a reply reaches the agent wrapped as a thread's message (`inboxThreadMessage`), so `/compact` would go as words, and a `/clear` would take Send from a new thread.

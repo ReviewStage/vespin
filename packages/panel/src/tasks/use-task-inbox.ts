@@ -264,8 +264,12 @@ export interface TaskInboxControl {
   readonly onHeld: (item: InboxFields, next: Parameters<HeldUpdate>[0]) => void;
   /** Nods to a notice, settling it at the revision drawn, after every message of the item's on its way; nothing where a nod is out. Got it pressed hands its nod to `held` once its turn comes, which holds it behind an Undo (`inbox-acknowledge.tsx`); an opening sends it as it is (`useNodOnOpen`). */
   readonly onAcknowledge: (item: InboxFields, held?: InboxAcknowledger) => void;
-  /** Sends the box's words and files as a message on the item's thread, open or settled, with the answer attached to the thread's open ask where one is, after every message of the item's on its way; nothing where it holds nothing the service takes or a nod is out. `taken` is called once the service took it, never where it refused it. */
-  readonly onMessage: (item: InboxItem, draft: InboxDraft, taken?: () => void) => void;
+  /** Sends the box's words and files as a message on the item's thread, open or settled, with the answer attached to the thread's open ask where one is, after every message of the item's on its way; nothing where it holds nothing the service takes or a nod is out. `taken` is called once the service took it, never where it refused it; `broadcast` posts a plain reply on a Manager's ask to the chat's top too. */
+  readonly onMessage: (
+    item: InboxItem,
+    draft: InboxDraft,
+    also?: { readonly taken?: () => void; readonly broadcast?: boolean },
+  ) => void;
   /** How a card's image is read, by its item and attachment, and kept as the window's pictures are (`../picture-query.ts`). */
   readonly images: InboxImageReads;
 }
@@ -337,6 +341,8 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  /** Whether a plain reply on a Manager's ask goes to the chat's top too; none for any other. */
+  readonly broadcast?: true | undefined;
 }
 
 /** The words a reply is known by, which the same reply sent again is known by too, so it goes under the same key (`keyFor`). */
@@ -346,7 +352,7 @@ function sentWords({ text, attachments, answers, revision }: ReplySent): string 
 
 /** A reply as it is queued on `itemId` under `key`, sent now: a plain one standing on the thread at once as the reader's own message, one carrying an answer drawn settled by the host. */
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
-  const { text, attachments, answers, revision } = sent;
+  const { text, attachments, answers, revision, broadcast } = sent;
   const at = Date.now();
 
   return {
@@ -356,6 +362,8 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       ...(attachments.length === 0 ? undefined : { attachments }),
       ...(answers === undefined ? undefined : { answers }),
       ...(revision === undefined ? undefined : { revision }),
+      // Note that an answer never goes to the chat's top, which only a plain reply may.
+      ...(broadcast === true && answers === undefined ? { broadcast } : undefined),
       clientKey: key,
     },
     at,
@@ -365,7 +373,7 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
 
 /** A queued reply that did not go, on the task `taskId`, as its thread keeps it. */
 function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): UndeliveredReply {
-  const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
+  const { itemId, clientKey: key, text, attachments, answers, revision, broadcast } = reply.params;
 
   return {
     key,
@@ -376,6 +384,7 @@ function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): 
     files: attachments?.length ?? 0,
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
+    ...(broadcast === true ? { broadcast } : undefined),
     at: reply.at,
     why,
   };
@@ -864,23 +873,28 @@ export function useHeldTaskInbox(input: {
   );
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
+    (
+      item: InboxItem,
+      draft: InboxDraft,
+      also?: { readonly taken?: () => void; readonly broadcast?: boolean },
+    ) => {
       const message = inboxThreadSend(item.thread ?? [], draft);
 
       // Note that a nod on its way holds the box, so nothing goes behind it.
       if (message === undefined || out.current.has(item.id)) return;
 
       // Note that a reply on a notice names the revision shown, so it settles that notice and never one posted since.
-      const sent = {
+      const sent: ReplySent = {
         ...message,
         revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
+        ...(also?.broadcast === true ? { broadcast: true } : undefined),
       };
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
       // Note that the box lets go of what it sent at once, as the agent's box does, and never takes it back.
       writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
-      sendReply(item, queuedReply(item.id, sent, key), taken);
+      sendReply(item, queuedReply(item.id, sent, key), also?.taken);
     },
     [note, writer, draftsOn, sendReply],
   );
