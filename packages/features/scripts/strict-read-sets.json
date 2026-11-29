@@ -10,7 +10,9 @@
       ".keys.subscriptions[].status",
       ".outcome"
     ],
-    "chooseSound": [".slot"],
+    "chooseSound": [
+      ".slot"
+    ],
     "pollChatGptDeviceLogin": [
       ".keys.keys[].provider",
       ".keys.keys[].status",
@@ -66,7 +68,9 @@
       ".subscriptions[].provider",
       ".subscriptions[].status"
     ],
-    "saveMemory": [".outcome"],
+    "saveMemory": [
+      ".outcome"
+    ],
     "saveProviderKey": [
       ".keys[].provider",
       ".keys[].status",
@@ -85,7 +89,9 @@
       ".subscriptions[].provider",
       ".subscriptions[].status"
     ],
-    "sound": [".clip.contentType"],
+    "sound": [
+      ".clip.contentType"
+    ],
     "useResetCredit": [
       ".keys[].provider",
       ".keys[].status",
@@ -97,23 +103,59 @@
     ]
   },
   "agentBrowserTabs": {
-    "agentHandBack": [".tab.cursor.kind", ".tab.openedBy.kind"],
-    "agentList": [".tabs[].cursor.kind", ".tabs[].openedBy.kind"],
-    "agentOpen": [".tab.cursor.kind", ".tab.openedBy.kind"],
-    "agentTakeOver": [".tab.cursor.kind", ".tab.openedBy.kind"],
-    "handBack": [".tab.cursor.kind", ".tab.openedBy.kind"],
-    "list": [".tabs[].cursor.kind", ".tabs[].openedBy.kind"],
-    "open": [".tab.cursor.kind", ".tab.openedBy.kind"],
-    "takeOver": [".tab.cursor.kind", ".tab.openedBy.kind"]
+    "agentHandBack": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ],
+    "agentList": [
+      ".tabs[].cursor.kind",
+      ".tabs[].openedBy.kind"
+    ],
+    "agentOpen": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ],
+    "agentTakeOver": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ],
+    "handBack": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ],
+    "list": [
+      ".tabs[].cursor.kind",
+      ".tabs[].openedBy.kind"
+    ],
+    "open": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ],
+    "takeOver": [
+      ".tab.cursor.kind",
+      ".tab.openedBy.kind"
+    ]
   },
   "agentPages": {
-    "frame": [".headers.referrer-policy"],
-    "list": [".pages[].shownBy.kind"],
-    "version": [".page.shownBy.kind"]
+    "frame": [
+      ".headers.referrer-policy"
+    ],
+    "list": [
+      ".pages[].shownBy.kind"
+    ],
+    "version": [
+      ".page.shownBy.kind"
+    ]
   },
   "agentPullRequests": {
-    "action": [".outcome", ".reason"],
-    "overviewChecks": [".pullRequest.checks[].state", ".pullRequest.deployments[].state"],
+    "action": [
+      ".outcome",
+      ".reason"
+    ],
+    "overviewChecks": [
+      ".pullRequest.checks[].state",
+      ".pullRequest.deployments[].state"
+    ],
     "overviewConversation": [
       ".pullRequest.conversation[].kind",
       ".pullRequest.conversation[].reactions[].content",
@@ -135,11 +177,19 @@
       ".pullRequest.state",
       ".pullRequest.writtenAs"
     ],
-    "pullRequest": [".pullRequest.checks", ".pullRequest.state"],
-    "viewed": [".files[].state", ".outcome"]
+    "pullRequest": [
+      ".pullRequest.checks",
+      ".pullRequest.state"
+    ],
+    "viewed": [
+      ".files[].state",
+      ".outcome"
+    ]
   },
   "agents": {
-    "answerApproval": [".approval.status"],
+    "answerApproval": [
+      ".approval.status"
+    ],
     "boot": [
       ".agent.archivedBy.by",
       ".agent.brief",
@@ -199,7 +249,9 @@
       ".body.agent.source.kind",
       ".body.permissionModeApplies"
     ],
-    "endTerminal": [".sandbox"],
+    "endTerminal": [
+      ".sandbox"
+    ],
     "listOfTask": [
       ".agents[].archivedBy.by",
       ".agents[].brief",
@@ -237,7 +289,9 @@
       ".agent.source.kind",
       ".permissionModeApplies"
     ],
-    "pressButton": [".action.kind"],
+    "pressButton": [
+      ".action.kind"
+    ],
     "read": [
       ".agent.archivedBy.by",
       ".agent.brief",
@@ -251,8 +305,12 @@
       ".agent.sandbox.state",
       ".agent.source.kind"
     ],
-    "readButton": [".action.kind"],
-    "renameTerminal": [".sandbox"],
+    "readButton": [
+      ".action.kind"
+    ],
+    "renameTerminal": [
+      ".sandbox"
+    ],
     "rewind": [
       ".agent.archivedBy.by",
       ".agent.brief",
@@ -266,8 +324,13 @@
       ".agent.source.kind",
       ".permissionModeApplies"
     ],
-    "sandboxResume": [".sandbox"],
-    "setDefaultMachine": [".machines[].platform", ".runOnMac.reason"],
+    "sandboxResume": [
+      ".sandbox"
+    ],
+    "setDefaultMachine": [
+      ".machines[].platform",
+      ".runOnMac.reason"
+    ],
     "start": [
       ".body.agent.archivedBy.by",
       ".body.agent.brief",
@@ -307,10 +370,20 @@
       ".agent.source.kind",
       ".permissionModeApplies"
     ],
-    "stopRunAction": [".sandbox"],
-    "terminals": [".sandbox"],
-    "turnChanges": [".files[].omitted", ".files[].status"],
-    "workspaceTools": [".machines[].platform", ".runOnMac.reason"]
+    "stopRunAction": [
+      ".sandbox"
+    ],
+    "terminals": [
+      ".sandbox"
+    ],
+    "turnChanges": [
+      ".files[].omitted",
+      ".files[].status"
+    ],
+    "workspaceTools": [
+      ".machines[].platform",
+      ".runOnMac.reason"
+    ]
   },
   "automations": {
     "change": [
@@ -428,37 +501,81 @@
     ]
   },
   "deviceAgents": {
-    "claimLine": [".line.kind"],
-    "claimRequest": [".request.kind"],
-    "lines": [".lines[].kind"],
-    "pollPairing": [".status"],
-    "requests": [".requests[].kind"]
+    "claimLine": [
+      ".line.kind"
+    ],
+    "claimRequest": [
+      ".request.kind"
+    ],
+    "lines": [
+      ".lines[].kind"
+    ],
+    "pollPairing": [
+      ".status"
+    ],
+    "requests": [
+      ".requests[].kind"
+    ]
   },
   "github": {
-    "claim": [".claim"],
+    "claim": [
+      ".claim"
+    ],
     "repositories": [
       ".addable[].access",
       ".installations[].repositorySelection",
       ".repositories[].access"
     ],
-    "repositoryFile": [".refusal"],
-    "repositoryIssue": [".issue.state"],
-    "repositoryPullRequest": [".pullRequest.state"],
-    "repositorySkills": [".refusal", ".skills.skills[].source"],
-    "repositoryTree": [".folder.entries[].kind", ".refusal"]
+    "repositoryFile": [
+      ".refusal"
+    ],
+    "repositoryIssue": [
+      ".issue.state"
+    ],
+    "repositoryPullRequest": [
+      ".pullRequest.state"
+    ],
+    "repositorySkills": [
+      ".refusal",
+      ".skills.skills[].source"
+    ],
+    "repositoryTree": [
+      ".folder.entries[].kind",
+      ".refusal"
+    ]
   },
   "githubToken": {
-    "read": [".rejected", ".token.status"],
-    "remove": [".rejected", ".token.status"],
-    "save": [".rejected", ".token.status"]
+    "read": [
+      ".rejected",
+      ".token.status"
+    ],
+    "remove": [
+      ".rejected",
+      ".token.status"
+    ],
+    "save": [
+      ".rejected",
+      ".token.status"
+    ]
   },
   "hosts": {
-    "answerMachineAsk": [".decision"],
-    "list": [".hosts[].platform", ".hosts[].setup", ".hosts[].update"],
-    "readPairing": [".arch", ".platform"]
+    "answerMachineAsk": [
+      ".decision"
+    ],
+    "list": [
+      ".hosts[].platform",
+      ".hosts[].setup",
+      ".hosts[].update"
+    ],
+    "readPairing": [
+      ".arch",
+      ".platform"
+    ]
   },
   "inbox": {
-    "account": [".failedRuns[].reason"],
+    "account": [
+      ".failedRuns[].reason"
+    ],
     "agent": [
       ".items[].thread[].ask.fields[].type",
       ".items[].thread[].ask.options[].media[].type",
@@ -497,35 +614,77 @@
     ]
   },
   "installedSkills": {
-    "importFolder": [".skills[].scope", ".skills[].source.mac.app", ".skills[].source.type"],
-    "install": [".skills[].scope", ".skills[].source.mac.app", ".skills[].source.type"],
-    "list": [".skills[].scope", ".skills[].source.mac.app", ".skills[].source.type"],
-    "preview": [".kind", ".reason"]
+    "importFolder": [
+      ".skills[].scope",
+      ".skills[].source.mac.app",
+      ".skills[].source.type"
+    ],
+    "install": [
+      ".skills[].scope",
+      ".skills[].source.mac.app",
+      ".skills[].source.type"
+    ],
+    "list": [
+      ".skills[].scope",
+      ".skills[].source.mac.app",
+      ".skills[].source.type"
+    ],
+    "preview": [
+      ".kind",
+      ".reason"
+    ]
   },
   "integrations": {
-    "cancel": [".status"],
-    "disconnect": [".status"],
-    "github": [".status"],
-    "rename": [".account.provider", ".account.status"],
-    "tools": [".problem.reason"]
+    "cancel": [
+      ".status"
+    ],
+    "disconnect": [
+      ".status"
+    ],
+    "github": [
+      ".status"
+    ],
+    "rename": [
+      ".account.provider",
+      ".account.status"
+    ],
+    "tools": [
+      ".problem.reason"
+    ]
   },
   "linkPreviews": {
-    "read": [".preview.icon.type", ".preview.image.type", ".refused"]
+    "read": [
+      ".preview.icon.type",
+      ".preview.image.type",
+      ".refused"
+    ]
   },
   "live": {
-    "pullRequestChapters": [".runsOn.provider", ".runsOnChoices[].provider"],
-    "repositoryPullRequestChapters": [".runsOn.provider", ".runsOnChoices[].provider"]
+    "pullRequestChapters": [
+      ".runsOn.provider",
+      ".runsOnChoices[].provider"
+    ],
+    "repositoryPullRequestChapters": [
+      ".runsOn.provider",
+      ".runsOnChoices[].provider"
+    ]
   },
   "machineCommands": {
-    "ask": [".answer.decision"],
+    "ask": [
+      ".answer.decision"
+    ],
     "claim": [
       ".command.action.direction",
       ".command.action.mouse_button",
       ".command.action.op",
       ".command.kind"
     ],
-    "join": [".settings.commandMode"],
-    "lapseAsk": [".answer.decision"],
+    "join": [
+      ".settings.commandMode"
+    ],
+    "lapseAsk": [
+      ".answer.decision"
+    ],
     "waiting": [
       ".commands[].action.direction",
       ".commands[].action.mouse_button",
@@ -603,7 +762,9 @@
       ".agent.source.kind",
       ".queued.paused.because"
     ],
-    "queue": [".queue.paused.because"],
+    "queue": [
+      ".queue.paused.because"
+    ],
     "send": [
       ".agent.archivedBy.by",
       ".agent.brief",
@@ -666,7 +827,10 @@
     ]
   },
   "pullRequests": {
-    "action": [".outcome", ".reason"],
+    "action": [
+      ".outcome",
+      ".reason"
+    ],
     "changes": [
       ".pullRequest.comments[].state",
       ".pullRequest.files[].omitted",
@@ -674,7 +838,10 @@
       ".pullRequest.reviewers[].state",
       ".pullRequest.writtenAs"
     ],
-    "overviewChecks": [".pullRequest.checks[].state", ".pullRequest.deployments[].state"],
+    "overviewChecks": [
+      ".pullRequest.checks[].state",
+      ".pullRequest.deployments[].state"
+    ],
     "overviewConversation": [
       ".pullRequest.conversation[].kind",
       ".pullRequest.conversation[].reactions[].content",
@@ -696,24 +863,52 @@
       ".pullRequest.state",
       ".pullRequest.writtenAs"
     ],
-    "pullRequest": [".pullRequest.checks", ".pullRequest.state"],
-    "viewed": [".files[].state", ".outcome"]
+    "pullRequest": [
+      ".pullRequest.checks",
+      ".pullRequest.state"
+    ],
+    "viewed": [
+      ".files[].state",
+      ".outcome"
+    ]
   },
   "pushDevices": {
-    "status": [".notify"]
+    "status": [
+      ".notify"
+    ]
   },
   "taskFiles": {
-    "file": [".refusal"],
-    "keepPicture": [".body.refused"],
-    "newestPage": [".page.shownBy.kind"],
-    "page": [".page.shownBy.kind"],
-    "pageFrame": [".headers.referrer-policy"],
-    "pages": [".pages[].shownBy.kind"],
-    "skills": [".refusal", ".skills.skills[].source"],
-    "tree": [".folder.entries[].kind", ".refusal"]
+    "file": [
+      ".refusal"
+    ],
+    "keepPicture": [
+      ".body.refused"
+    ],
+    "newestPage": [
+      ".page.shownBy.kind"
+    ],
+    "page": [
+      ".page.shownBy.kind"
+    ],
+    "pageFrame": [
+      ".headers.referrer-policy"
+    ],
+    "pages": [
+      ".pages[].shownBy.kind"
+    ],
+    "skills": [
+      ".refusal",
+      ".skills.skills[].source"
+    ],
+    "tree": [
+      ".folder.entries[].kind",
+      ".refusal"
+    ]
   },
   "taskFollowers": {
-    "machines": [".machines[].platform"]
+    "machines": [
+      ".machines[].platform"
+    ]
   },
   "tasks": {
     "block": [
@@ -747,7 +942,9 @@
       ".body.task.runsOn.machine",
       ".body.task.sectionEdits[].actor"
     ],
-    "descriptionRevisions": [".revisions[].lastEdit.actor"],
+    "descriptionRevisions": [
+      ".revisions[].lastEdit.actor"
+    ],
     "editDescription": [
       ".conflict.by.actor",
       ".refused",
@@ -815,39 +1012,97 @@
     ]
   },
   "taskSections": {
-    "list": [".sections[].icon.color", ".sections[].icon.kind"],
-    "write": [".sections[].icon.color", ".sections[].icon.kind"]
+    "list": [
+      ".sections[].icon.color",
+      ".sections[].icon.kind"
+    ],
+    "write": [
+      ".sections[].icon.color",
+      ".sections[].icon.kind"
+    ]
   },
   "workspaceGithub": {
-    "disconnect": [".workspace.role"]
+    "disconnect": [
+      ".workspace.role"
+    ]
   },
   "workspaceInvitations": {
-    "cancel": [".invitations[].role"],
-    "invite": [".invitation.role"],
-    "list": [".invitations[].role"],
-    "offer": [".offer.role", ".refused"]
+    "cancel": [
+      ".invitations[].role"
+    ],
+    "invite": [
+      ".invitation.role"
+    ],
+    "list": [
+      ".invitations[].role"
+    ],
+    "offer": [
+      ".offer.role",
+      ".refused"
+    ]
   },
   "workspaceMachines": {
-    "list": [".machines[].arch", ".machines[].platform"]
+    "list": [
+      ".machines[].arch",
+      ".machines[].platform"
+    ]
   },
   "workspaces": {
-    "changeRole": [".members[].role"],
-    "create": [".workspace.role"],
-    "list": [".workspaces[].role"],
-    "machines": [".machines[].commandMode", ".machines[].platform"],
-    "members": [".members[].role"],
-    "removeMember": [".members[].role"],
-    "rename": [".workspace.role"],
-    "setExperiment": [".workspace.role"],
-    "setPhoto": [".workspace.role"],
-    "setSlug": [".workspace.role"],
-    "transfer": [".members[].role"]
+    "changeRole": [
+      ".members[].role"
+    ],
+    "create": [
+      ".workspace.role"
+    ],
+    "list": [
+      ".workspaces[].role"
+    ],
+    "machines": [
+      ".machines[].commandMode",
+      ".machines[].platform"
+    ],
+    "members": [
+      ".members[].role"
+    ],
+    "removeMember": [
+      ".members[].role"
+    ],
+    "rename": [
+      ".workspace.role"
+    ],
+    "setExperiment": [
+      ".workspace.role"
+    ],
+    "setPhoto": [
+      ".workspace.role"
+    ],
+    "setSlug": [
+      ".workspace.role"
+    ],
+    "transfer": [
+      ".members[].role"
+    ]
   },
   "workspaceSandboxSetup": {
-    "editRunAction": [".runActions[].actions[].availableIn", ".runActions[].actions[].icon.kind"],
-    "putInstall": [".runActions[].actions[].availableIn", ".runActions[].actions[].icon.kind"],
-    "putRepository": [".runActions[].actions[].availableIn", ".runActions[].actions[].icon.kind"],
-    "putRunActions": [".runActions[].actions[].availableIn", ".runActions[].actions[].icon.kind"],
-    "read": [".runActions[].actions[].availableIn", ".runActions[].actions[].icon.kind"]
+    "editRunAction": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putInstall": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRepository": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRunActions": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "read": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ]
   }
 }
