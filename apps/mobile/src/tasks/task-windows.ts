@@ -527,6 +527,64 @@ export function useFoundTasks(workspaceId: string | undefined): readonly TaskSum
   );
 }
 
+/** What a reader that only names tasks reads of each (`useKeptTaskFactsRead`). */
+export type TaskFacts = Pick<PlanRow, "id" | "name" | "status" | "workspaceId">;
+
+/**
+ * The facts of each task `window` holds where the list is kept on disk, its
+ * id, name, status, and workspace, read as a projection of the kept plans
+ * with the rows the writes standing draw laid over them, in no order. Note
+ * that a projection hears no move of a field it leaves out, so neither an
+ * agent's move nor any other field of a plan moving draws it again, and a
+ * reader of the whole list, as Spotlight's index, reads none of its agents;
+ * reading while no window is named, or the list is not kept on disk.
+ */
+export function useKeptTaskFactsRead(window: TaskWindow | undefined): ReadWindow<TaskFacts> {
+  const source = useTaskListRowsSource();
+  const standing = useStanding(source, source.plans);
+  const asked = window !== undefined && standing !== undefined;
+
+  const kept = useWindow((q) =>
+    asked
+      ? q
+          .from({ plan: standing.collection })
+          .where(({ plan }) => planWindowWhere(plan, window))
+          .select(({ plan }) => ({
+            id: plan.id,
+            name: plan.name,
+            status: plan.status,
+            workspaceId: plan.workspaceId,
+          }))
+      : undefined,
+  );
+
+  const drawn = windowRows(
+    useWindow((q) =>
+      asked
+        ? q
+            .from({ plan: standing.drawn })
+            .where(({ plan }) => planWindowWhere(plan, window))
+            .select(({ plan }) => ({
+              id: plan.id,
+              name: plan.name,
+              status: plan.status,
+              workspaceId: plan.workspaceId,
+            }))
+        : undefined,
+    ),
+  );
+
+  const pending = standing?.pending ?? NONE_PENDING;
+
+  return useMemo(
+    () =>
+      kept.status === WINDOW_READ.ROWS
+        ? { ...kept, rows: keptRowsMerged<TaskFacts>(kept.rows, drawn, pending, NO_ROWS) }
+        : kept,
+    [kept, drawn, pending],
+  );
+}
+
 /** The kept agents `window` holds, as their rows, for a window's pull requests to be drawn from; none while none is asked. */
 function useKeptAgentRows(window: AgentWindow | undefined): readonly AgentRow[] {
   return windowRows(
