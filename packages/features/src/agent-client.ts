@@ -187,6 +187,7 @@ import {
   type InboxCloseRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
+  type InboxRemindRequest,
   type InboxStartRequest,
   type InboxTakeBackRequest,
   inboxAcknowledgeRequestSchema,
@@ -1457,17 +1458,17 @@ export class HostedAgentClient {
     );
   }
 
-  /** The account's own reminder on one thread of a Manager's chat set for `until`, in epoch milliseconds, or cleared where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: the thread and when it comes due; not found where the account reaches no such thread. */
+  /** The account's own reminder on one thread of a Manager's chat set as `reminder` says, for `until`, in epoch milliseconds, on its message `messageId` or on the thread as a whole, or cleared where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: the thread and when it comes due; not found where the account reaches no such thread, or the thread no such message. */
   remindThread(
     agentId: string,
     thread: string,
-    until: number | null,
+    reminder: InboxRemindRequest,
     key?: string,
   ): Effect.Effect<AgentRemindThreadView, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(
         this.#hosted.agents.remindThread,
-        { params: { id: agentId, thread }, body: { until } },
+        { params: { id: agentId, thread }, body: reminder },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,
@@ -1912,16 +1913,16 @@ export class HostedAgentClient {
     );
   }
 
-  /** One item's reminder set for the account for `until`, in epoch milliseconds, or canceled where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches. */
+  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
   remindInboxItem(
     itemId: string,
-    until: number | null,
+    reminder: InboxRemindRequest,
     key?: string,
   ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(
         this.#hosted.inbox.remindItem,
-        { params: { id: itemId }, body: { until } },
+        { params: { id: itemId }, body: reminder },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

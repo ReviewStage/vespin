@@ -72,6 +72,8 @@ export type InboxChange =
       readonly itemId: string;
       /** When, in epoch milliseconds; null where the reminder is canceled. */
       readonly until: number | null;
+      /** The message of the item's thread it is set on; absent where it is set on the item as a whole, or canceled. */
+      readonly messageId?: string | undefined;
     }
   | { readonly kind: typeof INBOX_CHANGE.ANSWERED; readonly item: InboxItem };
 
@@ -88,11 +90,16 @@ function remindedItem(
   change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.REMINDED }>,
 ): InboxItem | undefined {
   const until = change.until ?? undefined;
+  const messageId = until === undefined ? undefined : change.messageId;
 
-  if (item.remindAt === until) return undefined;
-  const { remindAt: _was, ...rest } = item;
+  if (item.remindAt === until && item.remindMessageId === messageId) return undefined;
+  const { remindAt: _was, remindMessageId: _wasOn, ...rest } = item;
 
-  return until === undefined ? rest : { ...rest, remindAt: until };
+  if (until === undefined) return rest;
+
+  return messageId === undefined
+    ? { ...rest, remindAt: until }
+    : { ...rest, remindAt: until, remindMessageId: messageId };
 }
 
 /**

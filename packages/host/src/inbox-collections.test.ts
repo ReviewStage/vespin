@@ -32,3 +32,25 @@ test("a reminder draws the item put away at once and leaves it unread, and cance
   assert.deepEqual(asleep === undefined ? undefined : reminded(asleep, null), ITEM);
   assert.equal(reminded(ITEM, null), undefined, "canceling no reminder changes nothing");
 });
+
+test("a reminder moved to another message of the item's thread at the same instant draws it there, and one set on the item as a whole draws no message", () => {
+  const drawnOn = (item: PlacedInboxItem, messageId: string | undefined) => {
+    const drawn = INBOX_ITEM.drawn(
+      { kind: INBOX_CHANGE.REMINDED, itemId: item.id, until: 9_000, messageId },
+      item,
+    );
+
+    return Predicate.isObjectOrArray(drawn) ? drawn : undefined;
+  };
+
+  const onFirst = drawnOn(ITEM, "message-1");
+  const moved = onFirst === undefined ? undefined : drawnOn(onFirst, "message-2");
+
+  assert.deepEqual(
+    [moved, moved === undefined ? undefined : drawnOn(moved, undefined)],
+    [
+      { ...ITEM, remindAt: 9_000, remindMessageId: "message-2" },
+      { ...ITEM, remindAt: 9_000 },
+    ],
+  );
+});

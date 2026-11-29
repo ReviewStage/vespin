@@ -66,7 +66,7 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxRemindRequest } from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -491,6 +491,11 @@ const INBOX_QUEUED_WRITE = {
   REMIND: "agents.inboxSnooze",
   READ_ALL: "agents.inboxReadAll",
 } as const;
+
+/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, so a clear, or a reminder on the whole thread, sends what a client before messages could be named sent. */
+function reminderBody(until: number | null, messageId: string | undefined): InboxRemindRequest {
+  return until === null || messageId === undefined ? { until } : { until, messageId };
+}
 
 /** The transcript a window holds, as the slice keys it. */
 function transcriptKeyOf({ agentId, callId }: AgentTranscriptKey): TranscriptKey {
@@ -1472,12 +1477,13 @@ function composed(
     kind: listKinds.agent,
     keys: () => [],
     change: () => () => ({}),
-    send: ({ agentId, thread, until }, { key }) =>
+    send: ({ agentId, thread, until, messageId }, { key }) =>
       Effect.andThen(
-        managerThreads.remindingThread({ agentId, thread, until }),
+        managerThreads.remindingThread({ agentId, thread, until, messageId }),
         Effect.map(
-          Effect.tap(asked(client.remindThread(agentId, thread, until, key)), (answered) =>
-            "thread" in answered ? Effect.void : managerThreads.redrawn,
+          Effect.tap(
+            asked(client.remindThread(agentId, thread, reminderBody(until, messageId), key)),
+            (answered) => ("thread" in answered ? Effect.void : managerThreads.redrawn),
           ),
           (answered) =>
             "thread" in answered
@@ -1697,8 +1703,14 @@ function composed(
     /** An item's reminder set for an instant, or canceled, drawn at once; whether it is read stands as it was. */
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, until }) => ({ kind: INBOX_CHANGE.REMINDED, itemId, until }),
-      ({ itemId, until }, key) => asked(client.remindInboxItem(itemId, until, key)),
+      ({ itemId, until, messageId }) => ({
+        kind: INBOX_CHANGE.REMINDED,
+        itemId,
+        until,
+        messageId: until === null ? undefined : messageId,
+      }),
+      ({ itemId, until, messageId }, key) =>
+        asked(client.remindInboxItem(itemId, reminderBody(until, messageId), key)),
       {
         name: INBOX_QUEUED_WRITE.REMIND,
         input: agentInboxRemindParamsSchema,
