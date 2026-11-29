@@ -332,7 +332,7 @@ test("a reply from a card stands at once as its thread's last message, under the
   const { page } = mount({ drawnWhileOpen: true });
   await settle();
   const { sent, answer } = gatedAnswers();
-  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card");
+  const card = page.querySelector<HTMLElement>("[data-place-key]") ?? assert.fail("the card");
 
   await reply(card, "Raise it to 90%");
   await settle();
