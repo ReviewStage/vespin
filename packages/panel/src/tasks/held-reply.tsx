@@ -52,7 +52,7 @@ export interface MessageAuthor {
 }
 
 /** A person's picture on their message, read against the workspace's members. */
-export function PersonAvatar({ who }: { who: MessageAuthor | undefined }): React.JSX.Element {
+function PersonAvatar({ who }: { who: MessageAuthor | undefined }): React.JSX.Element {
   const person = usePerson(who);
 
   return <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />;
