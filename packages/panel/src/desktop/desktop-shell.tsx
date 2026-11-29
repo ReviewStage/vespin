@@ -110,7 +110,7 @@ import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
 import { SlackRail, SlackTitleBar, SlackWorkspaces, slackFrameShown } from "./slack-frame.js";
-import { slackLayoutOn } from "./slack-layout.js";
+import { PROTOTYPE_LAYOUT, prototypeLayout, slackLayoutOn } from "./slack-layout.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
@@ -1171,6 +1171,7 @@ export function ShellPlaces(): React.JSX.Element {
 
   // The prototype's chat-app frame, its title bar, workspaces, and rail around the sidebar and the work (`slack-frame.tsx`).
   const slack = slackFrameShown(room);
+  const sidebarKept = prototypeLayout() === PROTOTYPE_LAYOUT.SLACK_SIDEBAR_KEPT;
 
   return (
     <div
@@ -1181,21 +1182,29 @@ export function ShellPlaces(): React.JSX.Element {
       data-sidebar-overlay={placed.overlay}
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
-      data-layout={slack ? "slack" : undefined}
+      data-layout={slack ? prototypeLayout() : undefined}
       data-managers-last={slackLayoutOn() ? "" : undefined}
     >
       <ShellMarks hold={marks.hold}>
         {slack ? (
           <>
-            <SlackTitleBar history={history} tasks={tasks} />
-            <SlackWorkspaces tasks={tasks} />
-            <SlackRail
+            {/* Round 2 keeps today's sidebar whole, so the frame offers nothing it already holds (`slack-frame.tsx`). */}
+            <SlackTitleBar
+              history={history}
               tasks={tasks}
-              tab={tab}
-              onTabChange={onTabChange}
-              account={account}
-              onSignOut={settings.onSignOut}
+              lead={sidebarKept ? <SidebarToggle sidebar={sidebar} /> : undefined}
+              feedback={!sidebarKept}
             />
+            <SlackWorkspaces tasks={tasks} offerNew={!sidebarKept} />
+            {sidebarKept ? null : (
+              <SlackRail
+                tasks={tasks}
+                tab={tab}
+                onTabChange={onTabChange}
+                account={account}
+                onSignOut={settings.onSignOut}
+              />
+            )}
           </>
         ) : null}
         <DesktopSidebar

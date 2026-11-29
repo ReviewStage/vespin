@@ -887,7 +887,7 @@
    ground a step off the frame's and the work on the sheet's. The pages'
    own sheets inside the work lie flat in it, parted by hairlines, as the
    chat app's header, list, and thread stand in one pane. */
-.desktop-shell[data-layout="slack"] {
+.desktop-shell[data-layout] {
   --slack-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-space-6));
   --slack-workspaces: calc(var(--ui-space-48) + var(--ui-space-8));
   --slack-frame: light-dark(
@@ -907,7 +907,7 @@
   background: var(--slack-frame);
 }
 
-[data-ui-profile="desktop"] .desktop-shell[data-layout="slack"] {
+[data-ui-profile="desktop"] .desktop-shell[data-layout] {
   background: var(--slack-frame);
 }
 
@@ -959,7 +959,7 @@
   grid-row: 2;
 }
 
-.desktop-shell[data-layout="slack"] .ui-rail {
+.desktop-shell[data-layout] .ui-rail {
   padding-top: var(--ui-space-4);
   grid-column: 2;
   grid-row: 2;
@@ -967,7 +967,7 @@
 
 /* The sidebar and the work: one rounded panel, a gap in from the window's
    foot and end, its start on the sidebar's ground and the rest the sheet's. */
-.desktop-shell[data-layout="slack"] > .desktop-sidebar {
+.desktop-shell[data-layout] > .desktop-sidebar {
   --ui-list-row-ground: var(--slack-sidebar);
 
   position: relative;
@@ -984,28 +984,24 @@
 }
 
 [data-ui-profile="desktop"]
-  .desktop-shell[data-layout="slack"]:not(
-    [data-sidebar-overlay="peek"],
-    [data-sidebar-overlay="open"]
-  )
+  .desktop-shell[data-layout]:not([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
   > .desktop-sidebar {
   background: var(--slack-sidebar);
 }
 
 /* What the frame now holds stands in the sidebar no more: its title-bar row
    (Back and Forward), the places (the rail's), and the account's foot. */
-.desktop-shell[data-layout="slack"]
-  > .desktop-sidebar
-  > :is(.desktop-drag-strip, .title-bar-controls),
+.desktop-shell[data-layout] > .desktop-sidebar > :is(.desktop-drag-strip, .title-bar-controls),
 .desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-places,
 .desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-places + *,
-.desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-foot {
+.desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-foot,
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-sidebar .sidebar-places > :first-child {
   display: none;
 }
 
 /* The workspace's name heads the panel as the chat app's does, its tile
    standing in the column beside it rather than here. */
-:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout="slack"] .sidebar-workspace {
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout] .sidebar-workspace {
   min-height: calc(2 * var(--title-bar-middle));
   margin-top: 0;
   padding-block: 0;
@@ -1017,7 +1013,7 @@
 
 /* Note that Home's pane, which has no head row, starts level with the
    sidebar too, against the gap the shell lays above it beside the sidebar. */
-:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout="slack"] > .desktop-main {
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout] > .desktop-main {
   margin: 0 var(--sheet-gap) var(--sheet-gap) 0 !important;
   border-start-end-radius: var(--slack-radius);
   border-end-end-radius: var(--slack-radius);
@@ -1029,8 +1025,8 @@
 
 /* The pages' sheets lie flat in the panel, each parted from its head by a
    hairline; the side panel, the thread, from the work by one down its start. */
-.desktop-shell[data-layout="slack"] > .desktop-main::before,
-.desktop-shell[data-layout="slack"]
+.desktop-shell[data-layout] > .desktop-main::before,
+.desktop-shell[data-layout]
   > .desktop-main
   .desktop-task
   > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel)::before {
@@ -1039,7 +1035,7 @@
   box-shadow: inset 0 1px 0 var(--ui-color-border) !important;
 }
 
-.desktop-shell[data-layout="slack"] > .desktop-main .desktop-task > .side-panel {
+.desktop-shell[data-layout] > .desktop-main .desktop-task > .side-panel {
   margin-left: 0 !important;
   box-shadow: inset 1px 0 0 var(--ui-color-border);
 }
@@ -1047,7 +1043,7 @@
 /* The side panel's toggle stands at the end of the work's head row, under
    the title bar rather than in it. */
 :where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-layout="slack"]
+  .desktop-shell[data-layout]
   > .title-bar-controls[data-edge="end"] {
   --title-bar-ground: var(--ui-color-ground);
   top: calc(var(--slack-bar-height) + var(--title-bar-middle) - var(--ui-control-height) / 2);
@@ -1069,4 +1065,41 @@
   > nav.sidebar-group[aria-label="Managers"]
   + .sidebar-group {
   margin-top: 0;
+}
+
+/* Round 2: today's sidebar, kept as it stands, between the workspaces' tiles
+   and the work, with no rail, since every place a rail would hold the
+   sidebar already lists. It keeps its own ground, so it reads as today's
+   column laid in the panel. Its toggle leads the title bar, as the chat
+   app's does. */
+.desktop-shell[data-layout="slack-sidebar"] {
+  --slack-sidebar: var(--ui-color-sidebar);
+
+  grid-template-columns: var(--slack-workspaces) var(--sidebar-width) minmax(0, 1fr);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-sidebar {
+  grid-column: 2;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main {
+  grid-column: 3;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar-start {
+  justify-content: space-between;
+}
+
+/* The sidebar's toggle stands on the workspaces' column's middle, over the
+   tiles, as the chat app's stands over its column. */
+.desktop-shell[data-layout="slack-sidebar"] .slack-title-bar {
+  padding-inline: calc((var(--slack-workspaces) - var(--ui-control-height)) / 2);
+}
+
+/* The account's row stands as far up from the panel's foot as the
+   workspace's head stands down from its top. */
+.desktop-shell[data-layout] .desktop-sidebar .sidebar-foot {
+  margin-bottom: calc(var(--title-bar-middle) - var(--ui-control-height) / 2 - var(--column-inset));
 }

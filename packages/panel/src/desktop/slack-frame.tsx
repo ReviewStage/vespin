@@ -21,6 +21,7 @@ import {
 import { GLYPH, ShieldUserIcon } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { runAppCommand } from "../app-commands.js";
 import { useAutomationsPlace } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -45,7 +46,7 @@ import { HistoryButtons } from "./desktop-sidebar.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
 import { useInboxViewCount, useWorkspacesWaiting } from "./places-waiting.js";
 import { AccountAvatar, AccountHeading, useAccountMenuGroups } from "./sidebar-foot.js";
-import { slackLayoutOn } from "./slack-layout.js";
+import { prototypeLayout } from "./slack-layout.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 /**
@@ -69,7 +70,7 @@ import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 /** Whether the shell lays out the chat app's frame in this room. */
 export function slackFrameShown(room: string): boolean {
-  return room !== SHELL_ROOM.NARROW && slackLayoutOn();
+  return room !== SHELL_ROOM.NARROW && prototypeLayout() !== undefined;
 }
 
 /**
@@ -80,15 +81,22 @@ export function slackFrameShown(room: string): boolean {
 export function SlackTitleBar({
   history,
   tasks,
+  lead,
+  feedback,
 }: {
   history: NavigationHistory;
   tasks: TasksControl;
+  /** What stands at the bar's start, before Back and Forward: the sidebar's toggle, where the sidebar stands as it does today. */
+  lead?: ReactNode;
+  /** Whether Send feedback stands at the bar's end; not where the sidebar's foot still offers it. */
+  feedback: boolean;
 }): React.JSX.Element {
   const name = tasks.workspace?.name;
 
   return (
     <header className="slack-title-bar">
       <div className="slack-title-bar-start">
+        {lead}
         <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
       </div>
       <div className="slack-title-bar-search">
@@ -102,20 +110,29 @@ export function SlackTitleBar({
         </ReplayUnmask>
       </div>
       <div className="slack-title-bar-end">
-        <Tooltip label="Send feedback">
-          <IconButton
-            icon={<GLYPH.FEEDBACK />}
-            label="Send feedback"
-            onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
-          />
-        </Tooltip>
+        {feedback ? (
+          <Tooltip label="Send feedback">
+            <IconButton
+              icon={<GLYPH.FEEDBACK />}
+              label="Send feedback"
+              onClick={() => runAppCommand(APP_COMMAND.SEND_FEEDBACK)}
+            />
+          </Tooltip>
+        ) : null}
       </div>
     </header>
   );
 }
 
 /** The column of the workspaces' tiles, the one listed ringed, a dot on one where something waits, and New workspace under them. */
-export function SlackWorkspaces({ tasks }: { tasks: TasksControl }): React.JSX.Element {
+export function SlackWorkspaces({
+  tasks,
+  offerNew,
+}: {
+  tasks: TasksControl;
+  /** Whether New workspace stands under the tiles; not where the sidebar's workspace menu still offers it. */
+  offerNew: boolean;
+}): React.JSX.Element {
   const listed = tasks.workspace?.id;
   const waiting = useWorkspacesWaiting(tasks);
   const onNewWorkspace = useOpenNewWorkspace();
@@ -149,9 +166,11 @@ export function SlackWorkspaces({ tasks }: { tasks: TasksControl }): React.JSX.E
           </RailTile>
         </Tooltip>
       ))}
-      <Tooltip label="New workspace">
-        <IconButton icon={<PlusIcon />} label="New workspace" onClick={onNewWorkspace} />
-      </Tooltip>
+      {offerNew ? (
+        <Tooltip label="New workspace">
+          <IconButton icon={<PlusIcon />} label="New workspace" onClick={onNewWorkspace} />
+        </Tooltip>
+      ) : null}
     </nav>
   );
 }
@@ -168,6 +187,7 @@ function RailAccount({
 }): React.JSX.Element {
   const { drawn, close, trigger } = useMenu(true);
   const accountGroups = useAccountMenuGroups(account, onSignOut);
+
   // Settings heads the account's menu, as the chat app keeps its Preferences there rather than on the rail.
   const groups: MenuEntry[][] = [
     [

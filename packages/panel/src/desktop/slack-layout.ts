@@ -8,10 +8,13 @@
 /** The query parameter that asks for the layout. */
 const LAYOUT_PARAMETER = "layout";
 
-/** The layouts the prototype knows. */
+/** The layouts the prototype knows: the chat app's throughout (round 1), and the chat app's around today's sidebar, kept as it stands (round 2). */
 export const PROTOTYPE_LAYOUT = {
   SLACK: "slack",
+  SLACK_SIDEBAR_KEPT: "slack-sidebar",
 } as const;
+
+export type PrototypeLayout = (typeof PROTOTYPE_LAYOUT)[keyof typeof PROTOTYPE_LAYOUT];
 
 /**
  * Whether the address the window loaded at asked for the chat app's layout.
@@ -19,11 +22,19 @@ export const PROTOTYPE_LAYOUT = {
  * drops the query, so the layout holds across the window's moves until a
  * reload of an address without it.
  */
-const SLACK_ASKED =
-  typeof window !== "undefined" &&
-  new URLSearchParams(window.location.search).get(LAYOUT_PARAMETER) === PROTOTYPE_LAYOUT.SLACK;
+const ASKED: PrototypeLayout | undefined = (() => {
+  if (typeof window === "undefined") return undefined;
+  const asked = new URLSearchParams(window.location.search).get(LAYOUT_PARAMETER);
 
-/** Whether the window stands in the chat app's layout. */
+  return Object.values(PROTOTYPE_LAYOUT).find((layout) => layout === asked);
+})();
+
+/** The prototype layout the window stands in, none for the app's own. */
+export function prototypeLayout(): PrototypeLayout | undefined {
+  return ASKED;
+}
+
+/** Whether the window stands in the chat app's layout throughout, its sidebar remade too (round 1). */
 export function slackLayoutOn(): boolean {
-  return SLACK_ASKED;
+  return ASKED === PROTOTYPE_LAYOUT.SLACK;
 }
