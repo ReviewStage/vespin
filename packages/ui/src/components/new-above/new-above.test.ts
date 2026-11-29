@@ -9,7 +9,7 @@ import { act, createElement, type ReactNode, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { relayout } from "../../testing/resize-observer.js";
-import { NewAbovePill, useNewAbove } from "./new-above.js";
+import { NEW_ITEMS_TOWARD, NewItemsPill, useNewAbove } from "./new-above.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -42,7 +42,7 @@ function Feed({ keys }: { keys: readonly string[] }): ReactNode {
   return createElement(
     "div",
     null,
-    createElement(NewAbovePill, newAbove),
+    createElement(NewItemsPill, { toward: NEW_ITEMS_TOWARD.UP, ...newAbove }),
     createElement(
       "div",
       { ref: scroller, "data-scroller": "" },

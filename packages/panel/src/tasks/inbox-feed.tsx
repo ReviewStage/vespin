@@ -122,7 +122,8 @@ import {
   IconButton,
   LineClamp,
   type MenuAction,
-  NewAbovePill,
+  NEW_ITEMS_TOWARD,
+  NewItemsPill,
   NewMessagesRule,
   QuietWords,
   SKELETON_KIND,
@@ -879,7 +880,8 @@ interface TaskThreadProps {
   onView: (() => void) | undefined;
   /** Whether the box is drawn, a card's only while it stands near the screen, a tab's always; a thread drawing none writes nothing. */
   boxed: boolean;
-  frame: (messages: ReactNode, box: ReactNode) => ReactNode;
+  /** Draws the thread's messages and its box, handed the messages' keys, first to last, as a log counting those landing below its reader reads them. */
+  frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
 }
 
 /**
@@ -1024,6 +1026,15 @@ function TaskThreadBody({
   const [root, ...replies] = thread;
   const earlier = earlierOpen ? [] : replies.slice(0, Math.max(0, replies.length - LATEST_REPLIES));
   const shown = replies.slice(earlier.length);
+  const skipped = earlier.length;
+
+  // The keys of the messages drawn, first to last, as the thread's log counts those landing below its reader.
+  const keys = useMemo(() => {
+    const [first, ...rest] = thread;
+
+    return first === undefined ? [] : [first.id, ...rest.slice(skipped).map((each) => each.id)];
+  }, [thread, skipped]);
+
   const newAt = itemNewAt(shown, unread, readerId);
   // Note that a thread drawn whole keeps New on the reply it first stood before, so a reply landing later moves neither New nor where its log stands.
   const firstNew = useRef<{ readonly id: string | undefined } | undefined>(undefined);
@@ -1076,7 +1087,7 @@ function TaskThreadBody({
 
   const message = (each: InboxMessage) => lineOf(each.id, { kind: ITEM_LINE.HELD, message: each });
 
-  if (item === undefined) return <>{frame(null, null)}</>;
+  if (item === undefined) return <>{frame(null, null, keys)}</>;
 
   return (
     <InboxPictures itemId={item.id} control={images}>
@@ -1109,6 +1120,7 @@ function TaskThreadBody({
             threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
           />
         ),
+        keys,
       )}
     </InboxPictures>
   );
@@ -1249,9 +1261,9 @@ export function InboxThreadTab({
           allReplies
           onView={undefined}
           boxed
-          frame={(messages, box) => (
+          frame={(messages, box, keys) => (
             <>
-              <Conversation>
+              <Conversation keys={keys}>
                 <ConversationContent>
                   <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
                 </ConversationContent>
@@ -1977,7 +1989,7 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        <NewAbovePill {...newAbove} />
+        <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
         <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
           {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
           <div

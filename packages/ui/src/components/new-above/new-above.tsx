@@ -1,5 +1,5 @@
 /**
- * new-above.tsx -- a feed that keeps the reader where they read as entries land above them, and the "↑ N new" pill that counts what landed.
+ * new-above.tsx -- a feed that keeps the reader where they read as entries land above them, and the "N new" pill that counts what landed, above a feed's reader or below a log's.
  *
  * A feed lists its newest entries first, so an entry posted while the reader
  * reads further down lands above them, and a list that let it push every
@@ -21,13 +21,13 @@
  * own. An entry counts as new where it stands above the held entry and did
  * not on the entries' last change, whether it is new to the feed or moved up
  * past the reader, and the count is kept until the reader reaches the top,
- * goes there through the pill (`NewAbovePill`), or dismisses it. A change of
+ * goes there through the pill (`NewItemsPill`), or dismisses it. A change of
  * what narrows the entries (`narrowing`, a filter turned on) counts nothing
  * and starts the count over.
  */
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpIcon, CloseIcon } from "../../icons/lucide-glyphs.js";
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "../../icons/lucide-glyphs.js";
 import {
   BUTTON_CORNERS,
   BUTTON_SIZE,
@@ -237,19 +237,92 @@ export function useNewAbove({
   return { count: counted.size, onShow, onDismiss };
 }
 
+/** Which way the pill points: up to entries landed above the reader, as a feed's newest are, or down to lines landed below them, as a log's newest are. */
+export const NEW_ITEMS_TOWARD = {
+  UP: "up",
+  DOWN: "down",
+} as const;
+
+export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
+
+/** What the pill draws: which way it points, and what landed there. */
+export type NewItemsPillProps =
+  | ({ readonly toward: typeof NEW_ITEMS_TOWARD.UP } & NewAbove)
+  | {
+      readonly toward: typeof NEW_ITEMS_TOWARD.DOWN;
+      /** How many lines landed below the reader since they scrolled away from the log's end. */
+      readonly count: number;
+      /** Takes the log to its end and keeps it there. */
+      readonly onShow: () => void;
+    };
+
+/** What the way down to a log's newest line is called, as its hint and its name, while nothing new landed. */
+const NEWEST_LABEL = "Scroll to the newest line";
+
+/** What the way down is called once `count` lines landed below the reader. */
+function downLabel(count: number): string {
+  return `Scroll down to ${count} new`;
+}
+
 /**
- * The pill saying how many entries landed above the reader, "↑ 3 new",
- * which goes up to them, with × beside it letting the count go; nothing
- * while none did. It floats over the top of the feed, centered across it,
- * on a ground of its own lifted off the cards, as the way back to a log's
- * newest line floats over its corner, so it moves no card as it comes and
- * goes; its holder is the feed's positioned frame around its scroller.
+ * The pill saying how many entries landed past the reader, with the way to
+ * them: one pill, pointing either way.
+ *
+ * Up (`NEW_ITEMS_TOWARD.UP`), as a feed's newest land above the reader:
+ * "↑ 3 new", which goes up to them, with × beside it letting the count go;
+ * nothing while none did. It floats over the top of the feed, centered
+ * across it, so it moves no card as it comes and goes; its holder is the
+ * feed's positioned frame around its scroller.
+ *
+ * Down (`NEW_ITEMS_TOWARD.DOWN`), as a log's newest land below a reader
+ * scrolled up it: the way back to the newest line, "↓", which reads "↓ 3
+ * new" once lines landed there. It is drawn while its holder says the reader
+ * is away from the end (`ConversationScrollButton`), and has no ×, since the
+ * count lets go once the reader reaches the end. It floats in the log's
+ * bottom right corner, as phone chat apps stand theirs, so it covers at most
+ * a line's end rather than the middle of the words, or a reply box being
+ * typed in, its center over the composer's send button below it.
+ *
+ * Either stands on a ground of its own lifted off what it floats over, the
+ * buttons' own (`--ui-button-ground`), which their lit fills are laid over as
+ * a title bar's are.
  */
-export function NewAbovePill({ count, onShow, onDismiss }: NewAbove): React.JSX.Element | null {
+export function NewItemsPill(props: NewItemsPillProps): React.JSX.Element | null {
+  if (props.toward === NEW_ITEMS_TOWARD.DOWN) {
+    const { count, onShow } = props;
+
+    return (
+      <div className="conversation-scroll absolute right-conversation-scroll-end bottom-conversation-scroll flex rounded-disc bg-button-ground shadow-floating-edge [--ui-button-ground:var(--ui-color-well)]">
+        {count === 0 ? (
+          <Tooltip label={NEWEST_LABEL}>
+            <IconButton
+              label={NEWEST_LABEL}
+              corners={BUTTON_CORNERS.ROUND}
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<ArrowDownIcon aria-hidden="true" />}
+              onClick={onShow}
+            />
+          </Tooltip>
+        ) : (
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            corners={BUTTON_CORNERS.ROUND}
+            icon={<ArrowDownIcon aria-hidden="true" />}
+            label={downLabel(count)}
+            onClick={onShow}
+          >
+            {newWords(count)}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  const { count, onShow, onDismiss } = props;
+
   if (count === 0) return null;
 
   return (
-    // Its ground is the buttons' own (`--ui-button-ground`), which their lit fills are laid over as a title bar's are.
     <div className="ui-new-above absolute top-ui-8 left-1/2 z-1 flex -translate-x-1/2 items-center rounded-disc bg-button-ground shadow-floating-edge [--ui-button-ground:var(--ui-color-well)]">
       <Button
         variant={BUTTON_VARIANT.QUIET}
