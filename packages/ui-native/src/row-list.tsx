@@ -80,6 +80,7 @@ import {
 import { useRowInset } from "./layout-margin.js";
 import type { LongPressGroup } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
+import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
@@ -109,6 +110,9 @@ import {
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
+
+/** Nothing narrowing a list's rows. */
+const NO_NARROWING: ListNarrowing = [];
 
 /** Whether a foldable section stands open, in VoiceOver's own words for a disclosure. */
 const FOLD_HEARD = { OPEN: "Expanded", SHUT: "Collapsed" } as const;
@@ -228,6 +232,17 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   /** Whether its rows stand still on the screen as rows land above them (`holdsPlace`), for a list that grows at its top while it is read, such as the Inbox. */
   readonly holdsRows?: boolean | undefined;
+  /**
+   * The rows it lists, by their keys, first to last, newest first, where rows
+   * land at its top while the reader reads further down, as a page of runs or
+   * tasks does: it holds its rows still as they land (`holdsRows`, on iOS 27)
+   * and floats the amber "↑ N new" over its top until the reader goes up
+   * (`useListNewAbove`, `NewItemsPill`), a change of `narrowing` counting
+   * none. None where nothing lands there.
+   */
+  readonly newAbove?:
+    | { readonly keys: readonly string[]; readonly narrowing: ListNarrowing }
+    | undefined;
   readonly children: ReactNode;
 };
 
@@ -360,6 +375,7 @@ export function RowList({
   empty,
   onChooseStart,
   holdsRows = false,
+  newAbove,
   children,
 }: RowListProps) {
   const colors = useColors();
@@ -373,6 +389,8 @@ export function RowList({
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
   const picked = useContext(RowPickContext);
+  const landed = useListNewAbove(newAbove?.keys, newAbove?.narrowing ?? NO_NARROWING);
+  const holds = holdsRows || newAbove !== undefined;
 
   // Note that a pick list hands the list the row just tapped for one render and then none, because the native list keeps its own selection and lets it go only when the selection it is handed changes, so a second tap on the same row, or a tap on a row unpicked elsewhere, never reached the holder while it was handed none throughout.
   const [pickEcho, setPickEcho] = useState<readonly string[]>(NO_PICK_ECHO);
@@ -391,8 +409,10 @@ export function RowList({
   }, [chooses]);
 
   // Note that a list in Select mode draws no row as the open one and reads nothing on a pull, since its checks say what is chosen and a pull there would read the rows from under them.
-  return (
+  // Note that the list is drawn anew as the way up to rows landed above is pressed (`useListNewAbove`'s `drawn`), since a `List` takes no scroll of ours and stands at its top as it is drawn.
+  const list = (
     <List
+      key={landed.drawn}
       selection={
         choosing !== undefined
           ? [...choosing.chosen]
@@ -466,7 +486,8 @@ export function RowList({
         scrollDismissesKeyboard("immediately"),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
-        ...(holdsRows ? [holdsPlace()] : []),
+        ...(holds ? [holdsPlace()] : []),
+        ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
         // Note that a ticked check is what the reader chose, so Select mode tints it copper, as Mail's checks take its accent, where the screen's ink drew a pale disc in dark.
         ...(choosing === undefined ? [] : [tint(colors.ACCENT)]),
@@ -503,6 +524,18 @@ export function RowList({
         </RowSystemLookContext>
       </ListLookContext>
     </List>
+  );
+
+  if (newAbove === undefined) return list;
+
+  // Note that the pill stands over the list rather than in it, so it moves no row as it comes and goes.
+  return (
+    <Overlay alignment="top">
+      {list}
+      <Overlay.Content>
+        <NewAbovePill count={landed.count} onShow={landed.onShow} />
+      </Overlay.Content>
+    </Overlay>
   );
 }
 

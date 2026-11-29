@@ -1,6 +1,14 @@
 // new-above.tsx -- a feed's scroll held on the entry the reader reads as entries land above it, and the one "N new" pill that counts what landed past the reader, above a feed's or below a log's, over SwiftUI's scroll position.
 
-import { HStack, Image, Spacer, Button as SwiftUIButton, useNativeState } from "@expo/ui/swift-ui";
+import {
+  HStack,
+  Image,
+  type ScrollGeometry,
+  type ScrollPhase,
+  Spacer,
+  Button as SwiftUIButton,
+  useNativeState,
+} from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
@@ -14,12 +22,13 @@ import {
   lineLimit,
   type ModifierConfig,
   monospacedDigit,
+  onScrollPhaseChange,
   padding,
   scrollPosition,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { landedAbove } from "@repo/features/new-above-model";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -183,4 +192,96 @@ export function NewAbovePill({ count, onShow }: Omit<NewAbove, "scroll">) {
       <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={count} onShow={onShow} />
     </HStack>
   );
+}
+
+/** How far past its top, in points, a list read from its top stands before the reader counts as away from it. */
+const LIST_AWAY = 40;
+
+/** What narrows a list's rows, such as the scope it shows and a search, whose change counts no row landed. */
+export type ListNarrowing = readonly (string | boolean | undefined)[];
+
+/** Whether two narrowings say the same, value by value. */
+function sameNarrowing(a: ListNarrowing, b: ListNarrowing): boolean {
+  return a.length === b.length && a.every((value, at) => value === b[at]);
+}
+
+/** What a list's place keeping answers (`useListNewAbove`): the list's modifier, how many rows landed above the reader, the way up to them, and the list's draw, which the way up moves on. */
+export interface ListNewAbove {
+  readonly scroll: ModifierConfig;
+  readonly count: number;
+  readonly onShow: () => void;
+  readonly drawn: number;
+}
+
+/**
+ * Counts the rows landing at the top of a list read from its top, by their
+ * `keys`, first to last, while the reader stands scrolled down it, as a
+ * page of runs or tasks lands its newest first. Where the reader stands is
+ * read from the list's scroll phases (`scroll`), each drag's start saying
+ * where it rested and the list opening at its top, so the least offset seen
+ * is its top; a row counts where it lands above every row the list held
+ * before (`@repo/features/new-above-model`), and the count lets go at the
+ * top, or as what narrows the rows changes. Note that a `List` takes no
+ * scroll of ours, so the way up draws the list anew (`drawn`), which stands
+ * at its top; the rows stay where they stood as others land above them
+ * through the list's own hold (`holdsPlace`), on iOS 27 only.
+ */
+export function useListNewAbove(
+  keys: readonly string[] | undefined,
+  narrowing: ListNarrowing,
+): ListNewAbove {
+  // The least offset the list stood at, its top, and whether the reader stands further from it than `LIST_AWAY`.
+  const [place, setPlace] = useState<{ readonly top: number | undefined; readonly away: boolean }>({
+    top: undefined,
+    away: false,
+  });
+
+  const { away } = place;
+  const [counted, setCounted] = useState(NONE);
+  const [drawn, setDrawn] = useState(0);
+  const before = useRef({ keys, narrowing });
+
+  const scroll = useMemo(
+    () =>
+      onScrollPhaseChange((_phase: ScrollPhase, at: ScrollGeometry) =>
+        setPlace((was) => {
+          const top = Math.min(was.top ?? at.contentOffsetY, at.contentOffsetY);
+          const far = at.contentOffsetY - top > LIST_AWAY;
+
+          return was.top === top && was.away === far ? was : { top, away: far };
+        }),
+      ),
+    [],
+  );
+
+  // The count lets go at the top.
+  useEffect(() => {
+    if (!away) setCounted(NONE);
+  }, [away]);
+
+  useEffect(() => {
+    const was = before.current;
+    before.current = { keys, narrowing };
+
+    if (keys === undefined || was.keys === undefined || was.keys === keys) return;
+
+    if (!sameNarrowing(was.narrowing, narrowing) || !away) {
+      setCounted(NONE);
+
+      return;
+    }
+
+    const listed = new Set(keys);
+    const held = was.keys.find((key) => listed.has(key));
+
+    if (held !== undefined) setCounted((count) => landedAbove(count, was.keys ?? [], keys, held));
+  }, [keys, narrowing, away]);
+
+  const onShow = useCallback(() => {
+    setCounted(NONE);
+    setPlace((was) => (was.away ? { ...was, away: false } : was));
+    setDrawn((was) => was + 1);
+  }, []);
+
+  return { scroll, count: counted.size, onShow, drawn };
 }
