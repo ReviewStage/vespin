@@ -1334,12 +1334,12 @@ function ThreadMessageLine({
 }
 
 /**
- * A member's message on the Inbox thread of an ask a Manager thread's card
+ * A member's answer on the Inbox thread of an ask a Manager thread's card
  * holds, as the card lays it among the thread's messages where it was
  * written (`chatThreadLines`): an answer under its writer's face and name,
  * the ask's controls as it left them at its head (`AnsweredCard`) and its
  * note and files after, as the Inbox's own thread draws the reply that
- * answered; or a reply on the ask's item the chat holds no row of.
+ * answered.
  */
 function AskThreadLine({
   item,
@@ -1378,12 +1378,13 @@ function AskThreadLine({
 
 /**
  * The lines of a Manager thread's card, first to last: its root and the
- * latest replies the threads read carries, with each member's message on
- * the Inbox thread of one of its asks laid in where it was written, an
- * answer above all, so what the reader sent stands where they sent it
- * whatever message the ask stands on. Note that a message written before
- * the first reply drawn belongs among the folded replies, unless the ask it
- * answers stands on a message the card draws.
+ * latest replies the threads read carries, with each member's answer on
+ * the Inbox thread of one of its asks laid in where it was written, so
+ * what the reader sent stands where they sent it whatever message the ask
+ * stands on. A plain reply on an ask's item stands as the chat row the
+ * service writes beside it, never as its Inbox copy. Note that an answer
+ * written before the first reply drawn belongs among the folded replies,
+ * unless the ask it answers stands on a message the card draws.
  */
 function managerCardLines(
   thread: ManagerThreadView,
@@ -1403,7 +1404,12 @@ function managerCardLines(
   const folding = thread.replyCount > thread.replies.length;
 
   return chatThreadLines(drawn, threadAsks, held).filter((line) => {
-    if (line.kind === CHAT_THREAD_LINE.CHAT || !folding || firstShown === undefined) return true;
+    if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so only an answer, which has no row, is laid in.
+    if (line.message.answers === undefined) return false;
+
+    if (!folding || firstShown === undefined) return true;
     const asked = chatAskMessage(line.item);
 
     return line.message.createdAt >= firstShown || (asked !== undefined && drawnIds.has(asked));
