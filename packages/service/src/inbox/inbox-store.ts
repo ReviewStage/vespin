@@ -1054,8 +1054,9 @@ const findAnsweringMessage = SqlSchema.findOneOption({
  * before the instant was kept keeps its last change as that instant first,
  * because the change is what a read took it for until now.
  */
-const touchItem = SqlSchema.void({
+const touchItem = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ txid: Schema.String }),
   execute: ({ itemId, now }) =>
     Database.use((db) =>
       db
@@ -1064,7 +1065,8 @@ const touchItem = SqlSchema.void({
           settledAt: sql`case when ${SETTLED} then coalesce(${inboxItem.settledAt}, ${inboxItem.updatedAt}) end`,
           updatedAt: now,
         })
-        .where(eq(inboxItem.id, itemId)),
+        .where(eq(inboxItem.id, itemId))
+        .returning({ txid: CURRENT_TXID }),
     ),
 });
 
@@ -4169,10 +4171,11 @@ export const INBOX_MESSAGE_OUTCOME = {
 
 type InboxMessageOutcome = (typeof INBOX_MESSAGE_OUTCOME)[keyof typeof INBOX_MESSAGE_OUTCOME];
 
-/** What a message came to: the item as it then stands, and what this write did. */
+/** What a message came to: the item as it then stands, what this write did, and the transaction it wrote the message in; none where it wrote nothing. */
 export interface InboxMessageWritten {
   readonly item: InboxItem;
   readonly outcome: InboxMessageOutcome;
+  readonly txid?: string;
 }
 
 const KeyedMessageSchema = Schema.Struct({
@@ -4256,6 +4259,43 @@ function sameMessage(
 }
 
 /**
+ * The rest of a message's write once its row stands: its files in the order
+ * given, the item's last change moved to now, and, for a member's, the item
+ * read for them and the notice they were shown settled. It answers the
+ * transaction it wrote in, which the item's touch names.
+ */
+function wroteMessage(
+  itemId: string,
+  messageId: string,
+  files: readonly MessageFile[],
+  member:
+    | Extract<InboxMessageWriter, { readonly author: typeof INBOX_MESSAGE_AUTHOR.MEMBER }>
+    | undefined,
+  now: Date,
+): InboxStoreEffect<string | undefined> {
+  return Effect.gen(function* () {
+    const scope = yield* itemScope({ itemId });
+    yield* writeMessageFiles(
+      files.map((file, position) => ({ ...scope, itemId, messageId, ...file, position, now })),
+    );
+    const touched = yield* touchItem({ itemId, now });
+
+    if (member !== undefined) {
+      // A member's own message leaves the item read for them, and unread for every other member.
+      yield* upsertRead({ userId: member.userId, itemId });
+      // Their words on the notice they were shown are their nod to it, as Got it is.
+      const { userId, clientKey: answerKey, revision } = member;
+
+      if (revision !== undefined) {
+        yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
+      }
+    }
+
+    return Option.getOrUndefined(touched)?.txid;
+  });
+}
+
+/**
  * The message written on the item's thread, the item standing open or
  * settled, with the files it carried in the order given, and the item's
  * last change moved to now, all in one write: the item's status, answer,
@@ -4266,7 +4306,9 @@ function sameMessage(
  * with other words or files, is refused as the key reused, so the thread
  * never names one message while the agent hears another. A member's
  * message marks the item read for them in the same write. The item comes
- * back as the reader named reads it: the member, or the agent's starter.
+ * back as the reader named reads it: the member, or the agent's starter,
+ * with the transaction the message was written in, which a window following
+ * the item's reads waits for before it lets go of the message it drew.
  * The caller has read the item as the writer may reach it, so the
  * item named is one that stands.
  */
@@ -4296,31 +4338,11 @@ function writeInboxMessage(
           now,
         });
 
-        if (Option.isSome(written)) {
-          const scope = yield* itemScope({ itemId });
-          yield* writeMessageFiles(
-            files.map((file, position) => ({
-              ...scope,
-              itemId,
-              messageId: written.value.id,
-              ...file,
-              position,
-              now,
-            })),
-          );
-          yield* touchItem({ itemId, now });
-
-          if (member !== undefined) {
-            // A member's own message leaves the item read for them, and unread for every other member.
-            yield* upsertRead({ userId: member.userId, itemId });
-            // Their words on the notice they were shown are their nod to it, as Got it is.
-            const { userId, clientKey: answerKey, revision } = member;
-
-            if (revision !== undefined) {
-              yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
-            }
-          }
-        }
+        // Note that the transaction's id is named only where the message was written, since a repeat wrote nothing to wait for.
+        const txid = yield* Option.match(written, {
+          onNone: () => Effect.succeed(undefined),
+          onSome: (message) => wroteMessage(itemId, message.id, files, member, now),
+        });
 
         const outcome = Option.isSome(written)
           ? INBOX_MESSAGE_OUTCOME.WRITTEN
@@ -4331,6 +4353,7 @@ function writeInboxMessage(
         return Option.map(found, (row) => ({
           item: storedItem(row, member?.userId).item,
           outcome,
+          ...(txid === undefined ? undefined : { txid }),
         }));
       }),
     ),

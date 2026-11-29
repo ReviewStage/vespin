@@ -913,6 +913,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           yield* message(id, body),
         );
 
+        // Note that the reply answers the transaction it was written in, which a window following the item waits for before it lets go of the reply it drew.
+        assert.match(sent.txid ?? "", /^\d+$/u);
         assert.deepEqual(
           [sent.item.status, sent.item.revision, sent.item.answeredBy],
           [INBOX_STATUS.ANSWERED, answered.revision, answered.answeredBy],
