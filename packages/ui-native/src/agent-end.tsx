@@ -17,28 +17,22 @@ import { TYPE_ROLE } from "./tokens/type.js";
 const ARCHIVED_WORDS = {
   SAYS: "This agent is archived",
   UNARCHIVE: "Unarchive",
-  UNARCHIVING: "Unarchiving",
 } as const;
 
-/** A press standing beside words: what it says, what it says while its act is out, and its act. */
+/** A press standing beside words: what it says, its glyph, and its act. */
 type EndPress = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
-  readonly busy: boolean;
-  readonly busyLabel: string;
   readonly onPress: () => void;
 };
 
 /**
  * Muted words with one bordered press at their end, stacked under them at
- * an accessibility size, as an alert's buttons stack. Note that the press is
- * keyed by its words, so a busy press is drawn anew rather than left saying
- * what it first said.
+ * an accessibility size, as an alert's buttons stack.
  */
 function WordsWithPress({ words, press }: { readonly words: string; readonly press: EndPress }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const label = press.busy ? press.busyLabel : press.label;
 
   const said = (
     <Text
@@ -54,11 +48,9 @@ function WordsWithPress({ words, press }: { readonly words: string; readonly pre
 
   const button = (
     <Button
-      key={label}
-      label={label}
+      label={press.label}
       symbol={press.symbol}
       look={BUTTON_LOOK.BORDERED}
-      disabled={press.busy}
       onPress={press.onPress}
     />
   );
@@ -79,18 +71,15 @@ function WordsWithPress({ words, press }: { readonly words: string; readonly pre
 /**
  * What stands in an agent's composer's place while the agent is archived,
  * in the same glass at the page's foot, as the panel's note stands in its
- * box's place: that it is archived, and Unarchive, busy while it is out,
- * with why the last act did not go over it. An archived agent reads but
+ * box's place: that it is archived, and Unarchive, with why the last act
+ * did not go over it. An archived agent reads but
  * takes no message until it is brought back, so no field stands as a dead
  * control.
  */
 export function ArchivedBar({
-  unarchiving,
   note,
   onUnarchive,
 }: {
-  /** Whether the Unarchive is out, which holds its press busy. */
-  readonly unarchiving: boolean;
   /** Why the last act did not go; none while none failed. */
   readonly note: string | undefined;
   readonly onUnarchive: () => void;
@@ -105,8 +94,6 @@ export function ArchivedBar({
         press={{
           label: ARCHIVED_WORDS.UNARCHIVE,
           symbol: GLYPH.UNARCHIVE,
-          busy: unarchiving,
-          busyLabel: ARCHIVED_WORDS.UNARCHIVING,
           onPress: onUnarchive,
         }}
       />

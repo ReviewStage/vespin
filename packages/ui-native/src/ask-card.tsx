@@ -29,7 +29,9 @@ import {
   frame,
   hidden,
   keyboardType,
+  layoutPriority,
   lineLimit,
+  minimumScaleFactor,
   onGeometryChange,
   padding,
   strokeBorder,
@@ -144,6 +146,9 @@ export type AskStep = {
 /** How thick the recommended tag's edge is drawn. */
 const TAG_EDGE = 1;
 
+/** The smallest share of its size the recommended tag's word is drawn at where its row is too narrow for it. */
+const TAG_SMALLEST = 0.5;
+
 /**
  * An ask's rows, a hairline between each from where their words start. An
  * open ask's stand on the composer's glass with no card of their own, as
@@ -218,9 +223,10 @@ export function RecommendedTag() {
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
         foregroundStyle(colors.TEXT_MUTED),
-        // Note that the tag keeps its own width, since at the largest sizes the row's column offered it less and SwiftUI broke its word as "Recommend-ed".
+        // Note that the tag's one word stays on one line, never broken as "Recommend-ed", and is drawn smaller where even its whole row is too narrow for it, as on an iPhone at AX5, rather than held at its own width, which ran the composer past the screen there; the tag takes its room before the words beside it.
         lineLimit(1),
-        fixedSize(),
+        minimumScaleFactor(TAG_SMALLEST),
+        layoutPriority(1),
         padding({ horizontal: 5, vertical: 1 }),
         strokeBorder({
           content: colors.CHIP_EDGE,
@@ -292,7 +298,10 @@ export function AskActs({
 
   const shown =
     layout === ASK_ACTS_LAYOUT.LINE ? (
-      <HStack spacing={SPACE.TIGHT * 2}>{buttons}</HStack>
+      // Note that the line keeps each press at its whole width, since it stands only where that fits, and SwiftUI otherwise cut Mark done to "Mark do…" on an iPad.
+      <HStack spacing={SPACE.TIGHT * 2} modifiers={[fixedSize()]}>
+        {buttons}
+      </HStack>
     ) : (
       (rows ?? (
         <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>

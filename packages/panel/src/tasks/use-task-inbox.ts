@@ -234,6 +234,8 @@ export interface TaskInboxControl {
   readonly sending: ReadonlySet<string>;
   /** The plain replies on their way, by item, in the order sent, each drawn at its thread's end while it goes (`pendingRepliesOn`). */
   readonly pendingReplies: ReadonlyMap<string, readonly PendingInboxReply[]>;
+  /** The items with any reply on its way or queued behind one, an answer among them, which a holder of the read keeps it for until they settle. */
+  readonly queuedOn: ReadonlySet<string>;
   /** The replies that did not go on the task's items, in the order they failed, each drawn at its thread's end marked Not delivered (`undeliveredRepliesOn`). */
   readonly undelivered: readonly UndeliveredReply[];
   /** Sends a reply that did not go again under the key it went under, after every message of the item's on its way; nothing where a nod is out. */
@@ -595,6 +597,8 @@ export function useHeldTaskInbox(input: {
     ReadonlyMap<string, readonly PendingInboxReply[]>
   >(new Map());
 
+  const [queuedOn, setQueuedOn] = useState<ReadonlySet<string>>(NOT_SENDING);
+
   const [notes, setNotes] = useState<ReadonlyMap<string, InboxNote>>(new Map());
   const undeliveredAll = useSelector(undeliveredReplies.store);
   // Note that the cards keep their drafts under the task, so another tab's or page's reading of its inbox shares them.
@@ -671,6 +675,10 @@ export function useHeldTaskInbox(input: {
 
       if (next.length === 0) queued.current.delete(itemId);
       else queued.current.set(itemId, next);
+
+      setQueuedOn((standing) =>
+        standing.has(itemId) === next.length > 0 ? standing : new Set(queued.current.keys()),
+      );
       const shown = next.flatMap((reply) => (reply.shown === undefined ? [] : [reply.shown]));
       setPendingReplies((standing) => {
         if (shown.length === 0 && !standing.has(itemId)) return standing;
@@ -965,6 +973,7 @@ export function useHeldTaskInbox(input: {
     whole: holder.data,
     sending,
     pendingReplies,
+    queuedOn,
     undelivered,
     onRetryUndelivered,
     onEditUndelivered,

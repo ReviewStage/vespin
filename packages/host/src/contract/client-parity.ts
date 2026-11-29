@@ -14,17 +14,18 @@
  * holds the iOS column to the platform kinds the iOS host refuses.
  */
 
+import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
-/** Why a client does not offer an act. */
-const CLIENT_GAP = {
+/** Why a client does not offer an act, or an experiment's feature. */
+export const CLIENT_GAP = {
   /** Not built in that client yet: the screen that offers it would replace the gap. */
   NOT_YET: "not-yet",
   /** The platform has no place for it, or offers it another way than the act. */
   BY_DESIGN: "by-design",
 } as const;
 
-type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
+export type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
 
 /** A client offers the act. */
 const YES = { offered: true } as const;
@@ -192,11 +193,6 @@ const PHONE_PUSH = byDesign("Only a phone takes pushes; a desktop or web client 
 
 /** Offered by the iOS app alone, the desktop and the web having no place for it. */
 const PHONE_ONLY: ClientParityRow = { desktop: PHONE_PUSH, web: PHONE_PUSH, ios: YES };
-
-/** A window draws a picture from the bytes the host hands it; only the phone's host downloads one straight into a file (`PlatformFileDownload`). */
-const PICTURE_BYTES = byDesign(
-  "The desktop and the web draw a picture from its bytes (AGENTS_PICTURE); only the phone downloads one straight into a file",
-);
 
 /** A window apart from the host's process never holds the account's header; it draws a picture from the bytes the host reads (AGENTS_PICTURE). */
 const PICTURE_HEADER = byDesign(
@@ -384,7 +380,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_READ_ALL]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_ATTACHMENT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PICTURE]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_PICTURE_FILE]: { desktop: PICTURE_BYTES, web: PICTURE_BYTES, ios: YES },
 
   [PORT_ACT_KIND.AUTOMATIONS_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.AUTOMATIONS_CHANGE]: EVERYWHERE,
@@ -458,7 +453,7 @@ export const CLIENT_PARITY = {
 
   [PORT_ACT_KIND.SETTING_UPDATE]: EVERYWHERE,
   [PORT_ACT_KIND.SETTINGS_RESET]: panel(IOS.SETTINGS),
-  [PORT_ACT_KIND.EXPERIMENT_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.EXPERIMENT_SET]: EVERYWHERE,
 
   [PORT_ACT_KIND.TASKS_REFRESH]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SELECT]: panel(IOS.ACTIVE_TASK),
@@ -571,7 +566,7 @@ export const CLIENT_PARITY = {
 
   [PORT_ACT_KIND.WORKSPACE_CREATE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_RENAME]: EVERYWHERE,
-  [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_EXPERIMENT_SET]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITE]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INVITATION_CANCEL]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_GITHUB_CONNECT]: EVERYWHERE,
@@ -618,3 +613,46 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;
+
+/**
+ * Each experiment's row: whether each client offers its feature once it is
+ * on, and why where one does not. Every client lists every experiment in
+ * Settings › Experimental, since a choice reaches the account or the
+ * workspace on every client; a client that does not offer the feature says
+ * so under its row (`iosExperimentGap`). An experiment added
+ * without a row does not build, so its author chooses each client's share.
+ */
+const EXPERIMENT_CLIENT_PARITY = {
+  [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
+  [EXPERIMENT.MANAGERS]: EVERYWHERE,
+  [EXPERIMENT.CURSOR]: panel(
+    notYet(
+      "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
+    ),
+  ),
+  [EXPERIMENT.MOVE_AGENTS]: EVERYWHERE,
+  [EXPERIMENT.GOALS]: EVERYWHERE,
+  [EXPERIMENT.MERGE_QUEUE]: EVERYWHERE,
+  [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
+  [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
+  [EXPERIMENT.REWIND_FILES]: panel(
+    byDesign(
+      "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
+    ),
+  ),
+  [EXPERIMENT.COMPUTER_USE]: {
+    desktop: YES,
+    web: WEB.COMPUTER_USE,
+    ios: YES,
+  },
+  [EXPERIMENT.DESCRIPTIONS]: EVERYWHERE,
+  [EXPERIMENT.SKILLS]: EVERYWHERE,
+  [EXPERIMENT.MEMORY]: EVERYWHERE,
+} as const satisfies Record<Experiment, ClientParityRow>;
+
+/** Why the iOS app does not offer an experiment's feature once it is on; none where it does. */
+export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {
+  const cell: ClientCell = EXPERIMENT_CLIENT_PARITY[experiment].ios;
+
+  return cell.offered ? undefined : cell.gap;
+}

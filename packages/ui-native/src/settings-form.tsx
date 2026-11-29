@@ -72,7 +72,7 @@ import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { SYSTEM_COLOR, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -596,9 +596,24 @@ type ToggleRowProps = {
   readonly onChange: (on: boolean) => void;
   /** The name a flow finds the switch by. */
   readonly testId?: string | undefined;
+  /** A press of words under the detail, such as an experiment's Send feedback, as the panel's row ends its detail with one. */
+  readonly link?: ToggleRowLink | undefined;
 };
 
-/** A setting turned on or off, as the system's switch, in the brand's copper, with what it does under its name. */
+/** A press of words a switch's row holds under what it does. */
+interface ToggleRowLink {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+/**
+ * A setting turned on or off, as the system's switch, in the brand's copper,
+ * with what it does under its name, and a press of words under the switch's
+ * line where handed one. Note that the press stands beside the switch in the
+ * row rather than inside its label, so a switch that cannot be turned, such
+ * as a member's workspace experiment, leaves the press taking taps, and that
+ * it is a plain button, so it takes only the taps on its own words.
+ */
 export function ToggleRow({
   label,
   detail,
@@ -606,17 +621,19 @@ export function ToggleRow({
   disabled: off = false,
   onChange,
   testId,
+  link,
 }: ToggleRowProps) {
   const colors = useColors();
+  const ground = listRowBackground(colors.RAISED);
 
-  return (
+  const toggle = (
     <Toggle
       isOn={on}
       onIsOnChange={onChange}
       modifiers={[
         tint(colors.ACCENT),
         disabled(off),
-        listRowBackground(colors.RAISED),
+        ...(link === undefined ? [ground] : []),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -629,6 +646,19 @@ export function ToggleRow({
         </Text>
       )}
     </Toggle>
+  );
+
+  if (link === undefined) return toggle;
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={[ground]}>
+      {toggle}
+      <SwiftUIButton onPress={link.onPress} modifiers={[buttonStyle("plain")]}>
+        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT)]}>
+          {link.label}
+        </Text>
+      </SwiftUIButton>
+    </VStack>
   );
 }
 
@@ -1813,7 +1843,7 @@ export function AutomationRow({
               {line}
             </Text>
             {lastLine === undefined ? null : (
-              <HStack spacing={SPACE.TIGHT}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
                 {manager?.face === undefined ? null : (
                   <ManagerFace face={manager.face} size={faceSize} seat={MANAGER_FACE_SEAT.WORDS} />
                 )}
@@ -1832,7 +1862,7 @@ export function AutomationRow({
         }
         end={
           !failed && when === undefined ? null : (
-            <HStack spacing={SPACE.TIGHT}>
+            <HStack spacing={GLYPH_GAP.COMPACT}>
               {failed ? <FailedMark /> : null}
               {when === undefined ? null : (
                 <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(VALUE_INK)]}>

@@ -1,4 +1,4 @@
-# asks.yaml -- every kind of open ask in the box under its thread, as the asks Inbox stages them, at the default text size and at the largest accessibility size (AX5): a decide's yes or no as two presses where they fit one line and as rows where they don't, the recommended tag with its own option, under a title cut inside a link that reads as its names; three options with details; six long options; a pick of several; a do's steps with Mark done and Couldn't do it; an answer's fields of each type; and an answer in words. Each shot is checked for an option squeezed, a word broken a letter to a line, a tag loose from its option, or raw Markdown in a title.
+# asks.yaml -- every kind of open ask in the box under its thread, as the asks Inbox stages them, at the default text size; `asks-ax5.yaml` shoots the same at the largest accessibility size (AX5): a decide's yes or no as two presses where they fit one line and as rows where they don't, the recommended tag with its own option, under a title cut inside a link that reads as its names; three options with details; six long options; a pick of several; a do's steps with Mark done and Couldn't do it; an answer's fields of each type; and an answer in words. Each shot is checked for an option squeezed, a word broken a letter to a line, a tag loose from its option, or raw Markdown in a title.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -8,107 +8,53 @@ appId: dev.vespin.ios
     file: subflows/ask-shot.yaml
     env:
       ROW: "Grace Hopper Agents filter.*"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-approve-request-changes
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Run the memberships migration on preview\\?"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-approve-decline
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Which wording for the digest's button\\?"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-two-long
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Who can withdraw an invite\\?"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-three-detail
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Where should the digest's unsubscribe link stand\\?"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-six-long
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Which sections go in the digest\\?"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-decide-multiple
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Verify the digest's sender domain"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-do-steps
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "Invite limits"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-answer-fields
 - runFlow:
     file: subflows/ask-shot.yaml
     env:
       ROW: "The digest's subject line"
-      SIZE: UICTContentSizeCategoryL
+      SIZE: default
       SHOT: asks-default-answer-words
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Grace Hopper Agents filter.*"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-approve-request-changes
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Run the memberships migration on preview\\?"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-approve-decline
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Which wording for the digest's button\\?"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-two-long
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Who can withdraw an invite\\?"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-three-detail
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Where should the digest's unsubscribe link stand\\?"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-six-long
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Which sections go in the digest\\?"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-decide-multiple
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Verify the digest's sender domain"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-do-steps
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "Invite limits"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-answer-fields
-- runFlow:
-    file: subflows/ask-shot.yaml
-    env:
-      ROW: "The digest's subject line"
-      SIZE: UICTContentSizeCategoryAccessibilityXXXL
-      SHOT: asks-ax5-answer-words

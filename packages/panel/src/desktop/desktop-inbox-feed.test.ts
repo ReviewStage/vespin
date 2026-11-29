@@ -5,7 +5,8 @@
  */
 
 import assert from "node:assert/strict";
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
@@ -13,11 +14,15 @@ import { EXPERIMENT } from "@repo/settings";
 import { experimentsOn } from "@repo/settings/testing";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { SHELL_ROOM } from "../shell-room.js";
 import { handState, readExperiments } from "../testing/app-state.js";
+import { composerEditor, pressInComposer, typeInComposer } from "../testing/composer.js";
 import {
   BILLING,
+  gatedAnswers,
   item,
   mount,
+  openOptions,
   READER,
   settle,
   THRESHOLD,
@@ -166,17 +171,19 @@ function boxed(card: HTMLElement | undefined): boolean {
   return card !== undefined && card.querySelector('button[aria-label="Send"]') !== null;
 }
 
+/** `count` unread threads on the Billing task, newest first. */
+function longFeed(count: number): InboxItem[] {
+  return Array.from({ length: count }, (_, n) => ({
+    ...item(`a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`, `Thread ${n}`, 9_000 - n),
+    unread: true,
+  }));
+}
+
 test("a long feed draws its first cards and a box only in those near the screen, counts every card unread, and draws more as the last drawn comes near", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(laidOut);
   const held = 30;
-
-  const threads = Array.from({ length: held }, (_, n) => ({
-    ...item(`a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`, `Thread ${n}`, 9_000 - n),
-    unread: true,
-  }));
-
-  world.inboxes = new Map([[BILLING.id, threads]]);
+  world.inboxes = new Map([[BILLING.id, longFeed(held)]]);
   const { page } = mount({ drawnWhileOpen: true });
   await settle();
 
@@ -197,3 +204,107 @@ test("a long feed draws its first cards and a box only in those near the screen,
   await settle();
   assert.ok(cardsOf(page).length > first.length, "the next cards are drawn");
 });
+
+test("a link to a card far down the feed draws the cards down to it, and the next as the last drawn comes near", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(laidOut);
+  // Note that the card asked for stands past the second page, so the cards drawn down to it reach past the pages counted; drawing some forty cards takes jsdom over a second.
+  const threads = longFeed(45);
+  const asked = threads[40];
+  assert.ok(asked);
+
+  world.inboxes = new Map([[BILLING.id, threads]]);
+
+  const { page } = mount({
+    drawnWhileOpen: true,
+    chosen: { taskId: BILLING.id, itemId: asked.id },
+  });
+
+  await settle();
+
+  const first = cardsOf(page);
+  assert.equal(
+    first.at(-1)?.dataset.feedKey,
+    asked.id,
+    "the cards are drawn down to the one asked for",
+  );
+
+  const last = first.at(-1);
+  assert.ok(last);
+  comeNear(last);
+  await settle();
+  assert.ok(cardsOf(page).length > first.length, "the cards past it are drawn");
+});
+
+/** Presses the button named `label` in `within`. */
+function press(within: ParentNode, label: string): void {
+  const button =
+    within.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+    [...within.querySelectorAll<HTMLButtonElement>("button")].find(
+      (each) => each.textContent?.trim().startsWith(label) === true,
+    ) ??
+    assert.fail(`a button named ${label}`);
+
+  act(() => button.click());
+}
+
+/** Sends the words given from the reply box in `within`, once its editor stands. */
+async function reply(within: HTMLElement, words: string): Promise<void> {
+  await vi.waitFor(() => composerEditor(within));
+  typeInComposer(within, words);
+  composerEditor(within).focus();
+  pressInComposer(within, "Enter");
+}
+
+test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unreads hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  await settle();
+  const { sent, answer } = gatedAnswers();
+
+  // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
+  press(page.querySelector("[data-feed-key]") ?? assert.fail("the card"), "View thread");
+  await settle();
+  press(page, "Unreads");
+  await settle();
+  assert.equal(
+    page.querySelectorAll("[data-feed-key]").length,
+    0,
+    "Unreads leaves the read card out",
+  );
+
+  // Note that an answer goes as a reply does but draws no line of its own while it goes.
+  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await vi.waitFor(() => assert.ok(openOptions(tab)[0]));
+  act(() => openOptions(tab)[0]?.click());
+  await reply(tab, "First");
+  await settle();
+  assert.equal(sent.length, 1);
+
+  // With the answer still on its way, the tab closes, so nothing draws the thread; the card come back writes behind it.
+  press(page, "Close Thread");
+  await settle();
+  assert.equal(page.querySelector(".side-panel-content"), null);
+  press(page, "Unreads");
+  await settle();
+  const card = page.querySelector<HTMLElement>("[data-feed-key]") ?? assert.fail("the card back");
+  await reply(card, "Second");
+  await settle();
+  assert.equal(sent.length, 1, "the card's reply waits behind the tab's answer");
+
+  await act(async () => answer({ failure: AGENT_CALL_FAILURE.UNANSWERED }));
+  await settle();
+  assert.deepEqual(
+    sent.map((each) => each.text),
+    ["First"],
+    "a reply behind an answer that did not go goes nowhere",
+  );
+  assert.ok(undeliveredIn(card).includes("Second"), "the reply stands Not delivered");
+});
+
+/** The words of each reply in `within` marked Not delivered over its box, in the order they stand. */
+function undeliveredIn(within: HTMLElement): (string | null)[] {
+  return [...within.querySelectorAll<HTMLElement>('button[aria-label="Not delivered"]')].map(
+    (mark) => mark.parentElement?.textContent?.replace("Not delivered", "") ?? null,
+  );
+}

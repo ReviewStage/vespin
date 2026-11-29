@@ -74,7 +74,6 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
-  PlatformFileDownload,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -103,6 +102,7 @@ import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
+import { ServiceCallWatch } from "./service-call-watch.js";
 import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
 import { taskListRowsSource } from "./task-list-kept-rows.js";
 import {
@@ -341,7 +341,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.hostedServiceBaseUrl,
     );
 
-    const http =
+    const socketAware =
       openSocket === undefined
         ? named
         : yield* liveSocketClient({
@@ -351,6 +351,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             serviceBaseUrl: kernel.hostedServiceBaseUrl,
             client,
           });
+
+    // Note that the device's watch wraps the socket's client rather than the HTTP beneath it, since a live read the socket answers never reaches that.
+    const http = (yield* ServiceCallWatch)(socketAware);
 
     /** A composer built over the client with each live read on one socket (`live-socket.ts`), which it captures for every call it makes. */
     const served = <A, E, R>(composing: Effect.Effect<A, E, R>) =>
@@ -573,9 +576,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
       );
 
-    // Note that a download straight into a file is the phone's alone, so a picture is read as bytes where this process offers none.
-    const fileDownload = yield* Effect.serviceOption(PlatformFileDownload);
-
     const agents = yield* served(
       composeAgents({
         kernel,
@@ -583,7 +583,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
-        fileDownload: Option.getOrUndefined(fileDownload),
         account,
         accountId,
         recordProductEvent: settings.recordProductEvent,

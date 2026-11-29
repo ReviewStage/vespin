@@ -1,4 +1,4 @@
-// launch-phases.ts -- how long a launch took to reach each of its phases, the bundle evaluated, the account read, the local copy opened, the host composed and stood, the screens first drawn, and the Inbox first grouped, and how many documents it took, for `app:ready` to count beside its own time and the launch's trace to hold.
+// launch-phases.ts -- how long a launch took to reach each of its phases, the bundle evaluated, the account read, the local copy opened, the host composed and stood, the screens first drawn, the kept Inbox opened, told and read, its catch-up sent and answered, and the Inbox first grouped, and how many documents it took, for `app:ready` to count beside its own time and the launch's trace to hold.
 
 /** React Native's own startup marks, which its `performance` holds beside the web's and its types leave out. */
 interface StartupPerformance {
@@ -17,6 +17,16 @@ export const LAUNCH_PHASE = {
   STARTED: "started",
   /** The screens first drawn, as the splash is let go over them (`splash.ts`). */
   SCREENS: "screens",
+  /** The kept collections' database first opened (`expo-sqlite-driver.ts`). */
+  KEPT: "kept",
+  /** The document first said the Inbox is kept on disk (`inbox-groups.tsx`). */
+  KEPT_TOLD: "keptTold",
+  /** The kept Inbox's rows first read from disk (`inbox-groups.tsx`). */
+  KEPT_ROWS: "keptRows",
+  /** The first Inbox catch-up request sent (`mobile-runtime.ts`). */
+  INBOX_SENT: "inboxSent",
+  /** The first Inbox catch-up request answered, its headers read (`mobile-runtime.ts`). */
+  INBOX_ANSWERED: "inboxAnswered",
   /** The Inbox's holders first grouped from a document (`useInboxGroupsIn`). */
   INBOX: "inbox",
 } as const;
@@ -58,6 +68,11 @@ export function noteHostStarting(): void {
   reached.delete(LAUNCH_PHASE.LOCAL);
   reached.delete(LAUNCH_PHASE.STARTED);
   reached.delete(LAUNCH_PHASE.INBOX);
+  reached.delete(LAUNCH_PHASE.KEPT);
+  reached.delete(LAUNCH_PHASE.KEPT_TOLD);
+  reached.delete(LAUNCH_PHASE.KEPT_ROWS);
+  reached.delete(LAUNCH_PHASE.INBOX_SENT);
+  reached.delete(LAUNCH_PHASE.INBOX_ANSWERED);
 }
 
 /** Notes that the host wrote one more document into the screens' client. */

@@ -80,7 +80,8 @@ env:
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Settings(, .*)?"
+- tapOn:
+    id: "switcher-settings"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Agents"

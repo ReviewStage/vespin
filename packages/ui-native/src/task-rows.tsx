@@ -79,13 +79,14 @@ import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
+import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
 import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What parts the pieces of an agent's line. */
@@ -325,7 +326,7 @@ function PullRequestMark({
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       <Text
         modifiers={[
@@ -367,7 +368,7 @@ function AgentStateWords({
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {working ? <WorkingMark /> : <FailedMark />}
       <Text
         modifiers={[
@@ -432,7 +433,7 @@ export function AgentRow(props: AgentRowProps) {
         title={name}
         ink={colors.TEXT}
         end={
-          <HStack spacing={SPACE.TIGHT}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
             {props.runsOnGlyph === undefined ? null : (
               <ToneGlyph glyph={props.runsOnGlyph} tone={STATUS_TONE.NEUTRAL} hidden />
             )}
@@ -573,7 +574,7 @@ export function RelationRow({
       ink={faded ? colors.TEXT_MUTED : colors.TEXT_BODY}
       end={
         relation === undefined ? undefined : (
-          <HStack spacing={SPACE.TIGHT}>
+          <HStack spacing={GLYPH_GAP.COMPACT}>
             {relationMark === undefined ? null : (
               <ToneGlyph
                 glyph={relationMark.glyph}
@@ -910,7 +911,7 @@ type WordsRowProps = {
   /** How far under the words the next row stands: a page's gap after the last block, a block's own gap between blocks. */
   readonly last?: boolean | undefined;
   /** The address a picture is drawn from, by the address its words name it by, such as a description's picture read through the host; each from the address it names where none is given. */
-  readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   /** The video a picture's address names, played in its place; none where none is given. */
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   /** The file a picture's address names, such as a description's PDF, drawn as its chip in its place. */
@@ -1065,7 +1066,7 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
       {/* Note that the count stands in Apple's least target, the shape on that frame rather than on the button, since a borderless button takes a press only where its label is hit. */}
       {/* Note that it stands at its target's top, set down a little, so it reads level with the block's first line, a heading's or a paragraph's, rather than 22 pt down the target's middle. */}
       <HStack
-        spacing={SPACE.TIGHT}
+        spacing={GLYPH_GAP.COMPACT}
         modifiers={[
           padding({ top: SPACE.TIGHT }),
           frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "top" }),

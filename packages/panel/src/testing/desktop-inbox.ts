@@ -1004,12 +1004,12 @@ export function mount({
   }
 
   function Paneled({ at }: { at: ShellRoom }) {
-    // The panel stands at the item chosen, each a stop of its own, as the window's stands it (`use-tasks-tab.ts`).
+    // The panel stands at the item chosen, each a stop of its own, as the window's stands it (`use-tasks-tab.ts`), drawing the threads the feed's cards open where the feed stands.
     const stop = useInboxRoute().chosen?.itemId;
 
     const sidePanel = useSidePanel(
       undefined,
-      { id: undefined, holds: {}, bare: true, stop },
+      { id: undefined, holds: {}, bare: true, stop, threads: true },
       [],
       [],
       [],
