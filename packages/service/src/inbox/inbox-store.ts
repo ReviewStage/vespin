@@ -3379,6 +3379,16 @@ export function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
+/**
+ * Whether the item waits on the reader or was answered by them, however it
+ * now stands: what keeps the reader in the Manager chat thread an ask is
+ * keyed by once it is answered (`manager-threads.ts`). Note that it puts
+ * the reader in the thread alone; what waits on them is `waitingOnReader`'s.
+ */
+export function askedOrAnsweredBy(userId: string): SQL<boolean> {
+  return sql<boolean>`(${WAITS_ON} = ${userId} or ${inboxItem.answeredBy} = ${userId})`;
+}
+
 /** The item, with the key its answer was taken under; nothing for one of a workspace the account is not in. */
 export function readInboxItem(
   userId: string,
