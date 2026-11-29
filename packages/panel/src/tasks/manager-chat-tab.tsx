@@ -917,24 +917,34 @@ function useManagerChatBox({
   const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
 
-    // Note that a Retry reads whether the reply first went to the chat too off the host's record of it, kept across a reload.
+    // Note that a send under a key the host already holds is a Retry, which goes to the chat too only as the reply first went, kept across a reload; any other reads the box and clears it.
+    const kept = going.current?.find((each) => each.clientKey === message.clientKey);
+
     const broadcast =
-      thread !== undefined &&
-      (message.retry === true
-        ? going.current?.find((each) => each.clientKey === message.clientKey)?.broadcast === true
-        : alsoSending.current);
+      thread !== undefined && (kept === undefined ? alsoSending.current : kept.broadcast === true);
 
-    if (message.retry !== true) setAlsoSend(false);
+    if (kept === undefined) setAlsoSend(false);
 
-    return sendChat({
-      agentId,
-      text: message.text,
-      clientKey: message.clientKey,
-      ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
-      ...(message.retry === undefined ? undefined : { retry: message.retry }),
-      ...(thread === undefined ? undefined : { threadRoot: thread }),
-      ...(broadcast ? { broadcast: true } : undefined),
-    } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
+    // Note that a reply the host never heard comes back into the box, so its Also send to chat comes back with it.
+    const heardOf = <Answer,>(sent: Promise<Answer>): Promise<Answer> =>
+      kept === undefined && broadcast
+        ? sent.catch((cause: unknown) => {
+            setAlsoSend(true);
+            throw cause;
+          })
+        : sent;
+
+    return heardOf(
+      sendChat({
+        agentId,
+        text: message.text,
+        clientKey: message.clientKey,
+        ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
+        ...(message.retry === undefined ? undefined : { retry: message.retry }),
+        ...(thread === undefined ? undefined : { threadRoot: thread }),
+        ...(broadcast ? { broadcast: true } : undefined),
+      } satisfies AgentChatSendParams),
+    ).then((answer): AgentActAnswer => {
       if ("failure" in answer) return answer;
       // Note that the box reads the answer as a message's: its agent, its transaction, and whether the service queued it, the id the chat holds it under being the host's to draw it by.
       const { agent: sent, txid, queued } = answer;
