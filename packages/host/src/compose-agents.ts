@@ -355,6 +355,18 @@ export type PullRequestClient = Pick<
   | "githubImage"
 >;
 
+/**
+ * The models the service last answered the account signed in, kept where
+ * the host keeps that account's settings, so a launch draws the model and
+ * Runs on pickers as they last stood while the service is asked again.
+ */
+export interface KeptModels {
+  /** The models kept for `userId`, where that is who is signed in; none otherwise, or where none could be read. */
+  readonly read: (userId: string) => Effect.Effect<Option.Option<ModelsAnswer>>;
+  /** Keeps what the service answered `userId` in place of what was kept. */
+  readonly keep: (userId: string, answer: ModelsAnswer) => Effect.Effect<void>;
+}
+
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
@@ -370,6 +382,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   kept: KeptContent;
   /** The windows coming forward, on which every fetched read a window holds is asked again. */
   focus: WindowFocus;
+  /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
+  keptModels?: KeptModels;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -920,17 +934,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
     });
 
+    const { keptModels } = dependencies;
+
+    /** The models the service answered `userId`, kept where the account that asked is still the one signed in. */
+    const modelsAsked = (userId: string) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(client.models());
+
+        if ("failure" in answer) return Option.none();
+
+        if (keptModels !== undefined && accountId() === userId) {
+          yield* keptModels.keep(userId, answer);
+        }
+
+        return Option.some(answer);
+      });
+
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
       fetch: (userId) =>
-        userId === accountId()
-          ? Effect.map(asked(client.models()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some(answer),
-            )
-          : Effect.succeed(Option.none()),
+        userId === accountId() ? modelsAsked(userId) : Effect.succeed(Option.none()),
+      kept: keptModels?.read,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
@@ -2035,6 +2062,10 @@ function composed(
     yield* origins.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
+    // Note that the models last kept are laid before any window holds them, so a launch's first picker draws them while they are asked again.
+    const userId = dependencies.accountId();
+
+    if (userId !== undefined) yield* models.seed(userId);
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;

@@ -35,7 +35,7 @@ import {
   LIVE_SIGNED_OUT,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -55,6 +55,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Predicate,
   Scope,
   Stream,
@@ -62,6 +63,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppManagerChats, AppTranscript } from "./app-state.js";
+import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { LIVE_RESTART } from "./live-follow.js";
@@ -80,6 +82,7 @@ import {
   holding,
   ITEM,
   type ItemsLive,
+  KEPT,
   LIVE_ANSWERED,
   MESSAGE_ID,
   NOW,
@@ -4281,5 +4284,58 @@ it.effect(
       assert.deepEqual(Object.keys(foundIdsOf(foundItems())), [INBOX_SEARCH_PLACE.EVERYTHING]);
       yield* reset;
       assert.deepEqual(foundItems().at(-1), {});
+    }),
+);
+
+it.effect(
+  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  () =>
+    Effect.gen(function* () {
+      const claude: CatalogModel = {
+        id: "anthropic/claude-opus-5.5",
+        name: "Claude Opus 5.5",
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        efforts: ["high"],
+      };
+
+      const gpt: CatalogModel = {
+        id: "openai/gpt-6.1-sol",
+        name: "GPT-6.1 Sol",
+        provider: MODEL_PROVIDER.OPENAI,
+        efforts: ["high"],
+      };
+
+      // The settings store's side, which outlives each launch, as a map by the account.
+      const store = new Map<string, ModelsAnswer>();
+
+      const keptModels: KeptModels = {
+        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
+      };
+
+      const first = yield* subject({ keptModels });
+      first.answerKeys([KEPT], [claude]);
+      yield* first.open;
+      yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // The next launch's service answers once let, offering another model.
+      const relaunched = yield* subject({ keptModels });
+      const answers = yield* Deferred.make<void>();
+      relaunched.holdModels(Deferred.await(answers));
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.open;
+      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+
+      yield* Deferred.succeed(answers, undefined);
+      yield* settled;
+      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );

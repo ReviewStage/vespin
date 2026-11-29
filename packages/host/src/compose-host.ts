@@ -46,7 +46,7 @@ import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
-import { composeAgents } from "./compose-agents.js";
+import { composeAgents, type KeptModels } from "./compose-agents.js";
 import { composeAutomations } from "./compose-automations.js";
 import { composeInstalledSkills } from "./compose-installed-skills.js";
 import { composeIntegrations } from "./compose-integrations.js";
@@ -144,6 +144,23 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+/**
+ * The models the settings store keeps for the account signed in, as the
+ * agents' composer reads and keeps them. Note that a store that cannot be
+ * read or written keeps nothing, since the service's answer is drawn either
+ * way and only a launch's first frame goes without it.
+ */
+function keptModelsOf(settings: SettingsComposer): KeptModels {
+  return {
+    read: (userId) =>
+      settings.store.keptModels(userId).pipe(
+        Effect.map(Option.fromUndefinedOr),
+        Effect.orElseSucceed(() => Option.none()),
+      ),
+    keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
+  };
+}
 
 /**
  * Actions on apps as the Mac's commands take them: through the helper, under
@@ -572,6 +589,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         recordProductEvent: settings.recordProductEvent,
         kept,
         focus,
+        keptModels: keptModelsOf(settings),
         reader: () => {
           const signedIn = account.session.snapshot();
 
