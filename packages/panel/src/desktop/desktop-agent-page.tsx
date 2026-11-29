@@ -783,7 +783,8 @@ function OwnAgentPage({
           key={besideThread}
           agent={summary}
           control={agents}
-          shown={tasks.shown}
+          // Note that a panel filling the window covers the thread, so the thread is not shown beneath it.
+          shown={tasks.shown && !sidePanel.fullScreen}
           root={besideThread}
           onOpenTarget={openTarget}
           cards={cards.agent(agent.id)}

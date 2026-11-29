@@ -332,12 +332,15 @@ function AskBox({
  */
 export function ChatThreadBox({
   messages,
+  shown: onScreen,
   agent,
   replyScope,
   chatBox,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
+  /** Whether the thread is on screen, which alone reads its ask's item. */
+  shown: boolean;
   agent: AgentSummary;
   /** The thread whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
@@ -345,8 +348,8 @@ export function ChatThreadBox({
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
-  // Note that the thread opened is the ask's own place, so its latest item is read as an Inbox item opened is.
-  const shown = asks === undefined ? undefined : latestItemOf(asks, messages);
+  // Note that the thread on screen is the ask's own place, so its latest item is read as an Inbox item opened is, and never while it is hidden.
+  const shown = asks === undefined || !onScreen ? undefined : latestItemOf(asks, messages);
 
   const marks = useInboxReadMarks({
     workspaceId: asks?.workspaceId,

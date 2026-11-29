@@ -1559,6 +1559,7 @@ export function ManagerThreadTab({
             {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
             <ChatThreadBox
               messages={threadIds}
+              shown={shown}
               agent={agent}
               replyScope={list}
               chatBox={chatBox.dock({
