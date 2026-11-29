@@ -432,6 +432,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
+    "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
     "test:vitest": "vitest run",
     "typecheck": "tsc --project tsconfig.json"
   },
