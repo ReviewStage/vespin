@@ -1,0 +1,11 @@
+-- jul11428b: main pinned to 53f0f32778: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to f9f4d7cd99
+== bundle PJjul11428b base f9f4d7cd99
+  built f9f4d7cd99 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head f9f4d7cd99 changes native files since Vmain21.app (built from 17aa4d2ca5): apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift ); built over kept base Vmain20.app (natsrc 6181337b13), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+diag-usage-limit: fails 0 shots 5 
+  diag-usage-limit shots: diag-agents-codex.png diag-agents.png diag-paused-early.png diag-paused-late.png 
