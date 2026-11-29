@@ -1894,8 +1894,14 @@ export const INBOX_MEDIA = {
 
 type InboxMediaKind = (typeof INBOX_MEDIA)[keyof typeof INBOX_MEDIA];
 
+/** A picture's size in pixels as its file's row carries it, which it stands at before its bytes arrive; absent where the row carries none. */
+interface CarriedSize {
+  readonly width?: number;
+  readonly height?: number;
+}
+
 /** One file drawn after a message's words, by the attachment its bytes are read by. */
-export interface InboxMessageMedia {
+export interface InboxMessageMedia extends CarriedSize {
   readonly kind: InboxMediaKind;
   readonly attachmentId: string;
   readonly name: string;
@@ -1931,9 +1937,16 @@ export interface InboxAnswerValue {
 }
 
 /** One of the item's own files a message's words draw in place, and how: a picture, or a video or sound clip it carried, played where the words name it. */
-export interface InboxDrawnMedia {
+export interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
+}
+
+/** A file's size as its row carries it, both sides or neither. */
+function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
+  return file?.width === undefined || file.height === undefined
+    ? {}
+    : { width: file.width, height: file.height };
 }
 
 /** A file's kind as a thread draws it after its words: a picture, a video, a sound clip, or a file of any other kind, such as a PDF, as its chip. */
@@ -1976,7 +1989,11 @@ export function inboxThreadMessages(
 
       const kind = file === undefined ? INBOX_MEDIA.PICTURE : mediaKindOf(file);
 
-      return { kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind, attachmentId };
+      return {
+        kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind,
+        attachmentId,
+        ...carriedSize(file),
+      };
     });
 
     // Note that a picture, video, or sound clip the words draw stands where they draw it alone, an MP4 among them, which the panel's file split keeps after the words.
@@ -1994,7 +2011,15 @@ export function inboxThreadMessages(
 
       return drawnInPlace || onCard.has(file.attachmentId)
         ? []
-        : [{ kind, attachmentId: file.attachmentId, name: file.name, mediaType: file.mediaType }];
+        : [
+            {
+              kind,
+              attachmentId: file.attachmentId,
+              name: file.name,
+              mediaType: file.mediaType,
+              ...carriedSize(file),
+            },
+          ];
     });
 
     const { answers } = message;
