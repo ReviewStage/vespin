@@ -30,21 +30,21 @@ struct RowGlyphData: Decodable {
 struct RowRingData: Decodable {
   let glyph: RowGlyphData
   let ink: String
-  let size: Double
+  let size: CGFloat
   let heard: String
   /// The Status menu's choices, each a node of the row's menu tree; none where the ring is its mark alone.
   let menu: [MenuNodeData]?
   /// The lead column's width, which the ring's target stands centered in.
-  let width: Double
-  let target: Double
-  let reachLeading: Double
-  let reachTrailing: Double
+  let width: CGFloat
+  let target: CGFloat
+  let reachLeading: CGFloat
+  let reachTrailing: CGFloat
 }
 
 /// One of the working mark's cells: where it stands in the mark, and how strongly it is drawn.
 struct WorkingCellData: Decodable {
-  let x: Double
-  let y: Double
+  let x: CGFloat
+  let y: CGFloat
   let shade: Double
 }
 
@@ -62,17 +62,17 @@ struct EndMarkData: Decodable {
   let under: RowGlyphData?
   let underOpacity: Double?
   let ink: String?
-  let size: Double?
+  let size: CGFloat?
   let words: String?
   let wordsInk: String?
   let value: Double?
   let label: String?
   let hidden: Bool?
-  let cell: Double?
+  let cell: CGFloat?
   let cells: [WorkingCellData]?
   let letter: String?
   let photo: String?
-  let corner: Double?
+  let corner: CGFloat?
 }
 
 /// A task row's whole content.
@@ -87,10 +87,10 @@ struct TaskRowData: Decodable {
   let titleLines: Int
   /// Whether the end stands under the name, as it does at an accessibility size.
   let stacked: Bool
-  let depthPad: Double
-  let leadWidth: Double
-  let rowGap: Double
-  let endGap: Double
+  let depthPad: CGFloat
+  let leadWidth: CGFloat
+  let rowGap: CGFloat
+  let endGap: CGFloat
   let ring: RowRingData
   let end: [EndMarkData]
 }
@@ -126,7 +126,7 @@ public struct TaskRowView: ExpoSwiftUI.View {
 
   public var body: some View {
     if let row = props.value {
-      TaskRowContent(row: row) { [props] place in props.onStatusPick(["path": place]) }
+      TaskRowContent(row: row) { place in props.onStatusPick(["path": place]) }
         .padding(.leading, row.depthPad)
     }
   }
@@ -311,8 +311,8 @@ private struct EndMark: View {
 
 /// The panel's working mark: two pixels standing mid-chase round a 3×3 grid, each cell placed as JavaScript reads them (`WorkingMark`).
 private struct WorkingCells: View {
-  let side: Double
-  let cell: Double
+  let side: CGFloat
+  let cell: CGFloat
   let cells: [WorkingCellData]
   let ink: Color
 
@@ -358,7 +358,7 @@ private struct RowFace: View {
     .accessibilityLabel(mark.label ?? "")
   }
 
-  private func letter(size: Double, shape: RoundedRectangle) -> some View {
+  private func letter(size: CGFloat, shape: RoundedRectangle) -> some View {
     ZStack {
       shape.foregroundStyle(Color(vespinHex: mark.ink ?? "#888888"))
       Text(mark.letter ?? "")
