@@ -1,6 +1,19 @@
 // dock-latest.tsx -- Jump to latest, handed by the transcript a dock holds to the row of capsules over the dock's composer, where it stands, with how many rows landed below the reader.
 
-import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
+import { landedBelow } from "@repo/features/new-below-model";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+/** How far a log stands from its newest row before Jump to latest is offered, in points. */
+export const LATEST_REACH = 240;
 
 /** What the dock's content offers while the reader stands scrolled back: the press that brings it to its newest row, and how many rows landed below the reader since they scrolled back (`@repo/features/new-below-model`). */
 interface Latest {
@@ -40,4 +53,27 @@ export function useOfferLatest(): ((jump: Latest | undefined) => void) | undefin
 /** The dock's Jump to latest while its content offers it; none otherwise, and outside a dock. */
 export function useDockLatest(): Latest | undefined {
   return useContext(DockLatest);
+}
+
+/**
+ * How many of a log's rows, by their `keys` first to last, landed below the
+ * reader while `away` from its newest row: those after the last row the log
+ * held as they went away that it did not hold then, rows opened up or read
+ * in among those held counting none (`@repo/features/new-below-model`),
+ * none while they stand at the newest row, which the dock's Jump to latest
+ * says.
+ */
+export function useLandedBelow(keys: readonly string[], away: boolean): number {
+  const [seen, setSeen] = useState<readonly string[] | undefined>(undefined);
+  const latest = useRef(keys);
+
+  useEffect(() => {
+    latest.current = keys;
+  }, [keys]);
+
+  useEffect(() => {
+    setSeen(away ? latest.current : undefined);
+  }, [away]);
+
+  return useMemo(() => (seen === undefined ? 0 : landedBelow(seen, keys)), [seen, keys]);
 }

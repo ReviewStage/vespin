@@ -20,7 +20,6 @@ import {
   chatWorkWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
-import { landedBelow } from "@repo/features/new-below-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
@@ -69,7 +68,7 @@ import {
 import { BUBBLE_PADDING, BUBBLE_SHARE, CHAT_SIDE, ChatBubble, chatRunOf } from "./chat-bubble.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
-import { useOfferLatest } from "./dock-latest.js";
+import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -167,9 +166,6 @@ const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
 /** Which list stands: the one of rows, or the one holding the empty state alone, each mounted afresh, so a list whose rows land after it first stood, as a transcript's do once read, mounts with them and opens at its newest from its first frame (`initialScrollIndex`, which FlashList reads only as it mounts). */
 const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
-
-/** How far the list stands from its newest row before Jump to latest is offered, in points. */
-const LATEST_REACH = 240;
 
 /** How near its newest row the list stands to keep it in view as rows land, in points. */
 const ANCHOR_REACH = 48;
@@ -337,31 +333,6 @@ function fromEnd({
 /** An item's key in the list: its place, written out whole, since the list keys each row by a string. */
 function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
-}
-
-/**
- * How many rows landed below the reader while `away` from the newest row:
- * those after the last row the list held as they went away that it did not
- * hold then, rows opened up or read in among those held counting none
- * (`@repo/features/new-below-model`), none while they stand at the newest
- * row.
- */
-function useLandedBelow(items: readonly TranscriptItem[], away: boolean): number {
-  const [seen, setSeen] = useState<readonly string[] | undefined>(undefined);
-  const latest = useRef(items);
-
-  useEffect(() => {
-    latest.current = items;
-  }, [items]);
-
-  useEffect(() => {
-    setSeen(away ? latest.current.map(itemKey) : undefined);
-  }, [away]);
-
-  return useMemo(
-    () => (seen === undefined ? 0 : landedBelow(seen, items.map(itemKey))),
-    [seen, items],
-  );
 }
 
 /** The message id of the reader's own newest line, a line on its way among them; none where they sent none. */
@@ -2875,7 +2846,8 @@ export function AgentTranscript({
   }, [reduceMotion]);
 
   // Note that the rows landed below a reader scrolled back are counted from the rows the list held as they scrolled back, which it lets go at the newest row.
-  const landedBelowReader = useLandedBelow(items, away);
+  const keys = useMemo(() => items.map(itemKey), [items]);
+  const landedBelowReader = useLandedBelow(keys, away);
 
   // Note that the list offers Jump to latest to the dock it stands in while the reader stands scrolled back, so it stands at the end of the row of capsules over the composer rather than floating over the rows, and takes it back at the newest row or as it goes.
   const offerLatest = useOfferLatest();
