@@ -113,7 +113,10 @@ const SEND_TO_USER_INPUT = Schema.Struct({
     ),
   ),
   reply_broadcast: Schema.optionalKey(
-    describeWire(Schema.Boolean, "Also post the reply to the chat."),
+    describeWire(
+      Schema.Boolean,
+      "Also post this thread reply to the chat's root; only for an outcome everyone in the chat must see.",
+    ),
   ),
   ask: inboxThreadPostInputSchema.fields.ask,
   to: inboxThreadPostInputSchema.fields.to,
