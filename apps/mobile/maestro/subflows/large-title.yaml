@@ -11,10 +11,13 @@
 # a device whose margins differ fails loudly rather than passing blind, and
 # the scroll's check fails wherever it stays, as the Activity feed's did in
 # TestFlight 107 (y 119 under a switcher at 68, x 16 left of its 22).
-# Note too that the scrolled tab bar collapses to its current tab alone,
-# which keeps the tab's name and is heard as "Collapsed", so the inline
-# title is found above that item, past the switcher: the tab's own item
-# stood past the switcher too, and passed a check that named no row.
+# Note too that the inline title is checked by the scrolled screenshot
+# alone, since nothing Maestro names tells it from the tab bar's item: both
+# stand past the switcher, a list whose bar holds a search stands its inline
+# title at the bar's leading edge rather than centered, and a scrolled feed
+# collapses its tab bar to one item that keeps the tab's name ("Collapsed").
+# A check that the title stood past the switcher passed on the stuck feed,
+# matching that item instead.
 # This is a compact window's path alone: a split view's list stands its
 # title in its own column's bar, with no stack bar to collapse into.
 appId: dev.vespin.ios
@@ -35,17 +38,10 @@ appId: dev.vespin.ios
 - scroll
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}-scrolled
-# Scrolled, the large title is gone from under the bar,
+# Scrolled, the large title is gone from under the bar.
 - assertNotVisible:
     text: "${TITLE}"
     below:
       id: "workspace-switcher"
     leftOf:
       id: "workspace-switcher"
-# and the inline title stands in the bar, past the switcher, above the
-# collapsed tab bar.
-- assertVisible:
-    text: "${TITLE}"
-    rightOf:
-      id: "workspace-switcher"
-    above: "Collapsed"
