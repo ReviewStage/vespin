@@ -26,8 +26,8 @@
  *
  * The order (`feedOrder`) is the newest activity first as the reader comes,
  * and holds from then on: an entry read or written on in place keeps its
- * place, an entry new to the feed stands first, and so does one whose
- * reminder came due since. Unreads (`feedUnreads`) narrows it to what is
+ * place, one whose reminder came due since stands first, and an entry new
+ * to the feed is laid in by its activity. Unreads (`feedUnreads`) narrows it to what is
  * unread, keeping an entry read while it stands. Both hold plain values a
  * client keeps between deliveries (a ref, a state), keys alone.
  *
@@ -213,12 +213,19 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxFields>(
   const activityAt = Math.max(reminder.activityAt, ...asked.map((each) => each.activityAt));
   const due = reminder.due || asked.some((each) => each.due);
 
+  // Note that the thread and each of its asks keep a reminder of their own, so the entry's is the earliest still ahead of them all.
+  const ahead = [reminder, ...asked].flatMap((each) =>
+    each.remindAt === undefined ? [] : [each.remindAt],
+  );
+
+  const remindAt = ahead.length === 0 ? undefined : Math.min(...ahead);
+
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
     unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
-    ...reminderFields({ ...reminder, due }),
+    ...reminderFields({ activityAt, due, ...(remindAt === undefined ? undefined : { remindAt }) }),
     thread,
     asks: asks.map(({ holder, item }) => ({ holder, item: inboxItemAtNow(item, now) })),
   };
@@ -367,9 +374,11 @@ function newestFirst<Entry extends FeedStanding>(entries: readonly Entry[]): rea
  * The entries in the order the feed holds, and the order to hold for the
  * next delivery. With none held, as the reader comes, it is the newest
  * activity first. Held, every entry keeps its place, however it moved since,
- * but for an entry new to the feed and one whose reminder came due since it
- * was placed, which stand first, the newest of them first; an entry gone
- * from the feed leaves the order.
+ * but for one whose reminder came due since it was placed, which stands
+ * first, the newest of them first. An entry new to the feed is laid in by its
+ * activity, before the first held entry less active than it, so a thread
+ * posted since stands first while one a read landing late brings in stands
+ * where its activity puts it. An entry gone from the feed leaves the order.
  */
 export function feedOrder<Entry extends FeedStanding>(
   held: FeedOrder | undefined,
@@ -384,22 +393,24 @@ export function feedOrder<Entry extends FeedStanding>(
 
   const placed = new Set(held.keys);
   const dueBefore = new Set(held.due);
-
-  // Note that an entry new to the feed, or come due since it was placed, stands first.
-  const first = newest.filter(
-    (entry) => !placed.has(entry.key) || (entry.due && !dueBefore.has(entry.key)),
-  );
-
-  const moved = new Set(first.map((entry) => entry.key));
+  const cameDue = newest.filter((entry) => entry.due && !dueBefore.has(entry.key));
+  const moved = new Set(cameDue.map((entry) => entry.key));
+  const arrived = newest.filter((entry) => !placed.has(entry.key) && !moved.has(entry.key));
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
 
-  const kept = held.keys.flatMap((key) => {
+  const laid = held.keys.flatMap((key) => {
     const entry = byKey.get(key);
 
     return entry === undefined || moved.has(key) ? [] : [entry];
   });
 
-  const ordered = [...first, ...kept];
+  // Note that each arrival is laid in the newest first, so arrivals keep their own order among themselves.
+  for (const entry of arrived) {
+    const before = laid.findIndex((each) => each.activityAt < entry.activityAt);
+    laid.splice(before < 0 ? laid.length : before, 0, entry);
+  }
+
+  const ordered = [...cameDue, ...laid];
 
   return { order: { keys: ordered.map((entry) => entry.key), due }, entries: ordered };
 }

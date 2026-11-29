@@ -966,9 +966,13 @@ function agentSummaryOf(
     ...(runtime === undefined ? undefined : { runtime }),
     title: row.title,
     ...(row.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
-    // Note that a coder's mark is carried too, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
-    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
-    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
+    // Note that only a Manager's chat is read by a mark, so a coder's row carries none.
+    ...(row.kind === AGENT_KIND.MANAGER && row.readThrough !== undefined
+      ? { readThrough: row.readThrough }
+      : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && row.markedUnread === true
+      ? { markedUnread: true as const }
+      : undefined),
     ...(row.kind === AGENT_KIND.MANAGER && row.face !== undefined && row.face !== null
       ? { face: row.face }
       : undefined),
@@ -1020,6 +1024,9 @@ export function listedAgentOf(
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
+    // Note that the list carries a coder's read mark too, which its summary leaves out, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),

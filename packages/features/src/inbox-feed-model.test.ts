@@ -125,6 +125,20 @@ describe("inboxFeedEntries", () => {
     });
   });
 
+  it("says the earliest reminder still ahead among a Manager's thread and the asks folded into it", () => {
+    const ask = item("ask", { agentId: MANAGER, key: ROOT, remindAt: NOW + 9_000 });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+      threads: [thread({ remindAt: NOW + 20_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entry).toMatchObject({ remindAt: NOW + 9_000, due: false });
+  });
+
   it("lists an agent the reader started that failed, unread past their read mark, and none a teammate started", () => {
     const entries = inboxFeedEntries({
       groups: [],
@@ -168,22 +182,24 @@ describe("feedOrder", () => {
     due,
   });
 
-  it("lists the newest activity first as the reader comes, then holds every place but for what is new or came due", () => {
+  it("lists the newest activity first as the reader comes, then holds every place, a reminder come due first and an arrival laid in by its activity", () => {
     const first = feedOrder(undefined, [entry("a", 1), entry("b", 3), entry("c", 2)]);
+
     expect(first.entries.map((each) => each.key)).toEqual(["b", "c", "a"]);
 
-    // Note that `a` was written on in place and stays put, while `d` arrived and `c`'s reminder came due.
+    // Note that `a` was written on in place and stays put, `c`'s reminder came due, `d` was posted since, and `e` came in with a read that landed late.
     const next = feedOrder(first.order, [
       entry("a", 9),
       entry("b", 3),
       entry("c", 2, true),
-
-      entry("d", 4),
+      entry("d", 10),
+      entry("e", 0),
     ]);
 
-    expect(next.entries.map((each) => each.key)).toEqual(["d", "c", "b", "a"]);
+    expect(next.entries.map((each) => each.key)).toEqual(["c", "d", "b", "a", "e"]);
 
     const after = feedOrder(next.order, [entry("a", 9), entry("b", 3), entry("c", 2, true)]);
+
     expect(after.entries.map((each) => each.key)).toEqual(["c", "b", "a"]);
   });
 });
