@@ -47,6 +47,7 @@ import {
   THREAD_COLUMNS,
   THREAD_LATEST_SEQ,
   THREAD_ROOT,
+  threadMentionsUnreadFor,
   threadsMemberIsIn,
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
@@ -95,6 +96,7 @@ function threadsStatement(userId: string, before: string) {
         managerTitle: agentTable.title,
         managerFace: agentTable.face,
         unread: threadUnreadFor(userId),
+        mentionsUnread: threadMentionsUnreadFor(userId),
         markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
       },
       instants: {

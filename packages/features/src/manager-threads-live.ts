@@ -13,7 +13,8 @@
  * one thread past the page, which says an older page stands.
  *
  * Each thread carries its Manager's title and face, its reply count, when
- * it was last active, whether it is unread for the reader, and the reader's
+ * it was last active, whether it is unread for the reader and whether an
+ * unread message of it mentions them (`mentionsUnread`), and the reader's
  * mark on it (`thread_read`) as stored: how far they read it, whether they
  * marked it unread, and their reminder, which the reader weighs against
  * its own clock, as an Inbox item's. A thread they never marked reads
@@ -60,6 +61,8 @@ const THREADS = liveRows({
     managerFace: EffectSchema.NullOr(managerFaceSchema),
     lastActivityAt: countedNumber,
     unread: EffectSchema.Boolean,
+    /** Whether a message of it someone else wrote past the reader's mark mentions them by their person link, any reply's, not only those the row carries; absent from a service before it. */
+    mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
     readThrough: EffectSchema.NullOr(countedNumber),
     markedUnread: EffectSchema.Boolean,
     remindAt: EffectSchema.NullOr(countedNumber),
