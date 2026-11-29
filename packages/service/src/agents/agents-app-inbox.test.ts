@@ -13,7 +13,10 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
-import { readConversationPicture } from "@repo/database/models/conversation-pictures";
+import {
+  readConversationPicture,
+  readServedConversationPicture,
+} from "@repo/database/models/conversation-pictures";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -66,10 +69,10 @@ import {
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { MP4_TYPE, WEBM_TYPE } from "@repo/features/video-signature";
+import { MP4_TYPE, PLAYABLE_VIDEO_TYPE, WEBM_TYPE } from "@repo/features/video-signature";
 import type { WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { webmBytes } from "@repo/wire/testing";
+import { mp4Bytes, webmBytes } from "@repo/wire/testing";
 import { MockLanguageModelV4 } from "ai/test";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
@@ -133,16 +136,23 @@ import { runSendToUser } from "./coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { SESSION_SEND_OUTCOME } from "./sessions/agent-sessions.js";
 
-/** A sandbox holding one file at its path from the checkout, read as one stream. */
-function sandboxHolding(path: string, bytes: Uint8Array): InboxSandboxDoor {
-  const held = posix.resolve(CODER.CHECKOUT_PATH, path);
+/** A sandbox holding the files given at their paths from the checkout, each read as one stream, and making the MP4 given of a WebM for a phone. */
+function sandboxHolding(
+  files: Readonly<Record<string, Uint8Array>>,
+  phoneVideo?: Uint8Array,
+): InboxSandboxDoor {
+  const held = new Map(
+    Object.entries(files).map(([path, bytes]) => [posix.resolve(CODER.CHECKOUT_PATH, path), bytes]),
+  );
 
   return () =>
     Promise.resolve({
       checkout: CODER.CHECKOUT_PATH,
-      readFile: ({ path: asked }: { path: string }) =>
-        Promise.resolve(
-          asked !== held
+      readFile: ({ path: asked }: { path: string }) => {
+        const bytes = held.get(asked);
+
+        return Promise.resolve(
+          bytes === undefined
             ? null
             : new ReadableStream<Uint8Array>({
                 start(controller) {
@@ -150,7 +160,9 @@ function sandboxHolding(path: string, bytes: Uint8Array): InboxSandboxDoor {
                   controller.close();
                 },
               }),
-        ),
+        );
+      },
+      phoneVideo: () => Promise.resolve(phoneVideo ?? null),
     });
 }
 
@@ -342,6 +354,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
         const sessions = agentSessions.agentSessions("deployment");
+        const recording = webmBytes(640, 400);
+        const phoneCopy = mp4Bytes(640, 400);
 
         const sent = yield* runSendToUser(
           {
@@ -352,28 +366,43 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             clientKey: randomUUID(),
           },
           unparsedWire({
-            text: 'Which base should the invite page ship from?\n\n![The invite page](shots/invite.png "Today\'s page")',
+            text: 'Which base should the invite page ship from?\n\n![The invite page](shots/invite.png "Today\'s page")\n\n![Accepting an invite](shots/accept.webm)',
             ask: {
               type: INBOX_ASK.DECIDE,
               options: [{ label: "main" }, { label: "release" }],
               recommended: "main",
             },
           }),
-          sandboxHolding("shots/invite.png", SIZED_PNG),
+          sandboxHolding(
+            { "shots/invite.png": SIZED_PNG, "shots/accept.webm": recording },
+            phoneCopy,
+          ),
         ).pipe(Effect.provide(blobs.layer));
 
-        // The chat's copy draws the screenshot as its own file, captioned with its alt text, rather than in its words; the Inbox's keeps it as a file too.
+        // The chat's copy draws the screenshot and the recording as its own files, captioned with their alt text, rather than in its words; the Inbox's keeps them as files too.
         const messageId = String(sent.message_id);
         const row = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, messageId));
         assert.equal(row.text, "Which base should the invite page ship from?");
-        const [shown, ...more] = row.attachments;
-        assert.ok(shown !== undefined && "id" in shown && more.length === 0, JSON.stringify(row));
+        const [shown, played, ...more] = row.attachments;
+        assert.ok(shown !== undefined && "id" in shown, JSON.stringify(row));
+        assert.ok(played !== undefined && "id" in played && more.length === 0, JSON.stringify(row));
         assert.deepEqual(
           [shown.mediaType, shown.width, shown.height, shown.caption],
           [INBOX_IMAGE_TYPE.PNG, 2, 1, "The invite page"],
         );
         const kept = yield* readConversationPicture(manager.conversationId, shown.id);
         assert.ok(Option.isSome(kept), "the chat's picture stands beside the Manager's transcript");
+
+        // A phone is served the MP4 its sandbox made of the recording, as the Inbox's copy serves it.
+        const served = yield* readServedConversationPicture(
+          manager.conversationId,
+          played.id,
+          PLAYABLE_VIDEO_TYPE.MP4,
+        );
+        assert.deepEqual(
+          Option.map(served, (one) => [...blobs.bytesOf(one.body)]),
+          Option.some([...phoneCopy]),
+        );
         const keyed = { userId: owner, agentId: agent.id };
         const item = Option.getOrThrow(yield* agentInboxItemOfKey(keyed, messageId));
         assert.deepEqual(
@@ -387,7 +416,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             "Which base should the invite page ship from?",
             INBOX_STATUS.OPEN,
             owner,
-            ["invite.png"],
+            ["invite.png", "accept.webm"],
           ],
         );
         // Note that the two copies are kept apart, since deleting a row removes the bytes under its keys.

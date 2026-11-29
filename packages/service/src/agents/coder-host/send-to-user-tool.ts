@@ -26,6 +26,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
+import { ATTACHMENT_BODY } from "@repo/database/models/attachment-body";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -45,8 +46,10 @@ import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
+import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { askWords, postChatAsk, readyChatAsk, type ThreadPoster } from "./inbox.js";
@@ -211,14 +214,39 @@ function altsOf(text: string): ReadonlyMap<string, string> {
   return alts;
 }
 
-/** A file an ask's words draw as the chat keeps a picture, a recording, or a clip, measured from its bytes; nothing for a PDF, which the chat draws none of. */
-function chatPictureOf(file: InboxBodyPicture): PictureBytes | undefined {
+/**
+ * The copy for a phone of a file an ask's words draw: the bytes handed in
+ * with it, else those its sandbox already put in the store beside its own,
+ * as a fresh WebM recording or Ogg clip keeps them; none where it has none
+ * or the store no longer holds them, which a phone then falls back from.
+ */
+function phoneBytesOf(
+  file: InboxBodyPicture,
+): Effect.Effect<Uint8Array | undefined, BlobStoreFailure> {
+  const phone = file.stored?.phone;
+
+  if (file.mp4Bytes !== undefined || phone === undefined) return Effect.succeed(file.mp4Bytes);
+
+  return Effect.map(
+    attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: phone.blobKey }),
+    Option.getOrUndefined,
+  );
+}
+
+/** A file an ask's words draw as the chat keeps a picture, a recording, or a clip, measured from its bytes, with its copy for a phone; nothing for a PDF, which the chat draws none of. */
+function chatPictureOf(
+  file: InboxBodyPicture,
+): Effect.Effect<PictureBytes | undefined, BlobStoreFailure> {
   const sniffed = sniffMediaType(file.bytes);
   const measured = sniffed === undefined ? undefined : measuredMedia(file.bytes, sniffed);
 
-  return measured === undefined
-    ? undefined
-    : { bytes: file.bytes, mp4Bytes: file.mp4Bytes, ...measured };
+  if (measured === undefined) return Effect.succeed(undefined);
+
+  return Effect.map(phoneBytesOf(file), (mp4Bytes) => ({
+    bytes: file.bytes,
+    mp4Bytes,
+    ...measured,
+  }));
 }
 
 /**
@@ -226,7 +254,8 @@ function chatPictureOf(file: InboxBodyPicture): PictureBytes | undefined {
  * transcript as the files of its chat message, each captioned with its alt
  * text, as a set it shows is. Note that each is put in the store under an
  * id of its own rather than sharing the Inbox copy's, because a row's
- * delete removes the objects under its keys; and that a transcript with no
+ * delete removes the objects under its keys, its copy for a phone with it;
+ * and that a transcript with no
  * room for them leaves the message with none, since the Inbox's copy still
  * draws them.
  */
@@ -235,31 +264,32 @@ function chatAttachmentsOf(
   text: string,
   files: readonly InboxBodyPicture[],
 ) {
-  const drawn = files.flatMap((file) => {
-    const picture = chatPictureOf(file);
+  return Effect.gen(function* () {
+    const drawn: { readonly path: string; readonly picture: PictureBytes }[] = [];
 
-    return picture === undefined ? [] : [{ path: file.path, picture }];
-  });
+    for (const file of files) {
+      const picture = yield* chatPictureOf(file);
 
-  if (drawn.length === 0) return Effect.succeed([]);
-  const alts = altsOf(text);
+      if (picture !== undefined) drawn.push({ path: file.path, picture });
+    }
 
-  return Effect.map(
-    keepPictureBytes(
+    if (drawn.length === 0) return [];
+    const alts = altsOf(text);
+
+    const kept = yield* keepPictureBytes(
       target,
       drawn.map((each) => each.picture),
-    ),
-    Option.match({
-      onNone: (): readonly ManagerChatAttachment[] => [],
-      onSome: (kept) =>
-        kept.map(({ id, mediaType, width, height, byteCount }, index) => {
-          const caption = alts.get(drawn[index]?.path ?? "") ?? "";
-          const picture = { id, mediaType, width, height, byteCount };
+    );
 
-          return caption === "" ? picture : { ...picture, caption };
-        }),
-    }),
-  );
+    if (Option.isNone(kept)) return [];
+
+    return kept.value.map(({ id, mediaType, width, height, byteCount }, index) => {
+      const caption = alts.get(drawn[index]?.path ?? "") ?? "";
+      const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
+
+      return caption === "" ? picture : { ...picture, caption };
+    });
+  });
 }
 
 /** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
