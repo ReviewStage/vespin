@@ -896,6 +896,7 @@ function useComposerParts(props: ComposerProps): ComposerParts {
           saySent?.();
           takeFor(onSend);
         };
+
   const { onSave, onSteer } = props.saving ?? {};
 
   // Note that a box's field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard. The pill's field stands as a list row's words, its line centered on the presses beside it, the + leading it with no room of its own between.
