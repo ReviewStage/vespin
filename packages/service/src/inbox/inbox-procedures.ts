@@ -695,7 +695,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Option.isNone(posted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { item, outcome } = posted.value;
+  const { item, outcome, txid } = posted.value;
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -744,7 +744,8 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
   }
 
-  return { item };
+  // Note that the reply answers the transaction it was written in, so a window following the item holds the reply it drew until each read carries it, never letting an older read take it back.
+  return txid === undefined ? { item } : { item, txid };
 });
 
 /**
