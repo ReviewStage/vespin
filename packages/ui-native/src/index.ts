@@ -231,7 +231,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 

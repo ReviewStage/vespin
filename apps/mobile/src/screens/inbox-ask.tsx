@@ -85,7 +85,7 @@ import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
-import type { ThreadAnswer } from "../inbox/use-thread-answer.js";
+import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
   attachedFiles,
@@ -283,10 +283,13 @@ function controlsStand(item: InboxItem): boolean {
 function OpenAskControls({
   item,
   answer,
+  draft,
   doors,
 }: {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer;
+  /** The draft on the box, which its picks and fields stand from. */
+  readonly draft: InboxDraft;
   readonly doors: OptionMediaDoors;
 }): ReactNode {
   const ask = openAsk(item);
@@ -295,7 +298,7 @@ function OpenAskControls({
 
   return (
     <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
-      <AskControls item={item} ask={ask} answer={answer} doors={doors} />
+      <AskControls item={item} ask={ask} draft={draft} onDraft={answer.onDraft} doors={doors} />
     </ResolvableAsk>
   );
 }
@@ -314,16 +317,16 @@ function OpenAskControls({
 function AskControls({
   item,
   ask,
-  answer,
+  draft,
+  onDraft,
   doors,
 }: {
   readonly item: InboxItem;
   readonly ask: NonNullable<ReturnType<typeof openAsk>>;
-  readonly answer: ThreadAnswer;
+  readonly draft: InboxDraft;
+  readonly onDraft: ThreadAnswer["onDraft"];
   readonly doors: OptionMediaDoors;
 }): ReactNode {
-  const { draft, onDraft } = answer;
-
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
     const recommended = recommendedLabels(ask);
@@ -566,8 +569,9 @@ export function ThreadComposer({
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
-  const { draft, onDraft, note: sendNote, answerReady, sendTyped, asNew, setAsNew } = answer;
-  const { nods } = answer;
+  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
+  // Note that the box reads its draft itself, so a key typed in it draws the box again and never the page around it.
+  const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
   // How many picks and drops are still being read, while a send would go without their pictures.
   const [reads, setReads] = useState(0);
@@ -662,7 +666,7 @@ export function ThreadComposer({
     replies === undefined ? undefined : (
       <>
         {replies}
-        {asks ? <OpenAskControls item={item} answer={answer} doors={doors} /> : null}
+        {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
         {skills === undefined ? null : (
           <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
         )}
