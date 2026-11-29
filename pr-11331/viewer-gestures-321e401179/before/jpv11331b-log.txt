@@ -1,0 +1,11 @@
+pinned to c7f14d13ab
+== bundle PJjpv11331b base c7f14d13ab
+  built c7f14d13ab base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+BEFORE: main c7f14d13ab
+before nav: fails 0 shots 3 
+before gest: fails 0 shots 15 
+  before shots: pv-1-open.png pv-2-paged.png pv-3a-tap.png pv-3b-tap-again.png pv-3c-tap-after-3s.png pv-3d-tap-again.png pv-4a-zoomed-in.png pv-4b-zoomed-out.png pv-5-paged-back.png pv-6a-panned-down.png pv-6b-panned-up.png pv-6c-at-edge.png pv-6d-handed-off.png pv-7-dismissed.png viewer-gestures-before.mp4  (18523742 bytes)
