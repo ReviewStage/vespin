@@ -57,7 +57,14 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
@@ -221,6 +228,9 @@ function menuGroupFilled(group: RowMenuGroup): boolean {
 
 /** The tree of a row whose menu offers nothing, such as one in Select mode: no groups, so no menu and no Actions. */
 const EMPTY_TREE = JSON.stringify({ groups: [] });
+
+/** No acts, the same array every draw, so a row handed none keeps its trees (`RowFrame`). */
+const NO_ACTS: readonly never[] = [];
 
 /** The acts a row carries: a swipe from either edge, the same acts in its long press menu, what that menu holds alone, and the preview it lifts. */
 type RowActs = {
@@ -570,6 +580,15 @@ export function rowPlacement(
   ];
 }
 
+/** The inks a row's menu and swipes are drawn in: its acts in the muted ink, a tone's in its own, a section's glyph in its color. */
+function menuInks(colors: BrandColors, dark: boolean): MenuInks {
+  return {
+    act: colors.TEXT_MUTED,
+    tone: (tone) => toneColor(colors, tone),
+    section: (color) => sectionInk(color, dark),
+  };
+}
+
 /** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
 export function longPressTree(
   groups: readonly LongPressGroup[],
@@ -577,14 +596,7 @@ export function longPressTree(
   colors: BrandColors,
   dark: boolean,
 ): string {
-  return JSON.stringify({
-    title,
-    groups: menuTree(groups, {
-      act: colors.TEXT_MUTED,
-      tone: (tone) => toneColor(colors, tone),
-      section: (color) => sectionInk(color, dark),
-    }),
-  });
+  return JSON.stringify({ title, groups: menuTree(groups, menuInks(colors, dark)) });
 }
 
 /**
@@ -611,9 +623,13 @@ export function LongPressMenu({
   const colors = useColors();
   const dark = useColorScheme() === "dark";
 
-  if (filledGroups(groups).length === 0) return children;
+  // Note that the tree is built again only as the groups or the inks move, so a held message drawn again with the same menu hands native nothing new to build.
+  const tree = useMemo(
+    () => longPressTree(groups, title, colors, dark),
+    [groups, title, colors, dark],
+  );
 
-  const tree = longPressTree(groups, title, colors, dark);
+  if (filledGroups(groups).length === 0) return children;
 
   return (
     <HStack modifiers={[rowMenu(tree, false, (path) => menuPressAt(groups, path)?.())]}>
@@ -649,11 +665,11 @@ export function RowFrame({
   id,
   row,
   heard,
-  trailingActions = [],
-  leadingActions = [],
-  menuSubmenus = [],
-  menuActions = [],
-  menuGroups = [],
+  trailingActions = NO_ACTS,
+  leadingActions = NO_ACTS,
+  menuSubmenus = NO_ACTS,
+  menuActions = NO_ACTS,
+  menuGroups = NO_ACTS,
   menu: ordered,
   preview,
   link,
@@ -687,61 +703,83 @@ export function RowFrame({
   const voiceOver = useVoiceOver();
   const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
-  const swiped = [...trailingActions, ...leadingActions];
-  const groups = menuGroups.filter(menuGroupFilled);
+  const pixelRatio = PixelRatio.get();
 
-  const opening: readonly RowAction[] =
-    preview === undefined || open === undefined
-      ? []
-      : [
-          // Note that Open leads with its glyph, as every act after it does, so its word starts where theirs do, as Mail's preview menu glyphs every act; its glyph is not the arrow out, which marks only what leaves the app, such as Open in browser.
-          {
-            label: VERB.OPEN,
-            symbol: GLYPH.OPEN,
-            tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => open(id),
-          },
-        ];
+  // Note that the menu, its preview, and its VoiceOver Actions reach the native module as one string, read only as a long press opens the menu or while something reads the Actions, so the row holds no view of either; and that the string is built again only as what it says moves, not on a draw that moved none of it, such as a selection moving to another row.
+  const { menuGroupsDrawn, plain, tree } = useMemo(() => {
+    const swiped = [...trailingActions, ...leadingActions];
+    const groups = menuGroups.filter(menuGroupFilled);
 
-  const menuGroupsDrawn: readonly LongPressGroup[] =
-    ordered === undefined
-      ? [
-          opening,
-          [...swiped, ...menuSubmenus, ...menuActions],
-          ...groups.map((group) => [...(group.submenus ?? []), ...(group.actions ?? [])]),
-        ]
-      : [opening, ...ordered];
+    const opening: readonly RowAction[] =
+      preview === undefined || open === undefined
+        ? []
+        : [
+            // Note that Open leads with its glyph, as every act after it does, so its word starts where theirs do, as Mail's preview menu glyphs every act; its glyph is not the arrow out, which marks only what leaves the app, such as Open in browser.
+            {
+              label: VERB.OPEN,
+              symbol: GLYPH.OPEN,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: () => open(id),
+            },
+          ];
 
-  const ownGroup =
-    ordered === undefined
-      ? swiped.length + menuSubmenus.length + menuActions.length > 0
-      : ordered.some((group) => group.length > 0);
+    const drawn: readonly LongPressGroup[] =
+      ordered === undefined
+        ? [
+            opening,
+            [...swiped, ...menuSubmenus, ...menuActions],
+            ...groups.map((group) => [...(group.submenus ?? []), ...(group.actions ?? [])]),
+          ]
+        : [opening, ...ordered];
 
-  // Note that a row in Select mode offers no long press and no swipe, as Mail's rows don't while it selects, so a press only ticks it.
-  const plain = choosing || (!ownGroup && groups.length === 0 && preview === undefined);
+    const ownGroup =
+      ordered === undefined
+        ? swiped.length + menuSubmenus.length + menuActions.length > 0
+        : ordered.some((group) => group.length > 0);
 
-  const inks: MenuInks = {
-    act: colors.TEXT_MUTED,
-    tone: (tone) => toneColor(colors, tone),
-    section: (color) => sectionInk(color, dark),
-  };
+    // Note that a row in Select mode offers no long press and no swipe, as Mail's rows don't while it selects, so a press only ticks it.
+    const offersNone = choosing || (!ownGroup && groups.length === 0 && preview === undefined);
+    const inks = menuInks(colors, dark);
 
-  // Note that the menu, its preview, and its VoiceOver Actions reach the native module as one string, read only as a long press opens the menu or while something reads the Actions, so the row holds no view of either and builds nothing for them as it draws; a press comes back as its place, which finds its handler here.
-  const tree = plain
-    ? EMPTY_TREE
-    : JSON.stringify({
-        groups: menuTree(menuGroupsDrawn, inks),
-        preview:
-          preview === undefined
-            ? undefined
-            : previewTree(preview, {
-                colors,
-                tone: inks.tone,
-                scale,
-                dark,
-                pixelRatio: PixelRatio.get(),
-              }),
-      });
+    return {
+      menuGroupsDrawn: drawn,
+      plain: offersNone,
+      tree: offersNone
+        ? EMPTY_TREE
+        : JSON.stringify({
+            groups: menuTree(drawn, inks),
+            preview:
+              preview === undefined
+                ? undefined
+                : previewTree(preview, { colors, tone: inks.tone, scale, dark, pixelRatio }),
+          }),
+    };
+  }, [
+    trailingActions,
+    leadingActions,
+    menuSubmenus,
+    menuActions,
+    menuGroups,
+    ordered,
+    preview,
+    open,
+    id,
+    choosing,
+    colors,
+    scale,
+    dark,
+    pixelRatio,
+  ]);
+
+  // Note that the swipes' tree is built again only as their acts or the inks move, as the menu's is.
+  const swipes = useMemo(() => {
+    const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+    const inks = menuInks(colors, dark);
+
+    return JSON.stringify(
+      [trailingActions, leadingActions].map((edge) => swipeTree(edge, fill, inks)),
+    );
+  }, [trailingActions, leadingActions, fills, colors, dark]);
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
@@ -798,16 +836,13 @@ export function RowFrame({
   );
 
   // Note that a row with no swipe stands its menu in a plain frame, since a swipe with no acts has nothing to reveal, and so does a heard row while VoiceOver runs: the list's cell offers a swipe's acts as Actions of its own, past the row's, a second copy with a submenu's items unworded, and the menu, which the row's Actions read, already holds each of them.
-  if (swiped.length === 0 || (voiceOver && heard !== undefined)) {
+  if (trailingActions.length + leadingActions.length === 0 || (voiceOver && heard !== undefined)) {
     return <HStack modifiers={frameModifiers}>{menu}</HStack>;
   }
 
-  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
   const edges = [trailingActions, leadingActions] as const;
 
   // Note that the swipes stand innermost of the frame's modifiers, as `@expo/ui`'s own swipe actions stood on the row's content inside its frame; their tree lists the trailing edge first, then the leading, as a press's place counts them.
-  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
-
   return (
     <HStack modifiers={[rowSwipes(swipes, (path) => pressAt(edges, path)?.()), ...frameModifiers]}>
       {menu}
@@ -1663,6 +1698,12 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
+  // Note that the fold's act leads the row's own, joined only as either moves, so the menu's tree stands while they don't (`RowFrame`).
+  const menuActions = useMemo(
+    () => [...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? NO_ACTS)],
+    [fold, props.menuActions],
+  );
+
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
@@ -1745,7 +1786,7 @@ export function TaskRow(props: TaskRowProps) {
       row={row}
       indent={indent}
       dot={false}
-      menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
+      menuActions={menuActions}
       heard={props.heard ?? taskHeard(props, minute)}
     />
   );
