@@ -534,7 +534,6 @@ export function ThreadComposer({
   agentName,
   inColumn,
   inCard,
-  autoFocus,
   place,
   doors,
   replies,
@@ -556,8 +555,6 @@ export function ThreadComposer({
   readonly inColumn?: boolean | undefined;
   /** Whether it stands at an Inbox feed card's foot, inside the feed's SwiftUI list, rather than docked over the screen. */
   readonly inCard?: boolean | undefined;
-  /** Whether the field takes the keyboard as it stands, as a card's box does once opened from its press. */
-  readonly autoFocus?: boolean | undefined;
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
@@ -637,7 +634,6 @@ export function ThreadComposer({
 
   const props = {
     placeholder,
-    autoFocus,
     words: draft.note,
     onWords: onNote,
     pills: pillField.pills,

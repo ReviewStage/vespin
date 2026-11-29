@@ -96,12 +96,12 @@ const READ_WORDS = {
 function ThreadComposer({
   composer,
   note,
-  card,
+  inCard = false,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly note: string | undefined;
-  /** Where it stands at an Inbox feed card's foot rather than docked over the thread: whether its field takes the keyboard as it stands. */
-  readonly card?: { readonly autoFocus: boolean } | undefined;
+  /** Whether it stands at an Inbox feed card's foot rather than docked over the thread. */
+  readonly inCard?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
@@ -150,8 +150,7 @@ function ThreadComposer({
   };
 
   // Note that a card's box goes by names of its own, since many cards stand beside a thread's page on an iPad.
-  if (card !== undefined)
-    return <ComposerInCard {...props} autoFocus={card.autoFocus} testIds={CARD_TEST_IDS} />;
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   return <Composer {...props} testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }} />;
 }
@@ -168,18 +167,16 @@ function ThreadComposer({
 export function ChatThreadBox({
   agentId,
   root,
-  autoFocus,
 }: {
   readonly agentId: string;
   readonly root: string;
-  readonly autoFocus: boolean;
 }) {
   const agent = useFollowedAgent(agentId);
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
 
-  return <ThreadComposer composer={composer} note={undefined} card={{ autoFocus }} />;
+  return <ThreadComposer composer={composer} note={undefined} inCard />;
 }
 
 /**

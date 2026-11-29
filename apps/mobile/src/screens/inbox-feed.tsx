@@ -41,7 +41,7 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -98,16 +98,12 @@ function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
 }
 
 /**
- * The one slot a card ends in: the thread's own box, live, as the panel's
- * feed card holds it (`feedFootOf`), while the card stands on screen and
- * the thread's box stands nowhere else, an open ask waiting on the reader
- * standing inside it with its controls; or its reply press, which draws no
- * field, until a press opens the box in its place, its field taking the
- * keyboard. Once a card's box has stood, it stands again whenever the card
- * is on screen, so an ask answered or a draft typed keeps its box. Where
- * the thread's box stands elsewhere, as on its own page, the press opens
- * the thread there instead. `box` draws the box, with `press` standing in
- * while the thread is still read.
+ * The one slot a card ends in: the thread's own box, live on every card on
+ * screen, as the panel's feed card holds it (`feedFootOf`), an open ask
+ * waiting on the reader standing inside it with its controls; and off
+ * screen, or while the thread's box stands elsewhere, as on its own page,
+ * its reply press, which draws no field and opens the thread. `box` draws
+ * the box, with `press` standing in while the thread is still read.
  */
 function FeedFootSlot({
   onScreen,
@@ -120,53 +116,28 @@ function FeedFootSlot({
   readonly ask: FootAsk;
   readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
-  readonly box: (autoFocus: boolean, press: ReactNode) => ReactNode;
+  readonly box: (press: ReactNode) => ReactNode;
 }) {
-  const [opened, setOpened] = useState(false);
-  // Whether the box was opened from the press and has not left the screen since, so its field takes the keyboard as it first stands, and never again as the card scrolls back.
-  const [focus, setFocus] = useState(false);
-  const foot = feedFootOf({ onScreen, elsewhere, asks: ask !== undefined, opened });
+  const press = feedCardPress(ask, onOpenThread);
 
-  useEffect(() => {
-    if (foot === FEED_FOOT.BOX) setOpened(true);
-  }, [foot]);
-
-  useEffect(() => {
-    if (!onScreen) setFocus(false);
-  }, [onScreen]);
-
-  const press = feedCardPress(
-    ask,
-    elsewhere
-      ? onOpenThread
-      : () => {
-          setOpened(true);
-          setFocus(true);
-        },
-  );
-
-  return foot === FEED_FOOT.BOX ? box(focus, press) : press;
+  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
 
 /** A task thread's box at its card's foot: the Inbox's own, over the thread read whole as its page reads it; `press` while it is still read. */
 function TaskCardBox({
   itemId,
   agentName,
-  autoFocus,
   press,
 }: {
   readonly itemId: string;
   readonly agentName: string;
-  readonly autoFocus: boolean;
   readonly press: ReactNode;
 }) {
   const { listed, readerId } = useInboxThread(itemId);
 
   if (listed === undefined) return press;
 
-  return (
-    <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} card={{ autoFocus }} />
-  );
+  return <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} inCard />;
 }
 
 /** A Manager thread's box at its card's foot while its ask `askItemId` waits on the reader: the Inbox's own over the ask's thread, as the thread's page holds it, or the chat's own once the ask, read whole, no longer waits; `press` while it is still read. */
@@ -175,14 +146,12 @@ function ManagerAskCardBox({
   agentId,
   root,
   managerName,
-  autoFocus,
   press,
 }: {
   readonly askItemId: string;
   readonly agentId: string;
   readonly root: string;
   readonly managerName: string;
-  readonly autoFocus: boolean;
   readonly press: ReactNode;
 }) {
   const { listed, readerId } = useInboxThread(askItemId);
@@ -190,16 +159,9 @@ function ManagerAskCardBox({
   if (listed === undefined) return press;
 
   if (chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
-    return <ChatThreadBox agentId={agentId} root={root} autoFocus={autoFocus} />;
+    return <ChatThreadBox agentId={agentId} root={root} />;
 
-  return (
-    <InboxItemBox
-      listed={listed}
-      readerId={readerId}
-      agentName={managerName}
-      card={{ autoFocus }}
-    />
-  );
+  return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
 
 /** The open ask of a row's thread that waits on the reader; none otherwise. */
@@ -328,14 +290,7 @@ function TaskThreadCard({
           onScreen={onScreen}
           ask={rowAsk(item, readerId)}
           onOpenThread={open}
-          box={(autoFocus, press) => (
-            <TaskCardBox
-              itemId={item.id}
-              agentName={agentName}
-              autoFocus={autoFocus}
-              press={press}
-            />
-          )}
+          box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
         />
       )}
       drawing={doors.drawing}
@@ -485,16 +440,15 @@ function ManagerThreadCard({
           ask={ask}
           elsewhere={elsewhere}
           onOpenThread={open}
-          box={(autoFocus, press) =>
+          box={(press) =>
             asking === undefined ? (
-              <ChatThreadBox agentId={agentId} root={rootId} autoFocus={autoFocus} />
+              <ChatThreadBox agentId={agentId} root={rootId} />
             ) : (
               <ManagerAskCardBox
                 askItemId={asking.id}
                 agentId={agentId}
                 root={rootId}
                 managerName={name}
-                autoFocus={autoFocus}
                 press={press}
               />
             )

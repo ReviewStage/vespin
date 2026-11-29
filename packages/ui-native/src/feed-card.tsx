@@ -300,8 +300,9 @@ function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode })
 /**
  * A card's reply press, standing where its thread's box would: a field's
  * capsule saying what the box is for, "Reply…", or the open ask that waits
- * on the reader, led by its glyph, which opens the box in its place, or the
- * thread where its box stands.
+ * on the reader, led by its glyph, which opens the thread with its box:
+ * what a card stands off screen, and while its thread's box stands
+ * elsewhere.
  */
 export function FeedReplyPress({
   words,

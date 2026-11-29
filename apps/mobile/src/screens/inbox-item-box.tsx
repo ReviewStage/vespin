@@ -26,23 +26,23 @@ import {
  * draws the thread's own foot; and its draft and sends the thread's one hold
  * (`useThreadAnswer`), so a reply here and one on the thread's page go as
  * one box's. Docked, it marks the thread read as it stands, as opening it in
- * the Inbox does; at a card's foot (`card`) it was only glanced at, so it
+ * the Inbox does; at a card's foot (`inCard`) it was only glanced at, so it
  * marks nothing read and nods to nothing.
  */
 export function InboxItemBox({
   listed,
   readerId,
   agentName,
-  card,
+  inCard = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
-  /** Where it stands at an Inbox feed card's foot rather than docked over a screen: whether its field takes the keyboard as it stands. */
-  readonly card?: { readonly autoFocus: boolean } | undefined;
+  /** Whether it stands at an Inbox feed card's foot rather than docked over a screen. */
+  readonly inCard?: boolean | undefined;
 }) {
   const { holder, item } = listed;
-  const glanced = card === undefined ? listed : { ...listed, glance: true as const };
+  const glanced = inCard ? { ...listed, glance: true as const } : listed;
   const answer = useThreadAnswer(glanced, readerId);
   const undelivered = useUndeliveredShown(item);
   const workspaceId = holderWorkspaceId(holder);
@@ -50,7 +50,7 @@ export function InboxItemBox({
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
-  useReadOnOpen(card === undefined ? listed : undefined);
+  useReadOnOpen(inCard ? undefined : listed);
 
   // Note that only the ask's option files are read here, since what holds the box draws the thread's own messages.
   const media = useMemo(() => openAskMedia(item), [item]);
@@ -86,8 +86,7 @@ export function InboxItemBox({
       agentName={agentName}
       place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
       doors={doors}
-      inCard={card !== undefined}
-      autoFocus={card?.autoFocus}
+      inCard={inCard}
       replies={
         undelivered.lines.length === 0
           ? undefined

@@ -56,23 +56,16 @@ describe("feedCardBody", () => {
 });
 
 describe("feedFootOf", () => {
-  const standing = { onScreen: true, elsewhere: false, asks: false, opened: false };
-
   it.each([
-    { name: "a box where an ask waits on screen", change: { asks: true }, foot: FEED_FOOT.BOX },
-    { name: "a box once opened", change: { opened: true }, foot: FEED_FOOT.BOX },
-    { name: "the press with nothing asked or opened", change: {}, foot: FEED_FOOT.PRESS },
-    {
-      name: "the press off screen",
-      change: { asks: true, opened: true, onScreen: false },
-      foot: FEED_FOOT.PRESS,
-    },
+    { name: "a box on screen", onScreen: true, elsewhere: false, foot: FEED_FOOT.BOX },
+    { name: "the press off screen", onScreen: false, elsewhere: false, foot: FEED_FOOT.PRESS },
     {
       name: "the press while the thread's box stands elsewhere",
-      change: { asks: true, opened: true, elsewhere: true },
+      onScreen: true,
+      elsewhere: true,
       foot: FEED_FOOT.PRESS,
     },
-  ])("stands $name", ({ change, foot }) => {
-    expect(feedFootOf({ ...standing, ...change })).toBe(foot);
+  ])("stands $name", ({ onScreen, elsewhere, foot }) => {
+    expect(feedFootOf({ onScreen, elsewhere })).toBe(foot);
   });
 });

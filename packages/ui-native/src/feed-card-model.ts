@@ -102,21 +102,14 @@ export interface FeedFootStanding {
   readonly onScreen: boolean;
   /** Whether the thread's own box already stands elsewhere, such as its own page, so the card's would be a second box over one thread. */
   readonly elsewhere: boolean;
-  /** Whether an open ask of the thread waits on the reader, whose controls stand inside the box. */
-  readonly asks: boolean;
-  /** Whether the reader opened the card's box from its press. */
-  readonly opened: boolean;
 }
 
 /**
- * What a card's foot stands: its thread's box, live, only while the card is
- * on screen and the thread's box stands nowhere else, and only where an ask
- * waits on the reader, whose controls stand in it, or the reader opened it;
- * the reply press otherwise, so a feed of many threads builds a field only
- * for the few cards in view that need one.
+ * What a card's foot stands: its thread's box, live, on every card on
+ * screen, as the panel's feed card holds it, while the thread's box stands
+ * nowhere else; the reply press otherwise, which draws no field, so a feed
+ * of many threads builds a field only for the cards in view.
  */
 export function feedFootOf(standing: FeedFootStanding): FeedFoot {
-  const { onScreen, elsewhere, asks, opened } = standing;
-
-  return onScreen && !elsewhere && (asks || opened) ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
+  return standing.onScreen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
 }

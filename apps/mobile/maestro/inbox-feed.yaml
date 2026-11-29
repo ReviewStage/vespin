@@ -1,4 +1,4 @@
-# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and a reply press at its foot, or the thread's own box holding the open ask that waits on the account where one does; and its ⋯ holding Unreads and Mark all as read.
+# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; and its ⋯ holding Unreads and Mark all as read.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
