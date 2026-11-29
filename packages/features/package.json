@@ -365,6 +365,7 @@
     "./inbox-older-pages": "./src/inbox-older-pages.js",
     "./inbox-service-search": "./src/inbox-service-search.js",
     "./at-word": "./src/at-word.js",
+    "./attachment-bounds": "./src/attachment-bounds.js",
     "./attachment-model": "./src/attachment-model.js",
     "./attached-files": "./src/attached-files.js",
     "./long-paste": "./src/long-paste.js",
