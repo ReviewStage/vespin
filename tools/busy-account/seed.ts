@@ -25,8 +25,9 @@
  *   reads pages is answered it; `tasks-delta.json`, the task list past its kept id;
  *   `tasks-whole.json` and `tasks-pages/<n>.json`, the task list read
  *   whole, in one answer and in pages, for a launch from an empty store;
- *   `what-waits.json`, every task holding a thread; `task-rows/<id>.json`,
- *   each old task read alone; `moving-agents.json` and `inbox-moves.json`,
+ *   `what-waits.json`, every task holding a thread, and
+ *   `what-waits-outside.json`, the same beside the old tasks' rows, as an
+ *   ask for them is answered; `task-rows/<id>.json`, each old task read alone; `moving-agents.json` and `inbox-moves.json`,
  *   the rows the stub moves one a second and one every five.
  *
  * The rig copies both into the app's Documents/host/
@@ -71,12 +72,12 @@ import { Effect, Exit, Layer, Schema, Scope } from "effect";
 import { INBOX_THREAD, placedRow } from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import {
   type KeptWordsDatabase,
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
@@ -633,8 +634,14 @@ function oldAgentAt(k: number): AgentRow {
   } as AgentRow;
 }
 
-/** "What waits" whole: every task holding a thread, as the account's read of it answers, so each the list does not hold is read alone. */
-function whatWaitsBody(inbox: readonly SeededThread[]): string {
+/**
+ * "What waits" whole: every task holding a thread, as the account's read of
+ * it answers, so each the list does not hold is read alone; and beside it,
+ * where `olds` names how many, the rows of the old tasks it names outside
+ * the list, each with its agent, as an ask for them is answered
+ * (`ACCOUNT_INBOX_OUTSIDE`), so none is read alone.
+ */
+function whatWaitsBody(inbox: readonly SeededThread[], olds = 0): string {
   const sync = { next: "1" };
   const byTask = new Map<string, { items: number; updatedAt: number }>();
 
@@ -662,12 +669,27 @@ function whatWaitsBody(inbox: readonly SeededThread[]): string {
       automations: sealedPart("automations", [], sync),
       agents: sealedPart("agents", [], sync),
       failedRuns: sealedPart("failedRuns", [], sync),
+      outsideTasks: sealedPart(
+        "outsideTasks",
+        Array.from({ length: olds }, (_, k) => oldPlanAt(k)),
+        sync,
+      ),
+      outsideAgents: sealedPart(
+        "outsideAgents",
+        Array.from({ length: olds }, (_, k) => oldAgentAt(k)),
+        sync,
+      ),
     },
   };
 
   // SAFETY: the seed's rows are built to the wire's shapes, and every one is decoded by the build's own schemas before it is written (`seed`'s checks), so the shape named here is the one the decode confirms.
   const body = Schema.encodeSync(ACCOUNT_INBOX_READ.answer)(answer as never);
-  checkRows("what waits", ACCOUNT_INBOX_READ, body, { tasks: tasks.length });
+
+  checkRows("what waits", ACCOUNT_INBOX_READ, body, {
+    tasks: tasks.length,
+    outsideTasks: olds,
+    outsideAgents: olds,
+  });
 
   return JSON.stringify(body);
 }
@@ -1133,6 +1155,8 @@ const seed = Effect.gen(function* () {
   }
 
   writeFileSync(`${answers}/what-waits.json`, whatWaitsBody(inbox));
+  const outsideBody = whatWaitsBody(inbox, olds);
+  writeFileSync(`${answers}/what-waits-outside.json`, outsideBody);
   writeFileSync(`${answers}/moving-agents.json`, movingAgentsBody(agents));
   writeFileSync(`${answers}/inbox-moves.json`, inboxMovesBody(inboxBody));
 
@@ -1141,7 +1165,7 @@ const seed = Effect.gen(function* () {
   }
 
   process.stdout.write(
-    `busy account at ${MULTIPLE}x: ${plans.length} plans, ${agents.length} agents, ${inbox.length} Inbox threads (${olds} on old tasks read alone), ${keptInbox.length} kept; local copy at ${root}/accounts/${ARGS.account}/local.sqlite, answers at ${answers} (Inbox whole ${Math.round(inboxBody.length / 1e5) / 10} MB)\n`,
+    `busy account at ${MULTIPLE}x: ${plans.length} plans, ${agents.length} agents, ${inbox.length} Inbox threads (${olds} on old tasks read alone), ${keptInbox.length} kept; local copy at ${root}/accounts/${ARGS.account}/local.sqlite, answers at ${answers} (Inbox whole ${Math.round(inboxBody.length / 1e5) / 10} MB, what waits with its old tasks' rows ${Math.round(outsideBody.length / 1e5) / 10} MB)\n`,
   );
 });
 
