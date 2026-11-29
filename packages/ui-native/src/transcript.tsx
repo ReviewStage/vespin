@@ -307,12 +307,13 @@ function itemKey(item: TranscriptItem): string {
 
 /**
  * How many rows landed below the reader while `away` from the newest row:
- * those after the first row the list held as they went away that it did
- * not hold then (`@repo/features/new-below-model`), none while they stand
- * at the newest row.
+ * those after the last row the list held as they went away that it did not
+ * hold then, rows opened up or read in among those held counting none
+ * (`@repo/features/new-below-model`), none while they stand at the newest
+ * row.
  */
 function useLandedBelow(items: readonly TranscriptItem[], away: boolean): number {
-  const [seen, setSeen] = useState<ReadonlySet<string> | undefined>(undefined);
+  const [seen, setSeen] = useState<readonly string[] | undefined>(undefined);
   const latest = useRef(items);
 
   useEffect(() => {
@@ -320,7 +321,7 @@ function useLandedBelow(items: readonly TranscriptItem[], away: boolean): number
   }, [items]);
 
   useEffect(() => {
-    setSeen(away ? new Set(latest.current.map(itemKey)) : undefined);
+    setSeen(away ? latest.current.map(itemKey) : undefined);
   }, [away]);
 
   return useMemo(
