@@ -1420,7 +1420,8 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
     describeWire(
       managerFacePickSchema,
       "A Manager's face, the whole of it, as its Settings pick it: a character and a color, " +
-        "and one emoji worn in the character's place or none. Refused for a coding agent.",
+        "and one emoji or one Lucide icon, by its kebab-case name, worn in the character's " +
+        "place, or neither. Refused for a coding agent.",
     ),
   ),
 }).check(Schema.makeFilter(updateNamesAChange));
