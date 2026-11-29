@@ -149,17 +149,24 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
 # Its ⋯ offers Change face… beside Settings…, opening the same picker over
-# the page; Close puts it away.
+# the page, with the face picked from the row standing alone under Recent.
+# Note that the lone recent face is tapped by its name with no index, at
+# its element's middle, as VoiceOver presses it, which proves the face is
+# its own cell rather than a row-wide element whose middle is empty: the tap
+# picks it and puts the sheet away. Recent's stands above the same face
+# among the characters, so the first match is Recent's.
 - tapOn: "More"
 - tapOn: "Change face…"
 - extendedWaitUntil:
     visible: "Speech bubble"
     timeout: 10000
+- assertVisible: "Recent"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-page-face
-- tapOn: "Close"
-- waitForAnimationToEnd:
+- tapOn: "Pink cat"
+- extendedWaitUntil:
+    notVisible: "Speech bubble"
     timeout: 5000
 # Its ⋯ offers Settings… in Rename's place: its name and model to change,
 # its checkout and machine standing as it was made.
