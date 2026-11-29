@@ -313,7 +313,12 @@ function FeedInbox({
             data-page="inbox"
           >
             {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts. */}
-            <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE} hidden={sidePanel.fullScreen}>
+            <Fill
+              as={FILL_ELEMENT.SECTION}
+              className="inbox-feed-page"
+              aria-label={INBOX_TITLE}
+              hidden={sidePanel.fullScreen}
+            >
               <InboxFeed
                 tasks={tasks}
                 agents={named}
