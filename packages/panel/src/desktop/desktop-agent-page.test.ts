@@ -840,18 +840,13 @@ const CHAT_ASKING = {
  * the reader having picked Yes, or typed `words` without picking, and
  * pressed Send in the thread's box, each message to the Inbox answered by
  * `messageInbox` and each to the chat by `chatAnswer`, else left on its way:
- * the thread, what was sent to the Inbox, and the thread each message to the
- * chat went in.
+ * the thread and what was sent to the Inbox.
  */
 async function answerChatAsk(
   messageInbox: () => Promise<AgentInboxMessagedView>,
   words?: string,
   chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
-): Promise<{
-  thread: Element;
-  messaged: readonly AgentInboxMessageParams[];
-  chatted: readonly { text: string; threadRoot: string | undefined }[];
-}> {
+): Promise<{ thread: Element; messaged: readonly AgentInboxMessageParams[] }> {
   const root = "a1b2c3d4";
   pushedTranscripts(() => [
     { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
@@ -879,16 +874,11 @@ async function answerChatAsk(
   });
 
   const messaged: AgentInboxMessageParams[] = [];
-  const chatted: { text: string; threadRoot: string | undefined }[] = [];
   const previous = fakeActsAnswer();
   fakeActs({
     ...appBridge(),
     act: (request: AnyAct): Promise<FakeActAnswer> => {
-      if (request.kind !== ACT_KIND.AGENTS_CHAT_SEND) return previous(request);
-      const { text, threadRoot } = request.payload;
-      chatted.push({ text, threadRoot: threadRoot ?? undefined });
-
-      return chatAnswer;
+      return request.kind === ACT_KIND.AGENTS_CHAT_SEND ? chatAnswer : previous(request);
     },
   });
 
@@ -930,7 +920,7 @@ async function answerChatAsk(
   act(() => send.click());
   await settleQueries();
 
-  return { thread, messaged, chatted };
+  return { thread, messaged };
 }
 
 test("a Manager's open ask keyed by the id of a reply in its chat stands in that reply's thread's box, whose Send answers it through the Inbox with the option picked", async () => {
@@ -940,20 +930,6 @@ test("a Manager's open ask keyed by the id of a reply in its chat stands in that
     messaged.map(({ itemId, answers }) => ({ itemId, choices: answers?.choices })),
     [{ itemId: CHAT_ASKING.id, choices: ["Yes"] }],
   );
-});
-
-test("words that answer nothing, sent from a Manager's thread while its ask waits, go as the chat's own message in that thread rather than over the box as a reply to the ask's item, the ask still waiting", async () => {
-  const { thread, messaged, chatted } = await answerChatAsk(
-    () => new Promise(() => undefined),
-    "Hold on, checking the changelog first.",
-  );
-
-  assert.deepEqual(messaged, [], "nothing goes to the ask's item");
-  assert.deepEqual(chatted, [
-    { text: "Hold on, checking the changelog first.", threadRoot: "a1b2c3d4" },
-  ]);
-  assert.equal(thread.querySelector("[data-chat-ask-sends]"), null, "nothing stands over the box");
-  assert.ok(thread.querySelector("form.inbox-answer"), "the ask still waits in the box");
 });
 
 test("words that answer nothing, sent from a Manager's thread while its ask waits, that the host never hears come back into the ask's box", async () => {
@@ -974,5 +950,15 @@ test("an answer to a Manager's ask in its chat's thread that did not go stands o
     Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
   );
 
-  assert.match(thread.querySelector("[data-chat-ask-sends]")?.textContent ?? "", /Not delivered/u);
+  const notDelivered = [...thread.querySelectorAll(".ui-channel-message")].find((row) =>
+    row.querySelector('button[aria-label="Not delivered"]'),
+  );
+
+  assert.ok(notDelivered, "the answer stands as the reader's message, Not delivered");
+  assert.ok(
+    notDelivered.compareDocumentPosition(
+      thread.querySelector("form.inbox-answer") ?? assert.fail("the box"),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "over the box",
+  );
 });

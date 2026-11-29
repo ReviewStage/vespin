@@ -119,6 +119,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
+import { SENDING } from "./held-reply.js";
 import {
   type AnswerNewThread,
   answerKeywords,
@@ -386,9 +387,6 @@ function DraftReply({
     </InboxComment>
   );
 }
-
-/** What a reply on its way says at its head's end. */
-const SENDING = "Sending";
 
 /**
  * One of the reader's plain replies on their way, which stand as the

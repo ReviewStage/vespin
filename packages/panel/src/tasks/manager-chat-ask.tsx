@@ -31,12 +31,6 @@ import {
   threadAskStanding,
   waitingOnWords,
 } from "@repo/features/inbox-feed-model";
-import {
-  filesLost,
-  UNDELIVERED_FILES_LOST,
-  UNDELIVERED_WORDS,
-  type UndeliveredReply,
-} from "@repo/features/inbox-undelivered";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -45,19 +39,7 @@ import {
   chatAskOf,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  MessageFailedMark,
-  type MetaReasonValue,
-  QuietWords,
-  STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-  useMinute,
-} from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { type MetaReasonValue, QuietWords, STATUS_TONE, useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
@@ -71,9 +53,9 @@ import {
   useState,
 } from "react";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
-import { failureShown } from "../failure-report.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
   AnsweredCard,
@@ -84,11 +66,10 @@ import {
 } from "./inbox-ask-controls.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
-import { SentWords } from "./skill-chip.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
-import { pendingRepliesOn, type TaskInboxControl, undeliveredRepliesOn } from "./use-task-inbox.js";
+import type { TaskInboxControl } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 /** What a Manager's page hands its chat of its asks: its items by the message each stands on, and the Inbox's doors that answer them. */
@@ -251,112 +232,6 @@ export function useOpenManagerAsk(
   };
 }
 
-/** What a reply on its way says beside it. */
-export const SENDING = "Sending";
-
-/**
- * What a reply of the reader's that did not go wears beside its words, as
- * the Inbox's thread keeps one: "Not delivered" and the mark whose menu
- * says why and offers Retry, Edit, and Delete, wherever the reply stands.
- */
-export function UndeliveredMark({
-  inbox,
-  item,
-  reply,
-}: {
-  inbox: TaskInboxControl;
-  item: InboxItem;
-  reply: UndeliveredReply;
-}): React.JSX.Element {
-  return (
-    <>
-      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
-        {UNDELIVERED_WORDS.NOT_DELIVERED}
-      </Text>
-      <MessageFailedMark
-        label={UNDELIVERED_WORDS.NOT_DELIVERED}
-        reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
-        replayUnmasked
-        groups={[
-          [
-            // Note that one a relaunch took the files from never goes without them; Edit attaches them again.
-            ...(filesLost(reply)
-              ? []
-              : [
-                  {
-                    label: UNDELIVERED_WORDS.RETRY,
-                    icon: <GLYPH.RETRY />,
-                    onSelect: () => inbox.onRetryUndelivered(item, reply.key),
-                  },
-                ]),
-            {
-              label: UNDELIVERED_WORDS.EDIT,
-              icon: <GLYPH.RENAME />,
-              onSelect: () => inbox.onEditUndelivered(item, reply.key),
-            },
-          ],
-          [
-            {
-              label: UNDELIVERED_WORDS.DELETE,
-              icon: <GLYPH.DELETE />,
-              danger: true,
-              onSelect: () => inbox.onDropUndelivered(reply.key),
-            },
-          ],
-        ]}
-        failure={failureShown({
-          surface: FAILURE_SURFACE.INBOX_ANSWER,
-          cause: FAILURE_CONDITION.NOT_KEPT,
-          about: { inboxItemId: item.id },
-        })}
-      />
-    </>
-  );
-}
-
-/**
- * The reader's answers to the ask on their way, and those that did not go,
- * over the box, since the box lets go of an answer as it is sent and the
- * thread above is the chat's: each its words, "Sending" while it goes, or
- * "Not delivered" and the mark whose menu says why and offers Retry, Edit,
- * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`). Note
- * that a Manager's chat holds no message an answer becomes, so its words
- * stand here alone; an Inbox feed's card, whose thread is the item's own,
- * draws them as its thread's last messages instead (`inbox-feed.tsx`).
- */
-function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
-  const pending = pendingRepliesOn(inbox.pendingReplies, item);
-  const undelivered = undeliveredRepliesOn(inbox, item);
-
-  if (pending.length === 0 && undelivered.length === 0) return null;
-
-  return (
-    <div
-      className="flex min-w-0 flex-col gap-tight-gap px-list-inset pb-tight-gap"
-      data-chat-ask-sends=""
-    >
-      {pending.map((reply) => (
-        <div key={reply.key} className="flex min-w-0 items-start gap-tight-gap">
-          <div className="min-w-0 flex-1">
-            <SentWords text={reply.text} />
-          </div>
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {SENDING}
-          </Text>
-        </div>
-      ))}
-      {undelivered.map((reply) => (
-        <div key={reply.key} className="flex min-w-0 items-start gap-tight-gap">
-          <div className="min-w-0 flex-1">
-            <SentWords text={reply.text} />
-          </div>
-          <UndeliveredMark inbox={inbox} item={item} reply={reply} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** An ask waiting on the reader, as the box holding it takes it. */
 type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
 
@@ -448,8 +323,10 @@ export type ThreadSender = (
 
 /**
  * The thread's box while one of its messages' asks waits on the reader: the
- * Inbox's own box, its controls over the field, and the answers on their way
- * or that did not go over it (`AskSends`). Note that words that answer
+ * Inbox's own box, its controls over the field, and the replies the window
+ * holds on the ask's item over it, each drawn as the message it becomes
+ * (`HeldReplies`): an answer that did not go, since one on its way is drawn
+ * answered under its ask. Note that words that answer
  * nothing go as the chat's own message in the thread (`inThread`), since a
  * Manager's chat draws no plain reply on its ask's item, and the ask keeps
  * waiting; only an answer goes to the item.
@@ -502,7 +379,7 @@ function AskBox({
 
   return (
     <InboxPictures itemId={item.id} control={inbox.images}>
-      <AskSends inbox={inbox} item={item} />
+      <HeldReplies inbox={inbox} item={item} readerId={readerId} />
       <ItemReplyBox
         inbox={inbox}
         agents={agents}
