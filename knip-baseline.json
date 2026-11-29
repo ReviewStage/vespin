@@ -38,12 +38,14 @@
     "packages/features/src/inbox-service-search.ts": ["INBOX_SEARCH_MIN_CHARS"],
     "packages/features/src/inbox-undelivered.ts": ["threadHoldsKey"],
     "packages/features/src/length-count.ts": ["COUNTER_FROM"],
+    "packages/features/src/live-read.ts": ["liveRowsMeta"],
     "packages/features/src/long-paste.ts": ["pastedName"],
     "packages/features/src/manager-chat-ask.ts": ["CHAT_THREAD_LINE"],
     "packages/features/src/manager-chat-live.ts": [
       "managerChatReactionCountSchema",
       "managerChatReactionKindSchema"
     ],
+    "packages/features/src/manager-chat-view.ts": ["chatRootExcerpt"],
     "packages/features/src/manager-face.ts": ["MANAGER_FACES", "managerFacesFound"],
     "packages/features/src/markdown-alert.ts": ["ALERT_MARKER"],
     "packages/features/src/memory-settings-words.ts": ["MEMORY_NEW_DAYS"],
@@ -97,7 +99,6 @@
     "packages/service/src/agents/workspace-mcp/bearer.ts": ["presentedLaunch"],
     "packages/service/src/agents/workspace-mcp/call-key.ts": ["nativeCallDigest"],
     "packages/service/src/github/github-app.ts": ["GitHubAppNotConfigured"],
-    "packages/service/src/inbox/inbox-store.ts": ["waitingOnReader"],
     "packages/service/src/slack/slack-app.ts": ["SLACK_APP_ENVIRONMENT"],
     "packages/service/src/storage/blob-store.ts": [
       "BLOB_PRESIGN_MAX_SECONDS",
