@@ -1205,8 +1205,13 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
  * between its lines.
  */
 export function ListRow(props: ListRowProps) {
-  // Rig-only probe, never merged: one line per commit of this row.
-  useEffect(() => console.log(`probe:commit ListRow ${props.id} ${Date.now()}`));
+  // Rig-only probe, never merged: counts each commit of this row (`apps/mobile/src/row-probe.ts`).
+  useEffect(() =>
+    (globalThis as { __vespinRowProbe?: (kind: string, id: string) => void }).__vespinRowProbe?.(
+      "ListRow",
+      props.id,
+    ),
+  );
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
@@ -1688,8 +1693,13 @@ export function useNestColumn(): number {
  * panel's sidebar draws its Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
-  // Rig-only probe, never merged: one line per commit of this row.
-  useEffect(() => console.log(`probe:commit TaskRow ${props.id} ${Date.now()}`));
+  // Rig-only probe, never merged: counts each commit of this row (`apps/mobile/src/row-probe.ts`).
+  useEffect(() =>
+    (globalThis as { __vespinRowProbe?: (kind: string, id: string) => void }).__vespinRowProbe?.(
+      "TaskRow",
+      props.id,
+    ),
+  );
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
 
   const colors = useColors();
