@@ -28,7 +28,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
 const DOCK_ROOM_UNMEASURED = 72;
@@ -57,6 +57,9 @@ const DockInset = createContext<number | undefined>(undefined);
 
 /** Tells the dock how tall the bar inside it stands, with its gap, and where its top stands in the window; nothing outside a dock. */
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
+
+/** How far what stands over a bar in a glass of its own stands above the bar's glass. */
+const ABOVE_GAP = SPACE.TIGHT * 2;
 
 /** How round the bar stands: a rounded field, as a composer's is. */
 export const BAR_RADIUS = 24;
@@ -100,7 +103,7 @@ const styles = StyleSheet.create({
   column: { width: "100%" },
   // A row with no bar stands in from the screen's edges as far as a bar does.
   // What stands over a bar in a glass of its own, apart from it, across the bar's column, insetting its own content as far as the bar stands in, so a row that scrolls sideways is never cut at the bar's edge.
-  above: { marginBottom: SPACE.TIGHT * 2 },
+  above: { marginBottom: ABOVE_GAP },
   // The bar stands in from the screen's edges, its glass drawn by its SwiftUI.
   bar: { marginHorizontal: BAR_MARGIN },
 });
@@ -197,20 +200,27 @@ export function BarHead({ children }: { readonly children: ReactNode }) {
  * keyboard frame by frame, so the foot neither reads the keyboard nor moves
  * with it itself.
  */
-function DockedFoot({ children }: { readonly children: ReactNode }) {
+function DockedFoot({
+  children,
+  unsized,
+}: {
+  readonly children: ReactNode;
+  /** How tall the foot stands before its SwiftUI hosts are sized, which stand at no height until then: the gaps around them alone. */
+  readonly unsized: number;
+}) {
   const inset = useContext(DockInset);
   const measure = useContext(DockMeasure);
   // Note that the foot pads by the bottom safe area the dock tells, the one its lift is less by, rather than one React Native reads for itself, since on a page presented full screen, such as New task, the two differed by the home indicator and the bar stood that far short of the keyboard.
   const told = inset !== undefined;
 
-  // Note that a foot shorter than one press is a bar whose SwiftUI host has not yet sized itself, which stands at no height until then, so it tells the dock nothing.
+  // Note that a foot no taller than the gaps around its hosts is a bar whose SwiftUI has not yet sized them, so it tells the dock nothing; any bar once sized stands taller, however short, as an archived agent's bar does.
   const onLayout =
     measure === undefined
       ? undefined
       : (event: LayoutChangeEvent) => {
           const { height } = event.nativeEvent.layout;
 
-          if (height >= PRESS_SIZE) measure(height + SPACE.ROW);
+          if (height > unsized) measure(height + SPACE.ROW);
         };
 
   // Note that the sides of the safe area are kept, so the bar stops short of a tab rail beside it, as the folded iPhone Duo stands one. The native dock lifts the bar only as far past the bottom safe area as the keyboard stands, so the bar keeps it throughout, and a drag that pulls the keyboard down lowers the bar without a jump at its end.
@@ -301,7 +311,7 @@ export function GlassBar({
   );
 
   return (
-    <DockedFoot>
+    <DockedFoot unsized={above === undefined ? 0 : ABOVE_GAP}>
       {above === undefined ? null : (
         <Host matchContents={{ vertical: true }} style={[styles.content, styles.above]}>
           {above}
