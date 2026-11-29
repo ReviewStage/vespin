@@ -100,6 +100,25 @@ export function queuedLabel(position: number | undefined): string {
   return position === undefined ? QUEUED_LABEL : `${QUEUED_LABEL} #${position}`;
 }
 
+/* ----- The reviewer and label pickers ----- */
+
+/** What the reviewer and label pickers say, the panel's and the iPhone's alike. */
+export const REVIEW_PICKER_WORDS = {
+  /** What each adds, in a word, beside its plus. */
+  REVIEWER: "Reviewer",
+  LABEL: "Label",
+  /** Each menu's name. */
+  REVIEWERS_MENU: "Request a review",
+  LABELS_MENU: "Labels",
+  /** Under a team among the people who may be asked. */
+  TEAM: "Team",
+  READING: "Reading the repository…",
+  FAILED: "The repository could not be read.",
+  RETRY: "Retry",
+  NO_REVIEWERS: "Nobody else may be asked.",
+  NO_LABELS: "This repository has no labels.",
+} as const;
+
 /* ----- The stack ----- */
 
 /** What a pull request's Stack chip and its menu say, the panel's and the iPhone's alike. */

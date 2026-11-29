@@ -63,6 +63,7 @@ import {
   QUEUED_LABEL,
   queuedLabel,
   REVIEW_EVENT_WORDS,
+  REVIEW_PICKER_WORDS,
   REVIEW_SUBMIT_WORDS,
   REVIEW_WORDS,
   reviewersOf,
@@ -80,6 +81,7 @@ import {
   PULL_REQUEST_WRITE_BOUNDS,
   type PullRequestActionRequest,
   REVIEW_EVENT,
+  REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
@@ -98,6 +100,7 @@ import {
   GLYPH,
   type Glyph,
   githubFace,
+  type HeadPicker,
   type HeadStack,
   LIST_LOOK,
   LinkRow,
@@ -137,9 +140,11 @@ import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
   type PullRequestWrites,
+  type ReviewOptions,
   usePullRequestParts,
   usePullRequestRetry,
   usePullRequestWrites,
+  useReviewOptions,
 } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -428,6 +433,110 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
     default:
       return undefined;
   }
+}
+
+/**
+ * What a picker's menu says in its items' place until what it offers is
+ * read: a wait, or the failure with Retry, which reads it again; `none`
+ * once it is read and offers nothing; nothing while it offers anything, as
+ * the panel's pickers say it.
+ */
+function pickerNote(options: ReviewOptions, offered: number, none: string): readonly FieldAct[] {
+  const said = (label: string, symbol: Glyph): FieldAct => ({
+    label,
+    symbol,
+    destructive: false,
+    disabled: true,
+    onPress: () => undefined,
+  });
+
+  if (answerFailed(options.read)) {
+    return [
+      said(REVIEW_PICKER_WORDS.FAILED, GLYPH.FAILED),
+      { ...said(REVIEW_PICKER_WORDS.RETRY, GLYPH.RETRY), disabled: false, onPress: options.retry },
+    ];
+  }
+
+  if (landedAnswer(options.read) === undefined)
+    return [said(REVIEW_PICKER_WORDS.READING, GLYPH.WAIT)];
+
+  return offered === 0 ? [said(none, GLYPH.NOT_FOUND)] : [];
+}
+
+/**
+ * The heading's "+ Reviewer" and "+ Label", as the panel's pickers: each a
+ * menu of what the repository offers, what stands now checked, a pick
+ * asking or no longer asking a review of a person or a team, or putting a
+ * label on or taking it off, sent through `write`. A pull request merged
+ * or closed asks no review, so only its labels are offered; its author is
+ * never offered, since GitHub asks no one to review their own.
+ */
+function headPickersOf(
+  pullRequest: AgentOverviewPullRequest,
+  options: ReviewOptions,
+  write: (request: PullRequestActionRequest) => void,
+): readonly HeadPicker[] {
+  const offered = landedAnswer(options.read);
+  const labels = offered?.labels ?? [];
+  const users = (offered?.users ?? []).filter((user) => user.login !== pullRequest.author?.login);
+  const teams = offered?.teams ?? [];
+  const requested = new Set(pullRequest.requested.map((person) => person.login));
+  const requestedTeams = new Set((pullRequest.requestedTeams ?? []).map((team) => team.slug));
+  const labeled = new Set(pullRequest.labels?.map((label) => label.name) ?? []);
+
+  const review = (
+    on: boolean,
+    kind: (typeof REVIEWER_KIND)[keyof typeof REVIEWER_KIND],
+    name: string,
+  ) =>
+    write(
+      on
+        ? { action: PULL_REQUEST_ACTION.REQUEST_REVIEW, reviewer: { kind, name } }
+        : { action: PULL_REQUEST_ACTION.REMOVE_REVIEW_REQUEST, reviewer: { kind, name } },
+    );
+
+  const reviewer: HeadPicker = {
+    label: REVIEW_PICKER_WORDS.REVIEWER,
+    menu: {
+      label: REVIEW_PICKER_WORDS.REVIEWERS_MENU,
+      choices: [
+        ...users.map((user) => ({
+          label: user.login,
+          on: requested.has(user.login),
+          onPress: () => review(!requested.has(user.login), REVIEWER_KIND.USER, user.login),
+        })),
+        ...teams.map((team) => ({
+          label: team.name,
+          id: team.slug,
+          detail: REVIEW_PICKER_WORDS.TEAM,
+          symbol: GLYPH.PEOPLE,
+          on: requestedTeams.has(team.slug),
+          onPress: () => review(!requestedTeams.has(team.slug), REVIEWER_KIND.TEAM, team.slug),
+        })),
+      ],
+      actions: pickerNote(options, users.length + teams.length, REVIEW_PICKER_WORDS.NO_REVIEWERS),
+    },
+  };
+
+  const label: HeadPicker = {
+    label: REVIEW_PICKER_WORDS.LABEL,
+    menu: {
+      label: REVIEW_PICKER_WORDS.LABELS_MENU,
+      choices: labels.map((each) => ({
+        label: each.name,
+        on: labeled.has(each.name),
+        onPress: () =>
+          write(
+            labeled.has(each.name)
+              ? { action: PULL_REQUEST_ACTION.REMOVE_LABEL, label: each.name }
+              : { action: PULL_REQUEST_ACTION.ADD_LABEL, label: each.name },
+          ),
+      })),
+      actions: pickerNote(options, labels.length, REVIEW_PICKER_WORDS.NO_LABELS),
+    },
+  };
+
+  return isLivePullRequest(pullRequest) ? [reviewer, label] : [label];
 }
 
 /**
@@ -723,6 +832,7 @@ function PullRequestPage({
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
   const writes = usePullRequestWrites(key);
+  const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
@@ -1129,6 +1239,11 @@ function PullRequestPage({
               listed === undefined
                 ? undefined
                 : { additions: listed.additions, deletions: listed.deletions }
+            }
+            pickers={
+              pullRequest === undefined
+                ? undefined
+                : headPickersOf(pullRequest, reviewOptions, (request) => void writes.write(request))
             }
             reviewers={reviewers.map((reviewer) => ({
               by: githubFace(reviewer.by),

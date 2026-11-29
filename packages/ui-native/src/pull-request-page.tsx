@@ -153,6 +153,8 @@ type PullRequestHeadProps = {
   readonly labels?: readonly PullRequestLabel[] | undefined;
   /** Its reviewers, where each stands, in the order the panel's header draws them (`reviewersOf`); none where it has none. */
   readonly reviewers?: readonly HeadReviewer[] | undefined;
+  /** What may be asked for or put on, as the panel's header offers "+ Reviewer" and "+ Label": each a chip whose menu checks what stands now; none until it may be changed. */
+  readonly pickers?: readonly HeadPicker[] | undefined;
   /** The lines it adds and removes, after its branches as the panel's header counts them; none until any is known. */
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
   /** Whether its own read is still out, so its branches and sentence, not yet known, stand as the system's placeholders where they will. */
@@ -163,6 +165,12 @@ type PullRequestHeadProps = {
 
 /** The stack a pull request's heading names: its chip's words ("Stack 2/4") and its menu, the stack tip first. */
 export type HeadStack = {
+  readonly label: string;
+  readonly menu: FieldMenu;
+};
+
+/** One of a pull request's heading's pickers: what it adds, in a word ("Reviewer"), and the menu that asks for it, what stands now checked. */
+export type HeadPicker = {
   readonly label: string;
   readonly menu: FieldMenu;
 };
@@ -396,7 +404,8 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
- * sideways where they run past the row, then its branches on a line of
+ * sideways where they run past the row, then where they may be changed
+ * "+ Reviewer" and "+ Label", each a menu, as the panel's pickers, then its branches on a line of
  * their own, the one it merges into first, and the lines it adds and
  * removes after them, as the panel's header counts them, then GitHub's sentence of
  * whether it would merge, in the body's ink. Past the accessibility sizes,
@@ -417,6 +426,7 @@ export function PullRequestHead({
   opened,
   labels = [],
   reviewers = [],
+  pickers = [],
   lines,
   reading = false,
   placeholder,
@@ -504,6 +514,19 @@ export function PullRequestHead({
             ))}
           </HStack>
         </ScrollView>
+      )}
+      {/* Note that the pickers stand together on a line of their own under who opened it and its labels, a plus before each word, as the panel's header stands "+ Reviewer" and "+ Label" after what they edit. */}
+      {pickers.length === 0 ? null : (
+        <HStack spacing={SPACE.TIGHT + 2}>
+          {pickers.map((picker) => (
+            <FieldChip
+              key={picker.label}
+              label={picker.label}
+              symbol={GLYPH.ADD}
+              menu={picker.menu}
+            />
+          ))}
+        </HStack>
       )}
       {branches === undefined && reading ? (
         <HStack spacing={SPACE.TIGHT + 2} modifiers={[redacted(), accessibilityHidden()]}>
