@@ -8,46 +8,46 @@ import {
   MINE,
 } from "@repo/features/inbox-list-model";
 import {
-  openedTasksBounded,
   openedTasksToggled,
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { Schema } from "effect";
-import { useCallback, useMemo } from "react";
+import { Option, Schema } from "effect";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSteadyDoor } from "../steady-door.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { type KeptKey, keptKey, useKept, useKeptLeaving } from "../use-kept.js";
-import { type AccountChoice, useAccountChoice } from "../view-choices.js";
+import { isKept, type KeptKey, keptKey, useKept, useKeptLeaving } from "../use-kept.js";
+import { type AccountChoice, useAccountChoice, useViewChoice } from "../view-choices.js";
 
 /**
- * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, Following, the Tasks head's, and the repositories', kept on the account, what the Inbox lists kept the same way, and how wide its list stands kept on this Mac.
+ * folded-groups.ts -- which of the sidebar's groups the developer folded, Managers, Pinned, Following, the Tasks head's, and the repositories', kept on this device, what the Inbox lists kept on the account, and how wide its list stands kept on this Mac.
  *
- * A fold is the reader's reading of their own sidebar, as Slack and Notion
- * keep a sidebar's folds, so it is one of the account's view choices
- * (`view-choices.ts`): a group folded on one Mac stands folded on every
- * device, the iPhone's Tasks tab among them. A group is kept by its
- * repository's full name, and the tasks with no repository by null. A
- * repository whose last task goes leaves its entry behind: it is a few
- * bytes, and a task on it later comes back folded as it was left. Pinned is
- * kept under a key of its own, since it is no repository, as are Following
- * and the Tasks head, which folds the sections and the list together
- * whoever's tasks it names, and so are the account's own sections, each by
- * its id. A task's child tasks nested under its row stand folded until it
- * is opened, so the tasks opened are kept, each by its id, under a key of
- * their own, the latest `MAX_OPENED_TASKS` of them (`openedTasksToggled`). A fold this Mac kept
- * itself before the account kept it moves up once (`useKeptMovedUp`). A
- * fixture run starts with every group open and keeps nothing, so its
- * frames never wear a developer's folds. The Inbox's view choices are the
- * account's on the same terms, the scope it shows, whom the items it lists
- * are addressed to, a teammate by their account's id, whether its pinned
- * tasks' items stand first, and which of those runs are folded, so the
- * iPhone's Inbox lists what the Mac's does; a task's own Inbox lists every
- * item it holds, and keeps no choice. A choice kept under a value this
- * build no longer names reads as none, the default, until the next choice
- * is kept. A fixture run keeps none of them. The Inbox list's width stays
- * on this Mac, as a window's sizes do. A fixture run draws no
+ * A fold is how this device's sidebar stands, as a window's sizes are, so it
+ * is kept in the window's own storage (`use-kept.ts`) and never on the
+ * account: a group folded on the Mac stands open on the web and the iPhone
+ * until folded there. A group is kept by its repository's full name, and
+ * the tasks with no repository by null. A repository whose last task goes
+ * leaves its entry behind: it is a few bytes, and a task on it later comes
+ * back folded as it was left. Pinned is kept under a key of its own, since
+ * it is no repository, as are Following and the Tasks head, which folds the
+ * sections and the list together whoever's tasks it names, and so are the
+ * account's own sections, each by its id. A task's child tasks nested under
+ * its row stand folded until it is opened, so the tasks opened are kept,
+ * each by its id, under a key of their own, the latest `MAX_OPENED_TASKS`
+ * of them (`openedTasksToggled`). The folds were the account's for a while
+ * (`VIEW_CHOICE_KEY.SIDEBAR_*`), so a device that keeps none of one yet
+ * starts from the account's, once (`useDeviceFold`), and reads and writes
+ * the account's no more. A fixture run starts with every group open and
+ * keeps nothing, so its frames never wear a developer's folds. The Inbox's
+ * view choices are the account's (`view-choices.ts`), the scope it shows,
+ * whom the items it lists are addressed to, a teammate by their account's
+ * id, whether its pinned tasks' items stand first, and which of those runs
+ * are folded, so the iPhone's Inbox lists what the Mac's does; a task's own
+ * Inbox lists every item it holds, and keeps no choice. A choice kept under
+ * a value this build no longer names reads as none, the default, until the
+ * next choice is kept. A fixture run keeps none of them. The Inbox list's
+ * width stays on this Mac, as a window's sizes do. A fixture run draws no
  * inbox, so it has nothing staged to keep apart. An automation's Runs panel keeps its width and whether it
  * stands on the same terms, one for every automation, as the side panel
  * keeps one for every plan, and so does the tree beside every File and
@@ -55,7 +55,7 @@ import { type AccountChoice, useAccountChoice } from "../view-choices.js";
  * width for every page.
  */
 
-/** Where the choices are kept in the renderer's storage, the folds kept there before the account kept them. */
+/** Where the choices are kept in the renderer's storage: the sidebar's folds, and the Inbox's kept there before the account kept them. */
 const STORAGE_KEY = {
   GROUPS: "app.sidebarFoldedGroups",
   PINNED: "app.sidebarPinnedFolded",
@@ -153,7 +153,7 @@ const storedWhose = Schema.fromJsonString(
 /** Which scope the Inbox shows. */
 const storedShow = Schema.fromJsonString(Schema.Literals(Object.values(INBOX_SHOW)));
 
-/** The choices this Mac keeps, each under its own key, and the folds it kept before they moved up to the account. */
+/** The choices this Mac keeps, each under its own key, and the Inbox's it kept before they moved up to the account. */
 const KEPT = {
   INBOX_SHOW: keptKey<InboxShow>(STORAGE_KEY.INBOX_SHOW, storedShow),
   WHOSE: keptKey<InboxWhose>(STORAGE_KEY.INBOX_WHOSE, storedWhose),
@@ -201,7 +201,7 @@ export interface FoldedGroups {
 /** No group folded, and no task opened. */
 const NONE: readonly never[] = [];
 
-/** One of the account's own choices, a sidebar fold or the Inbox's, moved up from the name this window kept it under. */
+/** One of the account's own choices, the Inbox's, moved up from the name this window kept it under. */
 function useMovedUp<Key extends ViewChoiceKey>(
   key: Key,
   kept: KeptKey<ViewChoiceValue<Key>>,
@@ -211,36 +211,91 @@ function useMovedUp<Key extends ViewChoiceKey>(
   return useAccountChoice(key, null, fallback, staged, useKeptLeaving(kept));
 }
 
-/** Each of the sidebar's folds, as the account keeps it. */
-interface FoldChoices {
-  readonly groups: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS>;
-  readonly pinned: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED>;
-  readonly following: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED>;
-  /** The Tasks head's, which folds the sections and the list under it. */
-  readonly tasks: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_TASKS_FOLDED>;
-  readonly managers: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_MANAGERS_FOLDED>;
-  /** The account's own sections folded, by id. */
-  readonly sections: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS>;
-  /** The tasks whose child tasks stand open under them, by id. */
-  readonly opened: AccountChoice<typeof VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS>;
+/** One of the sidebar's folds as this device keeps it, and the press that makes another over the fold standing as it is pressed. */
+interface DeviceFold<Value> {
+  readonly value: Value;
+  readonly change: (changed: (standing: Value) => Value) => void;
 }
 
-/** The sidebar's folds, each kept on the account as it is pressed, unless the run is `staged`. */
+/**
+ * The sidebar's fold `kept` names, kept on this device. Note that a device
+ * keeping none of it yet draws the account's `key` meanwhile and, once the
+ * account's read answers, keeps that (or `fallback`, where the account
+ * keeps none) here, so nothing a member folded before folds left the
+ * account stands open again; from then on the account's is neither read
+ * nor written. A press before the read answers is made over the account's
+ * fold as drawn. A `staged` run keeps its folds in the window alone.
+ */
+function useDeviceFold<Key extends ViewChoiceKey>(
+  key: Key,
+  kept: KeptKey<ViewChoiceValue<Key>>,
+  fallback: ViewChoiceValue<Key>,
+  staged: boolean,
+): DeviceFold<ViewChoiceValue<Key>> {
+  const [onDevice, keep, changeKept] = useKept(kept, fallback);
+  const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
+  const [unseeded, setUnseeded] = useState(() => !isKept(kept));
+
+  const account = useViewChoice(key, unseeded && !staged ? null : undefined);
+  const seed = unseeded && !staged ? Option.getOrUndefined(account.value) : undefined;
+  const { answered } = account;
+
+  useEffect(() => {
+    if (!unseeded || staged || !answered) return;
+    setUnseeded(false);
+
+    // Note that another window, or a press here, may have kept one since this surface was drawn, which stands.
+    if (!isKept(kept)) keep(seed ?? fallback);
+  }, [unseeded, staged, answered, seed, fallback, kept, keep]);
+
+  if (staged) {
+    return {
+      value: held ?? fallback,
+      change: (changed) => hold((was) => changed(was ?? fallback)),
+    };
+  }
+
+  return {
+    value: seed ?? onDevice,
+    change: (changed) => {
+      if (!unseeded) {
+        changeKept(changed);
+
+        return;
+      }
+
+      setUnseeded(false);
+      changeKept((was) => changed(seed ?? was));
+    },
+  };
+}
+
+/** Each of the sidebar's folds, as this device keeps it. */
+interface FoldChoices {
+  readonly groups: DeviceFold<ViewChoiceValue<typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS>>;
+  readonly pinned: DeviceFold<boolean>;
+  readonly following: DeviceFold<boolean>;
+  /** The Tasks head's, which folds the sections and the list under it. */
+  readonly tasks: DeviceFold<boolean>;
+  readonly managers: DeviceFold<boolean>;
+  /** The account's own sections folded, by id. */
+  readonly sections: DeviceFold<readonly string[]>;
+  /** The tasks whose child tasks stand open under them, by id. */
+  readonly opened: DeviceFold<readonly string[]>;
+}
+
+/** The sidebar's folds, each kept on this device as it is pressed, unless the run is `staged`. */
 export function useFoldedGroups(staged: boolean): FoldedGroups {
   const KEY = VIEW_CHOICE_KEY;
-  const [openedLeft, forgetOpened] = useKeptLeaving(KEPT.OPENED_TASKS);
 
   const choices: FoldChoices = {
-    groups: useMovedUp(KEY.SIDEBAR_FOLDED_GROUPS, KEPT.FOLDED_GROUPS, NONE, staged),
-    pinned: useMovedUp(KEY.SIDEBAR_PINNED_FOLDED, KEPT.PINNED_FOLDED, false, staged),
-    following: useMovedUp(KEY.SIDEBAR_FOLLOWING_FOLDED, KEPT.FOLLOWING_FOLDED, false, staged),
-    tasks: useMovedUp(KEY.SIDEBAR_TASKS_FOLDED, KEPT.TASKS_FOLDED, false, staged),
-    managers: useMovedUp(KEY.SIDEBAR_MANAGERS_FOLDED, KEPT.MANAGERS_FOLDED, false, staged),
-    sections: useMovedUp(KEY.SIDEBAR_FOLDED_SECTIONS, KEPT.FOLDED_SECTIONS, NONE, staged),
-    opened: useAccountChoice(KEY.SIDEBAR_OPENED_TASKS, null, NONE, staged, [
-      openedLeft === undefined ? undefined : openedTasksBounded(openedLeft),
-      forgetOpened,
-    ]),
+    groups: useDeviceFold(KEY.SIDEBAR_FOLDED_GROUPS, KEPT.FOLDED_GROUPS, NONE, staged),
+    pinned: useDeviceFold(KEY.SIDEBAR_PINNED_FOLDED, KEPT.PINNED_FOLDED, false, staged),
+    following: useDeviceFold(KEY.SIDEBAR_FOLLOWING_FOLDED, KEPT.FOLLOWING_FOLDED, false, staged),
+    tasks: useDeviceFold(KEY.SIDEBAR_TASKS_FOLDED, KEPT.TASKS_FOLDED, false, staged),
+    managers: useDeviceFold(KEY.SIDEBAR_MANAGERS_FOLDED, KEPT.MANAGERS_FOLDED, false, staged),
+    sections: useDeviceFold(KEY.SIDEBAR_FOLDED_SECTIONS, KEPT.FOLDED_SECTIONS, NONE, staged),
+    opened: useDeviceFold(KEY.SIDEBAR_OPENED_TASKS, KEPT.OPENED_TASKS, NONE, staged),
   };
 
   // Note that each press reaches the folds through a steady door and changes the fold standing as it is pressed, so the folds stand as one object until one of them moves, and a list drawn through them is drawn again only then.

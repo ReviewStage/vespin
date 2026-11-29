@@ -1,15 +1,20 @@
 /**
- * tree-folds.ts -- which of the Tasks tab's groups stand folded and which parents stand open, the account's own folds of its sidebar, so a group folded on a Mac stands folded on the phone and every fold outlives a relaunch.
+ * tree-folds.ts -- which of the Tasks tab's groups stand folded and which parents stand open, kept on this phone, so every fold outlives a relaunch.
  *
- * The folds are the account's view choices the desktop's sidebar keeps
- * (`@repo/panel`'s `folded-groups.ts`), read here through
- * `../view-choices.ts`: Pinned, Following, and Managers each a flag of its
- * own; a section by its id; a repository's group by its full name, the
- * tasks with none by null; and the one list no heading names, which My
- * tasks heads, the sidebar's Tasks head. A parent's sub-tasks stand open
- * by the parent's id wherever it stands, as the sidebar opens them, the
- * latest `MAX_OPENED_TASKS` kept (`openedTasksBounded`). A press on a list
- * made before the account's list is read waits for it (`../fold-list.ts`).
+ * The folds are this device's, as the desktop's sidebar keeps its own
+ * (`@repo/panel`'s `folded-groups.ts`): a group folded on the Mac stands
+ * open on the phone until folded here. Pinned, Following, and Managers are
+ * each a flag of its own; a section is kept by its id; a repository's group
+ * by its full name, the tasks with none by null; and the one list no
+ * heading names, which My tasks heads, the sidebar's Tasks head. A parent's
+ * sub-tasks stand open by the parent's id wherever it stands, as the
+ * sidebar opens them, the latest `MAX_OPENED_TASKS` kept
+ * (`openedTasksBounded`). Each is kept in the app's `NSUserDefaults` as JSON,
+ * since a group with no repository is a null, which the defaults cannot
+ * hold in a list. The folds were the account's for a while
+ * (`VIEW_CHOICE_KEY.SIDEBAR_*`), so a phone that keeps none of one yet
+ * starts from the account's, once (`useDeviceFold`), and reads and writes
+ * the account's no more.
  */
 
 import {
@@ -17,25 +22,62 @@ import {
   TASK_TREE_GROUP,
   type TaskTreeGroup,
 } from "@repo/features/task-tree-model";
+import { foldsPressed } from "@repo/features/view-choice-folds";
 import {
   openedTasksBounded,
+  VIEW_CHOICE,
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { Option } from "effect";
-import { useMemo } from "react";
-import { useFoldList } from "../fold-list.js";
+import { heldValue, useHeldValue } from "@repo/ui-native";
+import { Option, Schema } from "effect";
+import { useEffect, useMemo } from "react";
+import { Settings } from "react-native";
 import { useViewChoice } from "../view-choices.js";
 
-/** What a fold that did not keep says in the failure notice. */
+/** What a seed read from the account that did not keep says in the failure notice; the account is never written here. */
 const FOLD_REFUSED = "Couldn't keep that fold.";
 
-/** How the sidebar's folded groups and sections are read and written. */
-const FOLDS = { refused: FOLD_REFUSED } as const;
+/** One of the sidebar's folds as this phone keeps it: the account's key it was kept under before, the name it is kept under in the defaults, and its value as this launch holds it, none until one is kept. */
+interface DeviceFold<Key extends ViewChoiceKey> {
+  readonly key: Key;
+  readonly name: string;
+  readonly schema: Schema.Codec<ViewChoiceValue<Key>, string>;
+  readonly held: ReturnType<typeof heldValue<ViewChoiceValue<Key> | undefined>>;
+}
 
-/** How the parents opened are read and written, the latest `MAX_OPENED_TASKS` kept. */
-const OPENED = { refused: FOLD_REFUSED, bounded: openedTasksBounded } as const;
+/** The fold `name` keeps in the defaults, read once a launch: none where none reads as a value of `key`'s. */
+function deviceFold<Key extends ViewChoiceKey>(key: Key, name: string): DeviceFold<Key> {
+  const valueSchema: Schema.Codec<ViewChoiceValue<Key>, unknown> = VIEW_CHOICE[key].schema;
+  const schema = Schema.fromJsonString(valueSchema);
+  const kept = Schema.decodeUnknownOption(schema)(Settings.get(name));
+
+  return { key, name, schema, held: heldValue(Option.getOrUndefined(kept)) };
+}
+
+/** Each of the sidebar's folds this phone keeps, under its own name in the defaults. */
+const FOLD = {
+  PINNED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED, "sidebarPinnedFolded"),
+  FOLLOWING: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED, "sidebarFollowingFolded"),
+  TASKS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_TASKS_FOLDED, "sidebarTasksFolded"),
+  MANAGERS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_MANAGERS_FOLDED, "sidebarManagersFolded"),
+  SECTIONS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS, "sidebarFoldedSections"),
+  GROUPS: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS, "sidebarFoldedGroups"),
+  OPENED: deviceFold(VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS, "sidebarOpenedTasks"),
+} as const;
+
+/** No group folded, and no parent opened. */
+const NONE: readonly never[] = [];
+
+/** Keeps `value` as `fold`, in the defaults for the next launch and in memory for every screen reading it. */
+function keepFold<Key extends ViewChoiceKey>(
+  fold: DeviceFold<Key>,
+  value: ViewChoiceValue<Key>,
+): void {
+  Settings.set({ [fold.name]: Schema.encodeSync(fold.schema)(value) });
+  fold.held.set(value);
+}
 
 /** What the tree holds of its own reading: the groups folded shut, Managers among them, and the parents opened. */
 export interface TreeHold {
@@ -51,14 +93,42 @@ export interface TreeHold {
   readonly toggleParent: (taskId: string) => void;
 }
 
-/** One of the account's sidebar folds, `initial` where it keeps none, and the press that keeps another. */
-function useFold<Key extends ViewChoiceKey>(
-  key: Key,
+/**
+ * One of the sidebar's folds as this phone keeps it, `initial` where it
+ * keeps none, and the press that makes another over the fold standing as
+ * it is pressed. Note that a phone keeping none of it yet draws the
+ * account's meanwhile and, once the account's choices are read, keeps that
+ * (or `initial`, where the account keeps none) here, so nothing folded
+ * before folds left the account stands open again; from then on the
+ * account's is neither read nor written.
+ */
+function useDeviceFold<Key extends ViewChoiceKey>(
+  fold: DeviceFold<Key>,
   initial: ViewChoiceValue<Key>,
-): readonly [ViewChoiceValue<Key>, (next: ViewChoiceValue<Key>) => void] {
-  const { value, choose } = useViewChoice(key, null, FOLD_REFUSED);
+): readonly [
+  ViewChoiceValue<Key>,
+  (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) => void,
+] {
+  const onDevice = useHeldValue(fold.held);
+  const unseeded = onDevice === undefined;
+  const account = useViewChoice(fold.key, unseeded ? null : undefined, FOLD_REFUSED);
+  const seed = unseeded ? Option.getOrUndefined(account.value) : undefined;
+  const { answered } = account;
 
-  return [Option.getOrElse(value, () => initial), choose];
+  useEffect(() => {
+    if (!unseeded || !answered || fold.held.read() !== undefined) return;
+    keepFold(fold, seed ?? initial);
+  }, [unseeded, answered, seed, initial, fold]);
+
+  const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) =>
+    keepFold(fold, changed(fold.held.read() ?? seed ?? initial));
+
+  return [onDevice ?? seed ?? initial, change];
+}
+
+/** `ids` with `id` folded in, last, or out. */
+function pressed<Id>(id: Id, on: boolean): (ids: readonly Id[]) => readonly Id[] {
+  return (ids) => foldsPressed(ids, [{ id, on }]);
 }
 
 /** The repository a group folds by, as the sidebar keeps it: its full name, or null for the tasks with none. */
@@ -67,22 +137,22 @@ function repositoryOf(group: TaskTreeGroup): string | null {
 }
 
 /**
- * The tree's hold, the account's sidebar folds and the parents it opened.
+ * The tree's hold, this phone's sidebar folds and the parents it opened.
  * Note that it is held above the rows, since a recycled row draws another
  * task once scrolled past and a folded section drops its rows, and above
  * the Tasks tab's two layouts, since a fold or an unfold of the iPhone Duo,
  * or a rotation across the split's cutoff, swaps one layout for the other.
  */
 export function useTreeHold(): TreeHold {
-  const KEY = VIEW_CHOICE_KEY;
-  const [pinned, keepPinned] = useFold(KEY.SIDEBAR_PINNED_FOLDED, false);
-  const [following, keepFollowing] = useFold(KEY.SIDEBAR_FOLLOWING_FOLDED, false);
-  const [tasks, keepTasks] = useFold(KEY.SIDEBAR_TASKS_FOLDED, false);
-  const [managers, keepManagers] = useFold(KEY.SIDEBAR_MANAGERS_FOLDED, false);
-  const [sections, foldSection] = useFoldList(KEY.SIDEBAR_FOLDED_SECTIONS, FOLDS);
-  const [groups, foldGroup] = useFoldList(KEY.SIDEBAR_FOLDED_GROUPS, FOLDS);
-  const [opened, openTask] = useFoldList(KEY.SIDEBAR_OPENED_TASKS, OPENED);
+  const [pinned, changePinned] = useDeviceFold(FOLD.PINNED, false);
+  const [following, changeFollowing] = useDeviceFold(FOLD.FOLLOWING, false);
+  const [tasks, changeTasks] = useDeviceFold(FOLD.TASKS, false);
+  const [managers, changeManagers] = useDeviceFold(FOLD.MANAGERS, false);
+  const [sections, changeSections] = useDeviceFold(FOLD.SECTIONS, NONE);
+  const [groups, changeGroups] = useDeviceFold(FOLD.GROUPS, NONE);
+  const [opened, changeOpened] = useDeviceFold(FOLD.OPENED, NONE);
   const openedSet = useMemo(() => new Set(opened), [opened]);
+  const keepTasks = (shut: boolean) => changeTasks(() => shut);
 
   const folded = (group: TaskTreeGroup): boolean => {
     if (group.title === undefined) return tasks;
@@ -110,16 +180,16 @@ export function useTreeHold(): TreeHold {
 
     switch (group.kind) {
       case TASK_TREE_GROUP.PINNED:
-        keepPinned(shut);
+        changePinned(() => shut);
         break;
       case TASK_TREE_GROUP.FOLLOWING:
-        keepFollowing(shut);
+        changeFollowing(() => shut);
         break;
       case TASK_TREE_GROUP.SECTION:
-        foldSection(group.key, shut);
+        changeSections(pressed(group.key, shut));
         break;
       case TASK_TREE_GROUP.REPOSITORY:
-        foldGroup(repositoryOf(group), shut);
+        changeGroups(pressed(repositoryOf(group), shut));
         break;
       case TASK_TREE_GROUP.ALL:
         keepTasks(shut);
@@ -130,10 +200,11 @@ export function useTreeHold(): TreeHold {
     folded,
     setFolded,
     managersFolded: managers,
-    setManagersFolded: keepManagers,
+    setManagersFolded: (shut) => changeManagers(() => shut),
     tasksFolded: tasks,
     setTasksFolded: keepTasks,
     opened: openedSet,
-    toggleParent: (taskId) => openTask(taskId, !openedSet.has(taskId)),
+    toggleParent: (taskId) =>
+      changeOpened((ids) => openedTasksBounded(pressed(taskId, !ids.includes(taskId))(ids))),
   };
 }

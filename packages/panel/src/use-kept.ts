@@ -128,3 +128,8 @@ export function useKeptLeaving<A>(key: KeptKey<A>): readonly [A | undefined, () 
 
   return [left, forget];
 }
+
+/** Whether a choice this build reads is kept under `key` now, such as one another window kept since a surface was drawn. */
+export function isKept<A>(key: KeptKey<A>): boolean {
+  return Option.isSome(readKeptOption(key.name, key.schema));
+}

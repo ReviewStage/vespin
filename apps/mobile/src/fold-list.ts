@@ -1,5 +1,5 @@
 /**
- * fold-list.ts -- one of the account's lists of folds (the sidebar's folded groups and sections, the tasks it opened, the Inbox's folded runs) as a screen reads it on the phone, and the press that folds one id in or out, held until the account's list is read.
+ * fold-list.ts -- one of the account's lists of folds (the Inbox's folded runs) as a screen reads it on the phone, and the press that folds one id in or out, held until the account's list is read.
  *
  * Each such list is one view choice kept whole (`../view-choices.ts`), so a
  * press made before the phone read the account's list would write a list of
@@ -31,13 +31,9 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { type DeviceKept, useViewChoice } from "./view-choices.js";
 
 /** The keys the account keeps a list of folds under, each by its ids. */
-export type ListFoldKey =
-  | typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_SECTIONS
-  | typeof VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS
-  | typeof VIEW_CHOICE_KEY.SIDEBAR_OPENED_TASKS
-  | typeof VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS;
+export type ListFoldKey = typeof VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS;
 
-/** What a list of folds keeps each fold by: a section's or a task's id, a repository's full name (null for none), or an Inbox run. */
+/** What a list of folds keeps each fold by: an Inbox run. */
 export type FoldId<Key extends ListFoldKey> = ViewChoiceValue<Key>[number];
 
 /** One of the account's lists of folds, and the press that folds one id in or out of it. */

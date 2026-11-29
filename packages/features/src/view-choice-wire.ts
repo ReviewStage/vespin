@@ -5,7 +5,11 @@
  * fold), kept on their account so it follows them to every device, as Slack
  * keeps a sidebar's sort and Linear its display options. What is tied to a
  * window rather than to the person (a width, which tab is open) stays on the
- * device (`@repo/panel`'s `use-kept.ts`).
+ * device (`@repo/panel`'s `use-kept.ts`), as do the sidebar's folds: the
+ * `SIDEBAR_*` fold keys below (its groups, Pinned, Following, the Tasks
+ * head, Managers, sections, and the tasks opened) are read once, to start a
+ * device that keeps none of its own, and written by no current client;
+ * they stay declared for the released clients that still keep them there.
  *
  * Each choice is declared once in `VIEW_CHOICE`, which the service checks
  * every write against and every client reads through, so the service holds
