@@ -825,9 +825,11 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
-    remindThread: (agentId, thread, until) =>
+    remindThread: (agentId, thread, { until, messageId }) =>
       Effect.sync(() => {
-        asked.push(`remindThread:${agentId}:${thread}:${until ?? "none"}`);
+        asked.push(
+          `remindThread:${agentId}:${thread}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
 
         return { thread, remindAt: until };
       }),
@@ -1016,9 +1018,11 @@ function fakeService() {
 
         return { id: itemId, unread: true, ...committedIn };
       }),
-    remindInboxItem: (itemId, until) =>
+    remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
-        asked.push(`inbox-remind:${itemId}:${until ?? "none"}`);
+        asked.push(
+          `inbox-remind:${itemId}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
 
         if (writesUnanswered) {
           return {

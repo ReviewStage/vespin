@@ -2149,13 +2149,24 @@ it.effect(
         readMark: READ_MARK.READ,
         thread: root.id,
       });
-      yield* acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: root.id, until: NOW + 60_000 });
+      yield* acts.AGENTS_REMIND_THREAD({
+        agentId: AGENT_ID,
+        thread: root.id,
+        until: NOW + 60_000,
+        messageId: reply.id,
+      });
 
       assert.deepEqual(
-        [drawn()?.unread, drawn()?.readThrough, drawn()?.remindAt, drawn()?.remindThrough],
-        [false, NOW, NOW + 60_000, 2],
+        [
+          drawn()?.unread,
+          drawn()?.readThrough,
+          drawn()?.remindAt,
+          drawn()?.remindThrough,
+          drawn()?.remindMessageId,
+        ],
+        [false, NOW, NOW + 60_000, 2, reply.id],
       );
-      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}`));
+      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}:${reply.id}`));
     }),
 );
 

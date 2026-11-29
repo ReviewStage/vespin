@@ -70,6 +70,8 @@ interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
   readonly until: number | null;
+  /** The message of the thread it is set on; absent where it is set on the thread as a whole. */
+  readonly messageId?: string | undefined;
 }
 
 /** The held threads, by the account, their rows, and a write of a thread's mark drawn on its row as it is asked. */
@@ -160,10 +162,15 @@ function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): Th
 }
 
 /** A thread's row with the reminder `press` asks drawn on it: due at `until`, over the thread as it last changed, or none where it clears it; whether it is read stands. */
-function threadReminded(held: ThreadView, { until }: ThreadReminderPress): ThreadView {
+function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPress): ThreadView {
   return until === null
-    ? { ...held, remindAt: null, remindThrough: null }
-    : { ...held, remindAt: until, remindThrough: held.lastActivityAt };
+    ? { ...held, remindAt: null, remindThrough: null, remindMessageId: null }
+    : {
+        ...held,
+        remindAt: until,
+        remindThrough: held.lastActivityAt,
+        remindMessageId: messageId ?? null,
+      };
 }
 
 /**
