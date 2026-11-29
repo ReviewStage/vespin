@@ -291,88 +291,22 @@
     "change": [
       ".automation.action.choice.contextWindow",
       ".automation.action.kind",
-      ".automation.lastRun.firing.event",
-      ".automation.lastRun.firing.kind",
-      ".automation.lastRun.firing.provider",
-      ".automation.lastRun.reason",
-      ".automation.lastRun.status",
-      ".automation.runsOn.machine",
-      ".automation.scope",
-      ".automation.target.kind",
-      ".automation.trigger.event",
-      ".automation.trigger.filters.level[]",
-      ".automation.trigger.kind",
-      ".automation.trigger.moments[]",
-      ".automation.trigger.provider",
-      ".automation.trigger.senders[]"
+      ".automation.trigger.kind"
     ],
     "create": [
       ".automation.action.choice.contextWindow",
       ".automation.action.kind",
-      ".automation.lastRun.firing.event",
-      ".automation.lastRun.firing.kind",
-      ".automation.lastRun.firing.provider",
-      ".automation.lastRun.reason",
-      ".automation.lastRun.status",
-      ".automation.runsOn.machine",
-      ".automation.scope",
-      ".automation.target.kind",
-      ".automation.trigger.event",
-      ".automation.trigger.filters.level[]",
-      ".automation.trigger.kind",
-      ".automation.trigger.moments[]",
-      ".automation.trigger.provider",
-      ".automation.trigger.senders[]"
+      ".automation.trigger.kind"
     ],
     "list": [
       ".automations[].action.choice.contextWindow",
       ".automations[].action.kind",
-      ".automations[].lastRun.firing.event",
-      ".automations[].lastRun.firing.kind",
-      ".automations[].lastRun.firing.provider",
-      ".automations[].lastRun.reason",
-      ".automations[].lastRun.status",
-      ".automations[].runsOn.machine",
-      ".automations[].scope",
-      ".automations[].target.kind",
-      ".automations[].trigger.event",
-      ".automations[].trigger.filters.level[]",
-      ".automations[].trigger.kind",
-      ".automations[].trigger.moments[]",
-      ".automations[].trigger.provider",
-      ".automations[].trigger.senders[]"
+      ".automations[].trigger.kind"
     ],
     "read": [
       ".automation.action.choice.contextWindow",
       ".automation.action.kind",
-      ".automation.lastRun.firing.event",
-      ".automation.lastRun.firing.kind",
-      ".automation.lastRun.firing.provider",
-      ".automation.lastRun.reason",
-      ".automation.lastRun.status",
-      ".automation.runsOn.machine",
-      ".automation.scope",
-      ".automation.target.kind",
-      ".automation.trigger.event",
-      ".automation.trigger.filters.level[]",
-      ".automation.trigger.kind",
-      ".automation.trigger.moments[]",
-      ".automation.trigger.provider",
-      ".automation.trigger.senders[]"
-    ],
-    "run": [
-      ".body.run.firing.event",
-      ".body.run.firing.kind",
-      ".body.run.firing.provider",
-      ".body.run.reason",
-      ".body.run.status"
-    ],
-    "runs": [
-      ".runs[].firing.event",
-      ".runs[].firing.kind",
-      ".runs[].firing.provider",
-      ".runs[].reason",
-      ".runs[].status"
+      ".automation.trigger.kind"
     ]
   },
   "descriptionComments": {
@@ -403,20 +337,8 @@
     ]
   },
   "deviceAgents": {
-    "claimLine": [
-      ".line.kind"
-    ],
     "claimRequest": [
       ".request.kind"
-    ],
-    "lines": [
-      ".lines[].kind"
-    ],
-    "pollPairing": [
-      ".status"
-    ],
-    "requests": [
-      ".requests[].kind"
     ]
   },
   "github": {
@@ -461,14 +383,6 @@
     ]
   },
   "hosts": {
-    "answerMachineAsk": [
-      ".decision"
-    ],
-    "list": [
-      ".hosts[].platform",
-      ".hosts[].setup",
-      ".hosts[].update"
-    ],
     "readPairing": [
       ".arch",
       ".platform"
@@ -515,43 +429,9 @@
       ".items[].thread[].ask.type"
     ]
   },
-  "installedSkills": {
-    "importFolder": [
-      ".skills[].scope",
-      ".skills[].source.mac.app",
-      ".skills[].source.type"
-    ],
-    "install": [
-      ".skills[].scope",
-      ".skills[].source.mac.app",
-      ".skills[].source.type"
-    ],
-    "list": [
-      ".skills[].scope",
-      ".skills[].source.mac.app",
-      ".skills[].source.type"
-    ],
-    "preview": [
-      ".kind",
-      ".reason"
-    ]
-  },
   "integrations": {
-    "cancel": [
-      ".status"
-    ],
-    "disconnect": [
-      ".status"
-    ],
-    "github": [
-      ".status"
-    ],
     "rename": [
-      ".account.provider",
-      ".account.status"
-    ],
-    "tools": [
-      ".problem.reason"
+      ".account.provider"
     ]
   },
   "linkPreviews": {
@@ -789,26 +669,11 @@
     ]
   },
   "machineCommands": {
-    "ask": [
-      ".answer.decision"
-    ],
     "claim": [
       ".command.action.direction",
       ".command.action.mouse_button",
       ".command.action.op",
       ".command.kind"
-    ],
-    "join": [
-      ".settings.commandMode"
-    ],
-    "lapseAsk": [
-      ".answer.decision"
-    ],
-    "waiting": [
-      ".commands[].action.direction",
-      ".commands[].action.mouse_button",
-      ".commands[].action.op",
-      ".commands[].kind"
     ]
   },
   "messages": {
@@ -989,11 +854,6 @@
     "viewed": [
       ".files[].state",
       ".outcome"
-    ]
-  },
-  "pushDevices": {
-    "status": [
-      ".notify"
     ]
   },
   "taskFiles": {
