@@ -63,9 +63,15 @@ export function useFeedViewReads(
       }
 
       const { agentId, rootId } = entry.thread;
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: rootId }).catch(
-        markRefused,
-      );
+
+      // Note that a thread's reminder stands due until its mark is read past it, so a thread whose reminder came due keeps its mark, and its reminder, until the reader lets it go.
+      if (!entry.due) {
+        acts[ACT_KIND.AGENTS_MARK_READ]({
+          agentId,
+          readMark: READ_MARK.READ,
+          thread: rootId,
+        }).catch(markRefused);
+      }
 
       for (const { item } of entry.asks) if (isUnread(item)) readItem(item.id);
     },
