@@ -2396,7 +2396,7 @@ body,
   align-items: flex-start;
 }
 
-:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .task-topbar {
+:where(:root):not([data-ui-room="narrow"]) .places-shell[data-room] > .desktop-main .task-topbar {
   --ui-toolbar-start-at: var(--column-inset);
 }
 
