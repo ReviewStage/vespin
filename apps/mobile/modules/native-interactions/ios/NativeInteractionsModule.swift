@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -20,6 +20,7 @@ private enum ModifierName {
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
   static let sideMargins = "vespinSideMargins"
+  static let holdsPlace = "vespinHoldsPlace"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
   static let dropLink = "vespinDropLink"
@@ -28,8 +29,8 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, dragLink,
-    dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
+    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
 
@@ -56,6 +57,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.sideMargins) { params, appContext, _ in
         return try SideMarginsModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
+        return try HoldsPlaceModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.dragLink) { params, appContext, _ in
         return try DragLinkModifier(from: params, appContext: appContext)
@@ -439,27 +443,39 @@ private final class StackScrollEdgeView: UIView {
     }
     return nil
   }
+}
 
-  /// The scroll view nearest the probe: the first found under the closest of its ancestors that holds one, which is the list it stands behind.
-  private func nearestScrollView() -> UIScrollView? {
-    var ancestor = superview
-    while let current = ancestor {
-      if let found = firstScrollView(under: current) { return found }
-      if current.next is UIViewController { return nil }
-      ancestor = current.superview
-    }
-    return nil
+private extension UIView {
+  /// The scroll view nearest a probe standing behind a list: the first found under the closest of its ancestors that holds one, which is the list it stands behind.
+  func nearestScrollView() -> UIScrollView? {
+    nearestScrollViews().first
   }
 
-  /// The first scroll view under `view`, breadth first, passing over the probe itself.
-  private func firstScrollView(under view: UIView) -> UIScrollView? {
+  /// Every scroll view under the closest of the probe's ancestors that holds one, breadth first, none of them inside another, short of the screen's controller.
+  func nearestScrollViews() -> [UIScrollView] {
+    var ancestor = superview
+    while let current = ancestor {
+      let found = scrollViews(under: current)
+      if !found.isEmpty { return found }
+      if current.next is UIViewController { return [] }
+      ancestor = current.superview
+    }
+    return []
+  }
+
+  /// The scroll views under `view`, breadth first, passing over the probe itself and what each scroll view holds.
+  private func scrollViews(under view: UIView) -> [UIScrollView] {
+    var found: [UIScrollView] = []
     var queue = view.subviews.filter { $0 !== self }
     while !queue.isEmpty {
       let next = queue.removeFirst()
-      if let scrollView = next as? UIScrollView { return scrollView }
+      if let scrollView = next as? UIScrollView {
+        found.append(scrollView)
+        continue
+      }
       queue.append(contentsOf: next.subviews)
     }
-    return nil
+    return found
   }
 }
 
@@ -547,6 +563,138 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content.contentMargins(.horizontal, length, for: .scrollContent)
+  }
+}
+
+// MARK: - Holding the reader's place
+
+/// A list whose rows stand still on the screen as rows land above them, as Mail's and Slack's do, so the row a thumb is about to tap stays under it.
+///
+/// Note that SwiftUI's own way, `scrollPosition(id:)` over a
+/// `scrollTargetLayout`, holds a `ScrollView`'s lazy stack but never a
+/// `List`, as Apple's engineers answer on the forums, and a `List` is what
+/// draws the rows' swipes, selection and edit mode. Its `UICollectionView`
+/// keeps its offset as rows come above, so every row under the reader slid
+/// down one place with each new one. So the list carries a probe that finds
+/// its collection view and keeps the topmost row on the screen and how far
+/// below the visible top it stands; as the content's size changes, within
+/// the same update that moved the rows, it moves the offset by however far
+/// that row moved, so the rows on the screen stand where they stood.
+/// Scrolled to its very top, the list moves nothing, so a new row shows at
+/// the top as before.
+internal struct HoldsPlaceModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(HoldsPlaceProbe())
+  }
+}
+
+/// The probe a list carries: an empty view behind it that watches the list's collection view each time it's placed or laid out.
+private struct HoldsPlaceProbe: UIViewRepresentable {
+  func makeUIView(context: Context) -> HoldsPlaceView {
+    HoldsPlaceView()
+  }
+
+  func updateUIView(_ view: HoldsPlaceView, context: Context) {
+    view.watch()
+  }
+}
+
+/// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it.
+private let provenMajorVersion = 27
+
+private final class HoldsPlaceView: UIView {
+  /// The collection view watched, and what watches its offset and its content's size.
+  private weak var list: UICollectionView?
+  private var watches: [NSKeyValueObservation] = []
+  /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
+  private weak var anchor: UICollectionViewCell?
+  private var anchorTop: CGFloat = 0
+  /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
+  private var moving = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    watches.forEach { $0.invalidate() }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watch()
+    // Note that the list's own collection view may be placed after its background, so the probe looks again once this pass settles.
+    DispatchQueue.main.async { [weak self] in self?.watch() }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    watch()
+  }
+
+  /// Watches the list's collection view, where it isn't watched already: only on the iOS it was proven on, and only where exactly one collection view stands beside the probe, so a view tree SwiftUI draws otherwise is left as the system scrolls it.
+  func watch() {
+    guard window != nil, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion else { return }
+    let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
+    guard found.count == 1, let found = found.first else { return }
+    if found === list { return }
+    watches.forEach { $0.invalidate() }
+    list = found
+    watches = [
+      found.observe(\.contentOffset) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.mark() }
+      },
+      found.observe(\.contentSize) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.hold() }
+      },
+    ]
+    mark()
+  }
+
+  /// The offset at which the list stands at its very top, under its bar.
+  private func topOffset(of list: UICollectionView) -> CGFloat {
+    -list.adjustedContentInset.top
+  }
+
+  /// Keeps the topmost row on the screen and how far below the visible top it stands, as the reader scrolls.
+  private func mark() {
+    guard !moving, let list else { return }
+    let visibleTop = list.contentOffset.y + list.adjustedContentInset.top
+    let top = list.visibleCells
+      .filter { $0.frame.maxY > visibleTop }
+      .min { $0.frame.minY < $1.frame.minY }
+    anchor = top
+    anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
+  }
+
+  /// Moves the offset by however far the kept row moved as the content's size changed, unless the list stands at its very top, where a row landing above shows.
+  ///
+  /// Note that the row's place is read from the layout, which has already
+  /// placed the update's rows by the time it hands the content's new size,
+  /// and that the offset moves within that same update, so the move rides
+  /// the update's own animation, the rows sliding in place under a still
+  /// screen. The kept row keeps its distance from the top, since it was held
+  /// there, so nothing marks it again until the reader scrolls.
+  private func hold() {
+    // Note that a list under the reader's finger, or still gliding from it, is theirs to move, so the offset stands as the system has it.
+    guard !moving, let list, let anchor, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    let top = topOffset(of: list)
+    guard list.contentOffset.y > top + 0.5, let path = list.indexPath(for: anchor),
+      let placed = list.collectionViewLayout.layoutAttributesForItem(at: path)
+    else { return }
+    let moved = placed.frame.minY - (list.contentOffset.y + anchorTop)
+    guard abs(moved) > 0.5 else { return }
+    let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    moving = true
+    list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
+    moving = false
+    NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
   }
 }
 
