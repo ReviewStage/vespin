@@ -271,7 +271,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-replied-to"
-        title="A reply posted to the channel too: replied to a thread and its message's words over its own, which open the thread"
+        title="A reply posted to the channel too: replied to a thread and its message's words over its own, which open the thread, and in its thread, Also sent to the chat under its words"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -282,6 +282,15 @@ function Messages(): React.JSX.Element {
               excerpt: "Wanna do standup now? Ada and Grace are both free until four.",
               onOpen: () => {},
             }}
+          >
+            <Text>Standup is at three, in the usual room.</Text>
+          </ChannelMessage>
+          <ThreadRule count={1} />
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            alsoSent
           >
             <Text>Standup is at three, in the usual room.</Text>
           </ChannelMessage>

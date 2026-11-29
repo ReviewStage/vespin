@@ -207,7 +207,7 @@ interface ChatThreadDoors {
   readonly onOpen: (root: string) => void;
 }
 
-/** What a row offers of its thread: the summary of its replies under it, and the press its actions' Reply in thread opens it by; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
+/** What a row offers of its thread: the summary of its replies under it, and the press its actions' Reply in thread opens it by; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in, and sums none of its replies. */
 interface RowThread {
   readonly summary: ReactNode;
   /** Opens the thread, which its actions' Reply in thread presses; none in a thread's tab. */
@@ -223,19 +223,21 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
   const root = message.threadRoot ?? message.id;
   const onOpen = () => thread.onOpen(root);
 
+  // Note that a reply posted to the chat too sums no replies under its copy at the top, whose line over it already opens its thread, as Slack's does.
   return {
     onOpen,
     open: thread.open === root,
-    summary: (
-      <ThreadSummary
-        agentId={doors.agentId}
-        root={root}
-        replies={thread.replies.get(root)}
-        face={doors.manager.face}
-        open={thread.open === root}
-        onOpen={onOpen}
-      />
-    ),
+    summary:
+      message.threadRoot === null ? (
+        <ThreadSummary
+          agentId={doors.agentId}
+          root={root}
+          replies={thread.replies.get(root)}
+          face={doors.manager.face}
+          open={thread.open === root}
+          onOpen={onOpen}
+        />
+      ) : null,
   };
 }
 
@@ -412,6 +414,7 @@ function ManagerMessage({
         held={actions.held}
         actions={actions.bar}
         repliedTo={repliedToOf(line, thread)}
+        alsoSent={line.alsoSent === true}
         under={
           <>
             {shown.length === 0 && files.length === 0 ? null : (
@@ -555,6 +558,7 @@ function PersonMessageRow({
         edited={message.editedAt !== null}
         actions={actions.bar}
         repliedTo={repliedToOf(line, thread)}
+        alsoSent={line.alsoSent === true}
         under={
           <>
             <ChatReactions message={message} react={doors.react} />

@@ -26,7 +26,9 @@
  * its words, as Slack's does: "replied to a thread:" and the words of the
  * message it answers on one line, in the muted caption, which open that
  * thread. Only the first half is the app's own words; the quote is a
- * person's, so the recording masks it.
+ * person's, so the recording masks it. In its thread, the same reply says
+ * under its words that it went to the channel too (`alsoSent`), in the
+ * muted caption, pressing nothing.
  *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
@@ -94,6 +96,7 @@ export function ChannelMessage({
   edited = false,
   faded = false,
   repliedTo,
+  alsoSent = false,
   children,
 }: {
   avatar: ReactNode;
@@ -118,6 +121,8 @@ export function ChannelMessage({
   faded?: boolean | undefined;
   /** The thread it answers, where it is a reply posted to the channel too, said over its words; none for any other message. */
   repliedTo?: ChannelRepliedTo | undefined;
+  /** Whether it is a reply posted to the channel too, as its thread draws it, which says so under its words. */
+  alsoSent?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -164,6 +169,11 @@ export function ChannelMessage({
             </span>
           ) : null}
         </div>
+        {alsoSent ? (
+          <span className="ui-channel-message-also-sent text-caption text-muted-foreground">
+            <ReplayUnmask>{CHAT_THREAD_WORDS.ALSO_SENT}</ReplayUnmask>
+          </span>
+        ) : null}
         {under}
       </div>
       {actions === undefined || actions === null ? null : (

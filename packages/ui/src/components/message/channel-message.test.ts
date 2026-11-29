@@ -72,3 +72,32 @@ test("a reply posted to the channel too names its thread over its words, opens i
   await act(() => root.unmount());
   holder.remove();
 });
+
+// Note that the regression this catches is the in-thread mark going missing or pressable, or its words masked in the recording, where they are the app's own.
+test("a reply posted to the channel too says so under its words in its thread, in words the recording shows, pressing nothing", async () => {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  const holder = document.createElement("div");
+  document.body.append(holder);
+  const root = createRoot(holder);
+
+  await act(() =>
+    root.render(
+      createElement(ChannelMessage, {
+        avatar: null,
+        name: "Iris",
+        alsoSent: true,
+        children: "Yes, at three.",
+      }),
+    ),
+  );
+
+  const mark = [...holder.querySelectorAll("*")].findLast(
+    (each) => each.textContent === "Also sent to the chat",
+  );
+
+  assert.equal(showsInReplay(mark), true);
+  assert.equal(holder.querySelector("button"), null);
+
+  await act(() => root.unmount());
+  holder.remove();
+});
