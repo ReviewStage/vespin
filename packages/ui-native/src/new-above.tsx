@@ -197,6 +197,12 @@ export function NewAbovePill({ count, onShow }: Omit<NewAbove, "scroll">) {
 /** How far past its top, in points, a list read from its top stands before the reader counts as away from it. */
 const LIST_AWAY = 40;
 
+/** The scroll phases a list stands at rest in: settled, or as a drag starts from where it rested. */
+const RESTING = {
+  IDLE: "idle",
+  INTERACTING: "interacting",
+} as const satisfies Record<string, ScrollPhase>;
+
 /** What narrows a list's rows, such as the scope it shows and a search, whose change counts no row landed. */
 export type ListNarrowing = readonly (string | boolean | undefined)[];
 
@@ -217,9 +223,10 @@ export interface ListNewAbove {
  * Counts the rows landing at the top of a list read from its top, by their
  * `keys`, first to last, while the reader stands scrolled down it, as a
  * page of runs or tasks lands its newest first. Where the reader stands is
- * read from the list's scroll phases (`scroll`), each drag's start saying
- * where it rested and the list opening at its top, so the least offset seen
- * is its top; a row counts where the list did not hold it as the reader
+ * read from the list's scroll phases (`scroll`), each drag's start and each
+ * settling saying where it rested and the list opening at its top, so the
+ * least resting offset seen is its top, a pull past it and its bounce never
+ * read; a row counts where the list did not hold it as the reader
  * left the top, since a `List` says not which row the reader stands on, so
  * a row landing below them counts too, and the count lets go at the top, or
  * as what narrows the rows changes. Note that a `List` takes no
@@ -244,14 +251,17 @@ export function useListNewAbove(
 
   const scroll = useMemo(
     () =>
-      onScrollPhaseChange((_phase: ScrollPhase, at: ScrollGeometry) =>
+      onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
+        // Note that only a resting offset says where the list stands: where it settles, or where a drag starts, never a pull past its top or the bounce back, which would lower the top it remembers for good.
+        if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
+
         setPlace((was) => {
           const top = Math.min(was.top ?? at.contentOffsetY, at.contentOffsetY);
-          const far = at.contentOffsetY - top > LIST_AWAY;
+          const far = phase === RESTING.IDLE ? at.contentOffsetY - top > LIST_AWAY : was.away;
 
           return was.top === top && was.away === far ? was : { top, away: far };
-        }),
-      ),
+        });
+      }),
     [],
   );
 

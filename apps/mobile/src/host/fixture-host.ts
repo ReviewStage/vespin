@@ -15,7 +15,7 @@
 
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
+import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -654,13 +654,11 @@ export function stageFixture(
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
-  const landedRows = LANDED_ROWS.get(state) ?? 0;
-  const now = Date.now();
+  const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
 
   const switched = landedRunsAppState(
     inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
     landedRows,
-    now,
   );
 
   const reminded = MACHINE_ASKED.has(state)
@@ -689,7 +687,7 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const lists = landedTasksList(listed.lists, landedRows, now);
+  const lists = landedTasksList(listed.lists, landedRows);
   // Note that the tasks landed stand in the lists the next staging starts from, as staged ones, so it lays nothing over them again.
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), lists);
@@ -705,8 +703,17 @@ export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | 
   stageFixture(state);
 }
 
-/** How many rows each run landed at the top of its Tasks list and its workspace's runs while it stood, as `-landRows true` asks, by the store each stages. */
-const LANDED_ROWS = new WeakMap<object, number>();
+/** When each row a run landed at the top of its Tasks list and its workspace's runs landed, first to last, as `-landRows true` asks, by the store each stages. */
+const LANDED_ROWS = new WeakMap<object, readonly number[]>();
+
+/** No row landed. */
+const NO_LANDED_ROWS: readonly number[] = [];
+
+/** The workspace's runs with the rows landed laid over them, by the runs they were laid over, so a staging that lands nothing new hands the very rows again and the document settles. */
+const LANDED_RUNS = new WeakMap<
+  object,
+  { readonly landed: readonly number[]; readonly rows: readonly AutomationWorkspaceRun[] }
+>();
 
 /** The id of the `n`th row a run landed of a kind, the task's or the run's, in the fixture's own range. */
 function landedRowId(kind: number, n: number): string {
@@ -725,9 +732,15 @@ const LANDED_RUN = 2;
  * the Tasks list draws it first in that task's group; the very list where
  * none landed. Tasks landed before stand once, as their staging keeps them.
  */
-function landedTasksList(lists: TaskListParts, count: number, now: number): TaskListParts {
+function landedTasksList(lists: TaskListParts, landedAt: readonly number[]): TaskListParts {
+  const count = landedAt.length;
+
   if (count === 0) return lists;
-  const landedIds = new Set(Array.from({ length: count }, (_, n) => landedRowId(LANDED_TASK, n)));
+  const ids = Array.from({ length: count }, (_, n) => landedRowId(LANDED_TASK, count - 1 - n));
+
+  // Note that a list already headed by every task landed, in order, is handed back as it is, so a staging that lands nothing new settles.
+  if (ids.every((id, at) => lists.tasks[at]?.id === id)) return lists;
+  const landedIds = new Set(ids);
   const kept = lists.tasks.filter((task) => !landedIds.has(task.id));
 
   const base = kept
@@ -737,37 +750,49 @@ function landedTasksList(lists: TaskListParts, count: number, now: number): Task
   if (base === undefined) return lists;
   const { pinnedAt: _pinnedAt, pinPosition: _pinPosition, number: _number, ...copied } = base;
 
-  const landed = Array.from({ length: count }, (_, n) => ({
-    ...copied,
-    id: landedRowId(LANDED_TASK, count - 1 - n),
-    name: `Landed task ${String(count - n)}`,
-    createdAt: now,
-    updatedAt: now - n,
-  }));
+  const landed = ids.map((id, n) => {
+    const at = landedAt[count - 1 - n] ?? base.updatedAt;
+
+    return {
+      ...copied,
+      id,
+      name: `Landed task ${String(count - n)}`,
+      createdAt: at,
+      updatedAt: at,
+    };
+  });
 
   return { ...lists, tasks: [...landed, ...kept] };
 }
 
-/** The document with `count` runs landed at the top of the fixture workspace's runs, each a copy of its newest, fired as it landed; the very document where none landed. */
-function landedRunsAppState(state: AppStateSnapshot, count: number, now: number): AppStateSnapshot {
+/** The document with the runs landed at `landedAt` at the top of the fixture workspace's runs, each a copy of its newest, fired as it landed; the very document where none landed, and the very rows where none landed since. */
+function landedRunsAppState(
+  state: AppStateSnapshot,
+  landedAt: readonly number[],
+): AppStateSnapshot {
   const held = state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS];
   const runs = held[FIXTURE_IDS.WORKSPACE]?.rows;
   const newest = runs?.[0];
+  const count = landedAt.length;
 
   if (count === 0 || runs === undefined || newest === undefined) return state;
+  const kept = LANDED_RUNS.get(runs);
 
-  const landed = Array.from({ length: count }, (_, n) => ({
-    ...newest,
-    id: landedRowId(LANDED_RUN, count - 1 - n),
-    firedAt: now - n,
-  }));
+  const rows =
+    kept?.landed === landedAt
+      ? kept.rows
+      : [
+          ...landedAt
+            .map((at, n) => ({ ...newest, id: landedRowId(LANDED_RUN, n), firedAt: at }))
+            .toReversed(),
+          ...runs,
+        ];
+
+  LANDED_RUNS.set(runs, { landed: landedAt, rows });
 
   return {
     ...state,
-    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {
-      ...held,
-      [FIXTURE_IDS.WORKSPACE]: { rows: [...landed, ...runs] },
-    },
+    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: { ...held, [FIXTURE_IDS.WORKSPACE]: { rows } },
   };
 }
 
@@ -778,7 +803,7 @@ function landedRunsAppState(state: AppStateSnapshot, count: number, now: number)
  * further down (`-landRows true`, `maestro/lists-new-above.yaml`).
  */
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
-  LANDED_ROWS.set(state, (LANDED_ROWS.get(state) ?? 0) + 1);
+  LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
   stageFixture(state);
 }
 
