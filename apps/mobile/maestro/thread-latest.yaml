@@ -1,4 +1,4 @@
-# thread-latest.yaml -- a long Inbox thread read back from its newest message holds the reader where they read and offers Jump to latest at the end of the row over its composer, as an agent's transcript does, which takes them back to the newest message.
+# thread-latest.yaml -- a long Inbox thread read back from its newest message holds the reader where they read and offers Jump to latest at the end of the row over its composer, as an agent's transcript does, which takes them back to the newest message, as a reply they send does.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -43,3 +43,31 @@ appId: dev.vespin.ios
     notVisible: "Jump to latest"
     timeout: 5000
 - takeScreenshot: thread-latest
+# Read back again, a reply sent from the box brings the reader to the
+# thread's foot, where it lands, as Slack does.
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 75%"
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 75%"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Jump to latest"
+    timeout: 5000
+- tapOn:
+    id: "composer-field"
+- waitForAnimationToEnd
+- inputText: "Ship the shorter label."
+- assertVisible:
+    text: "Send"
+    enabled: true
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Ship the shorter label."
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible: "Jump to latest"
+    timeout: 5000
+- takeScreenshot: thread-latest-sent
