@@ -630,6 +630,9 @@ export {
 } from "./transcript.js";
 
 export {
+  type ChatCardPicture,
+  type ChatPictureSource,
+  chatCardPictures,
   delegatedWorker,
   drawnCallIds,
   type EndPress,

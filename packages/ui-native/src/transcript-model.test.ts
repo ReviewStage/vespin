@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import {
   CALL_STANDING,
   CARD_LEAD,
+  chatCardPictures,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -1929,6 +1930,30 @@ describe("managerChatItems", () => {
     expect(opened.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
       { preview: "What finished.", open: false },
       { preview: "What runs now.", open: true, words: "What runs now." },
+    ]);
+  });
+});
+
+describe("chatCardPictures", () => {
+  it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
+    const pictures = chatCardPictures([
+      {
+        id: "shot",
+        mediaType: "image/png",
+        caption: "Before, light",
+        width: 1170,
+        height: 2532,
+      },
+      { id: "kept-unnamed", mediaType: "image/jpeg" },
+      { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
+      { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+      { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
+    ]);
+
+    expect(pictures.map(({ source, alt, size }) => ({ source, alt, size }))).toEqual([
+      { source: { pictureId: "shot" }, alt: "Before, light", size: { width: 1170, height: 2532 } },
+      { source: { pictureId: "kept-unnamed" }, alt: "Picture", size: undefined },
+      { source: { url: "data:image/png;base64,AA==" }, alt: "sketch.png", size: undefined },
     ]);
   });
 });

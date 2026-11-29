@@ -121,7 +121,11 @@ interface LaidInboxMessage<Item> {
  * is keyed by, where `messages` carry it, and after every chat message
  * written before it or at the same instant, so it stands before the chat
  * messages written after it. The Manager's own copy of its ask on the Inbox
- * thread is left out, since the chat message is the ask's own place.
+ * thread is left out, since the chat message is the ask's own place, and so
+ * is an Inbox message a chat row of the thread mirrors (its
+ * `inboxMessageId`), which stands as that row: a row of `held`, every chat
+ * row the reader holds of the thread, `messages` where it names none, so a
+ * card that folds a reply out of `messages` draws no copy of it either.
  *
  * Note that the chat's rows and an Inbox thread's messages are both dated by
  * the service's clock, so their `createdAt` compare; a chat row's `seq` is
@@ -130,13 +134,19 @@ interface LaidInboxMessage<Item> {
  * folded replies; an item keyed by no chat message is left out.
  */
 export function chatThreadLines<
-  Message extends { readonly id: string; readonly createdAt: number },
+  Message extends {
+    readonly id: string;
+    readonly createdAt: number;
+    readonly inboxMessageId?: string | null;
+  },
   Item extends Pick<InboxItem, "key">,
 >(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
+  held: readonly Pick<Message, "inboxMessageId">[] = messages,
 ): readonly ChatThreadLine<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
+  const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
 
   // Note that the last chat message written by `createdAt`, its time or before, is the one it follows, never one before its ask's own message.
   const laid = asks.flatMap(({ item, thread }): LaidInboxMessage<Item>[] => {
@@ -146,7 +156,7 @@ export function chatThreadLines<
     const floor = at.get(asked) ?? -1;
 
     return thread.flatMap((message) =>
-      message.author === INBOX_MESSAGE_AUTHOR.MEMBER
+      message.author === INBOX_MESSAGE_AUTHOR.MEMBER && !mirrored.has(message.id)
         ? [
             {
               after: Math.max(
