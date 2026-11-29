@@ -84,6 +84,15 @@ const MANAGER: AgentSummary = {
   startedBy: DEAN,
 };
 
+/** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+function pressWords(scope: Element, words: string): void {
+  const button =
+    [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
+    assert.fail(`no ${words} to press`);
+
+  button.click();
+}
+
 /** One message of the chat, by its id and `seq`, from a person or the Manager, sent a second after the one before it. */
 function row(
   id: string,
@@ -588,9 +597,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
     },
   );
 
-  assert.equal(
-    container.querySelector('button[aria-label="Not delivered"]'),
-    null,
+  assert.ok(
+    !(container.textContent ?? "").includes("Not sent"),
     "a reply refused in a thread stands in its thread, not at the chat's end",
   );
 
@@ -605,12 +613,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
   const thread =
     container.querySelector("[data-thread-tab]") ?? assert.fail("the thread opens beside the chat");
 
-  const mark =
-    thread.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused reply wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  assert.match(thread.textContent ?? "", /Not sent/u, "the refused reply says it was not sent");
+  await act(async () => pressWords(thread, "Retry"));
   await settleQueries();
 
   assert.deepEqual(threads, ["first"]);
@@ -942,12 +946,7 @@ test("Retry on a refused message whose file ids this window no longer keeps send
     ],
   });
 
-  const mark =
-    container.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused message wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  await act(async () => pressWords(container, "Retry"));
   await settleQueries();
 
   assert.deepEqual(sent, ["Here is the invite mock."]);

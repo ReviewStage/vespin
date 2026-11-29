@@ -16,7 +16,10 @@
  * height.
  *
  * A message whose words were edited since it was sent says so right after
- * its last word (`edited`), in the muted ink, as a channel's do.
+ * its last word (`edited`), in the muted ink, as a channel's do. One that
+ * did not go wears its words and files faded (`faded`), while what stands
+ * under them, the line saying it was not sent (`MessageNotSent`), keeps
+ * its full ink.
  *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
@@ -63,6 +66,7 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  faded = false,
   children,
 }: {
   avatar: ReactNode;
@@ -81,6 +85,8 @@ export function ChannelMessage({
   messageId?: string | undefined;
   /** Whether its words were edited since it was sent, which a mark after them says. */
   edited?: boolean | undefined;
+  /** Whether it did not go, which fades its words and files but not what stands under them. */
+  faded?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -108,7 +114,8 @@ export function ChannelMessage({
         )}
         {/* Note that an edited message's mark runs on after its last paragraph, as Slack's does: the words' own block and that paragraph stand inline, so the mark follows the last word. */}
         <div
-          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          data-faded={faded ? "" : undefined}
         >
           {children}
           {edited ? (
