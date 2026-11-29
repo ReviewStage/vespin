@@ -151,7 +151,7 @@ import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reac
 import { THREAD_WORDS, ThreadSummary, useThreadDoors } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
-import { SentMessage } from "./skill-chip.js";
+import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -438,20 +438,9 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   );
 
   const files = fileChipsOf(message, NONE_SHOWN);
-  const thread = threadOf(message, doors);
-  const link = chatMessagePlace(doors, message.id);
-  const { markUnread } = doors;
-  const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const { edit } = doors;
-
-  const actions = useChatMessageActions({
-    message,
-    react: doors.react,
-    onThread: thread.onOpen,
-    link,
-    onEdit: own ? () => edit.onOpen(message.id) : undefined,
-    onMarkUnread,
-  });
+  const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
+  const name = <ActorRef actor={sender} nameOnly byName />;
 
   // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
   if (own && edit.editing === message.id) {
@@ -460,8 +449,8 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
         {(body) => (
           <ChannelMessage
             messageId={message.id}
-            avatar={<ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />}
-            name={<ActorRef actor={sender} nameOnly byName />}
+            avatar={avatar}
+            name={name}
             at={sentTime(message.createdAt)}
             continues={!place.opens}
           >
@@ -479,33 +468,75 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
     );
   }
 
+  // Note that the row is drawn inside its sent message, so its Copy reads the files its words name and carries them, as the words draw them.
+  return (
+    <SentMessage files={files} words={message.text}>
+      {(body) => (
+        <PersonMessageRow
+          line={line}
+          doors={doors}
+          own={own}
+          avatar={avatar}
+          name={name}
+          body={body}
+        />
+      )}
+    </SentMessage>
+  );
+}
+
+/** A person's message as its row, under its sent message's files: its words and files, the actions every message of the chat offers, Edit among them on the reader's own, and its reactions and thread under it. */
+function PersonMessageRow({
+  line,
+  doors,
+  own,
+  avatar,
+  name,
+  body,
+}: {
+  line: ManagerChatLine;
+  doors: ChatDoors;
+  own: boolean;
+  avatar: ReactNode;
+  name: ReactNode;
+  body: SentMessageBody;
+}): ReactNode {
+  const { message, place } = line;
+  const thread = threadOf(message, doors);
+  const { markUnread, edit } = doors;
+
+  const actions = useChatMessageActions({
+    message,
+    react: doors.react,
+    onThread: thread.onOpen,
+    link: chatMessagePlace(doors, message.id),
+    onEdit: own ? () => edit.onOpen(message.id) : undefined,
+    onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+  });
+
   return (
     <>
-      <SentMessage files={files} words={message.text}>
-        {(body) => (
-          <ChannelMessage
-            messageId={message.id}
-            avatar={<ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />}
-            name={<ActorRef actor={sender} nameOnly byName />}
-            at={sentTime(message.createdAt)}
-            continues={!place.opens}
-            open={thread.open}
-            contextMenu={actions.contextMenu}
-            held={actions.held}
-            edited={message.editedAt !== null}
-            actions={actions.bar}
-            under={
-              <>
-                <ChatReactions message={message} react={doors.react} />
-                {thread.summary}
-              </>
-            }
-          >
-            {body.files}
-            {body.words}
-          </ChannelMessage>
-        )}
-      </SentMessage>
+      <ChannelMessage
+        messageId={message.id}
+        avatar={avatar}
+        name={name}
+        at={sentTime(message.createdAt)}
+        continues={!place.opens}
+        open={thread.open}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        edited={message.editedAt !== null}
+        actions={actions.bar}
+        under={
+          <>
+            <ChatReactions message={message} react={doors.react} />
+            {thread.summary}
+          </>
+        }
+      >
+        {body.files}
+        {body.words}
+      </ChannelMessage>
       {actions.menu}
     </>
   );

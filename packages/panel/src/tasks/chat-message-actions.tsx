@@ -8,10 +8,11 @@ import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import type { ReactNode } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
+import { LINK_COPY, useCopyToast, useMenuCopy } from "../copy-feedback.js";
 import { useLinkItems, usePlaceLink } from "../copy-link-item.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
+import { useMessageCopy } from "./copy-message.js";
 import { type ChatReact, ReactMessageActions } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 
@@ -64,7 +65,8 @@ export interface ChatMessageActions {
 /**
  * A chat message's actions, its bar and its menu built from one set of
  * offers. The menu leads with Reply in thread, as the bar does, then Copy
- * of its Markdown words, where it has any, then Copy link to the message
+ * of its Markdown words, where it has any, carrying the files they name
+ * where the message hands them down (`useMessageCopy`), then Copy link to the message
  * and Open in new tab, as Slack's menu offers it, where the surface hands
  * down a workspace to write it under; then apart Edit on the reader's own,
  * Mark as unread, and Show work or Hide work where the message opens a turn
@@ -80,6 +82,8 @@ export function useChatMessageActions({
   work,
 }: ChatMessageOffers): ChatMessageActions {
   const copy = useCopyToast();
+  const menuCopy = useMenuCopy();
+  const copyMessage = useMessageCopy();
   const menu = useMenu(true);
   const linkItemsOf = useLinkItems();
   const placeLink = usePlaceLink();
@@ -103,7 +107,7 @@ export function useChatMessageActions({
           {
             label: ACTION_WORDS.COPY,
             icon: <CopyIcon aria-hidden="true" />,
-            onSelect: () => copy(words, ACTION_WORDS.COPIED),
+            onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
           },
         ]),
     ...linkItems,

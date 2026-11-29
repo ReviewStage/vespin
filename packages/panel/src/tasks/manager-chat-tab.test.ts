@@ -466,6 +466,44 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
   restore();
 });
 
+test("a person's message copied from its menu carries the picture its words name, as a copy out of a box does", async () => {
+  const written: { readonly html: string; readonly text: string }[] = [];
+
+  const restore = fakeAppPlatform({
+    copyRich: (rich) => {
+      written.push(rich);
+
+      return Promise.resolve();
+    },
+  });
+
+  const { container } = await drawChat([
+    {
+      ...row("look", 1, "Look at [Picture 1]", CHARLES),
+      attachments: [
+        { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AAAA" },
+      ],
+    },
+  ]);
+
+  const words =
+    container.querySelector('[data-message-id="look"] .ui-channel-message-words') ??
+    assert.fail("the message stands");
+
+  act(() => {
+    words.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+    );
+  });
+  await act(async () => menuItem("Copy").click());
+  await settleQueries();
+
+  const [copied] = written;
+  assert.equal(copied?.text, "Look at [Picture 1]");
+  assert.ok(copied?.html.includes("data:image/png;base64,AAAA"), "the picture rides along");
+  restore();
+});
+
 /** The button in `scope` named `label`. */
 function button(scope: Element, label: string): HTMLButtonElement {
   return (
