@@ -1,0 +1,29 @@
+JS thread: 17286 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 44, total 11179 ms, longest 812 ms
+holds over 50 ms (start s after first JS sample, ms): 64.82s 812, 85.74s 736, 66.14s 698, 156.43s 491, 168.21s 487, 120.51s 473, 132.24s 462, 150.13s 459, 174.36s 455, 96.44s 444, 114.41s 442, 138.37s 440
+longest hold at 64.82s, 812 ms, 811 samples; top self:
+    279 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+     32 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     20 void hermes::vm::HadesGC::scanDirtyCardsForSegment<false>(hermes::vm::HadesGC::EvacAcceptor<false>&, hermes::vm::FixedSizeHeapSegment&)
+     18 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<herm
+     17 hermes::vm::OrderedHashMapBase<hermes::vm::HashMapEntry, hermes::vm::JSMapImpl<(hermes::vm::CellKind)46>>::lookupInBucket(hermes::vm::Runtim
+     17 hermes::vm::GCScope::~GCScope()
+     17 _platform_memcmp
+     16 void llvh::SmallVectorImpl<hermes::vm::PinnedHermesValue*>::append<hermes::vm::PinnedHermesValue* const*, void>(hermes::vm::PinnedHermesValu
+     15 hermes::vm::JSObject::getNamedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+     13 non-virtual thunk to hermes::vm::HadesGC::EvacAcceptor<false>::acceptWeak(hermes::vm::WeakSmallHermesValue&)
+top inclusive (non-runtime first):
+    811 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+    811 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+    811 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+    811 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+    811 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+    811 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    811 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+    811 hermes::vm::Runtime::drainJobs()
+    811 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+    811 +[RCTJSThreadManager runRunLoop]
+    811 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+    777 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+    578 hermes::vm::Callable::executeCall3(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    569 hermes::vm::functionPrototypeApply(void*, hermes::vm::Runtime&)
+    569 hermes::vm::Callable::executeCall(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValue

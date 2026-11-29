@@ -1,0 +1,1 @@
+{"long_tasks":30,"long_task_ms":10000,"cold_reads":300,"cold_read_ms":2000,"load_window":"whole","app_build":"1"}

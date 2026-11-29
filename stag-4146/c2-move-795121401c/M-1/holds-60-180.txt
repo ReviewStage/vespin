@@ -1,0 +1,29 @@
+JS thread: 8076 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 30, total 4539 ms, longest 267 ms
+holds over 50 ms (start s after first JS sample, ms): 176.32s 267, 141.75s 266, 158.99s 256, 170.46s 251, 89.98s 250, 124.49s 250, 72.77s 248, 107.25s 247, 101.44s 241, 118.67s 234, 135.93s 231, 84.19s 227
+longest hold at 176.32s, 267 ms, 261 samples; top self:
+     96 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+      9 hermes::vm::GCBase::markWeakRoots(hermes::vm::WeakRootAcceptor&, bool)
+      8 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+      6 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+      6 hermes::vm::StringPrimitive::sliceEquals(unsigned int, unsigned int, hermes::vm::StringPrimitive const*) const
+      5 hermes::vm::toBoolean(hermes::vm::HermesValue)
+      5 _platform_memcmp
+      4 hermes::vm::HadesGC::EvacAcceptor<false>::acceptNullable(hermes::vm::PinnedHermesValue&)
+      4 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+      4 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+top inclusive (non-runtime first):
+    261 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+    261 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+    261 +[RCTJSThreadManager runRunLoop]
+    261 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+    261 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+    260 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+    260 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+    259 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+    259 hermes::vm::Runtime::drainJobs()
+    259 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+    259 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    181 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+    140 hermes::vm::Callable::executeCall3(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    102 hermes::vm::arrayPrototypeMap(void*, hermes::vm::Runtime&)
+    100 hermes::vm::arrayPrototypeFlatMap(void*, hermes::vm::Runtime&)
