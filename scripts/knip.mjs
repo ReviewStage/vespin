@@ -108,9 +108,10 @@ function lines(entries) {
 /**
  * Note that the baseline is a ratchet: code knip already reported unused when
  * it was written is listed there and blocks no one, and anything else it
- * reports fails the check. It only shrinks. An entry knip no longer reports
- * fails too, until `--prune` takes it out, so a finding once fixed cannot
- * come back unnoticed. A false positive is never added here: knip.json's
+ * reports fails the check. It only shrinks: `--prune` takes out the entries
+ * knip no longer reports, which until then only print a note, never a
+ * failure, so a PR that fixes a finding never breaks another in the merge
+ * queue. A false positive is never added here: knip.json's
  * `entry`, `ignore`, and `ignoreDependencies` are where knip is told about it.
  */
 function main() {
@@ -140,11 +141,10 @@ function main() {
   }
 
   if (!prune && fixed.length > 0) {
-    process.stderr.write(
-      `knip no longer reports these, which knip-baseline.json still lists:\n${lines(fixed)}` +
-        "Run `pnpm knip --prune` and commit knip-baseline.json.\n",
+    process.stdout.write(
+      `Note: knip no longer reports these, which knip-baseline.json still lists:\n${lines(fixed)}` +
+        "Run `pnpm knip --prune` and commit knip-baseline.json to take them out.\n",
     );
-    process.exitCode = 1;
   }
 }
 
