@@ -58,6 +58,10 @@ env:
 - assertVisible: "New"
 - waitForAnimationToEnd:
     timeout: 5000
+# The Manager's answer carries the picture it kept, which the card draws
+# after its words as its chat draws it, read by its id under the Manager and
+# heard by its caption.
+- assertVisible: "The invite dialog"
 - takeScreenshot: inbox-feed-manager-thread
 # An `@` typed in the card's own box offers the workspace's people from the
 # app's one mention source (`MentionSourceProvider`), as every composer's
