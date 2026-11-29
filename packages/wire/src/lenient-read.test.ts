@@ -2,7 +2,9 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   arrayReadingKnown,
+  itemKind,
   literalsReadingUnknown,
+  optionalReadingUnknown,
   readingUnknownAs,
   strictReadSets,
 } from "./lenient-read.js";
@@ -52,14 +54,29 @@ describe("arrayReadingKnown", () => {
   });
 });
 
+describe("optionalReadingUnknown", () => {
+  it("reads a value it cannot read as absent, and a known one as itself", () => {
+    const read = Schema.decodeUnknownSync(
+      Schema.Struct({ status: optionalReadingUnknown(statusSchema) }),
+    );
+
+    expect(read({ status: "archived" })).toEqual({});
+    expect(read({ status: STATUS.OPEN })).toEqual({ status: STATUS.OPEN });
+  });
+});
+
 describe("strictReadSets", () => {
   it("finds a strict set and a set beneath a reader's kinds, and passes a tolerant one and the kinds", () => {
     const answer = Schema.Struct({
       status: statusSchema,
       tolerant: literalsReadingUnknown(Object.values(STATUS), STATUS.CLOSED),
       figures: arrayReadingKnown(figureSchema),
+      absent: optionalReadingUnknown(statusSchema),
+      marked: arrayReadingKnown(
+        Schema.Struct({ kind: itemKind(statusSchema), status: statusSchema }),
+      ),
     });
 
-    expect(strictReadSets(answer)).toEqual([".figures[].status", ".status"]);
+    expect(strictReadSets(answer)).toEqual([".figures[].status", ".marked[].status", ".status"]);
   });
 });

@@ -94,7 +94,7 @@ if (argv.includes("--write")) {
 
   for (const line of added) {
     console.error(
-      `strict-read-sets: ${line} reads a closed set strictly; read it through @repo/wire's literalsReadingUnknown, readingUnknownAs, or arrayReadingKnown`,
+      `strict-read-sets: ${line} reads a closed set strictly; read it through a reader of @repo/wire's lenient-read.ts (literalsReadingUnknown, readingUnknownAs, optionalReadingUnknown, arrayReadingKnown with itemKind)`,
     );
   }
 

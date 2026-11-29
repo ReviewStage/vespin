@@ -8,8 +8,10 @@
  * update. So a schema a client decodes from the service reads every closed
  * set through one of these: an unknown word as a named member
  * (`literalsReadingUnknown`), an unknown value of any shape as a named
- * fallback (`readingUnknownAs`), or an item it cannot read left out of its
- * list (`arrayReadingKnown`). What a client sends keeps its plain strict
+ * fallback (`readingUnknownAs`), an optional field's unknown value as
+ * absent (`optionalReadingUnknown`), or an item it cannot read left out of
+ * its list (`arrayReadingKnown`), where `itemKind` marks the field that says
+ * what a plain record is. What a client sends keeps its plain strict
  * schema: only reading is tolerant.
  *
  * Each reader marks its encoded side (`READ_MARK`), so a walk of an
@@ -18,7 +20,15 @@
  * (`packages/features/scripts/strict-read-sets.ts`).
  */
 
-import { Match, Option, Predicate, Schema, SchemaAST, SchemaTransformation } from "effect";
+import {
+  Match,
+  Option,
+  Predicate,
+  Schema,
+  SchemaAST,
+  SchemaGetter,
+  SchemaTransformation,
+} from "effect";
 
 /** The annotation a reader's encoded side carries, saying how it reads a value it does not know. */
 const READ_MARK = "vespin/read";
@@ -31,6 +41,9 @@ type ReadMark =
       readonly items: boolean;
     }
   | { readonly tolerant: false };
+
+/** The annotation a closed set carries where it is what an item is (`itemKind`). */
+const ITEM_KIND_MARK = "vespin/itemKind";
 
 /** A path to a strict closed set in an answer, its keys from the root, `[]` for any item of a list. */
 export type ReadSetPath = string;
@@ -158,6 +171,43 @@ export function arrayReadingKnown<Type, Encoded>(item: Schema.Codec<Type, Encode
   );
 }
 
+/**
+ * An optional key that reads a value it cannot read, such as a word this
+ * build does not know, as absent, and writes as `schema` does. For a field
+ * whose absence already means "nothing to say", such as why a save was
+ * refused where it was. Every closed set beneath `schema` but its kinds
+ * still reads strictly (`strictReadSets`).
+ */
+export function optionalReadingUnknown<Type, Encoded>(schema: Schema.Codec<Type, Encoded>) {
+  const read = Schema.decodeUnknownOption(schema);
+  const write = Schema.encodeSync(schema);
+
+  return Schema.optionalKey(
+    tolerantEncoded((_input: unknown): _input is Encoded => true, schema.ast, false),
+  ).pipe(
+    Schema.decodeTo(Schema.optionalKey(Schema.toType(schema)), {
+      decode: SchemaGetter.transformOptional((input: Option.Option<Encoded>) =>
+        Option.flatMap(input, (one) => read(one)),
+      ),
+      encode: SchemaGetter.transformOptional((value: Option.Option<Type>) =>
+        Option.map(value, (one) => write(one)),
+      ),
+    }),
+  );
+}
+
+/**
+ * A closed set marked as what an item is, such as a credential's provider,
+ * so a list read through `arrayReadingKnown`, or a value read through
+ * `readingUnknownAs`, takes a word it does not know as an item of a kind it
+ * does not know: left out, or read as the fallback. A tagged union's tag is
+ * one already; this marks a plain record's. Outside such a reader it still
+ * reads strictly.
+ */
+export function itemKind<S extends Schema.Top>(schema: S): S["Rebuild"] {
+  return schema.annotate({ [ITEM_KIND_MARK]: true });
+}
+
 /** The records at a node's top, through unions and suspends, and its other members. */
 function topMembers(ast: SchemaAST.AST): TopMembers {
   if (SchemaAST.isObjects(ast)) return { records: [ast], others: [] };
@@ -174,7 +224,7 @@ function topMembers(ast: SchemaAST.AST): TopMembers {
   };
 }
 
-/** The keys that tell top records apart: a set in every record of several, or one record's single word. */
+/** The keys that tell top records apart: a set in every record of several, one record's single word, or a set marked as an item's kind. */
 function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<PropertyKey> {
   const [first] = records;
 
@@ -186,11 +236,18 @@ function kindKeys(records: ReadonlyArray<SchemaAST.Objects>): ReadonlySet<Proper
         (records.length > 1 || SchemaAST.isLiteral(property.type)),
     );
 
-  return new Set(
-    (first?.propertySignatures ?? [])
+  const marked = records.flatMap((record) =>
+    record.propertySignatures
+      .filter((property) => property.type.annotations?.[ITEM_KIND_MARK] === true)
+      .map((property) => property.name),
+  );
+
+  return new Set([
+    ...marked,
+    ...(first?.propertySignatures ?? [])
       .map((property) => property.name)
       .filter((name) => records.every((record) => setIn(record, name))),
-  );
+  ]);
 }
 
 /**
