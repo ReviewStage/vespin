@@ -217,8 +217,14 @@ interface ReplySent {
 }
 
 /** The words a reply is known by, which the same reply sent again after Edit is known by too, so it goes under the same key. */
-function sentWords({ text, attachments, answers }: ReplySent): string {
-  return JSON.stringify([text, attachments.map(({ name, data }) => [name, data]), answers]);
+function sentWords({ text, attachments, answers, broadcast }: ReplySent): string {
+  // Note that whether it went to the chat's top too is part of it, so one Edit sends there after all goes under a key of its own, which the service would take as the same reply again under the old one.
+  return JSON.stringify([
+    text,
+    attachments.map(({ name, data }) => [name, data]),
+    answers,
+    broadcast === true,
+  ]);
 }
 
 /** Whether a refusal the act threw is the host's or the service's, said in a sentence, rather than a send no answer came back for. */
@@ -342,16 +348,23 @@ export function threadDraftEnd(itemId: string): DraftEnd {
     take: () => {
       const carried = inboxDraftCarried(draftOf());
 
-      if (carried !== undefined) {
-        hold(itemId, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
-      }
+      if (carried === undefined) return undefined;
+      // Note that Also send to chat goes with the words it was ticked for, so a swap never changes where the reply goes.
+      const alsoSend = heldNow(itemId).alsoSend === true;
 
-      return carried;
+      hold(itemId, (was) => ({
+        ...was,
+        draft: { ...was.draft, note: "", attachments: [] },
+        alsoSend: false,
+      }));
+
+      return alsoSend ? { ...carried, alsoSend } : carried;
     },
     lay: (carried) =>
       hold(itemId, (was) => ({
         ...was,
         draft: { ...was.draft, note: carried.words, attachments: carried.files },
+        alsoSend: carried.alsoSend === true,
       })),
   };
 }

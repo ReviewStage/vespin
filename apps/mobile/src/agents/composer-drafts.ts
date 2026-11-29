@@ -16,6 +16,8 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 export interface UnsentDraft {
   readonly words: string;
   readonly laidFor: string | undefined;
+  /** Whether a Manager thread's reply is ticked to go to the chat's top too; none where it is not, or for an agent's own box. */
+  readonly alsoSend?: true | undefined;
 }
 
 /** Each agent's words typed in its own box and not yet sent, by the agent. */
