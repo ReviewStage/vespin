@@ -1,0 +1,43 @@
+pinned to ac0f9be07f
+== bundle PJjmgrlong base ac0f9be07f
+  built ac0f9be07f base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+heads: main ac0f9be07f, A #11478 4b4f9e3b04, A+B #11479 a08b280ed8, A+B+C #11483 7c0d1677c2
+== bundle PJjmgrlongA base 4b4f9e3b04
+  built 4b4f9e3b04 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 4b4f9e3b04 changes native files since Vmain22.app (built from c998ecb36f): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/selectable-words/expo-module.config.json apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift apps/mobile/modules/selectable-words/ios/VespinSelectableWords.podspec ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJjmgrlongAB base a08b280ed8
+  built a08b280ed8 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head a08b280ed8 changes native files since Vmain22.app (built from c998ecb36f): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/selectable-words/expo-module.config.json apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift apps/mobile/modules/selectable-words/ios/VespinSelectableWords.podspec ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJjmgrlongABC base 7c0d1677c2
+  built 7c0d1677c2 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 7c0d1677c2 changes native files since Vmain22.app (built from c998ecb36f): apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/selectable-words/expo-module.config.json apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift apps/mobile/modules/selectable-words/ios/VespinSelectableWords.podspec ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+builds: base Vjr3PJjmgrlong.app, A Vjr3PJjmgrlongA.app, A+B Vjr3PJjmgrlongAB.app
+r1-base:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2227 ms (Maestro stamps, includes its own polling);open 2: 1368 ms (Maestro stamps, includes its own polling);open 3: 2495 ms (Maestro stamps, includes its own polling);open 4: 2441 ms (Maestro stamps, includes its own polling);open 5: 2452 ms (Maestro stamps, includes its own polling);
+r1-A-11478:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2168 ms (Maestro stamps, includes its own polling);open 2: 2439 ms (Maestro stamps, includes its own polling);open 3: 2430 ms (Maestro stamps, includes its own polling);open 4: 2446 ms (Maestro stamps, includes its own polling);open 5: 2539 ms (Maestro stamps, includes its own polling);
+r1-AB-11479:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2171 ms (Maestro stamps, includes its own polling);open 2: 2445 ms (Maestro stamps, includes its own polling);open 3: 2413 ms (Maestro stamps, includes its own polling);open 4: 2403 ms (Maestro stamps, includes its own polling);open 5: 2455 ms (Maestro stamps, includes its own polling);
+r1-ABC-11483:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2108 ms (Maestro stamps, includes its own polling);open 2: 2425 ms (Maestro stamps, includes its own polling);open 3: 2420 ms (Maestro stamps, includes its own polling);open 4: 2391 ms (Maestro stamps, includes its own polling);open 5: 2433 ms (Maestro stamps, includes its own polling);
+r2-base:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2168 ms (Maestro stamps, includes its own polling);open 2: 1357 ms (Maestro stamps, includes its own polling);open 3: 2433 ms (Maestro stamps, includes its own polling);open 4: 2443 ms (Maestro stamps, includes its own polling);open 5: 2411 ms (Maestro stamps, includes its own polling);
+r2-A-11478:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2026 ms (Maestro stamps, includes its own polling);open 2: 1339 ms (Maestro stamps, includes its own polling);open 3: 2422 ms (Maestro stamps, includes its own polling);open 4: 2393 ms (Maestro stamps, includes its own polling);open 5: 2347 ms (Maestro stamps, includes its own polling);
+r2-AB-11479:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2096 ms (Maestro stamps, includes its own polling);open 2: 2419 ms (Maestro stamps, includes its own polling);open 3: 2453 ms (Maestro stamps, includes its own polling);open 4: 2437 ms (Maestro stamps, includes its own polling);open 5: 2569 ms (Maestro stamps, includes its own polling);
+r2-ABC-11483:   Assert that "Reply in thread" is visible... FAILED long-press 1: n/a ms (Maestro stamps, includes its own polling);open 1: 2024 ms (Maestro stamps, includes its own polling);open 2: 2403 ms (Maestro stamps, includes its own polling);open 3: 2435 ms (Maestro stamps, includes its own polling);open 4: 2383 ms (Maestro stamps, includes its own polling);open 5: 2414 ms (Maestro stamps, includes its own polling);
+control-main:  long-press 1: 4251 ms (Maestro stamps, includes its own polling);open 1: 2047 ms (Maestro stamps, includes its own polling);
