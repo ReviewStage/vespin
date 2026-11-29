@@ -867,6 +867,7 @@ function OwnAgentPage({
                       managerId={agent.id}
                       workspaceId={agent.workspaceId}
                       shown={tasks.shown && !sidePanel.fullScreen}
+                      focus={chosenThread}
                     />
                   ) : (
                     <AgentThreadsView

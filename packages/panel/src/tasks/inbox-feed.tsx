@@ -56,6 +56,7 @@ import {
 import {
   holderName,
   holderTask,
+  INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
   MARK_ALL_READ,
@@ -78,6 +79,7 @@ import {
   type ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
@@ -85,6 +87,8 @@ import {
   Button,
   ChannelMessage,
   EmptyState,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
   FeedCard,
   FeedCardSkeleton,
   GlyphSlot,
@@ -112,13 +116,16 @@ import {
   MessageSquareTextIcon,
 } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { absurd } from "effect";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { unreadShown } from "../failure-report.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
 import { centerWithin } from "../scroll-within.js";
@@ -242,6 +249,9 @@ function readEntry(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>, acts
 
       for (const { item } of entry.asks) {
         if (item.unread === true) void acts.marks.onMark(item, false, { quiet: true });
+
+        // Note that only an ask whose reminder came due is let go of, so one still ahead stands.
+        if (entry.dueAsks.includes(item.id)) void acts.marks.onRemind(item, null, { quiet: true });
       }
 
       return;
@@ -251,6 +261,8 @@ function readEntry(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>, acts
       acts.markAgent({ agentId: entry.agent.id, readMark: READ_MARK.READ });
 
       return;
+    default:
+      absurd(entry);
   }
 }
 
@@ -501,6 +513,18 @@ function ItemMessage({
   );
 }
 
+/** The later changed of two reads of one item, by its revision, then its last change; either where the other is none. */
+function newerItem(
+  one: InboxItem | undefined,
+  other: InboxItem | undefined,
+): InboxItem | undefined {
+  if (one === undefined || other === undefined) return one ?? other;
+
+  if (one.revision !== other.revision) return one.revision > other.revision ? one : other;
+
+  return other.updatedAt > one.updatedAt ? other : one;
+}
+
 /** What every card is handed. */
 interface CardDoors {
   readonly tasks: TasksControl;
@@ -554,7 +578,9 @@ function TaskThreadCard({
   });
 
   const board = [...inbox.board.open, ...inbox.board.settled];
-  const item = board.find((each) => each.id === entry.item.id) ?? whole;
+  const held = board.find((each) => each.id === entry.item.id);
+  // Note that the card draws whichever of the feed's own item and the Inbox's read changed last, so neither a send here nor a read landing there is drawn over.
+  const item = newerItem(held, whole);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const scope = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -947,6 +973,8 @@ function FeedEntryCard({
       return <ManagerThreadCard entry={entry} doors={doors} />;
     case FEED_ENTRY.AGENT_FAILED:
       return <AgentFailedCard entry={entry} doors={doors} />;
+    default:
+      return absurd(entry);
   }
 }
 
@@ -1010,6 +1038,9 @@ export interface InboxFeedProps {
   marks: InboxReadMarks;
   /** Whether the Inbox's own reads are still out, which the feed waits on as its threads' read. */
   reading: boolean;
+  /** Whether the Inbox's own reads did not answer, which the feed says over the cards it holds, with Retry (`onRetry`); none says nothing. */
+  failed?: boolean | undefined;
+  onRetry?: (() => void) | undefined;
   /** Whether the feed is on screen; each time it comes back, its order is the newest first again. */
   shown: boolean;
   /** The Manager the feed is narrowed to, as its page's Inbox tab draws it; none narrows nothing. */
@@ -1039,6 +1070,8 @@ function OpenedFeed({
   whole,
   marks,
   reading,
+  failed: readFailed = false,
+  onRetry,
   managerId,
   workspaceId,
   focus,
@@ -1088,9 +1121,18 @@ function OpenedFeed({
   const [unreadsOnly, setUnreadsOnly] = useState(false);
   const heldUnreads = useRef<readonly string[]>([]);
 
+  // Note that the card a link asked for is the reader's to see though Unreads would leave it out.
+  const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
+
   const listed = useMemo(
-    () => (unreadsOnly ? feedUnreads(ordered.entries, heldUnreads.current) : undefined),
-    [unreadsOnly, ordered],
+    () =>
+      unreadsOnly
+        ? feedUnreads(
+            ordered.entries,
+            focusKey === undefined ? heldUnreads.current : [...heldUnreads.current, focusKey],
+          )
+        : undefined,
+    [unreadsOnly, ordered, focusKey],
   );
 
   useLayoutEffect(() => {
@@ -1162,7 +1204,6 @@ function OpenedFeed({
 
   const doors: CardDoors = { tasks, agents, acts, now };
   const stream = useRef<HTMLDivElement>(null);
-  const focusKey = focus === undefined ? undefined : entryHolding(cards, focus)?.key;
   const focused = useRef<string | undefined>(undefined);
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller once, as it lands, so the reader meets the item the link named.
@@ -1194,12 +1235,26 @@ function OpenedFeed({
       )}
       <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset">
-          {waiting ? (
+          {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
+          {readFailed ? (
+            <ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={onRetry}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {INBOX_NOT_READ}
+              </ErrorState>
+            </ReplayUnmask>
+          ) : null}
+          {waiting && !readFailed ? (
             <InboxFeedSkeleton />
           ) : cards.length === 0 ? (
-            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
-              {unreadsOnly ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-            </EmptyState>
+            readFailed ? null : (
+              <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+                {unreadsOnly ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
+              </EmptyState>
+            )
           ) : (
             <FeedCards>
               {cards.map((entry) => (
@@ -1229,9 +1284,12 @@ export function ManagerInboxFeed({
   managerId,
   workspaceId,
   shown,
+  focus,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
+  /** The Manager's item the page asked for, whose card the feed brings into view; none asks for none. */
+  focus?: string | undefined;
   /** The Manager's items as its page reads them. */
   inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
   /** The Manager as the holder of its items. */
@@ -1264,6 +1322,7 @@ export function ManagerInboxFeed({
       reading={inbox.reading}
       shown={shown}
       managerId={managerId}
+      focus={focus}
     />
   );
 }

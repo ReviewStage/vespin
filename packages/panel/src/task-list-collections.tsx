@@ -303,7 +303,8 @@ export function useNamedTasksAtRest(
  * Every agent the task list holds that failed, each as the collection holds
  * it, which the Inbox feed lists those of the reader's among
  * (`@repo/features/inbox-feed-model`). The query selects what the feed reads
- * of one, so a delivery moving another agent's turn leaves the list as it was.
+ * and its card draws of one, so a delivery moving another agent's turn
+ * leaves the list as it was.
  */
 export function useFailedAgents(): readonly ListedAgent[] {
   const collections = useTaskListCollections();
@@ -314,6 +315,10 @@ export function useFailedAgents(): readonly ListedAgent[] {
       .where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED))
       .select(({ agent }) => ({
         id: agent.id,
+        taskId: agent.taskId,
+        title: agent.title,
+        model: agent.model,
+        workspaceId: agent.workspaceId,
         settledAt: agent.settledAt,
         archivedAt: agent.archivedAt,
         readThrough: agent.readThrough,

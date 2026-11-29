@@ -3916,6 +3916,7 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     WORKER_AGENT,
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
+    FAILED_ALERTS_AGENT,
   ].find((each) => each.id === agentId);
 }
 

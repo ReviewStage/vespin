@@ -1612,7 +1612,8 @@ export function ManagerThreadTab({
  * box (`threadBoxOf`), the chat's composer replying in the thread, or the
  * Inbox's box while an ask of the thread waits on the reader
  * (`ChatThreadBox`), so a reply or an answer there is the thread tab's. Its
- * replies on their way and refused are said as the tab says them. It reads
+ * replies on their way and refused stand over it as the tab stands them,
+ * with Retry, Edit, and Delete (`SendingLine`). It reads
  * no transcript while `shown` is off, since a card draws no turn's work.
  */
 export function ManagerThreadBox({
@@ -1645,6 +1646,15 @@ export function ManagerThreadBox({
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
+        {/* Note that the reader's replies on their way and refused stand over the box, with Retry, Edit, and Delete, as the thread's tab stands them after its replies. */}
+        {chatBox.composer.sent.map((line) => (
+          <SendingLine
+            key={line.clientKey}
+            line={line}
+            place={CHAT_RUN_ALONE}
+            readerId={control.me}
+          />
+        ))}
         <ChatThreadBox
           messages={messages}
           shown={false}

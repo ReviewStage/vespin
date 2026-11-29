@@ -226,7 +226,8 @@ function FeedInbox({
   room = SHELL_ROOM.WIDE,
   phoneStart = null,
 }: DesktopInboxProps): React.JSX.Element {
-  const { groups, whole, marks, reading, named, chosen, chosenItem } = useInboxListing(tasks);
+  const { groups, whole, marks, reading, failed, onRetry, named, chosen, chosenItem } =
+    useInboxListing(tasks);
 
   // Note that an item a link asked for stands in the feed though the feed's reads hold it no more, a settled item older than they reach, as the list stands it.
   const shownGroups = useMemo(
@@ -278,6 +279,8 @@ function FeedInbox({
             whole={shownWhole}
             marks={marks}
             reading={reading}
+            failed={failed}
+            onRetry={onRetry}
             shown={tasks.shown}
             workspaceId={tasks.workspace?.id}
             focus={chosen?.item.id}
