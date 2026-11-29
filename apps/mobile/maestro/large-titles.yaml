@@ -1,0 +1,54 @@
+# large-titles.yaml -- each large-title tab root's title collapses into the bar as its page scrolls: Activity as its list and as its feed, and Tasks (STAG-6580, where the Activity feed's title stood over its cards in TestFlight 107). It runs in the TestFlight smoke run before each cut.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that Search and Automations wear large titles too, but the fixture
+# lists less on them than a screen holds, so no scroll can collapse them;
+# their lists are `RowList`s, which `vespin/scroll-names-bar` holds to the
+# bar the same way. An iPad's lists stand their titles in their columns'
+# bars, with no stack bar to collapse into, so the flow passes there
+# unchecked.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      # Launched on the host's Inbox fixture, as `inbox.yaml` is, so the
+      # list holds the fixture's threads and no server is reached.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/large-title.yaml
+          env:
+            TITLE: Activity
+            FIRST: Recorded the invite flow
+            SHOT: large-title-activity-list
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - runFlow:
+          file: subflows/large-title.yaml
+          env:
+            TITLE: Tasks
+            FIRST: Pinned
+            SHOT: large-title-tasks
+      # The feed, behind its experiment, as `inbox-feed.yaml` launches it:
+      # the page TestFlight 107's title stood over.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            inboxFeed: "true"
+      - runFlow:
+          file: subflows/large-title.yaml
+          env:
+            TITLE: Activity
+            FIRST: Release manager
+            SHOT: large-title-activity-feed

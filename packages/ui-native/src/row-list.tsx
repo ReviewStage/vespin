@@ -94,6 +94,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
+import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -295,7 +296,9 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
       ]}
     >
       <Spacer modifiers={[containerRelativeFrame({ axes: "vertical", count: 4, span: 3 })]} />
-      <HStack>{children}</HStack>
+      <HStack>
+        <InsidePageScroll>{children}</InsidePageScroll>
+      </HStack>
     </ZStack>
   );
 }
