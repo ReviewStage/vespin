@@ -508,8 +508,27 @@ export function useRecentTasksRead(reading = true): ReadWindow<TaskSummary> {
 }
 
 /** The tasks a list newest started first leads with (`useRecentTasksRead`); none while it reads, or `reading` is false. */
-export function useRecentTasks(reading = true): readonly TaskSummary[] {
+function useRecentTasks(reading = true): readonly TaskSummary[] {
   return windowRows(useRecentTasksRead(reading));
+}
+
+/**
+ * The facts of the tasks a list newest started first leads with
+ * (`TASK_WINDOW.RECENT`), in no order, for a reader that only finds their
+ * repositories: a projection of the kept plans where the list is kept on
+ * disk (`useKeptTaskFactsRead`), which no agent's move reaches, and the
+ * client copy's tasks elsewhere; none while it reads.
+ */
+export function useRecentTaskFacts(): readonly TaskFacts[] {
+  const { stored } = useTaskListRowsSource();
+  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
+  const copied = useRecentTasks(!stored);
+
+  const kept = windowRows(
+    useKeptTaskFactsRead(stored ? { kind: TASK_WINDOW.RECENT, since } : undefined),
+  );
+
+  return stored ? kept : copied;
 }
 
 /**
@@ -527,12 +546,15 @@ export function useFoundTasks(workspaceId: string | undefined): readonly TaskSum
   );
 }
 
-/** What a reader that only names tasks reads of each (`useKeptTaskFactsRead`). */
-export type TaskFacts = Pick<PlanRow, "id" | "name" | "status" | "workspaceId">;
+/** What a reader that only names tasks, or finds their repositories, reads of each (`useKeptTaskFactsRead`). */
+export type TaskFacts = Pick<
+  TaskSummary,
+  "id" | "name" | "status" | "workspaceId" | "repository" | "createdAt"
+>;
 
 /**
  * The facts of each task `window` holds where the list is kept on disk, its
- * id, name, status, and workspace, read as a projection of the kept plans
+ * id, name, status, workspace, repository, and start, read as a projection of the kept plans
  * with the rows the writes standing draw laid over them, in no order. Note
  * that a projection hears no move of a field it leaves out, so neither an
  * agent's move nor any other field of a plan moving draws it again, and a
@@ -554,6 +576,8 @@ export function useKeptTaskFactsRead(window: TaskWindow | undefined): ReadWindow
             name: plan.name,
             status: plan.status,
             workspaceId: plan.workspaceId,
+            repository: plan.repository,
+            createdAt: plan.createdAt,
           }))
       : undefined,
   );
@@ -569,6 +593,8 @@ export function useKeptTaskFactsRead(window: TaskWindow | undefined): ReadWindow
               name: plan.name,
               status: plan.status,
               workspaceId: plan.workspaceId,
+              repository: plan.repository,
+              createdAt: plan.createdAt,
             }))
         : undefined,
     ),

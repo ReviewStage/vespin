@@ -44,7 +44,7 @@ import {
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
 import {
-  recentRepositories,
+  newestRepositories,
   repositoryFailureNote,
   startFailureNote,
   workspaceReaches,
@@ -69,7 +69,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
-import { useRecentTasks } from "./task-windows.js";
+import { useRecentTaskFacts } from "./task-windows.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -389,9 +389,9 @@ export function useRepositoryPick(
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
   const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
-  const tasks = useRecentTasks();
+  const tasks = useRecentTaskFacts();
   const [picked, setPicked] = useState<string | undefined>(undefined);
-  const recent = useMemo(() => recentRepositories(tasks), [tasks]);
+  const recent = useMemo(() => newestRepositories(tasks), [tasks]);
 
   const reached = (repository: string) =>
     workspace !== undefined &&
