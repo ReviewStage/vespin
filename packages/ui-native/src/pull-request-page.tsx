@@ -141,6 +141,8 @@ type PullRequestHeadProps = {
   readonly stateLabel: string;
   /** What a press on where it stands offers, as the panel's pill opens its menu: Convert to draft, Ready for review, Close, Reopen; none where nothing may change, as once merged. */
   readonly stateMenu?: FieldMenu | undefined;
+  /** Where it stands in the stack it is part of, as the panel's Stack chip says it ("Stack 2/4"), and the stack to open any of it from; none where it is part of none. */
+  readonly stack?: HeadStack | undefined;
   /** The branch it merges into and the one it merges from; none until its read lands. */
   readonly branches?: { readonly base: string; readonly head: string } | undefined;
   /** Whether it would merge as it stands, in GitHub's sentence: "Ready to merge". */
@@ -157,6 +159,12 @@ type PullRequestHeadProps = {
   readonly reading?: boolean | undefined;
   /** Where the whole heading stands in for one not read yet: what it is heard as, such as "Reading pull request", every word drawn as a placeholder (`PullRequestHeadSkeleton`). */
   readonly placeholder?: string | undefined;
+};
+
+/** The stack a pull request's heading names: its chip's words ("Stack 2/4") and its menu, the stack tip first. */
+export type HeadStack = {
+  readonly label: string;
+  readonly menu: FieldMenu;
 };
 
 /** A reviewer as a pull request's heading draws them: by their face, and where their reviews leave them. */
@@ -382,7 +390,9 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * semibold with its number muted after it, which a tap opens to edit where
  * it may be edited, then where it stands as a chip, its state's glyph in
  * GitHub's color and its word, which opens the system's menu of what may
- * change there where it is handed one, as the panel's pill does, then who
+ * change there where it is handed one, as the panel's pill does, and beside
+ * it, where it is part of a stack, a chip saying where ("Stack 2/4") whose
+ * menu lists the stack tip first, as the panel's Stack chip does, then who
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
@@ -401,6 +411,7 @@ export function PullRequestHead({
   queued,
   stateLabel,
   stateMenu,
+  stack,
   branches,
   sentence,
   opened,
@@ -465,6 +476,9 @@ export function PullRequestHead({
           mark={{ glyph: look.symbol, tone: look.tone }}
           menu={stateMenu}
         />
+        {stack === undefined ? null : (
+          <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
+        )}
       </HStack>
       {/* Note that the reviewers' faces stand after who opened it, as the panel's people line names them, on a line of their own past the accessibility sizes, where who opened it wraps. */}
       {reviewers.length === 0 ? (

@@ -180,6 +180,8 @@ export const GLYPH = {
   PULL_REQUEST_CLOSED: lucide(LUCIDE_SYMBOL.GIT_PULL_REQUEST_CLOSED),
   MERGED: lucide(LUCIDE_SYMBOL.GIT_MERGE),
   BRANCH: lucide(LUCIDE_SYMBOL.GIT_BRANCH),
+  /** A pull request's stack, as the panel's Stack chip leads with Lucide's Layers. */
+  STACK: lucide(LUCIDE_SYMBOL.LAYERS),
   // An ask and where it stands.
   DECIDE: lucide(LUCIDE_SYMBOL.SPLIT),
   DO: lucide(LUCIDE_SYMBOL.SQUARE_CHECK),

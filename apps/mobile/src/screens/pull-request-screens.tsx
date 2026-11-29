@@ -5,6 +5,7 @@ import {
   type CheckSummary,
   PULL_REQUEST_STATE,
   type PullRequestCheck,
+  type PullRequestStackEntry,
   type ReviewThread,
 } from "@repo/features/agent-wire";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -16,9 +17,15 @@ import {
   iosPullRequestCommentRoute,
   iosPullRequestFilesRoute,
   iosPullRequestThreadRoute,
+  iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
-import { GITHUB_PAGE, gitHubPageLink, samePullRequest } from "@repo/features/link-grammar";
+import {
+  GITHUB_PAGE,
+  gitHubPageLink,
+  pullRequestAddressOf,
+  samePullRequest,
+} from "@repo/features/link-grammar";
 import { MERGE_QUEUE_PAGE_WORDS } from "@repo/features/merge-queue-model";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
@@ -53,9 +60,12 @@ import {
   type PullRequestStateAction,
   pullRequestStateActions,
   QUEUE_WARNING,
+  QUEUED_LABEL,
   queuedLabel,
   REVIEW_WORDS,
   reviewersOf,
+  STACK_WORDS,
+  stackPlaceOf,
   THREAD_ACT_WORDS,
   threadLineSpan,
   threadStateWords,
@@ -85,6 +95,7 @@ import {
   GLYPH,
   type Glyph,
   githubFace,
+  type HeadStack,
   LIST_LOOK,
   LinkRow,
   ListSection,
@@ -415,6 +426,46 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
   }
 }
 
+/**
+ * The heading's Stack chip, as the panel's header names the stack: where
+ * the pull request numbered `number` stands in it ("Stack 2/4"), and a menu
+ * listing it tip first, each by its number and title, led by its state's
+ * glyph and saying Queued where the merge queue holds it, this one checked;
+ * a press on another opens it with `open`. None where it is part of no stack.
+ */
+function headStackOf(
+  stack: readonly PullRequestStackEntry[],
+  number: number,
+  open: (entry: PullRequestStackEntry) => void,
+): HeadStack | undefined {
+  const place = stackPlaceOf(stack, number);
+
+  if (place === undefined) return undefined;
+
+  return {
+    label: `${STACK_WORDS.CHIP} ${place.at}/${place.of}`,
+    menu: {
+      label: STACK_WORDS.MENU,
+      choices: [...stack].reverse().map((entry) => ({
+        label: `#${entry.number} ${entry.title}`,
+        id: String(entry.number),
+        detail: entry.queued === true ? QUEUED_LABEL : undefined,
+        symbol:
+          entry.queued === true
+            ? GLYPH.QUEUED
+            : entry.draft
+              ? GLYPH.PULL_REQUEST_DRAFT
+              : GLYPH.PULL_REQUEST,
+        on: entry.number === number,
+        // Note that the one shown is checked rather than dimmed, so choosing it closes the menu and opens nothing, as the panel's does.
+        onPress: () => {
+          if (entry.number !== number) open(entry);
+        },
+      })),
+    },
+  };
+}
+
 /** The glyph each change to where the pull request stands leads its item with, the panel's own. */
 const STATE_ACTION_GLYPHS = {
   [PULL_REQUEST_ACTION.READY_FOR_REVIEW]: GLYPH.PULL_REQUEST,
@@ -734,6 +785,24 @@ function PullRequestPage({
             }),
         };
 
+  // Note that another pull request of the stack opens on this tab's stack by its repository and number, its agent naming it for Handoff where it has one, as the panel opens it in a tab of its own; one whose address isn't GitHub's opens there.
+  const openStacked = (entry: PullRequestStackEntry) => {
+    const address = pullRequestAddressOf(entry.url);
+
+    if (address === undefined) {
+      openInSafari(entry.url);
+    } else {
+      router.push(
+        onOwnTab(
+          iosRepositoryPullRequestRoute(
+            { workspaceId: key.workspaceId, ...address },
+            entry.agent?.id,
+          ),
+        ),
+      );
+    }
+  };
+
   // Note that the state chip offers the changes, as the panel's pill opens them where it says where the pull request stands; none once merged, where nothing changes.
   // A queued pull request's chip offers View merge queue first, while the account has the page on, as the panel's pill does, opening it on this pull request's row.
   const viewQueue: readonly FieldAct[] =
@@ -947,6 +1016,7 @@ function PullRequestPage({
                   : PULL_REQUEST_STATE_LABEL[state]
             }
             stateMenu={stateMenu}
+            stack={headStackOf(pullRequest?.stack ?? [], key.number, openStacked)}
             branches={
               pullRequest === undefined
                 ? undefined

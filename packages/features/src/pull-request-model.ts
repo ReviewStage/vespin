@@ -98,6 +98,35 @@ export function queuedLabel(position: number | undefined): string {
   return position === undefined ? QUEUED_LABEL : `${QUEUED_LABEL} #${position}`;
 }
 
+/* ----- The stack ----- */
+
+/** What a pull request's Stack chip and its menu say, the panel's and the iPhone's alike. */
+export const STACK_WORDS = {
+  CHIP: "Stack",
+  MENU: "Pull requests in the stack",
+} as const;
+
+/** Where a pull request stands in the stack it is part of: its place counted from the base, the base being 1, and how many the stack holds. */
+export interface StackPlace {
+  readonly at: number;
+  readonly of: number;
+}
+
+/** Where the pull request numbered `number` stands in `stack`, listed base first as the service lists it; none where the stack holds fewer than two or not that one, since a stack of one says nothing. */
+export function stackPlaceOf(
+  stack: readonly { readonly number: number }[],
+  number: number,
+): StackPlace | undefined {
+  const index = stack.findIndex((entry) => entry.number === number);
+
+  return stack.length > 1 && index !== -1 ? { at: index + 1, of: stack.length } : undefined;
+}
+
+/** How a stack chip is heard: "Stack, 2 of 4". */
+export function stackHeard(place: StackPlace): string {
+  return `${STACK_WORDS.CHIP}, ${place.at} of ${place.of}`;
+}
+
 /** Where a pull request in a merge queue stands, as the Merge queue page's badge says it. */
 export const MERGE_QUEUE_STAGE = {
   WAITING: "waiting",

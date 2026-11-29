@@ -382,6 +382,7 @@ export {
   BotTag,
   githubFace,
   type HeadReviewer,
+  type HeadStack,
   MarkRow,
   MergeActRow,
   type MergeMethodChoice,
