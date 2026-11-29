@@ -90,3 +90,33 @@ export function earlierRepliesWords(count: number | undefined): string {
 
   return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
 }
+
+/** What a card's foot stands: its reply press, which draws no field, or its thread's own box, live. */
+export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
+
+export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
+
+/** What a card's foot is chosen by. */
+export interface FeedFootStanding {
+  /** Whether the card stands on screen, as the list's lazy stack builds it, or near it. */
+  readonly onScreen: boolean;
+  /** Whether the thread's own box already stands elsewhere, such as its own page, so the card's would be a second box over one thread. */
+  readonly elsewhere: boolean;
+  /** Whether an open ask of the thread waits on the reader, whose controls stand inside the box. */
+  readonly asks: boolean;
+  /** Whether the reader opened the card's box from its press. */
+  readonly opened: boolean;
+}
+
+/**
+ * What a card's foot stands: its thread's box, live, only while the card is
+ * on screen and the thread's box stands nowhere else, and only where an ask
+ * waits on the reader, whose controls stand in it, or the reader opened it;
+ * the reply press otherwise, so a feed of many threads builds a field only
+ * for the few cards in view that need one.
+ */
+export function feedFootOf(standing: FeedFootStanding): FeedFoot {
+  const { onScreen, elsewhere, asks, opened } = standing;
+
+  return onScreen && !elsewhere && (asks || opened) ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
+}

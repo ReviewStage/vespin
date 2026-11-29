@@ -19,6 +19,7 @@ import {
 import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -26,11 +27,13 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type BarAction,
+  FEED_FOOT,
   FeedCard,
   FeedList,
   FeedNotice,
   FeedReplyPress,
   feedCardBody,
+  feedFootOf,
   GLYPH,
   type Glyph,
   ROW_ACTION_TONE,
@@ -38,16 +41,19 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useInboxActs } from "../inbox/use-inbox.js";
+import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
+import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
+import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
@@ -77,22 +83,121 @@ const ASK_GLYPH = {
 /** What a card's foot stands for: the thread's open ask waiting on the reader, or a reply. */
 type FootAsk = InboxAsk | undefined;
 
-/**
- * The one slot a card ends in, chosen here alone: the reply press, which
- * opens the thread with its box, saying the open ask that waits on the
- * reader where one does. Note that the thread's own box, its ask's controls
- * in its head, could stand here instead (`ThreadComposer`); a phone's feed
- * stands the press, so no card holds a live box of its own.
- */
-function feedCardFoot(ask: FootAsk, onOpen: () => void): ReactNode {
+/** A card's reply press: "Reply…", or the open ask that waits on the reader, led by its glyph. */
+function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
   return ask === undefined ? (
-    <FeedReplyPress words={REPLY_WORDS} onPress={onOpen} />
+    <FeedReplyPress words={REPLY_WORDS} onPress={onPress} />
   ) : (
     <FeedReplyPress
       words={askHeadWords(ask, undefined)}
       glyph={ASK_GLYPH[ask.type]}
       asks
-      onPress={onOpen}
+      onPress={onPress}
+    />
+  );
+}
+
+/**
+ * The one slot a card ends in: the thread's own box, live, as the panel's
+ * feed card holds it (`feedFootOf`), while the card stands on screen and
+ * the thread's box stands nowhere else, an open ask waiting on the reader
+ * standing inside it with its controls; or its reply press, which draws no
+ * field, until a press opens the box in its place, its field taking the
+ * keyboard. Once a card's box has stood, it stands again whenever the card
+ * is on screen, so an ask answered or a draft typed keeps its box. Where
+ * the thread's box stands elsewhere, as on its own page, the press opens
+ * the thread there instead. `box` draws the box, with `press` standing in
+ * while the thread is still read.
+ */
+function FeedFootSlot({
+  onScreen,
+  ask,
+  elsewhere = false,
+  onOpenThread,
+  box,
+}: {
+  readonly onScreen: boolean;
+  readonly ask: FootAsk;
+  readonly elsewhere?: boolean | undefined;
+  readonly onOpenThread: () => void;
+  readonly box: (autoFocus: boolean, press: ReactNode) => ReactNode;
+}) {
+  const [opened, setOpened] = useState(false);
+  // Whether the box was opened from the press and has not left the screen since, so its field takes the keyboard as it first stands, and never again as the card scrolls back.
+  const [focus, setFocus] = useState(false);
+  const foot = feedFootOf({ onScreen, elsewhere, asks: ask !== undefined, opened });
+
+  useEffect(() => {
+    if (foot === FEED_FOOT.BOX) setOpened(true);
+  }, [foot]);
+
+  useEffect(() => {
+    if (!onScreen) setFocus(false);
+  }, [onScreen]);
+
+  const press = feedCardPress(
+    ask,
+    elsewhere
+      ? onOpenThread
+      : () => {
+          setOpened(true);
+          setFocus(true);
+        },
+  );
+
+  return foot === FEED_FOOT.BOX ? box(focus, press) : press;
+}
+
+/** A task thread's box at its card's foot: the Inbox's own, over the thread read whole as its page reads it; `press` while it is still read. */
+function TaskCardBox({
+  itemId,
+  agentName,
+  autoFocus,
+  press,
+}: {
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly autoFocus: boolean;
+  readonly press: ReactNode;
+}) {
+  const { listed, readerId } = useInboxThread(itemId);
+
+  if (listed === undefined) return press;
+
+  return (
+    <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} card={{ autoFocus }} />
+  );
+}
+
+/** A Manager thread's box at its card's foot while its ask `askItemId` waits on the reader: the Inbox's own over the ask's thread, as the thread's page holds it, or the chat's own once the ask, read whole, no longer waits; `press` while it is still read. */
+function ManagerAskCardBox({
+  askItemId,
+  agentId,
+  root,
+  managerName,
+  autoFocus,
+  press,
+}: {
+  readonly askItemId: string;
+  readonly agentId: string;
+  readonly root: string;
+  readonly managerName: string;
+  readonly autoFocus: boolean;
+  readonly press: ReactNode;
+}) {
+  const { listed, readerId } = useInboxThread(askItemId);
+
+  if (listed === undefined) return press;
+
+  if (chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
+    return <ChatThreadBox agentId={agentId} root={root} autoFocus={autoFocus} />;
+
+  return (
+    <InboxItemBox
+      listed={listed}
+      readerId={readerId}
+      agentName={managerName}
+      card={{ autoFocus }}
     />
   );
 }
@@ -218,7 +323,21 @@ function TaskThreadCard({
       markRead={markRead}
       thread={body}
       onOpenThread={open}
-      foot={feedCardFoot(rowAsk(item, readerId), open)}
+      foot={(onScreen) => (
+        <FeedFootSlot
+          onScreen={onScreen}
+          ask={rowAsk(item, readerId)}
+          onOpenThread={open}
+          box={(autoFocus, press) => (
+            <TaskCardBox
+              itemId={item.id}
+              agentName={agentName}
+              autoFocus={autoFocus}
+              press={press}
+            />
+          )}
+        />
+      )}
       drawing={doors.drawing}
     />
   );
@@ -258,7 +377,9 @@ function chatMessage(
  * the reader's mark on it; Mark as read and Remind me on the thread alone
  * (`thread`), each message's long press offering Mark as unread from it, the
  * mark moved to just before it on that thread, as the chat's own act does;
- * and its foot the thread's open ask waiting on the reader, or a reply.
+ * and at its foot the thread's box, the Inbox's over its newest ask waiting
+ * on the reader, as the thread's page holds one, or the chat's own
+ * (`FeedFootSlot`).
  */
 function ManagerThreadCard({
   entry,
@@ -339,7 +460,10 @@ function ManagerThreadCard({
       }
     : undefined;
 
-  const ask = asks.map(({ item }) => rowAsk(item, readerId)).findLast((each) => each !== undefined);
+  // The newest of the thread's asks that waits on the reader, which its box holds.
+  const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined)?.item;
+  const ask = asking === undefined ? undefined : rowAsk(asking, readerId);
+  const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
   return (
     <FeedCard
@@ -355,7 +479,28 @@ function ManagerThreadCard({
       markRead={markRead}
       thread={body}
       onOpenThread={open}
-      foot={feedCardFoot(ask, open)}
+      foot={(onScreen) => (
+        <FeedFootSlot
+          onScreen={onScreen}
+          ask={ask}
+          elsewhere={elsewhere}
+          onOpenThread={open}
+          box={(autoFocus, press) =>
+            asking === undefined ? (
+              <ChatThreadBox agentId={agentId} root={rootId} autoFocus={autoFocus} />
+            ) : (
+              <ManagerAskCardBox
+                askItemId={asking.id}
+                agentId={agentId}
+                root={rootId}
+                managerName={name}
+                autoFocus={autoFocus}
+                press={press}
+              />
+            )
+          }
+        />
+      )}
       drawing={doors.drawing}
     />
   );

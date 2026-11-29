@@ -71,6 +71,7 @@ import {
   type ChoiceMedia,
   Composer,
   ComposerFoot,
+  ComposerInCard,
   GLYPH,
   MentionSuggestions,
   ResolvableAsk,
@@ -487,6 +488,12 @@ export function HeldAskCard({
   );
 }
 
+/** How a flow finds a feed card's box, apart from the thread page's own. */
+const CARD_TEST_IDS = {
+  field: "feed-card-composer-field",
+  add: "feed-card-composer-attach",
+} as const;
+
 /** A notice's empty Send, as the panel's reads Got it. */
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
@@ -518,13 +525,16 @@ const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as co
  * list so the list stands alone over the field, and under them what the
  * last send, the picker, or a bound said, right over the words it is about.
  * The head scrolls in place past a share of the window (`BarHead`), so a
- * long ask leaves the thread over it in reach.
+ * long ask leaves the thread over it in reach. On an Inbox feed card it
+ * stands at the card's foot (`ComposerInCard`), the same box.
  */
 export function ThreadComposer({
   item,
   answer,
   agentName,
   inColumn,
+  inCard,
+  autoFocus,
   place,
   doors,
   replies,
@@ -544,6 +554,10 @@ export function ThreadComposer({
   readonly agentName: string;
   /** Whether it stands at a SwiftUI column's foot, a split view's detail, rather than docked over the screen. */
   readonly inColumn?: boolean | undefined;
+  /** Whether it stands at an Inbox feed card's foot, inside the feed's SwiftUI list, rather than docked over the screen. */
+  readonly inCard?: boolean | undefined;
+  /** Whether the field takes the keyboard as it stands, as a card's box does once opened from its press. */
+  readonly autoFocus?: boolean | undefined;
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
@@ -623,6 +637,7 @@ export function ThreadComposer({
 
   const props = {
     placeholder,
+    autoFocus,
     words: draft.note,
     onWords: onNote,
     pills: pillField.pills,
@@ -645,6 +660,9 @@ export function ThreadComposer({
       ],
     },
   };
+
+  // Note that a card's box goes by names of its own, since many cards stand beside a thread's page on an iPad.
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
 

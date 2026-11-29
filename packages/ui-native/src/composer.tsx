@@ -1320,6 +1320,26 @@ export function Composer(props: ComposerProps) {
  * (`BAR_GLASS`), taking pictures dropped on it as the bar does.
  */
 export function ComposerFoot(props: ComposerProps) {
+  return <GlassComposer props={props} margin />;
+}
+
+/**
+ * The same composer standing inside a block of a SwiftUI list, such as an
+ * Inbox feed card's foot: the column's glass pill, at the width its block
+ * gives it, with no margin of its own, since the block sets it in.
+ */
+export function ComposerInCard(props: ComposerProps) {
+  return <GlassComposer props={props} margin={false} />;
+}
+
+/** The composer in the system's own glass, inside SwiftUI: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
+function GlassComposer({
+  props,
+  margin,
+}: {
+  readonly props: ComposerProps;
+  readonly margin: boolean;
+}) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
   const box = props.look === COMPOSER_LOOK.BOX;
@@ -1327,7 +1347,7 @@ export function ComposerFoot(props: ComposerProps) {
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW }),
+    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 

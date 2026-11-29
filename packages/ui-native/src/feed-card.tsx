@@ -14,11 +14,13 @@ import {
   frame,
   labelStyle,
   lineLimit,
+  onAppear,
+  onDisappear,
   padding,
   refreshable,
 } from "@expo/ui/swift-ui/modifiers";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { earlierRepliesWords } from "./feed-card-model.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -201,8 +203,10 @@ export type FeedCardThread = {
  * first reply new to the reader, and its latest replies, each message drawn
  * as a thread's page draws it (`MessageView`), its writer and its time
  * once a message; and its `foot`, the one slot a card ends in, such as its
- * reply press (`FeedReplyPress`) or its thread's own box. Plain on the
- * ground, as the app's rows stand, parted from the next by the list.
+ * reply press (`FeedReplyPress`) or its thread's own box (`ComposerInCard`),
+ * told whether the card stands on screen, so a box stands live only there
+ * (`feedFootOf`). Plain on the ground, as the app's rows stand, parted from
+ * the next by the list.
  */
 export function FeedCard({
   place,
@@ -226,7 +230,8 @@ export function FeedCard({
   readonly thread: FeedCardThread;
   /** Opens the whole thread, as its fold of earlier replies does. */
   readonly onOpenThread: () => void;
-  readonly foot?: ReactNode | undefined;
+  /** What the card ends in, drawn with whether it stands on screen, such as its reply press, or its thread's own box while on screen. */
+  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
   /** What the messages' words and files are drawn with. */
   readonly drawing: ThreadDrawing;
 }) {
@@ -271,19 +276,32 @@ export function FeedCard({
           <MessageView message={reply} head {...drawing} />
         </VStack>
       ))}
-      {foot === undefined ? null : (
-        <HStack modifiers={[padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE })]}>
-          {foot}
-        </HStack>
-      )}
+      {foot === undefined ? null : <CardFoot foot={foot} />}
     </VStack>
   );
+}
+
+/** A card's foot at the words' column, told whether it stands on screen as the list's lazy stack builds it and lets it go, so what it draws can stand live there alone. */
+function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
+  const [onScreen, show] = useState(false);
+
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+      onAppear(() => show(true)),
+      onDisappear(() => show(false)),
+    ],
+    [],
+  );
+
+  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
 }
 
 /**
  * A card's reply press, standing where its thread's box would: a field's
  * capsule saying what the box is for, "Reply…", or the open ask that waits
- * on the reader, led by its glyph, which opens the thread with its box.
+ * on the reader, led by its glyph, which opens the box in its place, or the
+ * thread where its box stands.
  */
 export function FeedReplyPress({
   words,
