@@ -1222,6 +1222,23 @@ test("words another panel's window writes for a box reach this window's box as t
   assert.equal(app.box(), "Fix logout");
 });
 
+test("a box opened on words naming a file another window holds leaves them in storage as they are, so that window keeps its file", async () => {
+  const words = "[File: header.png] Make the top look like this";
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([keptEntry(DEAN.id, INVITES.plan.id, INVITES.agent.id, words)]),
+  );
+  const app = openWindow();
+  await app.show(INVITES, { account: DEAN });
+  leaveWindow();
+
+  const stored = JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]");
+  assert.deepEqual(
+    stored.map((entry: { text: string }) => entry.text),
+    [words],
+  );
+});
+
 test("words another window wrote for another box stand in storage when this window writes before it hears of them", async () => {
   const app = openWindow();
   await app.show(INVITES, { account: DEAN });

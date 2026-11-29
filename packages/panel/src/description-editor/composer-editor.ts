@@ -979,6 +979,8 @@ interface ComposerState {
   input: ComposerInput;
   aria: EditorAria;
   emitted: string;
+  /** The words being laid in whole, while they are, which the change hands back as they are (`laidIn`). */
+  laying: string | undefined;
   reported: ComposerTrigger | undefined;
   trigger: ReturnType<typeof triggerAt>;
   mentionReported: ComposerTrigger | undefined;
@@ -1370,7 +1372,15 @@ function focusedAtCaret(editor: Editor): void {
   editor.view.focus();
 }
 
-/** The words laid in whole, each known skill's `/name` its chip, the caret at their end, and the browser's there too where the box holds the focus. */
+/**
+ * The words laid in whole, each known skill's `/name` its chip, the caret at
+ * their end, and the browser's there too where the box holds the focus.
+ * Note that the words are handed back as they were laid in (`laying`),
+ * never as the box would write them, because a marker of a file this window
+ * does not hold is laid in as words, which the box writes escaped
+ * (`sentText`): another panel's window holding the file, whose words storage
+ * carried here, would read them back escaped and let its file go.
+ */
 function laidIn(editor: Editor, state: ComposerState, text: string): void {
   const { doc, schema } = editor.state;
 
@@ -1380,7 +1390,9 @@ function laidIn(editor: Editor, state: ComposerState, text: string): void {
     documentOf(schema, text, state).content,
   );
 
+  state.laying = text;
   commanded(editor, tr.setSelection(TextSelection.atEnd(tr.doc)).setMeta(CHIPPED_META, true));
+  state.laying = undefined;
 
   if (editor.view.hasFocus()) focusedAtCaret(editor);
 }
@@ -1663,6 +1675,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
     input: COMPOSER_INPUT.EDITABLE,
     aria: {},
     emitted: props.text,
+    laying: undefined,
     reported: undefined,
     trigger: undefined,
     mentionReported: undefined,
@@ -1694,7 +1707,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
 
   editor.on("transaction", ({ transaction }) => {
     for (const [mark, pos] of state.marks) state.marks.set(mark, transaction.mapping.map(pos));
-    const text = sentText(editor.state.doc, state.escapes);
+    const text = state.laying ?? sentText(editor.state.doc, state.escapes);
 
     if (!transaction.docChanged || text === state.emitted) return;
     state.emitted = text;
