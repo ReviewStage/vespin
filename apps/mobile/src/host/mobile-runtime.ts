@@ -15,12 +15,13 @@
  */
 
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { GATE_STEP, type GateStep } from "@repo/host";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { budgetedScheduler } from "@repo/runtime/effect";
 import { Effect, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { LAUNCH_PHASE, type LaunchPhase, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
   type MobileHost,
@@ -38,7 +39,7 @@ import {
  */
 export type MobileHostStartOptions = Omit<
   MobileHostOptions,
-  "httpClient" | "fork" | "watchServiceCalls"
+  "httpClient" | "fork" | "watchServiceCalls" | "watchGate"
 > & {
   /** The client every service call goes out on; the device's fetch where none is given. */
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
@@ -87,6 +88,20 @@ function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
   );
 }
 
+/** The launch phase each step of the account gate's opening reaches. */
+const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase>> = {
+  [GATE_STEP.ACCESS]: LAUNCH_PHASE.GATE_ACCESS,
+  [GATE_STEP.TASKS]: LAUNCH_PHASE.GATE_TASKS,
+  [GATE_STEP.WORKSPACES]: LAUNCH_PHASE.GATE_WORKSPACES,
+  [GATE_STEP.AGENTS]: LAUNCH_PHASE.GATE_AGENTS,
+  [GATE_STEP.OPEN]: LAUNCH_PHASE.GATE_OPEN,
+};
+
+/** Notes that the launch's account gate finished `step`, so a launch that never stood says which step it still waited on. */
+function notingGateStep(step: GateStep): void {
+  noteLaunchPhase(GATE_PHASE[step]);
+}
+
 /**
  * Composes the host and reads what stands once every composer has started
  * and the first bootstrap is in the document, the account's concerns then
@@ -109,7 +124,13 @@ export async function startMobileHost(
   // The reporters and the scheduler stand beneath the host, so every fiber it forks and every act reports through them and yields to the event loop.
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
-      composeMobile({ ...launch, httpClient, watchServiceCalls: notingInboxRead, fork }),
+      composeMobile({
+        ...launch,
+        httpClient,
+        watchServiceCalls: notingInboxRead,
+        watchGate: notingGateStep,
+        fork,
+      }),
       [errorReporting ?? Layer.empty, Layer.succeed(Scheduler.Scheduler, budgetedScheduler())],
     ),
   );

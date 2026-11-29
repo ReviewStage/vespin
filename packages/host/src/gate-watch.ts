@@ -1,0 +1,27 @@
+// gate-watch.ts -- what hears each step of the account gate's opening as it ends, so a device can say which step a launch that never stood was still waiting on.
+
+import { Context } from "effect";
+
+/** The steps of the account gate's opening a device hears end, in the order they run (`compose-host.ts`'s `openCapabilities`). */
+export const GATE_STEP = {
+  /** The account's preferences reconciled and its access read. */
+  ACCESS: "access",
+  /** The task list opened: its kept rows stood and its follow begun. */
+  TASKS: "tasks",
+  /** The workspaces opened. */
+  WORKSPACES: "workspaces",
+  /** The agents opened, the Inbox's follow begun among them. */
+  AGENTS: "agents",
+  /** Every concern opened. */
+  OPEN: "open",
+} as const;
+
+export type GateStep = (typeof GATE_STEP)[keyof typeof GATE_STEP];
+
+/** Hears that the account gate's opening finished `step`. */
+export type WatchGate = (step: GateStep) => void;
+
+/** What hears each step of the account gate's opening as it ends; nothing where the device hears none. */
+export const GateWatch = Context.Reference<WatchGate>("@repo/host/GateWatch", {
+  defaultValue: () => () => undefined,
+});

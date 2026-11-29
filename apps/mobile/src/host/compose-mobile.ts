@@ -34,7 +34,13 @@ import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
-import { runModeFor, ServiceCallWatch, type WatchServiceCalls } from "@repo/host";
+import {
+  GateWatch,
+  runModeFor,
+  ServiceCallWatch,
+  type WatchGate,
+  type WatchServiceCalls,
+} from "@repo/host";
 import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
@@ -192,6 +198,8 @@ export interface MobileHostOptions {
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   /** What watches each call the host makes to the service, above the live socket (`ServiceCallWatch`); nothing where none is given. */
   readonly watchServiceCalls?: WatchServiceCalls | undefined;
+  /** What hears each step of the account gate's opening end (`GateWatch`); nothing where none is given. */
+  readonly watchGate?: WatchGate | undefined;
   /** Forks an Effect nobody awaits, a surface event's count, on the app's one runtime. */
   readonly fork: (effect: Effect.Effect<void>) => void;
   /** The profile a fixture run stands on, which the launch argument names; none for a live run. */
@@ -676,6 +684,9 @@ export function composeMobile(
       options.watchServiceCalls === undefined
         ? Layer.empty
         : Layer.succeed(ServiceCallWatch, options.watchServiceCalls),
+    ),
+    Layer.provideMerge(
+      options.watchGate === undefined ? Layer.empty : Layer.succeed(GateWatch, options.watchGate),
     ),
   );
 }
