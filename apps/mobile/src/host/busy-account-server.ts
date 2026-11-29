@@ -44,6 +44,8 @@ export function busyAccountAt(origin: string): StubAnswer {
 
   return (request) => {
     const url = new URL(request.url);
+    // Note that the stub's own answers a copy whose body was never read, since sending the request reads its body and a read body cannot be read again.
+    const unread = request.clone();
 
     return (async () => {
       const body =
@@ -57,7 +59,7 @@ export function busyAccountAt(origin: string): StubAnswer {
         ...(body === undefined ? undefined : { body }),
       });
 
-      return answer.headers.has(UNANSWERED_HEADER) ? stubAuthFetch(request) : answer;
+      return answer.headers.has(UNANSWERED_HEADER) ? stubAuthFetch(unread) : answer;
     })();
   };
 }
