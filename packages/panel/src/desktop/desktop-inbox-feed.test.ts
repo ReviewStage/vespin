@@ -5,11 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentChatSendParams,
-  INBOX_SCOPE_KIND,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -320,56 +316,74 @@ function undeliveredIn(within: HTMLElement): (string | null)[] {
   );
 }
 
-test("a Manager thread's box in the feed offers the workspace's people at an @, and a person chosen is sent to the thread as their page's link", async () => {
-  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
-  world.listedWorkspace = SHARED_WORKSPACE;
-  world.members = SHARED_MEMBERS;
-  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
-  const { page } = mount({ drawnWhileOpen: true });
-  const sent: AgentChatSendParams[] = [];
-  const previous = fakeActsAnswer();
-  fakeActs({
-    ...appBridge(),
-    act: (request: AnyAct) => {
-      if (request.kind !== ACT_KIND.AGENTS_CHAT_SEND) return previous(request);
-      sent.push(request.payload);
+/** A card of the feed whose box offers people at an @: a Manager's thread's, or a task's Inbox item's. */
+const MENTION_CARDS = [
+  { card: "a Manager thread's", place: "Release manager", threadRoot: ROOT },
+  { card: "a task Inbox item's", place: BILLING.name, threadRoot: undefined },
+] as const;
 
-      return Promise.withResolvers<never>().promise;
-    },
-  });
+test.each(MENTION_CARDS)(
+  "$card box in the feed offers the workspace's people at an @ though the card read nothing of its own, and a person chosen is sent as their page's link",
+  async ({ place, threadRoot }) => {
+    world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+    world.listedWorkspace = SHARED_WORKSPACE;
+    world.members = SHARED_MEMBERS;
+    world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+    const { page } = mount({ drawnWhileOpen: true });
+    const asked: string[] = [];
+    const sent: { text: string; threadRoot: string | null | undefined }[] = [];
+    const previous = fakeActsAnswer();
+    fakeActs({
+      ...appBridge(),
+      act: (request: AnyAct) => {
+        asked.push(request.kind);
 
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
-    }),
-  );
-  await settle();
+        if (request.kind === ACT_KIND.AGENTS_CHAT_SEND) {
+          sent.push({ text: request.payload.text, threadRoot: request.payload.threadRoot });
+        } else if (request.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+          sent.push({ text: request.payload.text, threadRoot: undefined });
+        } else {
+          return previous(request);
+        }
 
-  const card =
-    cardsOf(page).find((each) => each.querySelector('button[aria-label="Send"]') !== null) ??
-    assert.fail("the Manager's card with its box");
-
-  await vi.waitFor(() => composerEditor(card));
-  typeInComposer(card, "Ask @charles");
-  await vi.waitFor(() =>
-    assert.ok(
-      [...card.querySelectorAll('.mention-menu [aria-label="People"] [role="option"]')].some(
-        (row) => row.textContent?.includes("Charles Pan"),
-      ),
-    ),
-  );
-  pressInComposer(card, "Enter");
-  await settle();
-  pressInComposer(card, "Enter");
-  await settle();
-
-  assert.deepEqual(
-    sent.map(({ text, threadRoot }) => ({ text, threadRoot })),
-    [
-      {
-        text: "Ask [@Charles Pan](https://vespin.dev/acme/person/user-teammate)",
-        threadRoot: ROOT,
+        return Promise.withResolvers<never>().promise;
       },
-    ],
-  );
-});
+    });
+
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+      }),
+    );
+    await settle();
+
+    const card =
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === place,
+      ) ?? assert.fail(`the card of ${place}`);
+
+    await vi.waitFor(() => composerEditor(card));
+    // Note that a task's description is read only once its @ list opens, so a feed of many cards reads none as it mounts.
+    assert.deepEqual(
+      asked.filter((kind) => kind === ACT_KIND.TASKS_REVISIONS),
+      [],
+      "the card read no description as it mounted",
+    );
+    typeInComposer(card, "Ask @charles");
+    await vi.waitFor(() =>
+      assert.ok(
+        [...card.querySelectorAll('.mention-menu [aria-label="People"] [role="option"]')].some(
+          (row) => row.textContent?.includes("Charles Pan"),
+        ),
+      ),
+    );
+    pressInComposer(card, "Enter");
+    await settle();
+    pressInComposer(card, "Enter");
+    await settle();
+
+    assert.deepEqual(sent, [
+      { text: "Ask [@Charles Pan](https://vespin.dev/acme/person/user-teammate)", threadRoot },
+    ]);
+  },
+);

@@ -1,8 +1,14 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { INBOX_BOX_WORDS, type InboxMissing, missingWords } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxMissing, inboxThreadSend } from "@repo/features/inbox-draft";
-import { acknowledgedOnOpen, awaitsNod } from "@repo/features/inbox-list-model";
+import {
+  acknowledgedOnOpen,
+  awaitsNod,
+  holderRepository,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { Checkbox, type ComposerNote, STATUS_TONE } from "@repo/ui";
@@ -437,6 +443,14 @@ function AnswerCard({
       {quotes ? <ReplyToSelection scope={replyScope} onReply={layQuote} /> : null}
     </div>
   );
+}
+
+/** The words a dictation into an item's box is likely to say, wherever the box stands: its task's repository's, its title's, and its thread's. */
+export function answerKeywords(holder: InboxAnyHolder, item: InboxItem): readonly string[] {
+  const repository = holderRepository(holder);
+  const body = (item.thread ?? []).map((message) => message.text).join("\n");
+
+  return dictationKeywords({ repository, title: item.title, body });
 }
 
 /**

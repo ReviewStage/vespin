@@ -261,6 +261,86 @@ export function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: Inbox
   );
 }
 
+/** An ask waiting on the reader, as the box holding it takes it. */
+type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
+
+/**
+ * An Inbox item's box off the Inbox's own pane, as a feed card on a task's
+ * thread and a Manager's thread holding an ask draw it, the one way: the
+ * replies on their way and those that did not go over it (`AskSends`), and
+ * the Inbox's box, the ask waiting on the reader inside it, its controls
+ * over the field, Enter in a field of theirs sending the box.
+ */
+export function ItemReplyBox({
+  inbox,
+  agents,
+  readerId,
+  item,
+  ask,
+  agent,
+  keywords,
+  replyScope,
+}: {
+  inbox: TaskInboxControl;
+  agents: AgentsControl;
+  readerId: string | undefined;
+  item: InboxItem;
+  /** The ask waiting on the reader, which the box holds; none where none waits on them. */
+  ask: ReaderAsk | undefined;
+  agent: AgentSummary | undefined;
+  /** The words a dictation into the box, or a field of the ask's, is likely to say. */
+  keywords: readonly string[];
+  /** The thread whose words the box stands Reply over, quoting them in. */
+  replyScope: RefObject<HTMLElement | null>;
+}): React.JSX.Element {
+  const pane = useRef<HTMLDivElement>(null);
+  // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
+  const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
+  // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
+  const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+
+  const question =
+    ask === undefined || wordsAlone ? undefined : (
+      <DraftQuestion pane={pane}>
+        <AskControls
+          ask={ask}
+          title={item.title}
+          doors={{
+            draft: inbox.draftOf(item),
+            disabled: false,
+            text: {
+              self: item.agentId,
+              agent,
+              skills: agents.readSkills,
+              keywords,
+              onEnter: () => sendFromPane(pane.current),
+            },
+            onDraft,
+          }}
+        />
+      </DraftQuestion>
+    );
+
+  return (
+    <div ref={pane} className="min-w-0">
+      <AskSends inbox={inbox} item={item} />
+      <InboxAnswerBox
+        item={item}
+        readerId={readerId}
+        control={inbox}
+        agent={agent}
+        agents={agents}
+        thread={item.thread ?? []}
+        controls={question}
+        skills={agents.readSkills}
+        keywords={keywords}
+        replyScope={replyScope}
+        onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
+      />
+    </div>
+  );
+}
+
 /** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field. */
 function AskBox({
   asks,
@@ -271,58 +351,25 @@ function AskBox({
 }: {
   asks: ManagerAsks;
   item: InboxItem;
-  ask: Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
+  ask: ReaderAsk;
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
 }): React.JSX.Element {
   const { inbox, agents, readerId } = asks;
-  const pane = useRef<HTMLDivElement>(null);
-  const draft = inbox.draftOf(item);
-  // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
-  const wordsAlone = ask.type === INBOX_ASK.ANSWER && ask.fields === undefined;
-  // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
-  const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
-
-  const question = wordsAlone ? undefined : (
-    <DraftQuestion pane={pane}>
-      <AskControls
-        ask={ask}
-        title={item.title}
-        doors={{
-          draft,
-          disabled: false,
-          text: {
-            self: item.agentId,
-            agent,
-            skills: agents.readSkills,
-            keywords: agents.keywords,
-            onEnter: () => sendFromPane(pane.current),
-          },
-          onDraft,
-        }}
-      />
-    </DraftQuestion>
-  );
 
   return (
-    <div ref={pane} className="min-w-0">
-      <AskSends inbox={inbox} item={item} />
-      <InboxPictures itemId={item.id} control={inbox.images}>
-        <InboxAnswerBox
-          item={item}
-          readerId={readerId}
-          control={inbox}
-          agent={agent}
-          agents={agents}
-          thread={item.thread ?? []}
-          controls={question}
-          skills={agents.readSkills}
-          keywords={agents.keywords}
-          replyScope={replyScope}
-          onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-        />
-      </InboxPictures>
-    </div>
+    <InboxPictures itemId={item.id} control={inbox.images}>
+      <ItemReplyBox
+        inbox={inbox}
+        agents={agents}
+        readerId={readerId}
+        item={item}
+        ask={ask}
+        agent={agent}
+        keywords={agents.keywords}
+        replyScope={replyScope}
+      />
+    </InboxPictures>
   );
 }
 
