@@ -105,7 +105,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateQuery, selectWorkspaces } from "../use-app-state.js";
+import { selectExperiment, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -426,8 +426,8 @@ export interface TasksControl {
   messageReveal: MessageReveal | undefined;
   /** The agent's tab answered the ask, so a later visit to the agent does not answer it again. */
   onMessageRevealed: (ask: number) => void;
-  /** Asks the agent's transcript, wherever it is drawn, to bring one of its messages into view, going nowhere: what a link to it opened beside an Inbox item asks. */
-  onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>) => void;
+  /** Asks the agent's transcript, wherever it is drawn, to bring one of its messages into view, going nowhere: what a link to it opened beside an Inbox item asks; with `thread`, a Manager's page opens the message's thread beside its chat too. */
+  onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
   /** The last ask to bring one review thread of an agent's pull request into view, which a link to it makes; let go once its Pull request tab takes it (`thread-reveal.tsx`). */
   threadReveal: ThreadReveal | undefined;
   /** The pull request's tab took the ask, so a later visit to the tab does not answer it again. */
@@ -1247,6 +1247,9 @@ export function useTasksTab(input: {
   // A fixture run's staged Terminal tab is held under the account signed in, as a real open holds it, so it stands.
   useHeldTerminalTabs(stagedPanel?.terminals);
 
+  // Note that the Inbox drawn as one feed opens its cards' threads in the panel beside it (`desktop-inbox.tsx`).
+  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
+
   // Note that the panel beside an agent on no task's page reads what its words open where each names it (`desktop-agent-page.tsx`).
   const sidePanel = useSidePanel(
     stagedPanel,
@@ -1263,6 +1266,7 @@ export function useTasksTab(input: {
             stop: inboxChosen?.itemId,
             // An item of a task stands beside the strip of the agent that posted it, as that agent's column draws it.
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
+            threads: inboxFeed ? true : undefined,
           }
         : {
             id: viewed.activeTaskId,
@@ -1527,7 +1531,7 @@ export function useTasksTab(input: {
   // workspace's: a task the window holds none of by the workspace its link names, else by the open task's, whose words
   // mention it, else by the listed one. Its choices are read off main's document, as the description's own page reads
   // them (`useWorkspaceExperiment`), so the two agree.
-  const choosing = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? NO_CHOOSING;
+  const choosing = useAppStateSlice(selectWorkspaces) ?? NO_CHOOSING;
   const openWorkspace = region.kind === TASK_REGION.READY ? region.task.workspaceId : undefined;
 
   const workspaceOfTask = (taskId: string, step?: string): string | undefined =>
@@ -2534,12 +2538,13 @@ export function useTasksTab(input: {
     }));
 
   // A message's ask, which its agent's tab or page takes; each ask is its own, so the same message asked twice is brought into view twice.
-  const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>) => {
+  const revealMessage = (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread = false) => {
     messageAsks.current += 1;
     setMessageReveal({
       agentId: place.agentId,
       messageId: place.messageId,
       ask: messageAsks.current,
+      ...(thread ? { thread } : undefined),
     });
   };
 

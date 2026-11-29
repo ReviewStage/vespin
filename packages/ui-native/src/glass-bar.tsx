@@ -1,62 +1,80 @@
 // glass-bar.tsx -- the Liquid Glass bar a composer stands in at a screen's foot, and the dock that pins it there above the keyboard.
 
 import { Host, HStack, ScrollView, VStack } from "@expo/ui/swift-ui";
-import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  defaultScrollAnchorForRole,
   frame,
   glassEffect,
   type ModifierConfig,
   onGeometryChange,
   padding,
+  scrollDisabled,
 } from "@expo/ui/swift-ui/modifiers";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import {
   Keyboard,
-  type KeyboardEvent,
-  LayoutAnimation,
   type LayoutChangeEvent,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
-import { useColors } from "./tokens/colors.js";
-import { PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
 const DOCK_ROOM_UNMEASURED = 72;
 
+/**
+ * The room each kind of bar last took, by the component the dock was handed
+ * as its bar, such as an agent's composer, kept for the app's life, so a dock
+ * opened again lays its content out against the bar as it last stood from its
+ * first frame, rather than against a guess corrected once the bar's SwiftUI
+ * has sized its host, which moved a transcript up under the reader as the
+ * page slid in.
+ */
+const KEPT_ROOMS = new Map<unknown, number>();
+
 /** The room the dock a screen's content stands in takes at its foot, above the bottom safe area, in points; none outside a dock. */
 const DockRoom = createContext(0);
+
+/** Whether the room the dock takes is its bar's own, measured now or kept from its last open, rather than a guess; always so outside a dock, which takes none. */
+const DockRoomKnown = createContext(true);
 
 /** How far the system's keyboard stands over the dock a screen's content stands in, in points; none while it is down or outside a dock. */
 const DockKeyboard = createContext(0);
 
-/** Whether the dock the bar stands in lifts it natively, clear of the bottom safe area it keeps standing over; none outside the native dock. */
-const DockLifted = createContext(false);
-
 /** The bottom safe area the native dock lifts the bar less by, as it tells it, which the bar's foot pads by so the two are one number; none before the dock tells it, or outside it. */
 const DockInset = createContext<number | undefined>(undefined);
 
-/** Tells the dock how tall the bar inside it stands, with its gap, and where its top stands in the window; nothing outside a dock. */
+/** Tells the dock how tall the bar inside it stands, with its gap; nothing outside a dock. */
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-/** How round the bar stands: a rounded field, as a composer's is. */
-export const BAR_RADIUS = 24;
+/** How far what stands over a bar in a glass of its own stands above the bar's glass. */
+const ABOVE_GAP = SPACE.TIGHT * 2;
+
+/** How round the bar stands: a capsule while it holds one line, as the composer's pill does, a rounded field once it grows. */
+export const BAR_RADIUS = BAR_HEIGHT / 2;
 
 /**
- * How far the bar's row stands in from its edge: little, since the row's
- * presses carry frames of a press's size (`PRESS_SIZE`), which stand them as
- * far in as the bar's edge did before, so the bar draws as it did while each
- * press takes Apple's least target.
+ * How far the bar's row stands in from its edge: what the bar's height
+ * (`BAR_HEIGHT`) leaves around a press's frame (`PRESS_SIZE`), since each of
+ * the row's presses carries one, which holds its mark well in from the glass.
  */
-export const BAR_EDGE = 2;
+export const BAR_EDGE = (BAR_HEIGHT - PRESS_SIZE) / 2;
 
-/** How far the bar stands in from its column's edges, so what stands over its end, such as Jump to latest, can stand over its last press. */
-export const BAR_MARGIN = SPACE.ROW + 2;
+/** How far the bar stands in from its column's edges: the screen's edge, as Messages stands its field, so the row of capsules over it, ending in Jump to latest, lines up with it. */
+export const BAR_MARGIN = SPACE.EDGE;
 
-/** How far apart the row's pieces stand: not at all, since a press's frame holds the room around its mark that the row's spacing held before. */
+/** How far apart the row's pieces stand: not at all, since each press's frame holds the room around its mark. */
 export const BAR_ROW_SPACING = 0;
 
 /** How far what stands under a bar's row, such as a composer's capsules and Send under its field, stands from the row: one tight step, since its presses' frames already stand their marks well clear of the words. */
@@ -82,42 +100,24 @@ const styles = StyleSheet.create({
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   // The bar's column, as wide as the dock and no wider than the reading width a wide window centers its content at.
   column: { width: "100%" },
-  // A row with no bar stands in from the screen's edges as far as a bar does.
-  // What stands over a bar in a glass of its own, as far in as the bar and apart from it.
-  above: { marginHorizontal: BAR_MARGIN, marginBottom: SPACE.TIGHT * 2 },
+  // What stands over a bar in a glass of its own, apart from it, across the bar's column, insetting its own content as far as the bar stands in, so a row that scrolls sideways is never cut at the bar's edge.
+  above: { marginBottom: ABOVE_GAP },
   // The bar stands in from the screen's edges, its glass drawn by its SwiftUI.
   bar: { marginHorizontal: BAR_MARGIN },
 });
 
-/**
- * Moves the next layout with the keyboard, on its own duration and curve, as
- * React Native's keyboard-avoiding view does, so what the keyboard lifts
- * rises with it rather than snapping to where it ends.
- */
-function moveWithKeyboard({ duration, easing }: KeyboardEvent) {
-  if (duration <= 0) return;
-  LayoutAnimation.configureNext({
-    duration,
-    update: { duration, type: LayoutAnimation.Types[easing] ?? LayoutAnimation.Types.keyboard },
-  });
-}
-
-/** How tall the system's keyboard stands, in points, as it begins to rise and to fall; none while it is down. Where `moves` is given, the next layout moves with the keyboard on its own curve. Note that it starts from the keyboard standing as it mounts, so a piece drawn while the keyboard is up, such as a composer's head a refused send adds, reads it at once rather than at the keyboard's next move. */
-export function useKeyboardHeight(moves = true): number {
+/** How tall the system's keyboard stands, in points, as it begins to rise and to fall; none while it is down. Note that it starts from the keyboard standing as it mounts, so a piece drawn while the keyboard is up, such as a composer's head a refused send adds, reads it at once rather than at the keyboard's next move. */
+function useKeyboardHeight(): number {
   const [height, setHeight] = useState(() =>
     Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0,
   );
 
   useEffect(() => {
-    const rising = Keyboard.addListener("keyboardWillShow", (event) => {
-      if (moves) moveWithKeyboard(event);
-      setHeight(event.endCoordinates.height);
-    });
+    const rising = Keyboard.addListener("keyboardWillShow", (event) =>
+      setHeight(event.endCoordinates.height),
+    );
 
-    const falling = Keyboard.addListener("keyboardWillHide", (event) => {
-      if (moves) moveWithKeyboard(event);
-      setHeight(0);
-    });
+    const falling = Keyboard.addListener("keyboardWillHide", () => setHeight(0));
 
     // Note that the height is read again once the keyboard has stood or gone, since a piece mounted while it moved read where it stood before, which React Native holds until the move ends.
     const stood = Keyboard.addListener("keyboardDidShow", (event) =>
@@ -132,21 +132,9 @@ export function useKeyboardHeight(moves = true): number {
       stood.remove();
       gone.remove();
     };
-  }, [moves]);
+  }, []);
 
   return height;
-}
-
-/** The filled ground a field's row and what heads it stand on inside the glass, so their words read over a bright picture scrolling under the bar. */
-function useFieldGround(radius: number): readonly ModifierConfig[] {
-  const colors = useColors();
-
-  return [
-    SwiftModifiers.background(
-      colors.RAISED,
-      SwiftModifiers.shapes.roundedRectangle({ cornerRadius: radius }),
-    ),
-  ];
 }
 
 /**
@@ -173,70 +161,69 @@ export const BAR_GLASS: readonly ModifierConfig[] = [
  * docks on, and with the keyboard up on the folded iPhone Duo a share of the
  * whole window left the transcript a line or two.
  */
-export function BarHead({
-  children,
-  filled = false,
-}: {
-  readonly children: ReactNode;
-  /** Whether it stands on the field's filled ground, as the field's row does inside the glass, so its words read over a bright picture scrolling under the bar. */
-  readonly filled?: boolean;
-}) {
+export function BarHead({ children }: { readonly children: ReactNode }) {
   const { height: window } = useWindowDimensions();
-  const keyboard = useKeyboardHeight(false);
+  const keyboard = useKeyboardHeight();
   const [tall, setTall] = useState(0);
   const most = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
-  const ground = useFieldGround(BAR_RADIUS - BAR_EDGE);
-
-  // Note that a filled head spans the bar's width, as the field's pill under it does, rather than hugging its words.
-  const fill = filled
-    ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...ground]
-    : [];
-
   const scrolls = tall > most;
 
-  const stack = (
-    <VStack
-      alignment="leading"
+  // Note that the head is always the same scroll view, its height its words' own up to the share and no taller, scrolling only past it, because swapping a plain stack for a scroll view as the head crossed the share remounted what it holds: a field in it, such as an ask's, lost the keyboard the moment the keyboard's rise shrank the share.
+  return (
+    <ScrollView
       modifiers={[
-        padding(BAR_HEAD_INSET),
-        onGeometryChange(({ height }) => setTall(height)),
-        ...(scrolls ? [] : fill),
+        // Note that the scroll view stands as tall as its words, measured, and no taller than the share. Its modifiers keep one shape whatever the height, a frame with a height always set, since `@expo/ui` wraps each modifier in its own view and SwiftUI's frame takes another branch without a height: either change drew the head anew and let a focused field go of the keyboard.
+        frame({ height: Math.min(tall, most) }),
+        scrollDisabled(!scrolls),
+        // Note that a head that scrolls keeps to its foot as it grows or the keyboard shrinks it, so a note under what it holds, such as why an ask's answer did not go, and the field it is about stand in sight.
+        defaultScrollAnchorForRole("bottom", "sizeChanges"),
       ]}
     >
-      {children}
-    </VStack>
-  );
-
-  // Note that a head that scrolls takes its ground on the scroll's frame, so the fill stands still while its words scroll over it.
-  return scrolls ? (
-    <ScrollView modifiers={[frame({ height: most }), ...fill]}>{stack}</ScrollView>
-  ) : (
-    stack
+      <VStack
+        alignment="leading"
+        modifiers={[padding(BAR_HEAD_INSET), onGeometryChange(({ height }) => setTall(height))]}
+      >
+        {children}
+      </VStack>
+    </ScrollView>
   );
 }
 
 /**
  * What a dock pins at its foot, standing in the screen's bottom safe area,
  * and telling its dock how tall it stands, its gap with it, as it grows and
- * shrinks, so the content under it scrolls clear of all of it.
+ * shrinks, so the content under it scrolls clear of all of it. Note that
+ * every bar stands in the native dock (`GlassDock`), which lifts it with the
+ * keyboard frame by frame, so the foot neither reads the keyboard nor moves
+ * with it itself.
  */
-function DockedFoot({ children }: { readonly children: ReactNode }) {
-  const keyboard = useKeyboardHeight() > 0;
-  const lifted = useContext(DockLifted);
+function DockedFoot({
+  children,
+  unsized,
+}: {
+  readonly children: ReactNode;
+  /** How tall the foot stands before its SwiftUI hosts are sized, which stand at no height until then: the gaps around them alone. */
+  readonly unsized: number;
+}) {
   const inset = useContext(DockInset);
   const measure = useContext(DockMeasure);
-  // Note that inside the native dock the foot pads by the bottom safe area the dock tells, the one its lift is less by, rather than one React Native reads for itself, since on a page presented full screen, such as New task, the two differed by the home indicator and the bar stood that far short of the keyboard.
-  const told = lifted && inset !== undefined;
+  // Note that the foot pads by the bottom safe area the dock tells, the one its lift is less by, rather than one React Native reads for itself, since on a page presented full screen, such as New task, the two differed by the home indicator and the bar stood that far short of the keyboard.
+  const told = inset !== undefined;
 
+  // Note that a foot no taller than the gaps around its hosts is a bar whose SwiftUI has not yet sized them, so it tells the dock nothing; any bar once sized stands taller, however short, as an archived agent's bar does.
   const onLayout =
     measure === undefined
       ? undefined
-      : (event: LayoutChangeEvent) => measure(event.nativeEvent.layout.height + SPACE.ROW);
+      : (event: LayoutChangeEvent) => {
+          const { height } = event.nativeEvent.layout;
 
-  // Note that the bottom safe area is let go while the keyboard stands, since the keyboard covers the tab bar it holds room for; the sides are kept, so the bar stops short of a tab rail beside it, as the folded iPhone Duo stands one. The native dock lifts the bar only as far past that safe area as the keyboard stands, so the bar keeps it throughout, and a drag that pulls the keyboard down lowers the bar without a jump at its end.
+          if (height > unsized) measure(height + SPACE.ROW);
+        };
+
+  // Note that the sides of the safe area are kept, so the bar stops short of a tab rail beside it, as the folded iPhone Duo stands one. The native dock lifts the bar only as far past the bottom safe area as the keyboard stands, so the bar keeps it throughout, and a drag that pulls the keyboard down lowers the bar without a jump at its end.
   return (
     <SafeAreaView
-      edges={told || (keyboard && !lifted) ? ["left", "right"] : ["bottom", "left", "right"]}
+      edges={told ? ["left", "right"] : ["bottom", "left", "right"]}
       style={told ? [styles.gap, { paddingBottom: SPACE.ROW + inset }] : styles.gap}
     >
       <View onLayout={onLayout}>{children}</View>
@@ -263,16 +250,13 @@ export function GlassBar({
   foot,
   above,
   modifiers = [],
-  field = false,
   heads = false,
 }: {
   readonly children: ReactNode;
   /** What stands under the row inside the same glass, such as the capsules saying where a start runs; nothing where none is given. */
   readonly foot?: ReactNode;
-  /** SwiftUI standing over the bar in a glass of its own, such as an agent's queued messages, as the panel stands its queue over its box; nothing where none is given. */
+  /** SwiftUI standing over the bar in a glass of its own, such as an agent's queued messages, as the panel stands its queue over its box, across the bar's whole column, its content inset as far as the bar stands in (`BAR_MARGIN`); nothing where none is given. */
   readonly above?: ReactNode;
-  /** Whether the row is a field with its presses, which stands on a filled pill inside the glass, as Messages stands its field, so its placeholder and glyphs read over a bright picture scrolling under the bar. */
-  readonly field?: boolean;
   /** What stands over the row inside the same glass, such as a composer's queued messages and attached pictures; nothing where none is given. */
   readonly head?: ReactNode;
   /** What the bar's SwiftUI takes over its whole glass, such as a drop of pictures. */
@@ -280,10 +264,7 @@ export function GlassBar({
   /** Whether a head may come and go over a row that must never be drawn anew, such as a field of pills holding the keyboard: the bar then keeps the column a head stands in even while none does. */
   readonly heads?: boolean;
 }) {
-  const ground = useFieldGround(PRESS_SIZE / 2);
-  const pill = field ? ground : [];
-
-  // Note that the glass spans the bar's width whatever its row holds, as the bar always has.
+  // Note that the glass spans the bar's width whatever its row holds.
   const glass = [
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
     padding({ all: BAR_EDGE }),
@@ -292,7 +273,7 @@ export function GlassBar({
 
   // Note that a bar whose head comes and goes keeps one shape, because a row moved into a column is drawn anew, and a field drawn anew lets go of the keyboard between one key and the next.
   const alone = !heads && head === undefined && foot === undefined;
-  const rowModifiers = alone ? [...modifiers, ...pill, ...glass] : [...pill];
+  const rowModifiers = alone ? [...modifiers, ...glass] : [];
 
   // Note that a row over a foot holds the field alone, so it stands in a column that hands it the bar's width as it is, rather than a row that sizes the field's text view again for each width it tries.
   const row =
@@ -312,7 +293,7 @@ export function GlassBar({
         row
       ) : (
         <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={[...modifiers, ...glass]}>
-          {head === undefined ? null : <BarHead filled={field}>{head}</BarHead>}
+          {head === undefined ? null : <BarHead>{head}</BarHead>}
           {foot === undefined ? (
             row
           ) : (
@@ -327,7 +308,7 @@ export function GlassBar({
   );
 
   return (
-    <DockedFoot>
+    <DockedFoot unsized={above === undefined ? 0 : ABOVE_GAP}>
       {above === undefined ? null : (
         <Host matchContents={{ vertical: true }} style={[styles.content, styles.above]}>
           {above}
@@ -381,34 +362,49 @@ function DockColumn({
 export function GlassDock({ children, bar }: DockProps) {
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState(DOCK_ROOM_UNMEASURED);
+  // Note that the bar's kind is the component it is drawn by, so an agent's composer keeps its own room apart from a thread's and from an archived agent's bar.
+  const kind = isValidElement(bar) ? bar.type : undefined;
+  const [room, setRoom] = useState(() => KEPT_ROOMS.get(kind));
 
+  const measure = (measured: number) => {
+    KEPT_ROOMS.set(kind, measured);
+    setRoom(measured);
+  };
+
+  // Note that the content's Jump to latest is handed to the bar through the dock (`DockLatestProvider`), so it stands in the row of capsules over the composer.
   return (
-    <KeyboardDockArea
-      style={styles.dock}
-      onOverlap={(event) => {
-        setOverlap(event.nativeEvent.overlap);
-        setInset(event.nativeEvent.inset);
-      }}
-    >
-      <DockKeyboard value={overlap}>
-        <DockRoom value={room}>{children}</DockRoom>
-      </DockKeyboard>
-      {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
-      <View style={styles.docked} collapsable={false}>
-        <DockLifted value={true}>
+    <DockLatestProvider>
+      <KeyboardDockArea
+        style={styles.dock}
+        onOverlap={(event) => {
+          setOverlap(event.nativeEvent.overlap);
+          setInset(event.nativeEvent.inset);
+        }}
+      >
+        <DockKeyboard value={overlap}>
+          <DockRoom value={room ?? DOCK_ROOM_UNMEASURED}>
+            <DockRoomKnown value={room !== undefined}>{children}</DockRoomKnown>
+          </DockRoom>
+        </DockKeyboard>
+        {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
+        <View style={styles.docked} collapsable={false}>
           <DockInset value={inset}>
-            <DockColumn bar={bar} onRoom={setRoom} />
+            <DockColumn bar={bar} onRoom={measure} />
           </DockInset>
-        </DockLifted>
-      </View>
-    </KeyboardDockArea>
+        </View>
+      </KeyboardDockArea>
+    </DockLatestProvider>
   );
 }
 
 /** The room the dock a screen's content stands in takes at its foot, above the bottom safe area, which the content leaves under its last row so it scrolls clear of the bar; none outside a dock. */
 export function useDockRoom(): number {
   return useContext(DockRoom);
+}
+
+/** Whether the room the dock a screen's content stands in takes is its bar's own, measured or kept from its last open, rather than a guess, so content that must stand right from its first frame, such as a transcript opening at its end, waits for it; always so outside a dock. */
+export function useDockRoomKnown(): boolean {
+  return useContext(DockRoomKnown);
 }
 
 /** How far the system's keyboard stands over the dock a screen's content stands in, which the dock's bar is lifted by, so the content keeps its foot clear of it; none while it is down or outside a dock. */

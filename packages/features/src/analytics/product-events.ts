@@ -151,6 +151,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   STARTED_SECONDS: "started_seconds",
   INBOX_SECONDS: "inbox_seconds",
   SCREENS_SECONDS: "screens_seconds",
+  KEPT_SECONDS: "kept_seconds",
+  KEPT_TOLD_SECONDS: "kept_told_seconds",
+  KEPT_ROWS_SECONDS: "kept_rows_seconds",
+  INBOX_SENT_SECONDS: "inbox_sent_seconds",
+  INBOX_ANSWERED_SECONDS: "inbox_answered_seconds",
   ACTIVE_SECONDS: "active_seconds",
   DELIVERIES: "deliveries",
   ROW_KIND: "row_kind",
@@ -422,6 +427,7 @@ export const PRODUCT_EXPERIMENT = {
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
   MANAGERS: "managers",
+  INBOX_FEED: "inbox-feed",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
@@ -730,6 +736,17 @@ export function productLoadCount(count: number): ProductLoadCount {
   return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
 }
 
+/**
+ * Whether a return from the background counts as its own `resume:load`: only
+ * where the app left after the launch's own load window closed (`launch:load`).
+ * Note that a return whose leaving fell inside that window is the launch's,
+ * such as the brief trip away iOS can take while a cold launch settles, so
+ * counting it again would hold the launch's work as a resume's.
+ */
+export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
+  return leftAt >= launchWindowEnd;
+}
+
 /** The rungs a launch's held time travels on, in milliseconds summed over its first minutes (`launch:load`), each the least that reaches it: from a quarter second to two minutes, the range between a launch nobody felt and one that took no touch for minutes. */
 const PRODUCT_LOAD_MS = {
   UNDER_250: 0,
@@ -920,6 +937,11 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.INBOX_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.KEPT_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
@@ -982,6 +1004,11 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.STARTED_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.KEPT_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
@@ -1148,6 +1175,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.STARTED_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SECONDS,
     PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
+    PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1161,6 +1193,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS,
     PRODUCT_EVENT_PROPERTY.STARTED_SECONDS,
     PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS,
+    PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
+    PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
@@ -1399,6 +1436,11 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.KEPT_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,

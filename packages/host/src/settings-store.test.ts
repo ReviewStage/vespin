@@ -7,6 +7,7 @@ import { ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import {
@@ -89,10 +90,9 @@ const PATH: Path.Path = Effect.runSync(Effect.provide(Path.Path, NodePath.layer)
 /**
  * The services this suite's own promise face runs the store's effects under: the
  * store's own methods are effects, and this suite holds them as the promises
- * its assertions are written against. `settings-store-awaited.ts` once
- * answered production callers the same shape by name and is now deleted;
- * this is that shape kept for the suite alone, where the run-outside-an-edge
- * rule does not reach (tests are exempt by extension).
+ * its assertions are written against, a shape kept for the suite alone,
+ * where the run-outside-an-edge rule does not reach (tests are exempt by
+ * extension).
  */
 const SERVICES: Context.Context<never> = Context.empty();
 
@@ -124,6 +124,8 @@ interface PromisedSettingsStore {
   ): Promise<boolean>;
   retireStoredApiKeys(): Promise<void>;
   cacheExperiments(accountEmail: string, choices: ExperimentChoices): Promise<boolean>;
+  keptModels(userId: string): Promise<ModelsAnswer | undefined>;
+  keepModels(userId: string, answer: ModelsAnswer): Promise<void>;
   lastProductEventDay(
     name: string,
     discriminator: string,
@@ -158,6 +160,8 @@ function awaitedStoreOf(
     retireStoredApiKeys: () => awaited(store.retireStoredApiKeys()),
     cacheExperiments: (accountEmail, choices) =>
       awaited(store.cacheExperiments(accountEmail, choices)),
+    keptModels: (userId) => awaited(store.keptModels(userId)),
+    keepModels: (userId, answer) => awaited(store.keepModels(userId, answer)),
     lastProductEventDay: (name, discriminator, account) =>
       awaited(store.lastProductEventDay(name, discriminator, account)),
     keepProductEventDay: (kept) => awaited(store.keepProductEventDay(kept)),
@@ -1015,6 +1019,32 @@ test("a first link choice made before the first sync is kept to be written, whet
   }
 });
 
+test("a diff choice a Mac made before the account carried it gives way to the account's, and stands to be written where the account holds none", async (t) => {
+  for (const remote of [{ diffLayout: DIFF_LAYOUT.UNIFIED }, {}]) {
+    const directory = await temporaryDirectory(t, "settings-");
+    const mac = storeIn(directory);
+    await mac.setAccount(TEST_ACCOUNT);
+    await mac.set("diffLayout", DIFF_LAYOUT.SPLIT);
+    await mac.setAccountPreferencesSyncBaseline(TEST_ACCOUNT.email, {});
+    // The baseline as a build before the diff display joined the account kept it, naming no fields.
+    const file = path.join(directory, SETTINGS_FILE_NAME);
+    const stored = JSON.parse(await readSettingsFile(directory));
+    const { fields: _fields, ...older } = stored.accountPreferencesSync;
+    await fs.writeFile(file, JSON.stringify({ ...stored, accountPreferencesSync: older }));
+
+    const updated = storeIn(directory);
+    const baseline = await updated.accountPreferencesSyncBaseline(TEST_ACCOUNT.email);
+    assert.ok(baseline, "the older baseline did not read");
+
+    await updated.applyAccountPreferences(
+      snapshotAccountPreferences(remote, false, await updated.accountPreferences()),
+      { accountEmail: TEST_ACCOUNT.email, preferences: baseline },
+    );
+
+    assert.equal(await updated.get("diffLayout"), remote.diffLayout ?? DIFF_LAYOUT.SPLIT);
+  }
+});
+
 test("the experiments the service answered stand for the account signed in, across a reopen", async (t) => {
   const directory = await temporaryDirectory(t, "settings-");
   const store = storeIn(directory);
@@ -1050,6 +1080,34 @@ test("a sign-out, or another account's sign-in, leaves no experiment of the last
   await other.cacheExperiments(TEST_ACCOUNT.email, memoryOn);
   await other.setAccount({ ...TEST_ACCOUNT, email: "teammate@example.com" });
   assert.deepEqual((await storeIn(switched).snapshot()).experiments, {});
+});
+
+test("the models the service answered stand for the account signed in across a reopen, and a sign-out or another account's sign-in leaves none", async (t) => {
+  const answer: ModelsAnswer = {
+    models: [
+      {
+        id: "anthropic/claude-opus-5.5",
+        name: "Claude Opus 5.5",
+        provider: MODEL_PROVIDER.ANTHROPIC,
+        efforts: ["high"],
+      },
+    ],
+  };
+
+  const directory = await temporaryDirectory(t, "settings-");
+  const store = storeIn(directory);
+  await store.setAccount(TEST_ACCOUNT);
+  await store.keepModels("user-dana", answer);
+  assert.deepEqual(await storeIn(directory).keptModels("user-dana"), answer);
+  assert.equal(await store.keptModels("user-someone-else"), undefined);
+
+  await store.clearAccount();
+  await store.setAccount(TEST_ACCOUNT);
+  assert.equal(await storeIn(directory).keptModels("user-dana"), undefined);
+
+  await store.keepModels("user-dana", answer);
+  await store.setAccount({ ...TEST_ACCOUNT, email: "teammate@example.com" });
+  assert.equal(await storeIn(directory).keptModels("user-dana"), undefined);
 });
 
 it.effect("two stores on one file, as two browser tabs are, each keep the other's change", () =>

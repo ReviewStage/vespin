@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { inboxAttachmentAddress } from "./inbox-attachment-link.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
+  agentHolder,
+  agentInboxGroups,
   agentThreadsLine,
   INBOX_MEDIA,
+  inboxKeptSearchWordsOf,
   inboxThreadEventsShown,
   inboxThreadMessages,
+  inboxWaitingAt,
+  inboxWaitingKept,
 } from "./inbox-list-model.js";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -43,7 +48,7 @@ function address(attachmentId: string): string {
 }
 
 describe("inboxThreadMessages", () => {
-  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file", () => {
+  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file, each picture at the size its row carries", () => {
     const item: InboxItem = {
       id: ITEM,
       agentId: "agent-1",
@@ -59,9 +64,21 @@ describe("inboxThreadMessages", () => {
           author: INBOX_MESSAGE_AUTHOR.AGENT,
           text: `The page:\n\n![The page](${address(STILL)})\n\nThe flow:\n\n![The flow](${address(CLIP)})\n\n![The export](${address(MOVIE)})\n\n![The chime](${address(CHIME)})`,
           files: [
-            { attachmentId: STILL, name: "page.png", mediaType: "image/png" },
+            {
+              attachmentId: STILL,
+              name: "page.png",
+              mediaType: "image/png",
+              width: 1170,
+              height: 2532,
+            },
             { attachmentId: CLIP, name: "flow.webm", mediaType: "video/webm" },
-            { attachmentId: SHOT, name: "after.png", mediaType: "image/png" },
+            {
+              attachmentId: SHOT,
+              name: "after.png",
+              mediaType: "image/png",
+              width: 800,
+              height: 600,
+            },
             { attachmentId: MOVIE, name: "export.mp4", mediaType: "video/mp4" },
             { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
             { attachmentId: CHIME, name: "chime.mp3", mediaType: "audio/mpeg" },
@@ -77,15 +94,22 @@ describe("inboxThreadMessages", () => {
     const [message] = inboxThreadMessages(item, "Agent", undefined);
 
     expect(message?.drawn).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL },
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL, width: 1170, height: 2532 },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: CLIP },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: MOVIE },
       { kind: INBOX_MEDIA.AUDIO, attachmentId: CHIME },
     ]);
-    expect(message?.media.map(({ kind, attachmentId }) => ({ kind, attachmentId }))).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT },
-      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM },
-      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF },
+    expect(
+      message?.media.map(({ kind, attachmentId, width, height }) => ({
+        kind,
+        attachmentId,
+        width,
+        height,
+      })),
+    ).toStrictEqual([
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT, width: 800, height: 600 },
+      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM, width: undefined, height: undefined },
+      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF, width: undefined, height: undefined },
     ]);
   });
 
@@ -230,6 +254,36 @@ function posted(
   });
 }
 
+describe("agentInboxGroups", () => {
+  it("lists only the threads the agent posted, though its read answered another agent's beside them", () => {
+    const own = agentHolder({
+      id: "agent-1",
+      name: "Invitations",
+      model: "opus",
+      workspaceId: "w",
+      repository: null,
+    });
+
+    const other = agentHolder({
+      id: "agent-2",
+      name: "Digest",
+      model: "opus",
+      workspaceId: "w",
+      repository: null,
+    });
+
+    const groups = agentInboxGroups(
+      [
+        { holder: own, items: [posted("own-open", "agent-1", INBOX_STATUS.OPEN, 1, 1)] },
+        { holder: other, items: [posted("another-agent's", "agent-2", INBOX_STATUS.OPEN, 2, 2)] },
+      ],
+      "agent-1",
+    );
+
+    expect(groups.flatMap(({ items }) => items.map((item) => item.id))).toEqual(["own-open"]);
+  });
+});
+
 describe("agentThreadsLine", () => {
   it("counts only the agent's own threads that wait on the reader, opening the oldest posted of them", () => {
     const line = agentThreadsLine(
@@ -267,5 +321,111 @@ describe("agentThreadsLine", () => {
       waiting: 0,
       opens: expect.objectContaining({ id: "closed" }),
     });
+  });
+});
+
+describe("inboxWaitingAt", () => {
+  it("counts what waits on the reader by task, by agent, and in all, in each workspace and across them, a Manager's thread toward its agent alone", () => {
+    const task = {
+      id: "task-1",
+      workspaceId: "acme",
+      name: "Ship it",
+      createdAt: 1,
+      updatedAt: 1,
+      repository: null,
+      openedAt: 1,
+    };
+
+    const manager = {
+      id: "manager-1",
+      name: "Release manager",
+      model: "claude-opus-5-5",
+      workspaceId: "stage",
+      repository: null,
+    };
+
+    const groups = [
+      {
+        holder: { task },
+        items: [
+          posted("open", "agent-1", INBOX_STATUS.OPEN, 1, 1),
+          posted("answered", "agent-1", INBOX_STATUS.ANSWERED, 2, 2),
+        ],
+      },
+      { holder: { agent: manager }, items: [posted("asks", "manager-1", INBOX_STATUS.OPEN, 3, 3)] },
+    ];
+
+    const { waiting } = inboxWaitingAt(groups, undefined, 100);
+
+    expect(waiting.get("acme")).toEqual({
+      byTask: new Map([["task-1", 1]]),
+      byAgent: new Map([["agent-1", 1]]),
+      total: 1,
+    });
+    expect(waiting.get("stage")).toEqual({
+      byTask: new Map(),
+      byAgent: new Map([["manager-1", 1]]),
+      total: 1,
+    });
+    expect(waiting.get(undefined)?.total).toBe(2);
+
+    // Counted again with nothing moved, each workspace's counts are the very object held, so their readers draw nothing again.
+    const kept = inboxWaitingKept(waiting, inboxWaitingAt(groups, undefined, 100).waiting);
+
+    expect(kept.get("acme")).toBe(waiting.get("acme"));
+
+    // A thread put away until a reminder comes due is counted again then, not at the next write.
+    const reminded = [
+      {
+        holder: { task },
+        items: [{ ...posted("later", "agent-1", INBOX_STATUS.OPEN, 1, 1), remindAt: 500 }],
+      },
+    ];
+
+    const before = inboxWaitingAt(reminded, undefined, 100);
+
+    expect(before.waiting.get("acme")).toBeUndefined();
+    expect(before.nextReminderDue).toBe(500);
+
+    const due = inboxWaitingAt(reminded, undefined, 500);
+
+    expect(due.waiting.get("acme")?.total).toBe(1);
+    expect(due.nextReminderDue).toBeUndefined();
+  });
+});
+
+describe("inboxKeptSearchWordsOf", () => {
+  it("reads an item past the feed by its whole thread's words, and a kept row by its title and its kept messages' words", () => {
+    const found: InboxItem = {
+      id: "found",
+      agentId: "agent-1",
+      key: "found",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "Quarter close",
+      needsReply: false,
+      status: INBOX_STATUS.CLOSED,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "The ledger rounds to even.",
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const wordsOf = inboxKeptSearchWordsOf(new Map([["kept", ["the invoice rounds up"]]]), (id) =>
+      id === found.id ? found : undefined,
+    );
+
+    // A search only the found thread's message answers still finds it, though the phone keeps none of its messages.
+    expect(wordsOf(inboxRowOf(found))).toEqual(["Quarter close", "The ledger rounds to even."]);
+    expect(wordsOf(posted("kept", "agent-1", INBOX_STATUS.CLOSED, 1, 1))).toEqual([
+      "kept",
+      "the invoice rounds up",
+    ]);
   });
 });

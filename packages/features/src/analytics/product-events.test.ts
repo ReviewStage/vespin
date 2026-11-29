@@ -23,6 +23,7 @@ import {
   productLoadCount,
   productLoadMilliseconds,
   productOpenMilliseconds,
+  productResumeCounted,
 } from "./product-events.js";
 
 const AT = Date.parse("2026-08-19T12:00:00.000Z");
@@ -183,7 +184,7 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
@@ -193,6 +194,11 @@ test("a launch may add when its bundle evaluated, its account was read, its loca
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 3,
     [PRODUCT_EVENT_PROPERTY.INBOX_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 0.4,
+    [PRODUCT_EVENT_PROPERTY.KEPT_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: 13,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
@@ -232,6 +238,8 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     [PRODUCT_EVENT_PROPERTY.WORKSPACES_READ]: "answered",
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "79",
   };
@@ -320,6 +328,10 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
     }),
     undefined,
   );
+
+  // A return counts as its own only where the app left after the launch's load window closed; one that left inside it is the launch's, which `launch:load` already counts.
+  assert.equal(productResumeCounted(20_000, 180_000), false);
+  assert.equal(productResumeCounted(240_000, 180_000), true);
 
   // A return from the background travels its first minute the same way, with how long it held at most, what was delivered, and how long the app was away.
   const resume = {

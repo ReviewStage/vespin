@@ -4,8 +4,10 @@
 import "../host/polyfills.js";
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  AppIconAskProvider,
   type BrandColors,
   ChipMarkProvider,
+  ChipNamesProvider,
   FailureNoticeProvider,
   KeepingProvider,
   RowPickContext,
@@ -19,16 +21,20 @@ import { useColorScheme } from "react-native";
 import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
+import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
+import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
 import { keepSplitHost, SidebarStandsContext, useSplitSidebar } from "../split-columns.js";
-import { useChipMarks } from "../tasks/chip-marks.js";
+import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
+import { useChipNames } from "../tasks/chip-names.js";
+import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
 export { RootBoundary as ErrorBoundary } from "../screen-boundary.js";
@@ -75,7 +81,8 @@ function navigationTheme(colors: BrandColors, dark: boolean) {
  * command and the columns' edges, which a person drags; the sidebar stands
  * only once an account is signed in. Elsewhere, the screens alone. Note that
  * the split view stands at the root, as UIKit has a split view stand, since
- * it may stand inside no other native navigator.
+ * it may stand inside no other native navigator; and beside the page, the
+ * thread of a Manager's chat opened there, in the split view's inspector.
  */
 function AppFrame() {
   const { data: signedIn = false } = useQuery({
@@ -83,30 +90,63 @@ function AppFrame() {
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
 
-  const sidebar = useSplitSidebar();
-
   if (!APP_SIDEBAR) return <Slot />;
 
   return (
     <SidebarTasksProvider>
       <PlacesHeldProvider>
-        <SidebarStandsContext value={sidebar.stands}>
-          <SplitView
-            ref={keepSplitHost}
-            {...sidebar.props}
-            primaryBackgroundStyle="sidebar"
-            displayModeButtonVisibility="automatic"
-            presentsWithGesture
-            topColumnForCollapsing="secondary"
-            columnMetrics={COLUMN_WIDTHS}
-            preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
-          >
-            <SplitView.Column>{signedIn ? <AppSidebarPane /> : null}</SplitView.Column>
-            <SplitView.Column>{signedIn ? <PlaceListColumn /> : null}</SplitView.Column>
-          </SplitView>
-        </SidebarStandsContext>
+        <ThreadPanelProvider>
+          <AppSplitView signedIn={signedIn} />
+        </ThreadPanelProvider>
       </PlacesHeldProvider>
     </SidebarTasksProvider>
+  );
+}
+
+/**
+ * The system's split view itself, telling the page columns whether its
+ * sidebar stands (`useSplitSidebar`), its inspector at the trailing edge
+ * holding the thread of a Manager's chat opened beside the chat
+ * (`ThreadPanel`), as Slack stands a thread on an iPad. Note that the
+ * inspector stands mounted always and only shows or hides, because the
+ * split view is built again whenever its count of columns changes.
+ */
+function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
+  const sidebar = useSplitSidebar();
+  const inspector = useInspectorProps();
+
+  // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
+  const onCollapse = () => {
+    sidebar.props.onCollapse();
+    inspector?.onCollapse();
+  };
+
+  const onExpand = () => {
+    sidebar.props.onExpand();
+    inspector?.onExpand();
+  };
+
+  return (
+    <SidebarStandsContext value={sidebar.stands}>
+      <SplitView
+        ref={keepSplitHost}
+        onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
+        showInspector={inspector?.showInspector ?? false}
+        onInspectorHide={inspector?.onInspectorHide}
+        onCollapse={onCollapse}
+        onExpand={onExpand}
+        primaryBackgroundStyle="sidebar"
+        displayModeButtonVisibility="automatic"
+        presentsWithGesture
+        topColumnForCollapsing="secondary"
+        columnMetrics={COLUMN_WIDTHS}
+        preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
+      >
+        <SplitView.Column>{signedIn ? <AppSidebarPane /> : null}</SplitView.Column>
+        <SplitView.Column>{signedIn ? <PlaceListColumn /> : null}</SplitView.Column>
+        <SplitView.Inspector>{signedIn ? <ThreadPanel /> : null}</SplitView.Inspector>
+      </SplitView>
+    </SidebarStandsContext>
   );
 }
 
@@ -129,17 +169,23 @@ function KeptScreens() {
   return (
     <KeepingProvider keeping={useKeeping()}>
       <ChipMarkProvider markOf={useChipMarks()}>
-        <RowPickContext value={notePick}>
-          <AppFrame />
-        </RowPickContext>
+        <AppIconAskProvider useAsked={useAskedAppIcon}>
+          <ChipNamesProvider useNames={useChipNames}>
+            <RowPickContext value={notePick}>
+              <AppFrame />
+            </RowPickContext>
+          </ChipNamesProvider>
+        </AppIconAskProvider>
       </ChipMarkProvider>
     </KeepingProvider>
   );
 }
 
 /**
- * The root: the host, the one notice of a write that did not go, the voice
- * call, which outlives every screen, and the screens under them, in the
+ * The root: the host, the one notice of a write that did not go, whether
+ * the phone reaches the service, which every read that failed asks before it
+ * says so, the voice call, which outlives every screen, and the screens
+ * under them, in the
  * navigators' theme. Note that the theme's `dark` flag follows the system's
  * color scheme, because expo-router's stack sets every navigation bar's
  * style from it, and with no theme given it read the light default, so in
@@ -155,11 +201,15 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <HostProvider>
-        <FailureNoticeProvider>
-          <VoiceCallProvider>
-            <KeptScreens />
-          </VoiceCallProvider>
-        </FailureNoticeProvider>
+        <InboxAttentionProvider>
+          <FailureNoticeProvider>
+            <ServiceReachedByPhone>
+              <VoiceCallProvider>
+                <KeptScreens />
+              </VoiceCallProvider>
+            </ServiceReachedByPhone>
+          </FailureNoticeProvider>
+        </InboxAttentionProvider>
       </HostProvider>
     </ThemeProvider>
   );

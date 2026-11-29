@@ -9,6 +9,7 @@ import {
   type InboxAnyHolder,
   type InboxListed,
   READING_INBOX,
+  SEARCHING_OLDER_INBOX,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { IOS_TAB, iosAgentRoute, iosAppRouteOf, iosTabOfGroup } from "@repo/features/ios-app-links";
@@ -313,10 +314,10 @@ function StartTaskSection({ query }: { readonly query: string }) {
 /**
  * What a scope's rows are still being read from, as the words its wait
  * says, so it never says it found nothing before the lists it searches have
- * answered: Inbox waits on the Inbox's first read, Tasks on the task list,
- * which holds the agents too, People on the members, Automations on the
- * automations, and All on the Inbox or the task list; none once they
- * answered.
+ * answered: Inbox waits on the Inbox's first read and on the service's
+ * search of older items, Tasks on the task list, which holds the agents
+ * too, People on the members, Automations on the automations, and All on
+ * the Inbox or the task list; none once they answered.
  */
 function scopeReading(found: SearchFound, scope: SearchScope): string | undefined {
   switch (scope) {
@@ -325,11 +326,21 @@ function scopeReading(found: SearchFound, scope: SearchScope): string | undefine
     case SEARCH_SCOPE.AUTOMATIONS:
       return found.automationsReading ? READING_AUTOMATIONS : undefined;
     case SEARCH_SCOPE.INBOX:
-      return found.inboxReading ? READING_INBOX : undefined;
+      return found.inboxReading
+        ? READING_INBOX
+        : found.inboxSearching
+          ? SEARCHING_OLDER_INBOX
+          : undefined;
     case SEARCH_SCOPE.TASKS:
       return found.tasksReading ? READING_TASKS : undefined;
     case SEARCH_SCOPE.ALL:
-      return found.inboxReading ? READING_INBOX : found.tasksReading ? READING_TASKS : undefined;
+      return found.inboxReading
+        ? READING_INBOX
+        : found.tasksReading
+          ? READING_TASKS
+          : found.inboxSearching
+            ? SEARCHING_OLDER_INBOX
+            : undefined;
   }
 }
 
@@ -719,7 +730,8 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
   const open = useOpenPicked(foundRoutes(found), leave);
   const goTo = useGoTo(leave);
   // Note that the places found stand under All alone, as Commands, since a kind's own scope lists that kind.
-  const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, query) : [];
+  // Note that the places are matched to the words the rows were found for, so the empty state and Commands never disagree while the finding catches up with a key typed.
+  const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
 
   const shown = scopedFound(found, scope);
   const reading = scopeReading(found, scope);
@@ -732,9 +744,9 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
     onPress: () => setScope(each),
   }));
 
-  // Note that a scope that found nothing says so only once the lists it searches have answered and the finding has caught up with what is typed; until then it says what it reads, or keeps the last query's rows, as the panel's ⌘K does.
+  // Note that a scope that found nothing says so only once the lists it searches have answered, and until the finding catches up with a key typed it keeps what the last words found, their rows or their empty state alike, as the panel's ⌘K does, so a key typed never blanks the page.
   const unread = scopeUnread(found, scope);
-  const empty = none && (reading !== undefined || unread !== undefined || found.current);
+  const empty = none;
 
   // Note that the scopes stand as the results' first row, so they scroll away with them, and over a scope that found nothing, so another is one tap away, a miss saying it in Apple's own words under the query. The list stands even where the scope found nothing, its words its one row, so a pull still reads the workspace again.
   const results = (
@@ -763,10 +775,10 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
         ) : unread !== undefined ? (
-          <EmptyState title={unread.title} symbol={GLYPH.FAILED} retry={unread.retry} />
+          <EmptyState title={unread.title} symbol={GLYPH.FAILED} readFailed retry={unread.retry} />
         ) : (
           <EmptyState
-            title={noResultsForWords(query)}
+            title={noResultsForWords(found.answered)}
             symbol={GLYPH.SEARCH}
             description={NO_RESULTS_HINT}
           />

@@ -7,11 +7,13 @@
  * Nothing else in the app runs an Effect.
  */
 
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import type { RunProfile } from "@repo/host/app-state";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
   type DeviceSeams,
@@ -29,6 +31,8 @@ export interface MobileHostStartOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
+  /** Whether a fixture run's account stands with the Inbox feed experiment on; never in a live run. */
+  readonly fixtureInboxFeed?: boolean | undefined;
   /** Whether a fixture run refuses the writes a flow presses; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
   /** Where a fixture run's agent recording is served over HTTP on the rig; never in a live run. */
@@ -56,6 +60,33 @@ export interface StandingMobileHost extends MobileHost {
   readonly close: () => Promise<void>;
 }
 
+/** Whether a request's address is the Inbox's items read, its query aside. */
+function readsInboxItems(url: string): boolean {
+  return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
+}
+
+/**
+ * `client`, noting when the launch's first Inbox items read went out and
+ * when its answer's headers came back (`LAUNCH_PHASE.INBOX_SENT`,
+ * `INBOX_ANSWERED`), over the socket or HTTP alike, so `app:ready` says how
+ * much of its wait was the service's. Note that only the path is read, and
+ * nothing of the request or its answer is kept.
+ */
+function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+  return client.pipe(
+    HttpClient.tapRequest((request) =>
+      Effect.sync(() => {
+        if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+      }),
+    ),
+    HttpClient.tap((response) =>
+      Effect.sync(() => {
+        if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+      }),
+    ),
+  );
+}
+
 /**
  * Composes the host and reads what stands once every composer has started
  * and the first bootstrap is in the document. A host that cannot stand
@@ -78,12 +109,14 @@ export async function startMobileHost(
     Layer.provideMerge(
       composeMobile({
         httpClient,
+        watchServiceCalls: notingInboxRead,
         fork,
         fixture: options.fixture,
         fixtureUpdateNeeded: options.fixtureUpdateNeeded,
         fixtureMachineAsk: options.fixtureMachineAsk,
         fixtureSetupOwed: options.fixtureSetupOwed,
         fixtureInboxOff: options.fixtureInboxOff,
+        fixtureInboxFeed: options.fixtureInboxFeed,
         fixtureRefusesWrites: options.fixtureRefusesWrites,
         fixtureMediaOrigin: options.fixtureMediaOrigin,
         appVersion: options.appVersion,
@@ -110,6 +143,7 @@ export async function startMobileHost(
       bridge: host.bridge,
       acts: host.acts,
       inboxRows: host.inboxRows,
+      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

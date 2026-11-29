@@ -81,6 +81,10 @@ export default function SettingsLayout() {
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY] }}
         />
         <Stack.Screen name="memory-edit" />
+        <Stack.Screen
+          name="experimental"
+          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.EXPERIMENTAL] }}
+        />
         <Stack.Screen name="feedback" options={{ title: FEEDBACK_WORDS.TITLE }} />
       </Stack>
     </IntegrationsProvider>

@@ -1,5 +1,4 @@
-import { type SearchSubject, searchHit } from "@repo/features/search-score";
-import { searchTokens } from "@repo/features/search-tokens";
+import { rankedBySearch, type SearchSubject, searchHit } from "@repo/features/search-score";
 import { APP_SHORTCUTS, type KeyedCommand } from "@repo/settings/shortcuts";
 import { Predicate } from "effect";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -445,37 +444,15 @@ function rowSubject(row: MenuRow): SearchSubject {
 }
 
 /**
- * The matching rows, ranked as ⌘K ranks its own (`searchHit`): a name typed
- * whole or begun first, then words that start a word of it, then words
- * anywhere, then the row's terms, section, and submenu rows; equals keep the
- * owner's order, and a section's rows stay together under its one heading,
- * the sections in the order of their best row. For no query, every row not
- * kept for a search, as the owner ordered them.
+ * The matching rows, ranked as ⌘K ranks its own (`rankedBySearch`), by
+ * their name, then their terms, section, and submenu rows. For no query,
+ * every row not kept for a search, as the owner ordered them.
  */
 export function matchingRows<Row extends MenuRow>(
   rows: readonly Row[],
   query: string,
 ): readonly Row[] {
-  if (searchTokens(query).length === 0) return rows.filter((row) => row.searchOnly !== true);
-
-  const ranked = rows
-    .flatMap((row) => {
-      const hit = searchHit(rowSubject(row), query);
-
-      return hit === undefined ? [] : [{ row, score: hit.score }];
-    })
-    .sort((a, b) => b.score - a.score);
-
-  const bySection = new Map<string | undefined, Row[]>();
-
-  for (const { row } of ranked) {
-    const stood = bySection.get(row.section);
-
-    if (stood === undefined) bySection.set(row.section, [row]);
-    else stood.push(row);
-  }
-
-  return [...bySection.values()].flat();
+  return rankedBySearch(rows, query, rowSubject);
 }
 
 /** A row's name with the stretches a search matched marked, or as it is where nothing is typed. */

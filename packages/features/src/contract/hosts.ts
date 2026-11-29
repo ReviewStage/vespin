@@ -7,7 +7,7 @@
  * (`packages/service/src/orpc/base.ts`).
  *
  * Each declares its own refusals (`declaredProcedure`): the list, the
- * presence, and the apps the account's machines always allow refuse as not found only where the service answers before any
+ * presence, the apps the account's machines always allow, and an app's icon refuse as not found only where the service answers before any
  * procedure matches, an older one without their path, which the window
  * has always read as not found; a remove refuses a host the account does
  * not hold as not found, and a machine's change or remove one it does not
@@ -29,6 +29,8 @@ import {
   hostPairingApproveAnswerSchema,
   hostPairingCodeRequestSchema,
   hostsAnswerSchema,
+  macAppIconAnswerSchema,
+  macAppIconRequestSchema,
   machineAllowedAppsAnswerSchema,
   machineChangeRequestSchema,
 } from "../host-wire.js";
@@ -56,6 +58,12 @@ export const hostsContract = {
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.HOST_ALLOWED_APPS }))
     .output(EffectSchema.flip(machineAllowedAppsAnswerSchema)),
+  appIcon: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(bodyCap(BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.HOST_APP_ICON }))
+    .input(exactInput(macAppIconRequestSchema))
+    .output(EffectSchema.flip(macAppIconAnswerSchema)),
   remove: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(bodyCap(BODY_BYTES))

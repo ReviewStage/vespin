@@ -1,4 +1,4 @@
-// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the question an act asks first.
+// pull-request-page.tsx -- a pull request's page: its heading with where it stands, who opened it and its branches, its reviewers' faces, the rows of its checks, the line a change GitHub refused leaves, and the merge's press.
 
 import {
   Circle,
@@ -47,6 +47,7 @@ import {
   type ReviewState,
 } from "@repo/features/agent-wire";
 import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
+import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
 import type { ReactElement } from "react";
@@ -64,7 +65,7 @@ import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
 import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What joins a pull request's branches, the one it merges from after the one it merges into, as GitHub writes it. */
@@ -87,8 +88,8 @@ export function githubFace(person: GitHubPerson): Face {
   };
 }
 
-/** The quiet tag after an App's bot's name, as the panel's `BotBadge` and GitHub's own pages mark one: "bot", muted on a soft fill, on one line at every size, and heard as its word. */
-export function BotTag() {
+/** A quiet tag after a name: its word muted on a soft fill, on one line at every size, and heard as its word. */
+function QuietTag({ words }: { readonly words: string }) {
   const colors = useColors();
 
   return (
@@ -105,9 +106,19 @@ export function BotTag() {
         ),
       ]}
     >
-      {BOT_TAG_WORDS}
+      {words}
     </Text>
   );
+}
+
+/** The quiet tag after an App's bot's name, as the panel's `BotBadge` and GitHub's own pages mark one: "bot". */
+export function BotTag() {
+  return <QuietTag words={BOT_TAG_WORDS} />;
+}
+
+/** The quiet tag after the member's name on a comment of their own pending review, which nobody else sees until they submit it, as the panel and GitHub mark one: "Pending". */
+export function PendingTag() {
+  return <QuietTag words={PENDING_WORD} />;
 }
 
 /** Who opened a pull request and when, and when it merged where it has. */
@@ -159,7 +170,7 @@ function Branch({ name, wraps }: { readonly name: string; readonly wraps: boolea
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <ToneGlyph
         glyph={GLYPH.BRANCH}
         tone={STATUS_TONE.NEUTRAL}
@@ -201,7 +212,7 @@ function OpenedLine({ opened, wraps }: { readonly opened: Opened; readonly wraps
       : `${verb} · merged ${agoText(opened.mergedAt, now)}`;
 
   return (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {by === undefined ? null : (
         <Avatar name={by.name} picture={by.picture} kind={by.kind} size={face} />
       )}
@@ -322,7 +333,7 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
   const heard = reviewers.map(({ by, state }) => `${by.name}, ${REVIEW_WORDS[state]}`).join("; ");
 
   const faces = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {drawn.map((reviewer) => (
         <ReviewerFace key={reviewer.by.name} reviewer={reviewer} size={size} />
       ))}
@@ -559,7 +570,7 @@ function CountWords({ count }: { readonly count: RowCount }) {
   const ink = toneColor(colors, count.tone);
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {count.glyph === undefined ? null : (
         <ToneGlyph glyph={count.glyph} tone={count.tone} textStyle={TYPE_ROLE.TIME} hidden />
       )}

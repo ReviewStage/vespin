@@ -21,14 +21,49 @@ import {
 import { taskFinished } from "./task-list-model.js";
 import {
   type AgentSectionEntry,
+  TASK_SECTION_ICON_COLOR,
   TASK_SECTION_WRITE,
   type TaskSection,
   type TaskSectionEntry,
+  type TaskSectionIconColor,
   type TaskSections,
   type TaskSectionWrite,
 } from "./task-section-wire.js";
 import { applySectionWrite, entryFor } from "./task-section-writes.js";
 import type { TaskSummary } from "./task-wire.js";
+
+/** What makes a section, as the Tasks head and Move to section offer it. */
+export const NEW_SECTION = "New section";
+
+/** What a section's icon act is called: Change icon where it wears one, Add icon where it wears none. */
+export const SECTION_ICON_ACT = { CHANGE: "Change icon", ADD: "Add icon" } as const;
+
+/** What takes a section's icon away, leaving it none. */
+export const REMOVE_SECTION_ICON = "Remove icon";
+
+/** Each color a section's glyph may wear, as the icon picker names it. */
+export const SECTION_ICON_COLOR_WORDS = {
+  [TASK_SECTION_ICON_COLOR.RED]: "Red",
+  [TASK_SECTION_ICON_COLOR.ORANGE]: "Orange",
+  [TASK_SECTION_ICON_COLOR.YELLOW]: "Yellow",
+  [TASK_SECTION_ICON_COLOR.GREEN]: "Green",
+  [TASK_SECTION_ICON_COLOR.TEAL]: "Teal",
+  [TASK_SECTION_ICON_COLOR.BLUE]: "Blue",
+  [TASK_SECTION_ICON_COLOR.PURPLE]: "Purple",
+  [TASK_SECTION_ICON_COLOR.PINK]: "Pink",
+} as const satisfies Record<TaskSectionIconColor, string>;
+
+/** What a glyph wearing no color, the text's own ink, is called: white over a dark ground, black over a light one. */
+export function textInkWords(dark: boolean): string {
+  return dark ? "White" : "Black";
+}
+
+/** What a glyph is called where it is named, its words in sentence case: `flask-conical` as "Flask conical". */
+export function sectionGlyphWords(glyph: string): string {
+  const words = glyph.split("-").join(" ");
+
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 /** What the notice says once a section was deleted, its Undo beside it. */
 export const SECTION_DELETED = "Section deleted";
@@ -214,6 +249,25 @@ export function placeWrites(
   return placeMemberWrites(order, { taskId }, sectionId, to, now);
 }
 
+/**
+ * The writes that make a section `id` named `title` and, where `task` is
+ * given, put the task on its top, as the panel's New section does from Move
+ * to section: in the task's own workspace, since the service places a task
+ * only in a section of its workspace, and else in `listedWorkspaceId`.
+ */
+export function newSectionWrites(
+  id: string,
+  title: string,
+  listedWorkspaceId: string,
+  task: { readonly id: string; readonly workspaceId: string } | undefined,
+  now: number,
+): TaskSectionWrite[] {
+  const workspaceId = task?.workspaceId ?? listedWorkspaceId;
+  const placed = task === undefined ? [] : placeWrites([], task.id, id, 0, now);
+
+  return [{ kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: title.trim() }, ...placed];
+}
+
 /** The writes that put each member, in its order, on top of a section, in an order of their own (`placeAllWrites`). */
 function placeAllMembers(
   state: TaskSections,
@@ -336,7 +390,10 @@ export function restoreWrites(
  * workspace's, and its rows put back in it in their order. A row put in
  * another section since stays there, since that was chosen anew. Note that
  * each row is given a position, as `placeAllWrites` gives one, because rows
- * put back together are stamped in the same instant.
+ * put back together are stamped in the same instant; and that `current` is
+ * read as the delete leaves it, since an Undo offered as the delete is
+ * pressed may be pressed before the delete is read, when every row still
+ * stands in the section and none would be put back.
  */
 export function undeleteWrites(
   before: TaskSections,
@@ -354,7 +411,8 @@ export function undeleteWrites(
     ...(icon === undefined ? undefined : { icon }),
   };
 
-  const remade = applySectionWrite(current, made, now);
+  const gone = applySectionWrite(current, { kind: TASK_SECTION_WRITE.DELETE, id }, now);
+  const remade = applySectionWrite(gone, made, now);
   const was = workspaceSections(before, workspaceId).findIndex((each) => each.id === id);
   const order = workspaceSections(remade, workspaceId);
   const from = order.findIndex((each) => each.id === id);
@@ -362,7 +420,7 @@ export function undeleteWrites(
   const moved = from === at ? [] : sectionMoveWrites(order, from, at);
 
   const members = sectionRows(before, id).filter(
-    (entry) => sectionOfMember(current, entry) === undefined,
+    (entry) => sectionOfMember(gone, entry) === undefined,
   );
 
   return [made, ...moved, ...placeAllMembers(remade, members, id, now)];
