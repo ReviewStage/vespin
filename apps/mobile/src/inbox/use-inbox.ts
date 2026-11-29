@@ -961,10 +961,10 @@ export function useInboxActs(): {
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
-        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under; a refusal's notice stands in its place.
-        settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place.
+        const withdraw = settled([{ item, key: clientKey }], SETTLE.RESOLVE);
         let sends = 0;
-        write(
+        void write(
           () => {
             sends += 1;
 
@@ -990,7 +990,9 @@ export function useInboxActs(): {
               if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
             },
           },
-        );
+        ).then((went) => {
+          if (!went) withdraw();
+        });
       },
       markAll: (items) => {
         nodRead(items);
