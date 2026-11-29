@@ -32,6 +32,7 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
+  UndeliveredReply,
   useColors,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -56,13 +57,18 @@ import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/use-inbox.js";
-import { useThreadAnswer } from "../inbox/use-thread-answer.js";
+import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import { ThreadComposer as AskComposer, type OptionMediaDoors, openAskMedia } from "./inbox-ask.js";
+import {
+  ThreadComposer as AskComposer,
+  type OptionMediaDoors,
+  openAskMedia,
+  undeliveredLineOf,
+} from "./inbox-ask.js";
 
 /** No row, while the thread is not read yet, the same array every render so nothing read off the rows reads again. */
 const NO_ROWS: readonly TranscriptItem[] = [];
@@ -164,6 +170,8 @@ function ChatAskBox({
 }) {
   const { holder, item } = listed;
   const answer = useThreadAnswer(listed, readerId);
+  // Note that an answer that did not go stands over the ask with Retry, Edit, and Delete, since the chat's thread draws no Inbox reply of its own, as the Inbox's thread draws it at its foot.
+  const undelivered = useUndeliveredShown(item);
   const workspaceId = holderWorkspaceId(holder);
   const openLink = useOpenLink(workspaceId);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
@@ -204,6 +212,17 @@ function ChatAskBox({
       agentName={agentName}
       place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
       doors={doors}
+      replies={
+        undelivered.lines.length === 0
+          ? undefined
+          : undelivered.lines.map((line) => (
+              <UndeliveredReply
+                key={line.key}
+                words={line.text}
+                line={undeliveredLineOf(line, answer)}
+              />
+            ))
+      }
     />
   );
 }
@@ -352,14 +371,13 @@ export function ManagerThread({
     [sending, composer.undelivered],
   );
 
-  // The thread's own messages by id, its root and its replies, on which a Manager's ask may stand.
+  // The thread's own messages by id, its replies the newest first and then its root, on which a Manager's ask may stand.
   const threadMessages = useMemo(
     () =>
-      new Set(
-        (chatPage?.messages ?? [])
-          .filter((each) => each.id === root || each.threadRoot === root)
-          .map((each) => each.id),
-      ),
+      (chatPage?.messages ?? [])
+        .filter((each) => each.id === root || each.threadRoot === root)
+        .toSorted((a, b) => b.seq - a.seq)
+        .map((each) => each.id),
     [chatPage?.messages, root],
   );
 

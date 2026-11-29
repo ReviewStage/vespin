@@ -346,7 +346,12 @@ function ManagerThreadCard({
       place={name}
       onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
       unread={entry.unread}
-      remind={doors.remind.threadMenu({ agentId, rootId, remindAt: entry.remindAt })}
+      remind={doors.remind.threadMenu({
+        agentId,
+        rootId,
+        remindAt: entry.remindAt,
+        asks: asks.map(({ item }) => item),
+      })}
       markRead={markRead}
       thread={body}
       onOpenThread={open}

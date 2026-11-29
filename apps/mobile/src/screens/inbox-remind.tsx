@@ -51,11 +51,12 @@ type UseRemindResult = {
   readonly sheet: ReactNode;
 };
 
-/** One of a Manager's chat threads as Remind me sets it: its Manager, its root, and its reminder while it is ahead. */
+/** One of a Manager's chat threads as Remind me sets it: its Manager, its root, its reminder while it is ahead, and the Inbox items of its asks, whose reminders its card stands for too. */
 export type ChatThreadReminder = {
   readonly agentId: string;
   readonly rootId: string;
   readonly remindAt: number | undefined;
+  readonly asks: readonly InboxFields[];
 };
 
 /** What the picker sends its time by once picked, and when it opened. */
@@ -160,11 +161,13 @@ export function useRemind(): UseRemindResult {
 
   const itemMenu = useCallback((item: InboxFields) => menu([item]), [menu]);
 
-  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does.
+  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared beside it, so the time picked, or Clear, is the card's alone.
   const threadMenu = useCallback(
-    ({ agentId, rootId, remindAt }: ChatThreadReminder): RemindMenu =>
-      menuOf(
-        (until) =>
+    ({ agentId, rootId, remindAt, asks }: ChatThreadReminder): RemindMenu => {
+      const reminded = asks.filter(hasReminder).map((item) => item.id);
+
+      return menuOf(
+        (until) => {
           void write(
             () => acts[ACT_KIND.AGENTS_REMIND_THREAD]({ agentId, thread: rootId, until }),
             {
@@ -172,10 +175,14 @@ export function useRemind(): UseRemindResult {
               retry: true,
               subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
             },
-          ),
-        { has: remindAt !== undefined, many: false },
-      ),
-    [menuOf, acts, write],
+          );
+
+          if (reminded.length > 0) remindMany(reminded, null);
+        },
+        { has: remindAt !== undefined || reminded.length > 0, many: false },
+      );
+    },
+    [menuOf, acts, write, remindMany],
   );
 
   const openedAt = held?.at ?? Date.now();

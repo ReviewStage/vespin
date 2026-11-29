@@ -629,7 +629,7 @@ export {
 
 export type { UsageLimitReset } from "./transcript-notice.js";
 
-export { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
+export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
 export {
   ASYNC_ACTION_STAGE,

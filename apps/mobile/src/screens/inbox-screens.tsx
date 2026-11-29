@@ -56,11 +56,6 @@ import {
   inboxAnsweredMarks,
   inboxHeldAsks,
 } from "@repo/features/inbox-settled-asks";
-import {
-  filesLost,
-  UNDELIVERED_FILES_LOST,
-  type UndeliveredReply,
-} from "@repo/features/inbox-undelivered";
 import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
@@ -129,7 +124,6 @@ import {
   ThreadPage,
   taskLead,
   threadPreview,
-  type UndeliveredLine,
   useChipMarkOf,
   useColors,
   useWindowSizeClass,
@@ -177,7 +171,6 @@ import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
-  type ThreadAnswer,
   useThreadAnswer,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
@@ -222,6 +215,7 @@ import {
   ThreadComposer,
   threadActs,
   threadMenu,
+  undeliveredOf,
 } from "./inbox-ask.js";
 import { clearDue, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
@@ -1432,24 +1426,6 @@ function ThreadDetail({
       {remind.sheet}
     </>
   );
-}
-
-/** What a reply that did not go says under its words and offers, Retry where it can go as it stands; none for a message that went. */
-function undeliveredOf(
-  line: UndeliveredReply | undefined,
-  answer: Pick<ThreadAnswer, "retryUndelivered" | "editUndelivered" | "deleteUndelivered">,
-): UndeliveredLine | undefined {
-  if (line === undefined) return undefined;
-  const { key } = line;
-  const lost = filesLost(line);
-
-  return {
-    why: lost ? UNDELIVERED_FILES_LOST : line.why,
-    newThread: line.startsThread === true,
-    onRetry: lost ? undefined : () => answer.retryUndelivered(key),
-    onEdit: () => answer.editUndelivered(key),
-    onDelete: () => answer.deleteUndelivered(key),
-  };
 }
 
 /** What stands where a thread named by its id is not drawn: that it is still read, that it could not be, with Try again, or that no such thread is the account's to read. */

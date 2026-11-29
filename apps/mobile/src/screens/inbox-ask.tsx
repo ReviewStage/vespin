@@ -31,6 +31,11 @@ import {
   knownAsk,
 } from "@repo/features/inbox-list-model";
 import {
+  filesLost,
+  UNDELIVERED_FILES_LOST,
+  type UndeliveredReply,
+} from "@repo/features/inbox-undelivered";
+import {
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
@@ -71,6 +76,7 @@ import {
   ResolvableAsk,
   StepList,
   SteppedBack,
+  type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
@@ -522,6 +528,7 @@ export function ThreadComposer({
   inColumn,
   place,
   doors,
+  replies,
 }: {
   readonly item: InboxItem;
   /** What the open ask's option media is opened and drawn by. */
@@ -538,6 +545,8 @@ export function ThreadComposer({
   readonly agentName: string;
   /** Whether it stands at a SwiftUI column's foot, a split view's detail, rather than docked over the screen. */
   readonly inColumn?: boolean | undefined;
+  /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
+  readonly replies?: ReactNode | undefined;
 }) {
   const { draft, onDraft, note: sendNote, answerReady, sendTyped, asNew, setAsNew } = answer;
   const { nods } = answer;
@@ -591,8 +600,9 @@ export function ThreadComposer({
 
   // Note that the box's head holds the open ask's controls or what an `@` offers, then the newest refusal, right over the field.
   const head =
-    !asks && mentions === undefined && said === undefined ? undefined : (
+    !asks && mentions === undefined && said === undefined && replies === undefined ? undefined : (
       <>
+        {replies}
         {asks ? <OpenAskControls item={item} answer={answer} doors={doors} /> : null}
         {mentions === undefined ? null : (
           <MentionSuggestions
@@ -733,3 +743,28 @@ export const NO_THREAD_ACTS: readonly BarAction[] = [
   { ...REMIND_ME, disabled: true, onPress: () => undefined },
   { label: RESOLVE, symbol: GLYPH.RESOLVED, disabled: true, onPress: () => undefined },
 ];
+
+/** What a reply that did not go says under its words and offers, Retry where it can go as it stands. */
+export function undeliveredLineOf(
+  line: UndeliveredReply,
+  answer: Pick<ThreadAnswer, "retryUndelivered" | "editUndelivered" | "deleteUndelivered">,
+): UndeliveredLine {
+  const { key } = line;
+  const lost = filesLost(line);
+
+  return {
+    why: lost ? UNDELIVERED_FILES_LOST : line.why,
+    newThread: line.startsThread === true,
+    onRetry: lost ? undefined : () => answer.retryUndelivered(key),
+    onEdit: () => answer.editUndelivered(key),
+    onDelete: () => answer.deleteUndelivered(key),
+  };
+}
+
+/** What a message's reply that did not go says and offers (`undeliveredLineOf`); none for a message that went. */
+export function undeliveredOf(
+  line: UndeliveredReply | undefined,
+  answer: Pick<ThreadAnswer, "retryUndelivered" | "editUndelivered" | "deleteUndelivered">,
+): UndeliveredLine | undefined {
+  return line === undefined ? undefined : undeliveredLineOf(line, answer);
+}
