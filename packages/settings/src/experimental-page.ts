@@ -1,11 +1,14 @@
-// experimental-page.ts -- Settings › Experimental as every client draws it: its two groups, each sorted by name, the page's words, the question a workspace experiment's flip asks, and the line saying who last flipped one.
+// experimental-page.ts -- Settings › Experimental as every client draws it: its two groups, each sorted by name, the page's words, the question a workspace experiment's flip asks, the line saying who last flipped one, and the title of feedback sent about one.
 
+import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dateOfText } from "@repo/features/time-format";
 import type { Workspace, WorkspaceExperimentChoice } from "@repo/features/workspace-wire";
 import {
   type AccountExperiment,
   EXPERIMENT,
+  EXPERIMENTS,
+  type Experiment,
   type ExperimentEntry,
   isWorkspaceExperiment,
   type WorkspaceExperiment,
@@ -143,4 +146,11 @@ export function experimentChangedLine(choice: WorkspaceExperimentChoice, now: nu
   return choice.changedBy === null
     ? `${turned} ${day}`
     : `${turned} by ${choice.changedBy.name} on ${day}`;
+}
+
+/** Send feedback's title: its own, or which experiment a note is about where that experiment's row opened it. */
+export function feedbackTitle(about: Experiment | undefined): string {
+  const experiment = EXPERIMENTS.find((entry) => entry.key === about);
+
+  return experiment === undefined ? FEEDBACK_WORDS.TITLE : `Feedback on ${experiment.name}`;
 }
