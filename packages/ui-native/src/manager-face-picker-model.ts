@@ -92,13 +92,19 @@ export type FacePickerState = {
   readonly emoji: readonly EmojiGroup[] | undefined;
 };
 
-/** Whether two faces are one choice of the grid whatever their colors: the same emoji, or the same character wearing none. */
+/** Whether two faces are one choice of the grid whatever their colors: the same emoji or the same glyph, or the same character wearing neither, so a character never matches the face whose glyph or emoji stands over it. */
 function sameLook(one: ManagerFace | undefined, other: ManagerFace): boolean {
   if (one === undefined) return false;
 
-  if (one.emoji !== undefined || other.emoji !== undefined) return one.emoji === other.emoji;
+  if (wearsMark(one) || wearsMark(other))
+    return one.emoji === other.emoji && one.glyph === other.glyph;
 
   return one.character === other.character;
+}
+
+/** Whether a face wears an emoji or a glyph in its character's place. */
+function wearsMark(face: ManagerFace): boolean {
+  return face.emoji !== undefined || face.glyph !== undefined;
 }
 
 /** What tells a choice of the grid apart, whatever its color: its emoji, or its character's word, which never spells an emoji. */
@@ -208,7 +214,10 @@ export function faceGroups(state: FacePickerState): readonly FaceGroup[] {
       cells: group.emojis.map((one) => emojiCell(one.emoji, state.standing)),
     }));
 
-  const recent = state.recent.map((face) => cell(face, state.standing, true));
+  // Note that a glyph face, which another client picks, is left out of Recent, since this grid draws no glyph and its name could tell it apart no better than a character's word.
+  const recent = state.recent
+    .filter((face) => face.glyph === undefined)
+    .map((face) => cell(face, state.standing, true));
 
   const characters = Object.values(MANAGER_FACE_CHARACTER).map((one) =>
     characterCell(one, state.standing),

@@ -120,6 +120,23 @@ describe("a face's colors", () => {
   });
 });
 
+describe("a glyph face standing", () => {
+  // Note that the regression this catches is a character picked over a glyph face, which keeps the character it falls back to, handing on the glyph in the color chosen rather than the character.
+  it("draws its fallback character quiet, and picks that character without the glyph", () => {
+    const standing = { character: "cat", color: "blue", glyph: "book-open" } as const;
+
+    const cat = faceGroups({ ...STATE, standing })
+      .find((group) => group.name === "Characters")
+      ?.cells.find((cell) => cell.label === "Cat");
+
+    expect(cat).toMatchObject({ picked: false, face: { character: "cat", color: "gray" } });
+    expect(cat?.colors.find((color) => color.label === "Red")?.face).toEqual({
+      character: "cat",
+      color: "red",
+    });
+  });
+});
+
 describe("recentFaces", () => {
   // Note that the regression this catches is Recent listing one face twice, in its old color and its new, or growing without end.
   it("puts the face picked first, once, in its color, and keeps at most the most", () => {

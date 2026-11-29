@@ -18,6 +18,7 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { useMemo } from "react";
 import { useColorScheme } from "react-native";
+import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
@@ -142,7 +143,14 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         columnMetrics={COLUMN_WIDTHS}
         preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
       >
-        <SplitView.Column>{signedIn ? <AppSidebarPane /> : null}</SplitView.Column>
+        <SplitView.Column>
+          {/* Note that the sidebar stands the face picker its Managers' rows open (`FaceAsking`), as the place list column beside it stands its own. */}
+          {signedIn ? (
+            <FaceAsking>
+              <AppSidebarPane />
+            </FaceAsking>
+          ) : null}
+        </SplitView.Column>
         <SplitView.Column>{signedIn ? <PlaceListColumn /> : null}</SplitView.Column>
         <SplitView.Inspector>{signedIn ? <ThreadPanel /> : null}</SplitView.Inspector>
       </SplitView>
