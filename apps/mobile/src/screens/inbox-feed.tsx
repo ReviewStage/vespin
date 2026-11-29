@@ -1,5 +1,6 @@
 // inbox-feed.tsx -- the Inbox as one feed, as the panel draws it: a card for each thread the reader is in, task agents' Inbox threads and Manager chat threads alike, and one for each agent they started that failed, newest activity first, in an order that holds while the screen stands.
 
+import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -25,11 +26,14 @@ import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type BarAction,
+  type ChatCardPicture,
+  chatCardPictures,
   FEED_FOOT,
   FeedCard,
   FeedList,
@@ -40,7 +44,9 @@ import {
   GLYPH,
   type Glyph,
   ROW_ACTION_TONE,
+  THREAD_MEDIA,
   type ThreadDrawing,
+  type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -58,6 +64,7 @@ import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
+import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
@@ -364,12 +371,34 @@ function TaskThreadCard({
   );
 }
 
-/** A Manager's chat message as a card draws it, under its writer: the Manager by its face, or a member by their picture. */
+/** A chat message's still picture as a card draws it after its words: a kept one read by its id through the Manager's pictures, as its chat reads it, and a carried one by its bytes. */
+function chatPictureMedia(
+  picture: ChatCardPicture,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): ThreadMedia {
+  const { key, source, alt, size } = picture;
+  const { pictureId } = source;
+
+  return pictureId === undefined
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, size }
+    : {
+        kind: THREAD_MEDIA.PICTURE,
+        key,
+        source: refOf(pictureId),
+        onRetry: () => retry(pictureId),
+        alt,
+        size,
+      };
+}
+
+/** A Manager's chat message as a card draws it, under its writer: the Manager by its face, or a member by their picture, with the still pictures it carried after its words, as its chat draws them. */
 function chatMessage(
   message: ManagerThreadMessage,
   manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
   pictureOf: PictureOf,
   writerOpen: FeedDoors["writerOpen"],
+  media: readonly ThreadMedia[],
   menu: ThreadMessage["menu"],
 ): ThreadMessage {
   const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
@@ -395,7 +424,7 @@ function chatMessage(
     at: message.createdAt,
     words: message.text,
     typed: !agent,
-    media: [],
+    media,
     edited: message.editedAt !== null,
     menu,
   };
@@ -434,6 +463,30 @@ function ManagerThreadCard({
     [thread],
   );
 
+  // Note that the thread's pictures are read through the Manager's, as its chat reads them, and read ahead as the card lands.
+  const pictured = useMemo(
+    () =>
+      new Map(
+        [thread.root, ...thread.replies].map((message) => [
+          message.id,
+          chatCardPictures(message.attachments),
+        ]),
+      ),
+    [thread],
+  );
+
+  const pictureIds = useMemo(
+    () =>
+      [...pictured.values()].flatMap((pictures) =>
+        pictures.flatMap(({ source }) =>
+          source.pictureId === undefined ? [] : [source.pictureId],
+        ),
+      ),
+    [pictured],
+  );
+
+  const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
+
   const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, manager));
 
   // Note that a mark goes as the panel's feed sends it, on the thread alone, saying so where it did not go.
@@ -455,11 +508,16 @@ function ManagerThreadCard({
     );
 
   const messages = [thread.root, ...thread.replies].map((message) => {
+    const media = (pictured.get(message.id) ?? []).map((picture) =>
+      chatPictureMedia(picture, refOf, retry),
+    );
+
     const drawn = chatMessage(
       message,
       { name, face: thread.managerFace },
       pictureOf,
       writerOpen,
+      media,
       markUnreadMenu(() => mark(READ_MARK.UNREAD, message)),
     );
 
@@ -500,43 +558,50 @@ function ManagerThreadCard({
   const ask = asking === undefined ? undefined : rowAsk(asking, readerId);
   const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
+  // Note that the card's pictures are read by their ids under the Manager, as its chat's are.
   return (
-    <FeedCard
-      place={name}
-      onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
-      unread={entry.unread}
-      remind={doors.remind.threadMenu({
-        agentId,
-        rootId,
-        remindAt: entry.remindAt,
-        asks: asks.map(({ item }) => item),
-      })}
-      markRead={markRead}
-      thread={body}
-      onOpenThread={open}
-      foot={(onScreen) => (
-        <FeedFootSlot
-          onScreen={onScreen}
-          ask={ask}
-          elsewhere={elsewhere}
-          onOpenThread={open}
-          box={(press) =>
-            asking === undefined ? (
-              <ChatThreadBox agentId={agentId} root={rootId} />
-            ) : (
-              <ManagerAskCardBox
-                askItemId={asking.id}
-                agentId={agentId}
-                root={rootId}
-                managerName={name}
-                press={press}
-              />
-            )
-          }
-        />
-      )}
-      drawing={drawing}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <FeedCard
+        place={name}
+        onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
+        unread={entry.unread}
+        remind={doors.remind.threadMenu({
+          agentId,
+          rootId,
+          remindAt: entry.remindAt,
+          asks: asks.map(({ item }) => item),
+        })}
+        markRead={markRead}
+        thread={body}
+        onOpenThread={open}
+        foot={(onScreen) => (
+          <FeedFootSlot
+            onScreen={onScreen}
+            ask={ask}
+            elsewhere={elsewhere}
+            onOpenThread={open}
+            box={(press) =>
+              asking === undefined ? (
+                <ChatThreadBox agentId={agentId} root={rootId} />
+              ) : (
+                <ManagerAskCardBox
+                  askItemId={asking.id}
+                  agentId={agentId}
+                  root={rootId}
+                  managerName={name}
+                  press={press}
+                />
+              )
+            }
+          />
+        )}
+        drawing={drawing}
+      />
+    </PicturesProvider>
   );
 }
 
