@@ -349,9 +349,9 @@ interface ReplySent {
   readonly broadcast?: true | undefined;
 }
 
-/** The words a reply is known by, which the same reply sent again is known by too, so it goes under the same key (`keyFor`). */
-function sentWords({ text, attachments, answers, revision }: ReplySent): string {
-  return JSON.stringify([text, attachments, answers, revision]);
+/** The words a reply is known by, which the same reply sent again is known by too, so it goes under the same key (`keyFor`); one sent to a Manager's chat too or not is another reply, since the service takes a key once. */
+function sentWords({ text, attachments, answers, revision, broadcast }: ReplySent): string {
+  return JSON.stringify([text, attachments, answers, revision, broadcast === true]);
 }
 
 /** A reply as it is queued on `itemId` under `key`, sent now: a plain one standing on the thread at once as the reader's own message, one carrying an answer drawn settled by the host. */

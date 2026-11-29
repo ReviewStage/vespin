@@ -1152,7 +1152,7 @@ test("a task's inbox carries its own outdated answers' words to the item as it n
 });
 
 // Note that the regression this catches is Edit taking a refused reply that went to a Manager's chat too back into its box unticked, so sending it again would leave the chat out.
-test("a refused reply sent to the chat too goes with broadcast, and Edit takes it back into its box ticked", async () => {
+test("a refused reply sent to the chat too goes with broadcast, Edit takes it back into its box ticked, and sent again without the chat it goes under a key of its own", async () => {
   const mine = itemOn(INVITES, "b1b2c3d4-0000-4000-8000-000000000001", 1);
   const sent: AgentInboxMessageParams[] = [];
 
@@ -1178,6 +1178,12 @@ test("a refused reply sent to the chat too goes with broadcast, and Edit takes i
   );
   assert.equal(inbox.now().draftOf(mine).note, "Ship it");
   assert.equal(inbox.now().alsoSends.has(mine.id), true);
+
+  // Note that the same words sent again without the chat are another reply, under a key of their own, since the service takes the refused one's key once.
+  act(() => inbox.now().onMessage(mine, inbox.now().draftOf(mine), { broadcast: false }));
+  await settle();
+  assert.equal(sent[1]?.broadcast, undefined);
+  assert.notEqual(sent[1]?.clientKey, sent[0]?.clientKey);
 });
 
 test("an entry storage holds in a shape no longer read is passed over, and the drafts beside it still stand", async () => {
