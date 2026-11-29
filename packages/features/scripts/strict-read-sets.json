@@ -206,5 +206,27 @@
       ".command.action.op",
       ".command.kind"
     ]
+  },
+  "workspaceSandboxSetup": {
+    "editRunAction": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putInstall": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRepository": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRunActions": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "read": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ]
   }
 }
