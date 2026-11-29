@@ -170,6 +170,7 @@ import {
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
+  useTaskNames,
 } from "../task-list-collections.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -193,6 +194,7 @@ import {
 } from "./manager-chat-ask.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { AgentPlaceMentions, SharedTasklessMentionsProvider } from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -756,29 +758,45 @@ const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
 export function FeedThreadsProvider({
   readerId,
   agents,
+  tasks,
   children,
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
+  /** The window's tasks, whose workspace's people and agents every Manager thread's `@` offers, read through one source (`SharedTasklessMentionsProvider`). */
+  tasks: TasksControl;
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
   const [inboxes] = useState(() => itemInboxes(setClaimed));
+  const taskNames = useTaskNames(tasks.typedNames);
+
+  const naming = useMemo(
+    () => ({ tasks: taskNames, models: agents.models }),
+    [taskNames, agents.models],
+  );
 
   return (
-    <ItemInboxesContext value={inboxes}>
-      {[...claimed].map(([itemId, held]) => (
-        <ItemInboxHost
-          key={itemId}
-          inboxes={inboxes}
-          itemId={itemId}
-          held={held}
-          readerId={readerId}
-          agents={agents}
-        />
-      ))}
-      {children}
-    </ItemInboxesContext>
+    <SharedTasklessMentionsProvider
+      workspace={tasks.workspace}
+      workspaces={tasks.workspaces}
+      naming={naming}
+      onOpenTask={tasks.onShowMention}
+    >
+      <ItemInboxesContext value={inboxes}>
+        {[...claimed].map(([itemId, held]) => (
+          <ItemInboxHost
+            key={itemId}
+            inboxes={inboxes}
+            itemId={itemId}
+            held={held}
+            readerId={readerId}
+            agents={agents}
+          />
+        ))}
+        {children}
+      </ItemInboxesContext>
+    </SharedTasklessMentionsProvider>
   );
 }
 
@@ -1315,13 +1333,15 @@ export function FeedManagerThreadTab({
 
   return (
     <ManagerAsksProvider value={asks}>
-      <ManagerThreadTab
-        key={tab.thread}
-        agent={manager}
-        control={agents}
-        shown={tasks.shown}
-        root={tab.thread}
-      />
+      <AgentPlaceMentions agent={manager}>
+        <ManagerThreadTab
+          key={tab.thread}
+          agent={manager}
+          control={agents}
+          shown={tasks.shown}
+          root={tab.thread}
+        />
+      </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
 }
@@ -1425,14 +1445,16 @@ function ManagerThreadCard({
         </AgentPicturesProvider>
         {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
         {manager === undefined || !near ? null : (
-          <ManagerThreadBox
-            agent={manager}
-            control={agents}
-            shown={false}
-            root={thread.rootId}
-            messages={messages}
-            replyScope={scope}
-          />
+          <AgentPlaceMentions agent={manager}>
+            <ManagerThreadBox
+              agent={manager}
+              control={agents}
+              shown={false}
+              root={thread.rootId}
+              messages={messages}
+              replyScope={scope}
+            />
+          </AgentPlaceMentions>
         )}
       </ManagerAsksProvider>
     </FeedCard>

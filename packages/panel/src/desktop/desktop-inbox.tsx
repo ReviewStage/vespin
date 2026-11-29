@@ -305,7 +305,7 @@ function FeedInbox({
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
-        <FeedThreadsProvider readerId={tasks.me} agents={named}>
+        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
           <div
             ref={onArea}
             className="desktop-task relative flex min-h-0 flex-1"
