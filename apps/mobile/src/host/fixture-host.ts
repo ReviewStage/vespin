@@ -587,6 +587,57 @@ export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | 
   stageFixture(state);
 }
 
+/** What a Manager says, in turn, as a run lands its messages in its chat (`-landManagerChat true`). */
+const LANDED_CHAT_WORDS = [
+  "**Checks:** all green on the release branch.",
+  "**Notarized:** the DMG passed Apple's check.",
+  "**Published:** the update manifest is live.",
+] as const;
+
+/**
+ * Lands one more message of each Manager whose chat the run holds, written
+ * by the Manager as the newest of its rows, and stages the document again,
+ * as the service's next read carries a message the Manager sent while the
+ * reader reads (`-landManagerChat true`, `maestro/manager-chat-new-below.yaml`).
+ */
+export function landManagerMessage(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  const chats = state.snapshot()[LIVE_READ.MANAGER_CHAT];
+  const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
+  const kept = new Map(held);
+
+  for (const [agentId, chat] of Object.entries(chats)) {
+    const said = chat?.rows?.messages.find(
+      (message) => message.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
+    );
+
+    if (said === undefined) continue;
+    const rows = kept.get(agentId) ?? [];
+    const at = rows.length;
+
+    kept.set(agentId, [
+      ...rows,
+      {
+        ...said,
+        id: `fixture-landed-${String(at)}`,
+        clientKey: `fixture-landed-${String(at)}`,
+        seq: SENT_CHAT_SEQ + at,
+        text: LANDED_CHAT_WORDS[at % LANDED_CHAT_WORDS.length] ?? "",
+        attachments: [],
+        threadRoot: null,
+        turnId: null,
+        lineId: null,
+        createdAt: Date.now(),
+        editedAt: null,
+      },
+    ]);
+  }
+
+  KEPT_CHAT.set(state, kept);
+  stageFixture(state);
+}
+
 /**
  * Keeps a reply with pictures the fixture took and lays it over the
  * document at once, as the service's next read carries one, so the thread
