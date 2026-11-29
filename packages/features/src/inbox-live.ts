@@ -65,6 +65,16 @@ function latestOrder<Key extends string>(key: Key) {
   ] as const;
 }
 
+/** The parts a poll of what waits is held on (`ACCOUNT_INBOX_READ`'s `heldOn`): every part but the tasks outside the list and their agents. */
+export const ACCOUNT_INBOX_HELD_ON = [
+  "items",
+  "taskless",
+  "tasks",
+  "automations",
+  "agents",
+  "failedRuns",
+] as const;
+
 /**
  * What waits on the developer across the account, as one live read
  * declares it, by the account (`inbox`): one part per part of the account
@@ -86,10 +96,11 @@ function latestOrder<Key extends string>(key: Key) {
  * as the list does (`standsLive`), with every agent of each, as a read of
  * one task outside the list answers it (`TASK_ROWS_READ`), so the reader
  * draws them without reading each alone. Every other ask answers them
- * empty, and a service before them none. The poll is held on the parts
- * before them alone (`heldOn`), which is the digest a released build
- * sends, since its decode strips the two, and which a newer build sends
- * too.
+ * empty, and a service before them none, so a reader keeps what it was
+ * carried rather than taking a later answer's empty rows in its place. The
+ * poll is held on the parts before them alone (`ACCOUNT_INBOX_HELD_ON`),
+ * which is the digest a released build sends, since its decode strips the
+ * two, and which a newer build sends too.
  *
  * The service answers `unavailable` where its
  * deployment's Realtime is misconfigured, which the desktop answers by
@@ -141,7 +152,7 @@ export const ACCOUNT_INBOX_READ = liveRead({
     /** Every agent of those tasks, archived ones among them, as the task list's agents answer them; absent from a service before them. */
     outsideAgents: liveRows({ ...TASK_LIST_READ.parts.agents, optional: true }),
   },
-  heldOn: ["items", "taskless", "tasks", "automations", "agents", "failedRuns"],
+  heldOn: ACCOUNT_INBOX_HELD_ON,
   olderParts: ["items", "taskless", "tasks", "automations", "failedRuns"],
 });
 

@@ -1,5 +1,6 @@
 import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import {
+  ACCOUNT_INBOX_HELD_ON,
   ACCOUNT_INBOX_READ,
   type AccountInboxLiveAnswer,
   type AccountInboxLiveRows,
@@ -68,14 +69,16 @@ type AnsweredPart = Exclude<
 >;
 
 /**
- * The parts a poll is held on (`ACCOUNT_INBOX_READ`'s `heldOn`): every part
- * but the tasks outside the list and their agents, which only an ask for
- * them carries, so the digest the follow sends is the one a released build
- * sends over the parts it decodes. Note that the follow holds on those the
+ * The parts of `queries` a poll is held on (`ACCOUNT_INBOX_HELD_ON`): every
+ * part but the tasks outside the list and their agents, which only an ask
+ * for them carries, so the digest the follow sends is the one a released
+ * build sends over the parts it decodes. Note that it holds on those the
  * first answer carries, since a service before `agents` answers none of it.
  */
-// SAFETY: the parts are the read's own, `agents` among them, which the follow takes only where the first answer carries it, as it takes its parts.
-const HELD_ON = (ACCOUNT_INBOX_READ.heldOn ?? []) as readonly AnsweredPart[];
+function heldOnOf(queries: AccountInboxLiveAnswer["queries"]): readonly AnsweredPart[] {
+  // SAFETY: each is a part of the read the answer carries, `agents` among them, which the follow takes where the first answer carries it, as it takes its parts.
+  return ACCOUNT_INBOX_HELD_ON.filter((part) => part in queries) as readonly AnsweredPart[];
+}
 
 /** A read the service did not answer, `gone` where it never will again. */
 
@@ -288,7 +291,7 @@ export function accountInboxes(
           {
             poll: (after) => dependencies.seal(userId, true, after),
             // Note that a poll is held past the digest over the parts the read is held on alone that the first answer carries, the one a released build sends, so the parts a newer service carries beside them move no poll.
-            heldOn: HELD_ON.filter((part) => part in first.queries),
+            heldOn: heldOnOf(first.queries),
             onTxWait: (handed) => {
               wait = handed;
             },
