@@ -13,6 +13,7 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -115,6 +116,7 @@ import {
   refusal,
   request,
   SAVED,
+  SIZED_PNG,
   SNAPSHOT,
   sessionCookieOf,
   startedAgent,
@@ -326,7 +328,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Manager's chat_send with an ask writes one chat message and one Inbox thread keyed by its id, and the member's answer reaches the Manager naming that message as thread_ts",
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy, and the member's answer reaches the Manager naming that message as thread_ts",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -357,13 +359,21 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
               recommended: "main",
             },
           }),
-          sandboxHolding("shots/invite.png", PNG),
+          sandboxHolding("shots/invite.png", SIZED_PNG),
         ).pipe(Effect.provide(blobs.layer));
 
-        // The chat's copy carries no picture it could draw, so its words stand alone; the Inbox's keeps the screenshot as a file.
+        // The chat's copy draws the screenshot as its own file, captioned with its alt text, rather than in its words; the Inbox's keeps it as a file too.
         const messageId = String(sent.message_id);
-        const row = yield* readManagerChatMessage(owner, agent.id, messageId);
-        assert.equal(Option.getOrThrow(row).text, "Which base should the invite page ship from?");
+        const row = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, messageId));
+        assert.equal(row.text, "Which base should the invite page ship from?");
+        const [shown, ...more] = row.attachments;
+        assert.ok(shown !== undefined && "id" in shown && more.length === 0, JSON.stringify(row));
+        assert.deepEqual(
+          [shown.mediaType, shown.width, shown.height, shown.caption],
+          [INBOX_IMAGE_TYPE.PNG, 2, 1, "The invite page"],
+        );
+        const kept = yield* readConversationPicture(manager.conversationId, shown.id);
+        assert.ok(Option.isSome(kept), "the chat's picture stands beside the Manager's transcript");
         const keyed = { userId: owner, agentId: agent.id };
         const item = Option.getOrThrow(yield* agentInboxItemOfKey(keyed, messageId));
         assert.deepEqual(
@@ -380,6 +390,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             ["invite.png"],
           ],
         );
+        // Note that the two copies are kept apart, since deleting a row removes the bytes under its keys.
+        assert.notEqual(item.thread?.[0]?.files?.[0]?.attachmentId, shown.id);
 
         const before = agentSessions.sent.length;
 

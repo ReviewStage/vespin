@@ -14,7 +14,10 @@
  * stands it is posted as the Manager's Inbox thread keyed by the row's id
  * (`inbox.ts`'s `postChatAsk`), which is how every client finds the ask on
  * its message, and through which its answer, push, unread, and reminders
- * work as any thread's do. This door holds the input to its bound and
+ * work as any thread's do. The pictures the ask's words draw are cut out of
+ * the chat's copy of them and kept again beside the Manager's transcript,
+ * as a set it shows is, so its message carries them as its own files; the
+ * Inbox's copy keeps its own. This door holds the input to its bound and
  * refuses what is not one, a caller that is no Manager, or a send on a
  * spoken turn, whose reply is its plain text the voice says, unless it
  * carries an ask.
@@ -23,15 +26,26 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import type { Agent } from "@repo/database/models/agent-store";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { inboxSandboxPicturePaths, withoutPictures } from "@repo/features/inbox-attachment-link";
+import {
+  INBOX_PICTURE_IN_WORDS,
+  inboxPictureDestination,
+  inboxSandboxPicturePaths,
+  withoutPictures,
+} from "@repo/features/inbox-attachment-link";
 import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
+import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import { insideCode } from "@repo/features/mention-link";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Clock, Effect, Predicate, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
+import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
 import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
@@ -171,8 +185,9 @@ function titleOf(text: string): string {
 /**
  * An ask's words as the chat keeps them: every picture its Inbox copy reads
  * as a file of its message (a sandbox path, a shown id, or a description
- * picture's address) cut out, since the chat's row carries none of them and
- * would draw a dead label; the Inbox copy keeps them whole.
+ * picture's address) cut out, since the chat's row carries them as its own
+ * files (`chatAttachmentsOf`) and its words would draw a dead label; the
+ * Inbox copy keeps them whole.
  */
 function chatWordsOf(text: string): string {
   const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
@@ -180,6 +195,71 @@ function chatWordsOf(text: string): string {
   return read.size === 0
     ? text
     : withoutPictures(text, (destination) => read.has(destination)).trim();
+}
+
+/** The alt text each picture the words draw is written with, by its destination, the first drawn under each; a picture in code is none. */
+function altsOf(text: string): ReadonlyMap<string, string> {
+  const alts = new Map<string, string>();
+
+  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
+    const destination = inboxPictureDestination(match[2] ?? "");
+
+    if (insideCode(text, match.index) || alts.has(destination)) continue;
+    alts.set(destination, (match[1] ?? "").replace(/\\(.)/gu, "$1").trim());
+  }
+
+  return alts;
+}
+
+/** A file an ask's words draw as the chat keeps a picture, a recording, or a clip, measured from its bytes; nothing for a PDF, which the chat draws none of. */
+function chatPictureOf(file: InboxBodyPicture): PictureBytes | undefined {
+  const sniffed = sniffMediaType(file.bytes);
+  const measured = sniffed === undefined ? undefined : measuredMedia(file.bytes, sniffed);
+
+  return measured === undefined
+    ? undefined
+    : { bytes: file.bytes, mp4Bytes: file.mp4Bytes, ...measured };
+}
+
+/**
+ * The pictures an ask's words draw, kept again beside the Manager's
+ * transcript as the files of its chat message, each captioned with its alt
+ * text, as a set it shows is. Note that each is put in the store under an
+ * id of its own rather than sharing the Inbox copy's, because a row's
+ * delete removes the objects under its keys; and that a transcript with no
+ * room for them leaves the message with none, since the Inbox's copy still
+ * draws them.
+ */
+function chatAttachmentsOf(
+  target: ConversationTarget,
+  text: string,
+  files: readonly InboxBodyPicture[],
+) {
+  const drawn = files.flatMap((file) => {
+    const picture = chatPictureOf(file);
+
+    return picture === undefined ? [] : [{ path: file.path, picture }];
+  });
+
+  if (drawn.length === 0) return Effect.succeed([]);
+  const alts = altsOf(text);
+
+  return Effect.map(
+    keepPictureBytes(
+      target,
+      drawn.map((each) => each.picture),
+    ),
+    Option.match({
+      onNone: (): readonly ManagerChatAttachment[] => [],
+      onSome: (kept) =>
+        kept.map(({ id, mediaType, width, height, byteCount }, index) => {
+          const caption = alts.get(drawn[index]?.path ?? "") ?? "";
+          const picture = { id, mediaType, width, height, byteCount };
+
+          return caption === "" ? picture : { ...picture, caption };
+        }),
+    }),
+  );
 }
 
 /** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
@@ -215,7 +295,6 @@ export function runSendToUser(
   const said = {
     clientKey: call.clientKey,
     text: ask === undefined ? text : chatWordsOf(text),
-    attachments: [],
     ...(threadTs === undefined
       ? undefined
       : { inReplyTo: threadTs, broadcast: broadcast === true }),
@@ -255,8 +334,11 @@ export function runSendToUser(
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
     }
 
+    const attachments =
+      asked === undefined ? [] : yield* chatAttachmentsOf(target, text, asked.success.files);
+
     // Note that the row is written before the call answers, so the id answered names a message that stands.
-    const written = yield* writeManagerSaid(manager, said);
+    const written = yield* writeManagerSaid(manager, { ...said, attachments });
 
     // Note that a reply's id names the thread it stands in, as Slack takes it, so only an id the chat does not hold is refused.
     if (written.kind === MANAGER_SAID.NO_THREAD) {
