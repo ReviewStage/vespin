@@ -45,7 +45,8 @@ export function boxTakesWords(stands: {
 /**
  * The box at the foot of an agent's conversation. While the agent is
  * archived, the note offering Unarchive, with the Stop of a turn still
- * running; once another agent continued it, that note (`continuedNote`);
+ * running, or, where the box keeps its field (`archivedField`), the box
+ * with that note under it; once another agent continued it, that note (`continuedNote`);
  * otherwise the suggestion it was filled in from, where it was, over the
  * message box, whose `@` reads whose Mac the agent uses, and whose words
  * queue while the agent works where the reader controls its queue.
@@ -69,6 +70,8 @@ function DrawnComposerDock({
   place,
   wording,
   talks = true,
+  takesFocus = true,
+  archivedField = false,
 }: {
   agent: AgentSummary;
   /** What the agent's box reads off the agent (`agent-box.tsx`). */
@@ -109,11 +112,15 @@ function DrawnComposerDock({
   wording?: ComposerWords | undefined;
   /** Whether the box offers Talk, a call into the agent; a Manager's chat's thread's does not, since a call's lines land in the chat rather than the thread. */
   talks?: boolean | undefined;
+  /** Whether the field takes the caret as it mounts; not a card's in the Inbox feed, whose keys step the feed. */
+  takesFocus?: boolean | undefined;
+  /** Whether the box keeps its field while the agent is archived, its note offering Unarchive beside it, as every thread's box and the Inbox's do, rather than giving way to the archive's note. */
+  archivedField?: boolean | undefined;
 }): ReactNode {
   const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
   const queueEditing = queue?.editing;
 
-  if (onUnarchive !== undefined) {
+  if (onUnarchive !== undefined && !archivedField) {
     return (
       <ArchivedComposerNote
         onUnarchive={onUnarchive}
@@ -141,6 +148,8 @@ function DrawnComposerDock({
             <AgentComposer
               {...box}
               talksIn={talks ? agent.taskId : undefined}
+              takesFocus={takesFocus}
+              onUnarchive={archivedField ? onUnarchive : undefined}
               composer={composer}
               usage={transcript.usage}
               payer={transcript.payer}

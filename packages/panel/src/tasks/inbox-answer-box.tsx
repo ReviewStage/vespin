@@ -19,8 +19,9 @@ import { useDraftWords } from "../composer-drafts.js";
 import { useConnected } from "../connection.js";
 import { failureShown } from "../failure-report.js";
 import { useToast } from "../toast.js";
-import { type AgentBox, useAgentBox } from "./agent-box.js";
+import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
+import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
@@ -158,9 +159,6 @@ function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
   );
 }
 
-/** What the press after an archived agent's note says. */
-const UNARCHIVE = "Unarchive";
-
 /** The checkbox under the card that turns the next send into a new thread, to the agent's chip. */
 function NewThreadChoice({
   offer,
@@ -219,6 +217,8 @@ interface AnswerBoxProps {
   onUnarchiveAgent: () => Promise<ActionResult>;
   /** The new thread the checkbox under the card starts instead of a reply; none where the page offers none. */
   newThread?: AnswerNewThread | undefined;
+  /** Whether the box replies in a Manager's thread, which leaves out what acts on the Manager itself (`threadReplyBox`). */
+  threadReply?: boolean | undefined;
 }
 
 /** A new thread's first message, as the box hands it: its words and files, and the key the start goes under. */
@@ -252,7 +252,7 @@ function AnswerCard({
   onQuoted,
   onUnarchiveAgent,
   newThread,
-}: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
+}: Omit<AnswerBoxProps, "agents" | "threadReply"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
   // Why the last thread start did not go, until the next send.
@@ -326,7 +326,10 @@ function AnswerCard({
             about: { inboxItemId: item.id },
             refused: true,
           }),
-          remedy: noted?.unarchive === true ? { label: UNARCHIVE, onClick: unarchive } : undefined,
+          remedy:
+            noted?.unarchive === true
+              ? { label: ARCHIVED_AGENT_WORDS.UNARCHIVE, onClick: unarchive }
+              : undefined,
         };
 
   const message = () => {
@@ -468,8 +471,13 @@ export function InboxAnswerBox(props: AnswerBoxProps): React.JSX.Element {
  * agent is read here, around the card that reads the words, so a word typed
  * hands the card's chips the very same agent and draws none of them again.
  */
-function ItemAnswerBox({ agents, ...props }: AnswerBoxProps): React.JSX.Element {
+function ItemAnswerBox({
+  agents,
+  threadReply = false,
+  ...props
+}: AnswerBoxProps): React.JSX.Element {
   const agentBox = useAgentBox({ agentId: props.item.agentId, agent: props.agent, agents });
 
-  return <AnswerCard {...props} agentBox={agentBox} />;
+  // Note that a reply in a Manager's thread leaves out what acts on the Manager itself, as the thread's own box does, whether or not an ask waits.
+  return <AnswerCard {...props} agentBox={threadReply ? threadReplyBox(agentBox) : agentBox} />;
 }

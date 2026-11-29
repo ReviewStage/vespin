@@ -187,6 +187,7 @@ import {
 } from "./manager-chat-ask.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -1223,9 +1224,12 @@ function ThreadMessageLine({
       }
       edited={message.editedAt !== null}
     >
+      {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
       {message.text === "" ? null : (
         <LineClamp>
-          <TranscriptWords text={message.text} />
+          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+            <TranscriptWords text={message.text} />
+          </div>
         </LineClamp>
       )}
     </ChannelMessage>

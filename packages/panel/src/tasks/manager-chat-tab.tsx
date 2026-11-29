@@ -120,7 +120,7 @@ import {
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
-import { type AgentBox, useAgentBox } from "./agent-box.js";
+import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
 import { AgentEndRow } from "./agent-end-row.js";
@@ -171,6 +171,7 @@ import {
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
+import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -449,7 +450,12 @@ function ManagerMessage({
           </>
         }
       >
-        {message.text === "" ? null : <TranscriptWords text={message.text} />}
+        {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
+        {message.text === "" ? null : (
+          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+            <TranscriptWords text={message.text} />
+          </div>
+        )}
       </ChannelMessage>
       {menu.menu}
     </>
@@ -968,6 +974,7 @@ function useManagerChatBox({
   });
 
   const marks = useSentLineMarks(composer, ends.unarchive !== undefined);
+  const { door: replyDoor, reply: replyThroughBox } = useBoxReplyDoor();
 
   const boxOpen = boxTakesWords({
     archived: ends.unarchive !== undefined,
@@ -1038,26 +1045,38 @@ function useManagerChatBox({
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
     readonly talks?: boolean | undefined;
+    /** The thread whose words the box stands Reply over, quoting them in, and keeps its field while the Manager stands archived, as every thread's box does; none for the chat's own box. */
+    readonly replyScope?: RefObject<HTMLElement | null> | undefined;
+    readonly takesFocus?: boolean | undefined;
   }) => (
-    <AgentComposerDock
-      agent={agent}
-      box={wiring.box}
-      composer={composer}
-      transcript={wiring.transcript}
-      approvalsWaiting={wiring.approvalsWaiting}
-      onStop={() => control.onStop(agent.id)}
-      onUnarchive={ends.unarchive}
-      continuedNote={ends.continuedNote}
-      cards={cards}
-      keywords={control.keywords}
-      skills={control.readSkills}
-      closedRemedy={ends.closedRemedy}
-      onMoveToCloud={moveToCloud}
-      queue={wiring.queue}
-      place={{ owner: undefined, route: callRoute, pictures, computerApps }}
-      wording={wiring.wording}
-      talks={wiring.talks}
-    />
+    <>
+      <AgentComposerDock
+        agent={agent}
+        box={wiring.box}
+        composer={composer}
+        transcript={wiring.transcript}
+        approvalsWaiting={wiring.approvalsWaiting}
+        onStop={() => control.onStop(agent.id)}
+        onUnarchive={ends.unarchive}
+        continuedNote={ends.continuedNote}
+        cards={cards}
+        keywords={control.keywords}
+        skills={control.readSkills}
+        closedRemedy={ends.closedRemedy}
+        onMoveToCloud={moveToCloud}
+        queue={wiring.queue}
+        place={{ owner: undefined, route: callRoute, pictures, computerApps }}
+        wording={wiring.wording}
+        talks={wiring.talks}
+        takesFocus={wiring.takesFocus}
+        archivedField={wiring.replyScope !== undefined}
+        replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
+      />
+      {/* Note that Reply over the thread stands while the box takes words, archived or not, and never once another agent continued the Manager. */}
+      {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
+        <ReplyToSelection scope={wiring.replyScope} onReply={replyThroughBox} />
+      )}
+    </>
   );
 
   return {
@@ -1392,30 +1411,6 @@ const THREAD_USAGE = {
   context: undefined,
 } as const;
 
-/** No chip after a thread's +. */
-const NO_TOOLS = (): null => null;
-
-/**
- * The Manager's box as a thread's reply draws it: what acts on the Manager
- * itself rather than on one reply stands in the chat's own box alone. Note
- * that a reply steers whatever turn runs, so Stop and the model chip, with
- * its cost and permission mode, are the turn's; `/clear` starts the
- * Manager's session afresh; its MCP servers are switched for its next turn;
- * and the chips after the + say and move where the Manager runs and what
- * it forwards. With no servers to switch, the + attaches files at once.
- */
-function threadBoxOf(box: AgentBox): AgentBox {
-  return {
-    ...box,
-    stoppable: false,
-    model: undefined,
-    mode: undefined,
-    onClear: undefined,
-    servers: undefined,
-    tools: NO_TOOLS,
-  };
-}
-
 /** What a thread's tab says once the message it stood on is gone from the chat. */
 const THREAD_GONE_WORDS = THREAD_WORDS.GONE;
 
@@ -1432,7 +1427,7 @@ const THREAD_BOX_WORDS: ComposerWords = {
  * that counts them, the reader's on their way after them, and the chat's
  * own composer at its foot, which sends the reader's words and files to the
  * chat as a reply in the thread. Note that the box leaves out what acts on
- * the Manager itself rather than on the reply (`threadBoxOf`): Stop, the
+ * the Manager itself rather than on the reply (`threadReplyBox`): Stop, the
  * queue, the model chip with its cost and permission mode, `/clear`, the
  * MCP servers, and the Cloud and Ports chips; and Talk, since a call's lines
  * land in the chat rather than the thread.
@@ -1591,12 +1586,13 @@ export function ManagerThreadTab({
               agent={agent}
               replyScope={list}
               chatBox={chatBox.dock({
-                box: threadBoxOf(box),
+                box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,
                 transcript: THREAD_USAGE,
                 queue: undefined,
                 wording: THREAD_BOX_WORDS,
                 talks: false,
+                replyScope: list,
               })}
             />
           </AgentTabFoot>
@@ -1609,7 +1605,7 @@ export function ManagerThreadTab({
 /**
  * A Manager thread's box away from its chat, as the Inbox feed's card draws
  * it under the thread's latest replies (`inbox-feed.tsx`): the thread's own
- * box (`threadBoxOf`), the chat's composer replying in the thread, or the
+ * box (`threadReplyBox`), the chat's composer replying in the thread, or the
  * Inbox's box while an ask of the thread waits on the reader
  * (`ChatThreadBox`), so a reply or an answer there is the thread tab's. Its
  * replies on their way and refused stand over it as the tab stands them,
@@ -1661,12 +1657,15 @@ export function ManagerThreadBox({
           agent={agent}
           replyScope={replyScope}
           chatBox={chatBox.dock({
-            box: threadBoxOf(chatBox.box),
+            box: threadReplyBox(chatBox.box),
             approvalsWaiting: chatBox.approvals.waiting,
             transcript: THREAD_USAGE,
             queue: undefined,
             wording: THREAD_BOX_WORDS,
             talks: false,
+            replyScope,
+            // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
+            takesFocus: false,
           })}
         />
       </UndeliveredLines>

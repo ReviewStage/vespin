@@ -487,7 +487,7 @@ export function FeedbackDialog({
               busy,
               busyLabel: FEEDBACK_WORDS.SENDING,
             }}
-            note={composerNote(rejection, cutWords === shown.draft.message)}
+            notes={[composerNote(rejection, cutWords === shown.draft.message)]}
           />
         </ComposerFrame>
         {signature ? (

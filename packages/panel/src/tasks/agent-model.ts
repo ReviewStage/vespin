@@ -510,6 +510,12 @@ export const UNHEARD_OFFLINE = {
   ALONE: "You're offline. Try again once you're back online.",
 } as const;
 
+/** What a box says of an archived agent, beside the press that brings it back: an Inbox card's after a send it refused, and a Manager thread's box while the Manager stands archived. */
+export const ARCHIVED_AGENT_WORDS = {
+  NOTE: "This agent is archived.",
+  UNARCHIVE: "Unarchive",
+} as const;
+
 /** What the agent's own box says once a message closed it on an ended agent, beside the press that continues it in a new one (`ContinueAgent`), which says the rest. */
 const BOX_RETIRED = "This agent has ended.";
 

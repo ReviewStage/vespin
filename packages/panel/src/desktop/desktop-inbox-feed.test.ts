@@ -20,7 +20,12 @@ import { appBridge } from "../app-bridge.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { type AnyAct, fakeActs, fakeActsAnswer } from "../testing/app-bridge.js";
 import { handState, readExperiments } from "../testing/app-state.js";
-import { composerEditor, pressInComposer, typeInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  composerWords,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import {
   AGENT,
   BILLING,
@@ -28,6 +33,7 @@ import {
   item,
   mount,
   openOptions,
+  pushAgain,
   READER,
   SHARED_MEMBERS,
   SHARED_WORKSPACE,
@@ -363,6 +369,11 @@ test.each(MENTION_CARDS)(
       ) ?? assert.fail(`the card of ${place}`);
 
     await vi.waitFor(() => composerEditor(card));
+    assert.equal(
+      card.contains(document.activeElement),
+      false,
+      "the card's box took no caret as it mounted",
+    );
     // Note that a task's description is read only once its @ list opens, so a feed of many cards reads none as it mounts.
     assert.deepEqual(
       asked.filter((kind) => kind === ACT_KIND.TASKS_REVISIONS),
@@ -387,3 +398,115 @@ test.each(MENTION_CARDS)(
     ]);
   },
 );
+
+test("a Manager thread card's box keeps the words typed in it as an ask lands on its thread, and offers no model chip either side of it", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  assert.equal(card.querySelector(".agent-model-chip"), null, "the thread's box offers no model");
+  typeInComposer(card, "Half a thought");
+  await settle();
+
+  // The Manager asks on the thread's root, which the thread's box then holds.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000001", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  act(() => pushAgain());
+  await settle();
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
+  assert.equal(card.querySelector(".agent-model-chip"), null, "the ask's box offers no model");
+  assert.equal(composerWords(card), "Half a thought");
+});
+
+test("an archived Manager's thread card keeps its box's field, its note saying so beside Unarchive", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER, archivedAt: 2_000 },
+  ];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  const notes = [...card.querySelectorAll(".ui-composer-foot-note")];
+  assert.deepEqual(
+    notes.map((note) => note.querySelector("button")?.textContent),
+    ["Unarchive"],
+    "the box's one note offers Unarchive",
+  );
+  assert.ok(notes[0]?.textContent?.startsWith("This agent is archived."));
+});
+
+test("words selected in a Manager thread's card stand Reply over them, which quotes them into the card's box", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  let text: Node | null = walker.nextNode();
+
+  while (text !== null && !(text.textContent ?? "").includes("ready to cut")) {
+    text = walker.nextNode();
+  }
+
+  assert.ok(text instanceof Text, "the Manager's words are drawn");
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  act(() => {
+    text.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+  });
+
+  const reply =
+    [...document.body.querySelectorAll<HTMLButtonElement>(".reply-to-selection button")].find(
+      (each) => each.textContent === "Reply",
+    ) ?? assert.fail("Reply stands over the Manager's words");
+
+  act(() => reply.click());
+  await settle();
+  assert.equal(composerWords(card).trim(), "The release is ready to cut.", "the quote laid in");
+});
