@@ -1,6 +1,7 @@
 // transcript-notice.tsx -- a quiet notice an agent's transcript keeps between its stretches of work, as the panel draws each: a line where the session was compacted, cleared, or moved, or where its goal moved; a card where the agent lost its connection; a card that folds a goal's verdict; and the warning card where it reached its usage limit, offering Use reset on a pause.
 
 import { SymbolView } from "expo-symbols";
+import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -114,6 +115,27 @@ export interface UsageLimitReset {
   readonly use: () => void;
 }
 
+/** The reset credit the agent's plan offers, read by its usage limit's pause wherever it stands, none where it offers none. */
+const UsageLimitResetContext = createContext<UsageLimitReset | undefined>(undefined);
+
+/**
+ * Hands the usage limit's pause under it the reset credit the agent's plan
+ * offers as it stands now. Note that it reaches the card through a context
+ * rather than the row's props, because the transcript's list draws a row
+ * again only as its item moves, and the offer moves apart from the items:
+ * the plan is read once a pause stands, after its row was drawn, and its
+ * press is busy while a spend is under way.
+ */
+export function UsageLimitResetProvider({
+  reset,
+  children,
+}: {
+  readonly reset: UsageLimitReset | undefined;
+  readonly children: ReactNode;
+}) {
+  return <UsageLimitResetContext value={reset}>{children}</UsageLimitResetContext>;
+}
+
 /**
  * Where the agent reached its usage limit, as the panel's warning card: the
  * clock in the attention tone, the limit reached, what comes next where it
@@ -123,14 +145,17 @@ export interface UsageLimitReset {
 function UsageLimitCard({
   title,
   next,
-  reset,
+  pause,
 }: {
   readonly title: string;
   readonly next: string | undefined;
-  readonly reset: UsageLimitReset | undefined;
+  /** Whether it is a pause still standing, which offers the reset its provider hands down. */
+  readonly pause: boolean;
 }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
+  const offered = useContext(UsageLimitResetContext);
+  const reset = pause ? offered : undefined;
 
   return (
     <View
@@ -270,7 +295,6 @@ export function NoticeRow({
   notice,
   width,
   repository,
-  reset,
   onToggle,
   onOpenLink,
 }: {
@@ -278,8 +302,6 @@ export function NoticeRow({
   /** How wide the row's words stand, known before it is laid out. */
   readonly width: number;
   readonly repository: string | null | undefined;
-  /** The reset credit the agent's plan offers, which a usage limit's pause still standing draws as its press; none where it offers none. */
-  readonly reset?: UsageLimitReset | undefined;
   /** Opens or closes a goal card's reason. */
   readonly onToggle: () => void;
   readonly onOpenLink: (address: string) => void;
@@ -309,13 +331,7 @@ export function NoticeRow({
         />
       );
     case TRANSCRIPT_NOTICE.USAGE_LIMIT:
-      return (
-        <UsageLimitCard
-          title={notice.title}
-          next={notice.next}
-          reset={notice.pause ? reset : undefined}
-        />
-      );
+      return <UsageLimitCard title={notice.title} next={notice.next} pause={notice.pause} />;
     case TRANSCRIPT_NOTICE.GOAL_CARD:
       return (
         <GoalCard

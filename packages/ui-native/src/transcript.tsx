@@ -97,7 +97,7 @@ import {
   type TranscriptItem,
   type TranscriptPlace,
 } from "./transcript-model.js";
-import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
+import { NoticeRow, type UsageLimitReset, UsageLimitResetProvider } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -2219,7 +2219,6 @@ function TranscriptRow({
             notice={item.notice}
             width={rowWidth(drawing.column, item.depth)}
             repository={drawing.repository}
-            reset={drawing.usageLimitReset}
             onToggle={() => drawing.onToggle(item)}
             onOpenLink={drawing.onOpenLink}
           />
@@ -2617,72 +2616,74 @@ export function AgentTranscript({
       }}
     >
       {measured ? (
-        <FlashList
-          ref={list}
-          data={items}
-          keyExtractor={itemKey}
-          // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
-          // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
-          renderItem={({ item }) => (
-            <PictureSetProvider key={itemKey(item)}>
-              {landed !== undefined && itemKey(item) === landed.key ? (
-                <LandedWash key={landed.serial}>
+        <UsageLimitResetProvider reset={drawing.usageLimitReset}>
+          <FlashList
+            ref={list}
+            data={items}
+            keyExtractor={itemKey}
+            // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
+            // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
+            renderItem={({ item }) => (
+              <PictureSetProvider key={itemKey(item)}>
+                {landed !== undefined && itemKey(item) === landed.key ? (
+                  <LandedWash key={landed.serial}>
+                    <TranscriptRow item={item} drawing={rowDrawing} />
+                  </LandedWash>
+                ) : (
                   <TranscriptRow item={item} drawing={rowDrawing} />
-                </LandedWash>
-              ) : (
-                <TranscriptRow item={item} drawing={rowDrawing} />
-              )}
-            </PictureSetProvider>
-          )}
-          // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
-          extraData={landed}
-          ListHeaderComponent={
-            <>
-              {head}
-              {older === undefined ? null : <OlderRow older={older} />}
-            </>
-          }
-          // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
-          ListEmptyComponent={
-            empty === undefined || hasRows ? undefined : (
-              <InlineHost style={styles.emptyHost}>
-                <EmptyState {...empty} />
-              </InlineHost>
-            )
-          }
-          ListFooterComponent={<View style={{ height: foot }} />}
-          // Note that the rows stand inside the window's safe area at its sides too, clear of a rail the system draws there, as the folded iPhone Duo's.
-          contentContainerStyle={[
-            styles.content,
-            hasRows ? undefined : styles.emptyContent,
-            { paddingLeft: left + sides, paddingRight: right + sides },
-          ]}
-          contentInsetAdjustmentBehavior="automatic"
-          // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
-          initialScrollIndex={
-            !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-          }
-          initialScrollIndexParams={
-            revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-          }
-          // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
-          maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-          // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
-          automaticallyAdjustKeyboardInsets
-          // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
-          keyboardDismissMode="interactive"
-          onScroll={onScroll}
-          onScrollBeginDrag={onScrollBegin}
-          onContentSizeChange={onContentSize}
-          onScrollEndDrag={onDragEnd}
-          onMomentumScrollEnd={(event) => {
-            onScrollSettled(event);
-            focusSentTo();
-          }}
-          scrollEventThrottle={64}
-          onViewableItemsChanged={onShown}
-          accessibilityLabel="Transcript"
-        />
+                )}
+              </PictureSetProvider>
+            )}
+            // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.
+            extraData={landed}
+            ListHeaderComponent={
+              <>
+                {head}
+                {older === undefined ? null : <OlderRow older={older} />}
+              </>
+            }
+            // Note that the empty state is SwiftUI's, so it stands in a host of its own: mounted bare in the list's React Native view, it raises a native exception that crashes the app. The host fills the room the list leaves rather than matching its content, since the state asks for all the height it is offered, so a host sized to its content stood at no height and a brand-new agent's page was blank.
+            ListEmptyComponent={
+              empty === undefined || hasRows ? undefined : (
+                <InlineHost style={styles.emptyHost}>
+                  <EmptyState {...empty} />
+                </InlineHost>
+              )
+            }
+            ListFooterComponent={<View style={{ height: foot }} />}
+            // Note that the rows stand inside the window's safe area at its sides too, clear of a rail the system draws there, as the folded iPhone Duo's.
+            contentContainerStyle={[
+              styles.content,
+              hasRows ? undefined : styles.emptyContent,
+              { paddingLeft: left + sides, paddingRight: right + sides },
+            ]}
+            contentInsetAdjustmentBehavior="automatic"
+            // Note that FlashList opens at its newest row's top, so the list asks it for an offset past that row which the scroll view clamps to the content's end, and a newest row taller than the screen opens at its end, clear of the composer, as the rest do.
+            initialScrollIndex={
+              !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+            }
+            initialScrollIndexParams={
+              revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+            }
+            // Note that a row the reader opened stops the autoscroll too, since FlashList scrolls to its end as the rows it opens land, whatever the list's own anchor says, which would carry the row they pressed, such as a Manager's working line over the work it opens below it, off the screen.
+            maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+            // Note that the list stands its end clear of the keyboard with the system's own inset, moved on the keyboard's own curve, so the newest rows never sit behind it.
+            automaticallyAdjustKeyboardInsets
+            // Note that a drag lowers the keyboard under the finger, as Messages' does, since the composer docked over the list holds no key that does and the dock follows the keyboard frame by frame.
+            keyboardDismissMode="interactive"
+            onScroll={onScroll}
+            onScrollBeginDrag={onScrollBegin}
+            onContentSizeChange={onContentSize}
+            onScrollEndDrag={onDragEnd}
+            onMomentumScrollEnd={(event) => {
+              onScrollSettled(event);
+              focusSentTo();
+            }}
+            scrollEventThrottle={64}
+            onViewableItemsChanged={onShown}
+            accessibilityLabel="Transcript"
+          />
+        </UsageLimitResetProvider>
       ) : null}
     </View>
   );
