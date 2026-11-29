@@ -22,6 +22,12 @@
  * under them, the line saying it was not sent (`MessageNotSent`), keeps
  * its full ink.
  *
+ * A reply in a thread posted to the channel too (`repliedTo`) says so over
+ * its words, as Slack's does: "replied to a thread:" and the words of the
+ * message it answers on one line, in the muted caption, which open that
+ * thread. Only the first half is the app's own words; the quote is a
+ * person's, so the recording masks it.
+ *
  * A message others answered in its thread says so under its words
  * (`ThreadReplies`): the faces of who answered and how many replies, in the
  * accent's ink, which opens the thread. Where the thread needs the reader
@@ -43,22 +49,36 @@
  */
 
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { CHAT_EDIT_WORDS, CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
+import {
+  CHAT_EDIT_WORDS,
+  CHAT_NEW_WORDS,
+  CHAT_THREAD_WORDS,
+  repliesWords,
+} from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
-import { ReplayUnmask } from "../../session-replay-marks.js";
+import { ReplayMask, ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
+import { TextButton } from "../text-button/text-button.js";
 import { MessageActions, MessageFrame } from "./message.js";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
 
+/** The thread a reply posted to the channel too answers: the words of the message it answers, on one line, and the press that opens the thread. */
+export interface ChannelRepliedTo {
+  readonly excerpt: string;
+  readonly onOpen: () => void;
+}
+
 /**
  * One message of a channel: `avatar` and `name` over its words with `at`
  * beside the name, or its words alone where it `continues` its sender's
- * run; `actions` over its top end corner while it is pointed at, and what
- * stands under its words (`under`), such as a thread's summary.
+ * run; the thread it answers over its words where it is a reply posted to
+ * the channel too (`repliedTo`); `actions` over its top end corner while it
+ * is pointed at, and what stands under its words (`under`), such as a
+ * thread's summary.
  */
 export function ChannelMessage({
   avatar,
@@ -73,6 +93,7 @@ export function ChannelMessage({
   messageId,
   edited = false,
   faded = false,
+  repliedTo,
   children,
 }: {
   avatar: ReactNode;
@@ -95,6 +116,8 @@ export function ChannelMessage({
   edited?: boolean | undefined;
   /** Whether it did not go, which fades its words and files but not what stands under them. */
   faded?: boolean | undefined;
+  /** The thread it answers, where it is a reply posted to the channel too, said over its words; none for any other message. */
+  repliedTo?: ChannelRepliedTo | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -119,6 +142,14 @@ export function ChannelMessage({
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
+          </div>
+        )}
+        {repliedTo === undefined ? null : (
+          <div className="ui-channel-message-replied-to flex min-w-0 text-caption text-muted-foreground">
+            <TextButton onClick={repliedTo.onOpen}>
+              <ReplayUnmask>{CHAT_THREAD_WORDS.REPLIED_TO}</ReplayUnmask>{" "}
+              <ReplayMask>{repliedTo.excerpt}</ReplayMask>
+            </TextButton>
           </div>
         )}
         {/* Note that an edited message's mark runs on after its last paragraph, as Slack's does: the words' own block and that paragraph stand inline, so the mark follows the last word. */}
