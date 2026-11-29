@@ -127,13 +127,17 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
+/** How far a disabled Send fades, the desktop's own disabled fade (`--ui-disabled-opacity`). */
+const DISABLED_OPACITY = 0.5;
+
 /**
- * Send with nothing it can send: the same round, in its place, under the
- * system's own disabled state, as the desktop's send stands unpressable
- * while its box is empty, so nothing beside it moves as the first word is
- * typed and VoiceOver hears it dimmed. Note that its mark takes the
- * system's disabled ink rather than the ground, since the ground's white on
- * the system's disabled fill all but vanished on the composer's light glass.
+ * Send with nothing it can send: the same round, in its place, faded as the
+ * desktop's send fades while its box is empty, so nothing beside it moves as
+ * the first word is typed. It stands under the system's disabled state, so
+ * it takes no press and VoiceOver hears it dimmed. Note that its circle is
+ * drawn as the ink rather than left to the prominent style, since that
+ * style's disabled fill vanished on the composer's light glass, leaving a
+ * faint arrow alone (Nov 29, 2026).
  */
 function DisabledSend() {
   const colors = useColors();
@@ -143,10 +147,12 @@ function DisabledSend() {
   return (
     <Button
       modifiers={[
-        buttonStyle("borderedProminent"),
-        SwiftModifiers.buttonBorderShape("circle"),
-        tint(colors.TEXT),
+        buttonStyle("plain"),
+        foregroundStyle(colors.GROUND),
+        frame({ width: round, height: round }),
+        SwiftModifiers.background(colors.TEXT, SwiftModifiers.shapes.circle()),
         ...roundFrame(round),
+        SwiftModifiers.opacity(DISABLED_OPACITY),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
       ]}

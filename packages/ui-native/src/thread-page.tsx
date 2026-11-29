@@ -64,7 +64,7 @@ import {
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -79,7 +79,7 @@ const WRITER_HINT = "Opens their page";
 const WRITER_ID = "thread-writer";
 
 /** Between a writer's face and their name. */
-const WRITER_GAP = SPACE.TIGHT * 2;
+const WRITER_GAP = GLYPH_GAP.ROW;
 
 /** How many of a thread's newest messages its first frame draws at least, the runs before them a render later: more than most threads hold, so most open whole. */
 const FIRST_DRAWN = 10;
@@ -237,7 +237,7 @@ type ThreadPageProps = {
   /** Opens a link or a chip pressed, by the address it was written as, where the app draws it or in Safari. */
   readonly onOpenLink: (address: string) => void;
   /** The address a picture its words draw is drawn from, by the address they name it by; none while it is on its way, and `null` where it could not be read. */
-  readonly pictureSource?: ((written: string) => string | null | undefined) | undefined;
+  readonly pictureSource?: ((written: string) => PictureRef | null | undefined) | undefined;
   /** The size a picture its words draw stands at before its bytes land, by the address they name it by; none where it is not known. */
   readonly pictureSize?: ((written: string) => MediaSize | undefined) | undefined;
   /** Reads a picture its words draw again, by the address they name it by, where it could not be read. */
@@ -292,7 +292,7 @@ function ThreadHead({
     >
       {path}
       {gone === undefined ? null : (
-        <HStack spacing={SPACE.TIGHT} modifiers={[accessibilityElement("combine")]}>
+        <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityElement("combine")]}>
           <Image
             {...glyphImage(GLYPH.DELETE)}
             size={MARK_SIZE.GLYPH - 2}
@@ -395,7 +395,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
 
   return (
     <HStack
-      spacing={SPACE.TIGHT + 2}
+      spacing={GLYPH_GAP.COMPACT}
       modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
     >
       <Image

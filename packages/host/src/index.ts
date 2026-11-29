@@ -25,6 +25,8 @@ export { readMacSkills } from "./mac-skills.js";
 
 export { type RunMode, runModeFor, sentryReportingEnabled } from "./run-mode.js";
 
+export { ServiceCallWatch, type WatchServiceCalls } from "./service-call-watch.js";
+
 export {
   EncryptedStorageUnavailable,
   type SecretCipher,

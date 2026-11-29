@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, React Native's presses inside a SwiftUI host canceled by a scroll around it, a list's rows set in from its sides, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -14,8 +14,8 @@ const MODIFIER = {
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
-  SCROLL_CANCELS_PRESSES: "vespinScrollCancelsPresses",
   SIDE_MARGINS: "vespinSideMargins",
+  HOLDS_PLACE: "vespinHoldsPlace",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -75,14 +75,22 @@ export function stackScrollEdge(): ModifierConfig {
   return createModifier(MODIFIER.STACK_SCROLL_EDGE, {});
 }
 
-/** React Native views hosted in SwiftUI whose presses the scroll views they stand in cancel as they start to scroll, as UIKit cancels a control's touches, which React Native's touch handler does not for a SwiftUI list inside its surface (`HostedViews`). */
-export function scrollCancelsPresses(): ModifierConfig {
-  return createModifier(MODIFIER.SCROLL_CANCELS_PRESSES, {});
-}
-
 /** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */
 export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
+}
+
+/**
+ * A list whose rows stand still on the screen as rows land above them, as
+ * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
+ * scrolled to its very top, a new row shows there as before. Note that it is
+ * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
+ * but never a `List`, and it leaves the list as the system scrolls it under
+ * the reader's finger, on an iOS it was not proven on, or where it finds no
+ * one collection view.
+ */
+export function holdsPlace(): ModifierConfig {
+  return createModifier(MODIFIER.HOLDS_PLACE, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

@@ -251,6 +251,7 @@ import {
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
+import { fixtureLongManagerChat, fixtureLongManagerTranscript } from "./fixture-long-manager.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -327,6 +328,7 @@ const DAY = 24 * HOUR;
 const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
+  RUN_PROFILE.INBOX_MANAGER_LONG,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -2755,6 +2757,18 @@ const ENDED_TRANSCRIPTS = new Map(
 /** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
+/** When the long release Manager began the turns its window holds, so its newest ended just before the fixture landed (`fixture-long-manager.ts`). */
+const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
+
+/** The long release Manager's transcript and chat, which the long Manager profile stages in place of its short ones. */
+const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
+  LONG_MANAGER_STARTED,
+  ADA,
+  "Release manager",
+);
+
+const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
+
 /** The agent whose turn holds what a build draws by a fallback, staged for its page and its transcript alone, in no task's list (`fixture-fallbacks-agent.ts`). */
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
@@ -3010,6 +3024,7 @@ const STAGED_TRANSCRIPTS = new WeakMap<
 
 function stagedTranscripts(
   held: AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
+  profile: string,
 ): AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT] {
   const kept = STAGED_TRANSCRIPTS.get(held);
 
@@ -3024,7 +3039,13 @@ function stagedTranscripts(
     },
     [AGENT.ROUNDING]: { ...held[AGENT.ROUNDING], [OWN_TRANSCRIPT]: { rows: ROUNDING_TRANSCRIPT } },
     [AGENT.DIGEST]: { ...held[AGENT.DIGEST], [OWN_TRANSCRIPT]: { rows: DIGEST_TRANSCRIPT } },
-    [AGENT.MANAGER]: { ...held[AGENT.MANAGER], [OWN_TRANSCRIPT]: { rows: MANAGER_TRANSCRIPT } },
+    [AGENT.MANAGER]: {
+      ...held[AGENT.MANAGER],
+      [OWN_TRANSCRIPT]: {
+        rows:
+          profile === RUN_PROFILE.INBOX_MANAGER_LONG ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+      },
+    },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
       ...held[FIXTURE_DESCRIPTION_AGENT_ID],
       [OWN_TRANSCRIPT]: { rows: DESCRIPTION_TRANSCRIPT },
@@ -3547,10 +3568,15 @@ export function inboxAppState(
     [LIVE_READ.DESCRIPTION_COMMENTS]: stagedComments(state),
     [LIVE_READ.AUTOMATIONS]: noneHeldIn(workspaceIds),
     [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: noneHeldIn(workspaceIds),
-    [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT]),
+    [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], state.run.profile),
     [LIVE_READ.MANAGER_CHAT]: {
       ...state[LIVE_READ.MANAGER_CHAT],
-      [AGENT.MANAGER]: { rows: reactedManagerChat() },
+      [AGENT.MANAGER]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+            ? LONG_MANAGER_CHAT
+            : reactedManagerChat(),
+      },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {
@@ -4410,6 +4436,7 @@ function fixturePictureRead(picture: PictureSourceParams) {
       return ANSWERS[ACT_KIND.AGENTS_INBOX_ATTACHMENT]?.({
         itemId: picture.itemId,
         attachmentId: picture.attachmentId,
+        playable: MP4_TYPE,
       });
     case PICTURE_OWNER.TASK:
       return ANSWERS[ACT_KIND.TASKS_PICTURE_READ]?.({

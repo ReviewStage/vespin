@@ -1,7 +1,9 @@
-// inbox-item-box.tsx -- the Inbox's own box over one thread read whole, as it stands away from the thread's page: its open ask's controls inside it, the reader's replies that did not go over them, and the ask's option files drawn from their bytes, docked over a Manager chat thread or at an Inbox feed card's foot.
+// inbox-item-box.tsx -- the Inbox's own box over one thread read whole, as it stands away from the thread's page: its open ask's controls inside it, the reader's replies that did not go over them, and the ask's option files, its pictures and recordings drawn from the service's address, docked over a Manager chat thread or at an Inbox feed card's foot.
 
+import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { UndeliveredReply } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +12,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/use-inbox.js";
 import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { PicturesProvider } from "../use-pictures.js";
 import {
   ThreadComposer as AskComposer,
   type OptionMediaDoors,
@@ -55,11 +58,11 @@ export function InboxItemBox({
   // Note that only the ask's option files are read here, since what holds the box draws the thread's own messages.
   const media = useMemo(() => openAskMedia(item), [item]);
 
-  const { sources, retry } = useThreadMedia(item.id, media);
+  const { sourceOf, retry } = useThreadMedia(item.id, media);
   const task = holderTask(holder);
 
   const doors: OptionMediaDoors = {
-    source: (attachmentId) => sources.get(attachmentId),
+    source: sourceOf,
     retry,
     openPage: (page) =>
       openLink(
@@ -79,25 +82,32 @@ export function InboxItemBox({
     repository: holderRepository(holder),
   };
 
+  // Note that the ask's option pictures and recordings read their own sources under the thread, as its page's do.
   return (
-    <AskComposer
-      item={item}
-      answer={answer}
-      agentName={agentName}
-      place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-      doors={doors}
-      inCard={inCard}
-      replies={
-        undelivered.lines.length === 0
-          ? undefined
-          : undelivered.lines.map((line) => (
-              <UndeliveredReply
-                key={line.key}
-                words={line.text}
-                line={undeliveredLineOf(line, answer)}
-              />
-            ))
-      }
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.INBOX}
+      ownerId={item.id}
+      kind={PRODUCT_PICTURE_KIND.INBOX}
+    >
+      <AskComposer
+        item={item}
+        answer={answer}
+        agentName={agentName}
+        place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+        doors={doors}
+        inCard={inCard}
+        replies={
+          undelivered.lines.length === 0
+            ? undefined
+            : undelivered.lines.map((line) => (
+                <UndeliveredReply
+                  key={line.key}
+                  words={line.text}
+                  line={undeliveredLineOf(line, answer)}
+                />
+              ))
+        }
+      />
+    </PicturesProvider>
   );
 }

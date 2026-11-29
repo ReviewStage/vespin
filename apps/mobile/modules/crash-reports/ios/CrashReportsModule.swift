@@ -1,4 +1,4 @@
-// CrashReportsModule.swift -- whether this device shares usage data, kept where the app's launch reads it before any JavaScript runs.
+// CrashReportsModule.swift -- whether this device shares usage data, kept where the app's launch reads it before any JavaScript runs, and when this process started, which a launch's count is timed from.
 //
 // Sentry's native half starts as the app launches, before React Native loads,
 // so a crash before the JavaScript bundle runs is reported on the next launch
@@ -25,6 +25,25 @@ public enum CrashReportsLaunch {
   }
 }
 
+/// When this process started, in epoch milliseconds, as the kernel keeps it; none where the kernel answers nothing.
+///
+/// Note that this is read from the kernel's own record of the process
+/// (`sysctl` `KERN_PROC_PID`'s `p_starttime`), as Sentry reads its app start,
+/// because React Native's own startup mark is set just before Hermes runs the
+/// bundle, after the native launch a person already waited through.
+private func processStartedAt() -> Double? {
+  var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+  var info = kinfo_proc()
+  var size = MemoryLayout<kinfo_proc>.stride
+
+  guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+
+  // Note that `p_starttime` is a C macro for this union member, which Swift doesn't import, so the member is read by its own name.
+  let started = info.kp_proc.p_un.__p_starttime
+
+  return Double(started.tv_sec) * 1000 + Double(started.tv_usec) / 1000
+}
+
 public final class CrashReportsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrashReports")
@@ -35,6 +54,10 @@ public final class CrashReportsModule: Module {
 
     Function("keepSharesUsageData") { (shares: Bool) in
       UserDefaults.standard.set(shares, forKey: sharesUsageDataKey)
+    }
+
+    Function("processStartedAt") { () -> Double? in
+      processStartedAt()
     }
   }
 }

@@ -112,21 +112,27 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: description-scrolled
 # A swipe begun on the Links section's task chip opens nothing: scrolled back
-# to the chip, the page is still the task's own, its Links heading standing
-# over the chip, which Usage alerts' page holds none of. Note that the heading
-# is asserted rather than a chip below the task chip, since an iPad's scroll
-# back stood the task chip low in the window and the chips under it below
-# the window's foot.
+# to the section, the page is still the task's own, its Links heading
+# standing over the chip, which Usage alerts' page holds none of. Note that
+# the chip is found under the Links heading, since the page's Blocked by row
+# above the description names Usage alerts too, and a scroll to the name
+# alone stopped on that row and swiped it; and that it is found by its line's
+# words, which VoiceOver reads with the chip's ("Task: task Usage alerts").
+# The scroll back after each swipe goes up to the chip's own line, which
+# comes before the Blocked by row going up, rather than to the heading,
+# which an iPad's scroll stood at the window's foot with the chip below it.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Usage alerts"
+      ELEMENT: "Links"
       BESIDE: ${FLOATING_TABS}
 - repeat:
     times: 3
     commands:
       - swipe:
-          from: "Usage alerts"
+          from:
+            text: ".*Usage alerts"
+            below: "Links"
           direction: UP
           duration: 600
       - waitForAnimationToEnd
@@ -135,10 +141,12 @@ env:
       - runFlow:
           file: subflows/scroll-to.yaml
           env:
-            ELEMENT: "Usage alerts"
+            ELEMENT: ".*Usage alerts"
             DIRECTION: UP
             BESIDE: ${FLOATING_TABS}
-      - assertVisible: "Links"
+      - assertVisible:
+          text: ".*Usage alerts"
+          below: "Links"
 # A tap on the words still opens them in the editor.
 - runFlow:
     file: subflows/scroll-to.yaml

@@ -515,6 +515,10 @@ env:
 - extendedWaitUntil:
     visible: "Keep the old link working until the new one is sent."
     timeout: 30000
+# Note that the page settles before the long press, because a press the
+# moment the line first shows, just after launch, can land before its long
+# press menu's host stands, and opened no menu on the iPhone now and then.
+- waitForAnimationToEnd
 - longPressOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Copy message"
 - assertVisible: "Edit"
@@ -548,6 +552,27 @@ env:
           duration: 600
 - waitForAnimationToEnd:
     timeout: 5000
+# Select text selects the reader's whole line in place at once, as Messages'
+# Select does: every word selected with the system's handles and its edit
+# menu standing over them, the line's own menu gone. Note that the edit menu
+# is found by its Look Up and the held menu's absence by its Select text,
+# since Copy and Copy message are the turn row's glyphs too. The tap on More
+# below, outside the words, lets the selection go as it presses. Note that
+# the page is first brought back to its newest row, since the drag that
+# lowered the keyboard left the line under the composer's dock, where the
+# press opened the turn above it instead.
+- tapOn:
+    text: "Jump to latest"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- longPressOn: "Keep the old link working until the new one is sent."
+- tapOn: "Select text"
+- extendedWaitUntil:
+    visible: "Look Up"
+    timeout: 5000
+- assertNotVisible: "Select text"
+- takeScreenshot: agent-line-selected
 # The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
 # new agent and Rewind conversation to here, since the teammate's line
 # follows it. Note that its ⋯ is found as the "More" under the turn's last

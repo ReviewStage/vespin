@@ -7,10 +7,12 @@
  * Nothing else in the app runs an Effect.
  */
 
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
   type MobileHost,
@@ -26,7 +28,10 @@ import {
  * because a launch option forwarded by name was dropped here once
  * (`-resetCredits`), so its fixture stood without the plan it asked for.
  */
-export type MobileHostStartOptions = Omit<MobileHostOptions, "httpClient" | "fork"> & {
+export type MobileHostStartOptions = Omit<
+  MobileHostOptions,
+  "httpClient" | "fork" | "watchServiceCalls"
+> & {
   /** The client every service call goes out on; the device's fetch where none is given. */
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   /** Effect's reporters the host's runtime stands on, Sentry's among them; Effect's own where none is given. */
@@ -43,6 +48,33 @@ export type HostFollow = <View>(
 export interface StandingMobileHost extends MobileHost {
   readonly follow: HostFollow;
   readonly close: () => Promise<void>;
+}
+
+/** Whether a request's address is the Inbox's items read, its query aside. */
+function readsInboxItems(url: string): boolean {
+  return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
+}
+
+/**
+ * `client`, noting when the launch's first Inbox items read went out and
+ * when its answer's headers came back (`LAUNCH_PHASE.INBOX_SENT`,
+ * `INBOX_ANSWERED`), over the socket or HTTP alike, so `app:ready` says how
+ * much of its wait was the service's. Note that only the path is read, and
+ * nothing of the request or its answer is kept.
+ */
+function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+  return client.pipe(
+    HttpClient.tapRequest((request) =>
+      Effect.sync(() => {
+        if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+      }),
+    ),
+    HttpClient.tap((response) =>
+      Effect.sync(() => {
+        if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+      }),
+    ),
+  );
 }
 
 /**
@@ -66,7 +98,7 @@ export async function startMobileHost(
   // The reporters stand beneath the host, so every fiber it forks and every act reports through them.
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
-      composeMobile({ ...launch, httpClient, fork }),
+      composeMobile({ ...launch, httpClient, watchServiceCalls: notingInboxRead, fork }),
       errorReporting ?? Layer.empty,
     ),
   );

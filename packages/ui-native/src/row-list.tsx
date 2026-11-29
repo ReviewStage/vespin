@@ -69,7 +69,14 @@ import { useAnnounced, useReduceMotion, useScaledSize } from "./accessibility.js
 import { type ListScopes, ScopeControl } from "./button.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { dropLink, headerMenu, rowHeard, sideMargins, stackScrollEdge } from "./interactions.js";
+import {
+  dropLink,
+  headerMenu,
+  holdsPlace,
+  rowHeard,
+  sideMargins,
+  stackScrollEdge,
+} from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import type { LongPressGroup } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
@@ -91,6 +98,7 @@ import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
+  GLYPH_GAP,
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
@@ -217,6 +225,8 @@ type RowListProps = {
    * Mail's starts Select. None for a list with no Select mode.
    */
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
+  /** Whether its rows stand still on the screen as rows land above them (`holdsPlace`), for a list that grows at its top while it is read, such as the Inbox. */
+  readonly holdsRows?: boolean | undefined;
   readonly children: ReactNode;
 };
 
@@ -346,6 +356,7 @@ export function RowList({
   narrowing,
   empty,
   onChooseStart,
+  holdsRows = false,
   children,
 }: RowListProps) {
   const colors = useColors();
@@ -452,6 +463,7 @@ export function RowList({
         scrollDismissesKeyboard("immediately"),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
+        ...(holdsRows ? [holdsPlace()] : []),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
         // Note that a ticked check is what the reader chose, so Select mode tints it copper, as Mail's checks take its accent, where the screen's ink drew a pale disc in dark.
         ...(choosing === undefined ? [] : [tint(colors.ACCENT)]),
@@ -759,7 +771,7 @@ function GroupHeader({
   // Note that the header is heard as one heading, its title and count together, so VoiceOver's Headings rotor moves from section to section.
   return (
     <HStack
-      spacing={SPACE.TIGHT + 2}
+      spacing={GLYPH_GAP.REGULAR}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         accessibilityElement("combine"),
@@ -767,7 +779,7 @@ function GroupHeader({
       ]}
     >
       {/* Note that over rows on a lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size; a header with no mark, such as My tasks, keeps the column empty, so its title still starts where its rows' do. */}
-      <HStack spacing={leadColumn === undefined ? SPACE.TIGHT + 2 : SPACE.ROW}>
+      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
         {leadColumn === undefined ? (
           lead
         ) : (

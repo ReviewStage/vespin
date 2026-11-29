@@ -5,6 +5,7 @@ import {
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
+  PRODUCT_HEADING_FROM,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -184,16 +185,22 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add how long it took from its process's start, when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
+    [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: 13,
     [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: 0,
     [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 3,
     [PRODUCT_EVENT_PROPERTY.INBOX_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 0.4,
+    [PRODUCT_EVENT_PROPERTY.KEPT_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: 13,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
@@ -233,6 +240,8 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     [PRODUCT_EVENT_PROPERTY.WORKSPACES_READ]: "answered",
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "79",
   };
@@ -432,6 +441,36 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.STAND_MS]: 800,
         [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: PRODUCT_OPEN_ORDER.LATER,
       },
+    }),
+    undefined,
+  );
+  // A pull request's page travels each part's first draw on the same rungs, and where its heading came from, never which pull request.
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+        number: 128,
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: { [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: 3000 },
     }),
     undefined,
   );
