@@ -1,4 +1,4 @@
-// use-chat-thread-ask.ts -- the Manager's ask standing in one of its chat's threads that waits on the reader, read as its Inbox thread, which the thread's box answers.
+// use-chat-thread-ask.ts -- the Manager's ask standing in one of its chat's threads that waits on the reader, read as its Inbox thread, which the thread's box answers; and the Resolve of each of its chat's messages that carries an open ask.
 
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { knownAsk, readersItem } from "@repo/features/inbox-list-model";
@@ -7,10 +7,10 @@ import { CHAT_ASK, chatAskMessage, chatAskOf } from "@repo/features/manager-chat
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
-import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
+import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 
 /** Whether a row of the Manager's stands open on one of its chat's messages, asking something this build knows of the reader (`readersItem`), as `chatAskOf` reads its whole item. */
 function asksReader(row: InboxRow, readerId: string | undefined): boolean {
@@ -66,4 +66,51 @@ export function useChatThreadAsk(
   return chatAskOf(listed.item, readerId)?.kind === CHAT_ASK.READER
     ? { listed, readerId }
     : undefined;
+}
+
+/**
+ * The Resolve of each message of the Manager `agentId`'s chat that carries
+ * one of its own Inbox items still open, keyed by the message's id, as the
+ * panel's message menus offer it (`useMessageResolve`): the item resolved
+ * without an answer as the thread's own Resolve does, with Undo
+ * (`useInboxActs`' `resolve`), so the Manager hears it was resolved
+ * unanswered. None for a message that carries none open, or for any other
+ * agent where `agentId` is none. Note that each message resolves its own
+ * item alone, so a thread holding several open asks keeps the rest.
+ */
+export function useChatMessageResolve(
+  agentId: string | undefined,
+): (messageId: string) => (() => void) | undefined {
+  const reach = useMemo(
+    (): InboxReach | undefined =>
+      agentId === undefined ? undefined : { kind: INBOX_REACH.AGENT, agentId },
+    [agentId],
+  );
+
+  const { groups } = useInboxGroupsRead(undefined, reach);
+  const { resolve } = useInboxActs();
+
+  const open = useMemo(() => {
+    const byMessage = new Map<string, InboxRow>();
+
+    for (const group of reach === undefined ? [] : groups) {
+      for (const item of group.items) {
+        const message = item.agentId === agentId ? chatAskMessage(item) : undefined;
+
+        if (message !== undefined && item.status === INBOX_STATUS.OPEN)
+          byMessage.set(message, item);
+      }
+    }
+
+    return byMessage;
+  }, [groups, agentId, reach]);
+
+  return useCallback(
+    (messageId: string) => {
+      const item = open.get(messageId);
+
+      return item === undefined ? undefined : () => resolve(item);
+    },
+    [open, resolve],
+  );
 }
