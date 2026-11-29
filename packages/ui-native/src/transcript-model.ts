@@ -493,6 +493,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly thread?: ChatThreadMark | undefined;
       /** In a Manager's chat's channel, the thread a reply also sent to the chat answers, which the line over its words names and opens in place of its replies' summary (`ManagerChatLine.repliedTo`); none for every other line. */
       readonly repliedTo?: ChatRepliedTo | undefined;
+      /** In a thread's own page, whether a reply was also sent to the chat, which a quiet note under its words says (`ManagerChatLine.alsoSent`); none for every other line. */
+      readonly alsoSent?: true | undefined;
       /** In a Manager's chat, whether its sender edited its words since it was sent, which a mark after them says; none outside one. */
       readonly edited?: boolean | undefined;
       /** Who sent an automation's prompt, or the agent whose suggestion a line was sent from, part by part; it stands over the sender. */
@@ -2579,6 +2581,7 @@ function chatLineItems(
     channel: chatSenderOf(message, reading),
     thread: threads ? threadMarkOf(line, view) : undefined,
     repliedTo: threads ? line.repliedTo : undefined,
+    alsoSent: threads ? undefined : line.alsoSent,
     edited: message.editedAt !== null,
   } as const;
 

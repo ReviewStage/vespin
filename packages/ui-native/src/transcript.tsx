@@ -31,6 +31,7 @@ import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessib
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import {
+  AlsoSentNote,
   CHANNEL_SEAT,
   type ChannelFaces,
   ChannelMessage,
@@ -477,6 +478,7 @@ function ChannelSaid({
           </View>
         </MessageMenu>
       )}
+      {item.alsoSent === true ? <AlsoSentNote /> : null}
       {/* Note that a reply also sent to the chat names its thread over its words rather than summing its replies under them, as Slack draws one. */}
       {thread === undefined || open === undefined || repliedTo !== undefined ? null : (
         <ThreadReplies thread={thread} faces={faces} onOpen={open} />
