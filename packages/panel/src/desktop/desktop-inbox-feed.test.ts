@@ -742,3 +742,63 @@ test("words selected in a Manager thread's card stand Reply over them, which quo
   await settle();
   assert.equal(composerWords(card).trim(), "The release is ready to cut.", "the quote laid in");
 });
+
+test("an answer with a note, sent from a Manager thread card on an ask its earlier replies fold, stands as the card's last message under the reader's name, as it goes and once it lands", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+
+  // The Manager asked on a reply that three later replies fold, which the card's box still holds.
+  const asking = "1a2b3c4d";
+
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000004", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: asking,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+
+  const folded: ManagerThreadView = {
+    ...THREAD,
+    replyCount: 4,
+    latestSeq: 12,
+    lastActivityAt: 6_002,
+    replies: ["2a2b3c4d", "3a2b3c4d", "4a2b3c4d"].map((id, n) => chatMessage(id, ROOT, 6_000 + n)),
+    askedEarlier: [chatMessage(asking, ROOT, 5_000)],
+  };
+
+  const { page } = mount({ drawnWhileOpen: true });
+  const { sent, answer } = gatedAnswers();
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [folded] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the ask's box"));
+  act(() => openOptions(card)[0]?.click());
+  await reply(card, "Why so much gap?");
+  await settle();
+
+  const last = () => messagesIn(card).at(-1) ?? assert.fail("the card's last message");
+  assert.equal(last().by, READER.name, "the answer on its way is the reader's own message");
+  assert.ok(last().words.includes("Why so much gap?"), "its note stands as the answer goes");
+
+  await act(async () =>
+    answer(repliedOn(asked, "e1b2c3d4-0000-4000-8000-000000000041")(sent[0] ?? assert.fail())),
+  );
+  await settle();
+  assert.equal(last().by, READER.name, "landed, the answer is still the reader's own message");
+  assert.ok(last().words.includes("Why so much gap?"), "its note stands once it lands");
+});
