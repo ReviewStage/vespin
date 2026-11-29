@@ -1,0 +1,18 @@
+pinned to 98d1817282
+== bundle PJjlt11535 base 98d1817282e
+  built 98d1817282e base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJlt11535 base 98d1817282e
+  built 98d1817282e base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== s11535 bundle 98d1817282 over Vmain-current.app (), flows from 98d1817282
+s11535-light-large-titles: fails 3 shots 7     Assert that "${FIRST}" is visible... FAILED
+  s11535-light-large-titles shots: large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+s11535-dark-large-titles: fails 3 shots 7     Assert that "${FIRST}" is visible... FAILED
+  s11535-dark-large-titles shots: large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
