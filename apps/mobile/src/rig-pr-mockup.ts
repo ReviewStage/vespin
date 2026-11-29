@@ -11,6 +11,10 @@ export const PR_MOCKUP = {
   STACK: "stack",
   PEOPLE: "people",
   CHECKS: "checks",
+  /** The review step's alternatives: a Review button opening a sheet of described choices; Approve on the page; a Review menu in the bottom bar. */
+  REVIEW_SHEET: "reviewsheet",
+  REVIEW_INLINE: "reviewinline",
+  REVIEW_MENU: "reviewmenu",
 } as const;
 
 export type PrMockup = (typeof PR_MOCKUP)[keyof typeof PR_MOCKUP];

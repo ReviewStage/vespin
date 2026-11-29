@@ -68,6 +68,8 @@ import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_BOUNDS,
   type PullRequestActionRequest,
+  REVIEW_EVENT,
+  type ReviewEvent,
 } from "@repo/features/pull-request-write-wire";
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
@@ -86,8 +88,11 @@ import {
   GLYPH,
   type Glyph,
   githubFace,
+  glyphSymbol,
   LIST_LOOK,
   LinkRow,
+  RigApproveRow,
+  RigReviewSheet,
   ListSection,
   MarkRow,
   MergeActRow,
@@ -128,6 +133,13 @@ import {
 } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { PR_MOCKUP, prMockup } from "../rig-pr-mockup.js";
+
+/** RIG ONLY: the review event each verdict sends. */
+const RIG_REVIEW_EVENT: Readonly<Record<string, ReviewEvent>> = {
+  Comment: REVIEW_EVENT.COMMENT,
+  Approve: REVIEW_EVENT.APPROVE,
+  "Request changes": REVIEW_EVENT.REQUEST_CHANGES,
+};
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -667,6 +679,17 @@ function PullRequestPage({
 }) {
   const id = agentId;
   const mockup = prMockup();
+  // RIG ONLY: the review sheet's verdict while it stands, and whether it offers the verdict as rows.
+  const [reviewing, setReviewing] = useState<string | undefined>(undefined);
+  const [reviewChoices, setReviewChoices] = useState(true);
+  const openReview = (verdict: string, choices: boolean) => {
+    setReviewChoices(choices);
+    setReviewing(verdict);
+  };
+  const submitReview = (verdict: string, body: string) => {
+    setReviewing(undefined);
+    void writes.write({ action: PULL_REQUEST_ACTION.SUBMIT_REVIEW, event: RIG_REVIEW_EVENT[verdict] ?? REVIEW_EVENT.COMMENT, body });
+  };
   useSurfaceOpen(PRODUCT_SURFACE.PULL_REQUEST, String(key.number));
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -878,6 +901,40 @@ function PullRequestPage({
             : undefined
         }
       />
+      {mockup === PR_MOCKUP.REVIEW_SHEET ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button variant="prominent" onPress={() => openReview("Approve", true)}>
+            Review
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
+      {mockup === PR_MOCKUP.REVIEW_MENU ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Menu accessibilityLabel="Review">
+            <Stack.Toolbar.Label>Review</Stack.Toolbar.Label>
+            <Stack.Toolbar.MenuAction
+              icon={glyphSymbol(GLYPH.CHECK)}
+              onPress={() => submitReview("Approve", "")}
+            >
+              Approve
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon={glyphSymbol(GLYPH.FAILED)}
+              onPress={() => openReview("Request changes", false)}
+            >
+              Request changes…
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon={glyphSymbol(GLYPH.COMMENT)}
+              onPress={() => openReview("Comment", false)}
+            >
+              Comment…
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : null}
     </>
   );
 
@@ -1071,6 +1128,12 @@ function PullRequestPage({
         {writes.note === undefined ? null : (
           <WriteNoteRow words={writes.note.words} said={writes.note.said} />
         )}
+        {mockup === PR_MOCKUP.REVIEW_INLINE ? (
+          <RigApproveRow
+            onApprove={() => submitReview("Approve", "")}
+            onRequestChanges={() => openReview("Request changes", false)}
+          />
+        ) : null}
         {press === undefined ? null : (
           <MergeActRow
             label={press.words}
@@ -1244,6 +1307,16 @@ function PullRequestPage({
       </ListSection>
     </RowList>,
     <>
+      <RigReviewSheet
+        presented={reviewing !== undefined}
+        title={reviewChoices ? "Review" : (reviewing ?? "")}
+        lead={`#${key.number} ${title ?? ""} · Submitted on GitHub as you`}
+        choices={reviewChoices}
+        picked={reviewing ?? "Approve"}
+        onPick={setReviewing}
+        onSubmit={(body) => submitReview(reviewing ?? "Comment", body)}
+        onDismiss={() => setReviewing(undefined)}
+      />
       <ConfirmAsk
         title={asked?.ask.title ?? MERGE_WORDS.MERGE_QUESTION}
         message={asked?.ask.message ?? `#${key.number} ${title ?? ""}`}
