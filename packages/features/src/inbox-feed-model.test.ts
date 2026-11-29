@@ -88,6 +88,7 @@ function thread(fields: Partial<ManagerThreadView> = {}): ManagerThreadView {
     remindThrough: null,
     root: message(ROOT, null, 4_000),
     replies: [message("1a2b3c4d", ROOT, 5_000)],
+    askedEarlier: [],
     ...fields,
   };
 }
@@ -106,25 +107,34 @@ function failedAgent(fields: Partial<FeedAgent> = {}): FeedAgent {
 }
 
 describe("inboxFeedEntries", () => {
-  it("folds a Manager's ask keyed by one of its thread's messages into that thread, one entry, unread as the ask is", () => {
-    const ask = item("ask", { agentId: MANAGER, key: ROOT, unread: true, updatedAt: 6_000 });
+  // An older reply asking stands past the latest replies a thread's row draws, carried for its ask alone.
+  const OLDER = "0f1e2d3c";
 
-    const entries = inboxFeedEntries({
-      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
-      threads: [thread()],
-      agents: [],
-      readerId: READER,
-      now: NOW,
-    });
+  it.each([
+    { by: "its root", key: ROOT },
+    { by: "an older reply the read carries for it", key: OLDER },
+  ])(
+    "folds a Manager's ask keyed by $by into its thread, one entry, unread as the ask is",
+    ({ key }) => {
+      const ask = item("ask", { agentId: MANAGER, key, unread: true, updatedAt: 6_000 });
 
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({
-      kind: FEED_ENTRY.MANAGER_THREAD,
-      activityAt: 6_000,
-      unread: true,
-      asks: [{ item: { id: "ask" } }],
-    });
-  });
+      const entries = inboxFeedEntries({
+        groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+        threads: [thread({ askedEarlier: [message(OLDER, ROOT, 4_500)] })],
+        agents: [],
+        readerId: READER,
+        now: NOW,
+      });
+
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        kind: FEED_ENTRY.MANAGER_THREAD,
+        activityAt: 6_000,
+        unread: true,
+        asks: [{ item: { id: "ask" } }],
+      });
+    },
+  );
 
   it("says the earliest reminder still ahead among a Manager's thread and the asks folded into it, and which asks' reminders came due", () => {
     const ask = item("ask", { agentId: MANAGER, key: ROOT, remindAt: NOW + 9_000 });
