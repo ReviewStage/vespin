@@ -533,12 +533,36 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
             if (!fed && olderWhole !== undefined)
               return [{ holder: group.holder, items: [olderWhole] }];
 
-            return [{ holder: group.holder, items: [wholeOf(row, messages)] }];
+            return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
           }),
     [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
   );
 
-  const groups = useSendsDrawn(threaded);
+  const sent = useSendsDrawn(threaded);
+
+  // The digest of the thread's row, while the messages kept for it are still read.
+  const digest = useMemo(
+    () =>
+      !stored || messages !== undefined
+        ? undefined
+        : read.listed.flatMap((group) => group.items).find((item) => item.id === id)?.digest,
+    [stored, messages, read.listed, id],
+  );
+
+  // Note that the messages the row's digest carries stand on the thread until its kept messages load, laid in under the reader's sends rather than before them, so a send's own reply, its files with it, is the one drawn under its key.
+  const groups = useMemo(
+    () =>
+      digest === undefined
+        ? sent
+        : sent.map((group) => ({
+            ...group,
+            items: group.items.map((item) =>
+              item.id === id ? { ...item, thread: inboxThreadOfRow(digest, item.thread) } : item,
+            ),
+          })),
+    [sent, digest, id],
+  );
+
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const { data: answered = INBOX_FEED.READING } = useQuery({
@@ -611,11 +635,14 @@ const NO_TOKENS: readonly string[] = [];
 /** No word typed that a thread's kept messages say. */
 const NO_WORDS: readonly string[] = [];
 
-/** The whole item a row and its thread's messages make, as a thread's screen draws it: the messages its digest carries, those kept laid in under them once read (`inboxThreadOfRow`). */
-function wholeOf(row: InboxRow, kept: readonly InboxMessage[] | undefined): InboxItem {
-  const { digest, thread: _none, ...fields } = row;
+/** No message read yet of a thread kept on disk. */
+const NO_MESSAGES: readonly InboxMessage[] = [];
 
-  return { ...fields, thread: inboxThreadOfRow(digest, kept) };
+/** The whole item a row and its thread's messages make, as a thread's screen draws it. */
+function wholeOf(row: InboxRow, thread: readonly InboxMessage[]): InboxItem {
+  const { digest: _digest, thread: _none, ...fields } = row;
+
+  return { ...fields, thread };
 }
 
 /** The thread `id` names among `groups`, with what holds it; none where none holds it. */

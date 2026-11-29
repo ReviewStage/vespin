@@ -137,7 +137,7 @@ describe("inboxRowDrawn over a row whose thread it does not carry whole", () => 
 });
 
 describe("inboxThreadOfRow", () => {
-  it("draws each message once, a newest one the row carries before the kept messages hold it among them", () => {
+  it("lays in each message the row carries that the thread drawn so far lacks, once, the drawn one standing under its id", () => {
     const thread = [1, 2, 3, 4, 5, 6, 7, 8].map((at) => message(`said-${at}`, at));
 
     const { digest } = inboxRowOf({
@@ -154,9 +154,17 @@ describe("inboxThreadOfRow", () => {
       updatedAt: 8,
     });
 
-    // Note that the kept messages were read before the eighth landed on the row.
-    const drawn = inboxThreadOfRow(digest, thread.slice(0, 7));
+    // Note that the thread drawn so far holds the seventh as a send draws it, with its photo's words, and lacks the eighth, which the row carries.
+    const sent = { ...message("said-7", 7), text: "Sent with a photo" };
+    const drawn = inboxThreadOfRow(digest, [sent]);
 
-    expect(drawn.map((each) => each.id)).toEqual(thread.map((each) => each.id));
+    expect(drawn.map((each) => [each.id, each.text])).toEqual([
+      ["said-3", "Said at 3"],
+      ["said-4", "Said at 4"],
+      ["said-5", "Said at 5"],
+      ["said-6", "Said at 6"],
+      ["said-7", "Sent with a photo"],
+      ["said-8", "Said at 8"],
+    ]);
   });
 });

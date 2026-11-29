@@ -174,20 +174,21 @@ export function inboxDigestThread(digest: InboxDigest): readonly InboxMessage[] 
 }
 
 /**
- * The thread a row's screen draws: the messages kept for it, with each the
- * digest carries that they do not hold yet, by id, oldest first, so a
- * message never stands twice and one the row already carries never leaves
- * as the kept ones load; the digest's alone before those are read.
+ * The thread a row's screen draws while the messages kept for it load:
+ * `drawn`, the messages it holds so far, with each the digest carries that
+ * they do not hold, by id, oldest first, so a message never stands twice,
+ * and one `drawn` holds, such as a send's own reply with its files, is the
+ * one drawn under its id.
  */
 export function inboxThreadOfRow(
   digest: InboxDigest,
-  kept: readonly InboxMessage[] | undefined,
+  drawn: readonly InboxMessage[] | undefined,
 ): readonly InboxMessage[] {
-  if (kept === undefined) return inboxDigestThread(digest);
-  const keptIds = new Set(kept.map((message) => message.id));
-  const missing = inboxDigestThread(digest).filter((message) => !keptIds.has(message.id));
+  if (drawn === undefined) return inboxDigestThread(digest);
+  const drawnIds = new Set(drawn.map((message) => message.id));
+  const missing = inboxDigestThread(digest).filter((message) => !drawnIds.has(message.id));
 
-  return missing.length === 0 ? kept : [...kept, ...missing].sort(inboxThreadOrder);
+  return missing.length === 0 ? drawn : [...drawn, ...missing].sort(inboxThreadOrder);
 }
 
 /**
