@@ -137,7 +137,6 @@ import {
   useNearView,
   useNewAbove,
 } from "@repo/ui";
-import { ACTOR_KIND } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -177,12 +176,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import { actMutation } from "../act-mutations.js";
-import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { MessageAction } from "../ai-elements/message.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { usePerson } from "../member-directory.js";
 import { centerWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -195,9 +192,16 @@ import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions } from "./chat-message-actions.js";
+import {
+  type HeldReply,
+  HeldReplyMessage,
+  type MessageAuthor,
+  PersonAvatar,
+  useReaderAuthor,
+} from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
 import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
-import { MessageWords, SendingReplyWords, useReader } from "./inbox-message.js";
+import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
 import {
@@ -205,8 +209,6 @@ import {
   ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
-  SENDING,
-  UndeliveredMark,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
@@ -459,13 +461,6 @@ function AgentAvatar(): React.JSX.Element {
   );
 }
 
-/** A person's picture on their message, read against the workspace's members. */
-function PersonAvatar({ who }: { who: { userId: string; name: string } | undefined }) {
-  const person = usePerson(who);
-
-  return <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />;
-}
-
 /** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
 function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
   return clamp ? <LineClamp>{children}</LineClamp> : children;
@@ -575,7 +570,7 @@ function ItemMessage({
   item: InboxItem;
   line: ItemLine;
   /** The reader as their own replies name them; none where nothing names them. */
-  reader: { userId: string; name: string } | undefined;
+  reader: MessageAuthor | undefined;
   /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
   inbox: TaskInboxControl | undefined;
   agentLabel: string;
@@ -586,32 +581,16 @@ function ItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
-}): React.JSX.Element {
+}): ReactNode {
   if (line.kind !== ITEM_LINE.HELD) {
-    const { reply } = line;
-    const sending = line.kind === ITEM_LINE.SENDING;
+    // Note that a reply held by the window is drawn by the row every channel-drawn thread draws one with, which stands it as its landed message will stand.
+    const held: HeldReply =
+      line.kind === ITEM_LINE.SENDING
+        ? { sending: true, reply: line.reply }
+        : { sending: false, reply: line.reply };
 
-    return (
-      <ChannelMessage
-        avatar={<PersonAvatar who={reader} />}
-        name={reader?.name ?? ""}
-        at={
-          sending || inbox === undefined ? (
-            SENDING
-          ) : (
-            <UndeliveredMark inbox={inbox} item={item} reply={line.reply} />
-          )
-        }
-        faded={!sending}
-      >
-        <Clamped clamp={clamp}>
-          <SendingReplyWords
-            text={reply.text}
-            attachments={reply.attachments}
-            uploading={sending}
-          />
-        </Clamped>
-      </ChannelMessage>
+    return inbox === undefined ? null : (
+      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} clamp={clamp} />
     );
   }
 
@@ -971,15 +950,9 @@ function TaskThreadBody({
   inbox: TaskInboxControl | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
-  const readerActor = useReader(readerId);
+  const reader = useReaderAuthor(readerId);
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
-
-  // Note that the reader's own replies are headed by the name their messages carry, never the You a sentence names them by.
-  const reader =
-    readerId === undefined || readerActor.kind !== ACTOR_KIND.PERSON
-      ? undefined
-      : { userId: readerId, name: readerActor.name };
 
   const agentLabel =
     agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models);

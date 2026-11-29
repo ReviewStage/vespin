@@ -546,6 +546,74 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   assert.equal(composerWords(card), "Half a thought");
 });
 
+test("words that answer nothing, sent from a Manager thread card while its ask waits, go as the chat's own message in that thread, never over the box as a reply to the ask's item, the ask still waiting", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+
+  // The Manager asks on the thread's root, which the card's box holds.
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000002", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: { kind: string; text: string; threadRoot?: string | null | undefined }[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (request.kind === ACT_KIND.AGENTS_CHAT_SEND) {
+        const { text, threadRoot } = request.payload;
+        sent.push({ kind: request.kind, text, threadRoot });
+      } else if (request.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+        sent.push({ kind: request.kind, text: request.payload.text });
+      } else {
+        return previous(request);
+      }
+
+      return Promise.withResolvers<never>().promise;
+    },
+  });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the ask's box"));
+  await reply(card, "Hold on, checking the changelog first.");
+  await settle();
+
+  assert.deepEqual(sent, [
+    {
+      kind: ACT_KIND.AGENTS_CHAT_SEND,
+      text: "Hold on, checking the changelog first.",
+      threadRoot: ROOT,
+    },
+  ]);
+  assert.deepEqual(
+    [...card.querySelectorAll(".ui-channel-message-words")].flatMap((words) =>
+      words.textContent?.includes("Hold on") === true ? [words.textContent] : [],
+    ),
+    [],
+    "no reply to the ask's item stands over the box",
+  );
+  assert.ok(card.querySelector("form.inbox-answer"), "the ask still waits in the box");
+});
+
 test("a Manager's Inbox item that stands on no chat message draws its card's box with no model chip, as its thread's box does", async () => {
   // The Manager's older ask, posted to the Inbox rather than on a message of its chat.
   const posted = {
