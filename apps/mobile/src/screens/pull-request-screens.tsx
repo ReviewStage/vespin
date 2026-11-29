@@ -145,6 +145,7 @@ import {
   useReviewOptions,
 } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
+import { PR_MOCKUP, prMockup } from "../rig-pr-mockup.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -631,10 +632,15 @@ function ReviewBar({
   busy,
   onApprove,
   onWords,
+  pending = 0,
+  onDiscard,
 }: {
   readonly busy: boolean;
   readonly onApprove: () => void;
   readonly onWords: (event: WordedReview) => void;
+  /** RIG ONLY: how many comments the member's pending review holds. */
+  readonly pending?: number | undefined;
+  readonly onDiscard?: (() => void) | undefined;
 }) {
   return (
     <Stack.Toolbar placement="bottom">
@@ -650,6 +656,7 @@ function ReviewBar({
       ) : (
         <Stack.Toolbar.Menu accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
           <Stack.Toolbar.Label>{REVIEW_SUBMIT_WORDS.REVIEW}</Stack.Toolbar.Label>
+          {pending === 0 ? null : <Stack.Toolbar.Badge>{String(pending)}</Stack.Toolbar.Badge>}
           <Stack.Toolbar.MenuAction onPress={onApprove}>
             {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
           </Stack.Toolbar.MenuAction>
@@ -659,6 +666,11 @@ function ReviewBar({
           <Stack.Toolbar.MenuAction onPress={() => onWords(REVIEW_EVENT.COMMENT)}>
             {`${REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT]}…`}
           </Stack.Toolbar.MenuAction>
+          {onDiscard === undefined ? null : (
+            <Stack.Toolbar.MenuAction destructive onPress={onDiscard}>
+              Discard pending review…
+            </Stack.Toolbar.MenuAction>
+          )}
         </Stack.Toolbar.Menu>
       )}
     </Stack.Toolbar>
@@ -823,6 +835,9 @@ function PullRequestPage({
   readonly agentId?: string | undefined;
 }) {
   const id = agentId;
+  // RIG ONLY: the batch 2 proposal this launch draws, and the pending review it stands for.
+  const mockup = prMockup();
+  const rigPending = mockup === PR_MOCKUP.PENDING ? 2 : 0;
   useSurfaceOpen(PRODUCT_SURFACE.PULL_REQUEST, String(key.number));
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -1042,6 +1057,8 @@ function PullRequestPage({
       {/* Note that the review stands wherever the pull request is read, as the panel's Review press does, GitHub saying where it takes none. */}
       {pullRequest === undefined ? null : (
         <ReviewBar
+          pending={rigPending}
+          onDiscard={rigPending === 0 ? undefined : () => undefined}
           busy={writes.pending !== undefined}
           onApprove={() =>
             void writes.write({
@@ -1327,20 +1344,37 @@ function PullRequestPage({
           id={PAGE_ROW.CHAPTERS}
           mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.CHAPTERS}
-          count={chaptersRowCount(
-            chaptersShown(chapters.answer, chapters.generating, {
-              pullRequest: pullRequest?.merging?.headSha,
-              files: pullRequest?.merging?.headSha,
-            }),
-            pullRequest?.merging?.headSha !== undefined,
-          )}
+          count={
+            mockup === PR_MOCKUP.VIEWED
+              ? { words: "1/3 viewed", tone: STATUS_TONE.NEUTRAL, heard: "1 of 3 viewed" }
+              : chaptersRowCount(
+                  chaptersShown(chapters.answer, chapters.generating, {
+                    pullRequest: pullRequest?.merging?.headSha,
+                    files: pullRequest?.merging?.headSha,
+                  }),
+                  pullRequest?.merging?.headSha !== undefined,
+                )
+          }
           pushes
         />
         <MarkRow
           id={PAGE_ROW.FILES}
           mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
           title={PAGE_ROW_WORDS.FILES_CHANGED}
-          count={listed === undefined ? undefined : filesRowCount(listed.changedFiles)}
+          count={
+            mockup === PR_MOCKUP.VIEWED
+              ? { words: "3/14 viewed", tone: STATUS_TONE.NEUTRAL, heard: "3 of 14 viewed" }
+              : mockup === PR_MOCKUP.NEW_COMMITS
+                ? {
+                    words: "2 new since your review",
+                    tone: STATUS_TONE.ATTENTION,
+                    glyph: GLYPH.FAILED,
+                    heard: "14 files, 2 new commits since your review",
+                  }
+                : listed === undefined
+                  ? undefined
+                  : filesRowCount(listed.changedFiles)
+          }
           pushes
         />
       </ListSection>
@@ -1424,8 +1458,17 @@ function PullRequestPage({
           key={writing.opening}
           presented
           title={REVIEW_EVENT_WORDS[writing.event]}
-          lead={`#${key.number} ${title ?? ""} · ${REVIEW_SUBMIT_WORDS.LEAD}`}
-          placeholder={REVIEW_ASKS[writing.event].placeholder}
+          lead={
+            rigPending === 0
+              ? `#${key.number} ${title ?? ""} · ${REVIEW_SUBMIT_WORDS.LEAD}`
+              : `#${key.number} ${title ?? ""} · ${REVIEW_SUBMIT_WORDS.LEAD} ${rigPending} pending comments will be published.`
+          }
+          optional={rigPending !== 0 && writing.event === REVIEW_EVENT.COMMENT}
+          placeholder={
+            rigPending !== 0 && writing.event === REVIEW_EVENT.COMMENT
+              ? "Leave a summary comment (optional)"
+              : REVIEW_ASKS[writing.event].placeholder
+          }
           send={REVIEW_EVENT_WORDS[writing.event]}
           busy={writes.pending !== undefined}
           note={

@@ -43,6 +43,7 @@ export function ReviewSheet({
   placeholder,
   send,
   busy,
+  optional = false,
   note,
   onSend,
   onDismiss,
@@ -57,6 +58,8 @@ export function ReviewSheet({
   readonly send: string;
   /** Whether a change is out, which holds the press. */
   readonly busy: boolean;
+  /** RIG ONLY: whether it sends with no words, as a review holding pending comments does. */
+  readonly optional?: boolean | undefined;
   /** Why the last send did not go, in GitHub's words where it said some; the words stay in the field. */
   readonly note?: string | undefined;
   /** Sends the review with its words, trimmed. */
@@ -136,7 +139,7 @@ export function ReviewSheet({
                 label={send}
                 size={BUTTON_SIZE.LARGE}
                 wide
-                disabled={body === "" || busy}
+                disabled={(body === "" && !optional) || busy}
                 onPress={() => onSend(body)}
               />
               <Button
