@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # busy-account.sh -- one cold launch of the installed app on a simulator as a busy account after a gap, and what its first minutes held: the launch's own `launch:load` rungs, and an Instruments trace where asked.
 #
-# Usage: scripts/busy-account.sh [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] <simulator udid> <output directory>
+# Usage: scripts/busy-account.sh [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] <simulator udid> <output directory>
 #
 # The app must already be installed on the booted simulator, built from the
 # same commit as this tree, since the seed's local copy is written through
@@ -35,7 +35,7 @@ set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] <simulator udid> <output directory>"
+USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] <simulator udid> <output directory>"
 BUNDLE_ID=dev.vespin.ios
 # The stub's account, whose folder the host opens once the stub signs it in (`src/host/stub-auth-server.ts`'s `STUB_ACCOUNT.sub`).
 ACCOUNT=stub-account
@@ -45,6 +45,7 @@ seconds=190
 trace=0
 empty=0
 in_app=0
+hermes_profile=0
 while (($# > 0)); do
     case "$1" in
     --scale) scale=$2; shift 2 ;;
@@ -52,6 +53,7 @@ while (($# > 0)); do
     --trace) trace=1; shift ;;
     --empty) empty=1; shift ;;
     --stub-in-app) in_app=1; shift ;;
+    --hermes-profile) hermes_profile=1; shift ;;
     --) shift; break ;;
     -*) echo "$USAGE" >&2; exit 2 ;;
     *) break ;;
@@ -65,7 +67,7 @@ udid=$1
 output=$2
 mkdir -p "$output"
 # Note that an earlier run's count and trace are let go first, so a run that writes none never leaves an older one standing as its own, and xctrace, which refuses to record over a trace, records afresh.
-rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms"
+rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json"
 rm -rf "$output/launch.trace"
 seed=$(mktemp -d)
 server=
@@ -138,7 +140,12 @@ if ((!in_app)); then
 fi
 
 echo "launching cold as the busy account for ${seconds}s"
-launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"})
+# Note that a build with the rig's profiler module (`modules/rig-hermes-profile/`, a probe never merged) samples the JS thread for the window and writes the profile beside the answers; any other build ignores the argument.
+profile_args=()
+if ((hermes_profile)); then
+    profile_args=(-hermesProfileSeconds "$seconds")
+fi
+launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"} ${profile_args[@]+"${profile_args[@]}"})
 pid=${launched##*: }
 date +%s >"$output/launched-at"
 recorder=
@@ -163,6 +170,28 @@ fi
 if [[ -f "$host/busy-account/app-ready.json" ]]; then
     cp "$host/busy-account/app-ready.json" "$output/app-ready.json"
     echo "app:ready $(cat "$output/app-ready.json")"
+fi
+if ((hermes_profile)); then
+    # Note that the profile is written once the window passes, on a queue of its own, and streamed into a file that stands before it's whole, so a copy is kept only once it parses as JSON.
+    profiled=0
+    for _ in $(seq 20); do
+        if [[ -f "$host/busy-account/hermes-profile.json" ]]; then
+            cp "$host/busy-account/hermes-profile.json" "$output/hermes-profile.json"
+            if node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$output/hermes-profile.json" 2>/dev/null; then
+                profiled=1
+                break
+            fi
+        fi
+        sleep 3
+    done
+    if ((!profiled)); then
+        rm -f "$output/hermes-profile.json"
+        echo "warning: the launch wrote no whole Hermes profile in 60 s; was the build made with modules/rig-hermes-profile?" >&2
+    fi
+fi
+if [[ -f "$host/busy-account/launch-stages.json" ]]; then
+    cp "$host/busy-account/launch-stages.json" "$output/launch-stages.json"
+    echo "launch stages $(cat "$output/launch-stages.json")"
 fi
 if [[ -f "$host/busy-account/launch-load.json" ]]; then
     cp "$host/busy-account/launch-load.json" "$output/launch-load.json"

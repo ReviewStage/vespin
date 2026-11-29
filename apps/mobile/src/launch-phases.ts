@@ -85,9 +85,27 @@ export function launchDelivered(): number {
   return delivered;
 }
 
+/** Who hears each phase the launch first reaches (`hearLaunchPhases`). */
+const hearers = new Set<() => void>();
+
 /** Notes that the launch reached `phase`, the first time alone, so a later read or open of the same thing moves nothing. */
 export function noteLaunchPhase(phase: LaunchPhase): void {
-  if (!reached.has(phase)) reached.set(phase, sinceLaunch());
+  if (reached.has(phase)) return;
+  reached.set(phase, sinceLaunch());
+
+  for (const heard of hearers) heard();
+}
+
+/** Calls `heard` each time the launch first reaches a phase, until the returned stop is called. */
+export function hearLaunchPhases(heard: () => void): () => void {
+  hearers.add(heard);
+
+  return () => hearers.delete(heard);
+}
+
+/** Each phase this launch reached so far, by its name, as how long after the launch's start it was first reached. */
+export function launchPhasesReached(): Readonly<Partial<Record<LaunchPhase, number | undefined>>> {
+  return Object.fromEntries(reached);
 }
 
 /** When this launch started, in epoch milliseconds, as React Native marks it (`sinceLaunch`); none where the runtime keeps no start. */
