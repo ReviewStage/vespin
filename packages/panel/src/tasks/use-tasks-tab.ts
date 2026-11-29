@@ -2540,7 +2540,7 @@ export function useTasksTab(input: {
       agentId: place.agentId,
       messageId: place.messageId,
       ask: messageAsks.current,
-      thread,
+      ...(thread ? { thread } : undefined),
     });
   };
 
