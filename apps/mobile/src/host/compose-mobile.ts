@@ -191,6 +191,8 @@ export interface MobileHostOptions {
   readonly fixtureSetupOwed?: boolean | undefined;
   /** Whether a fixture run's account stands with its Inbox turned off, which `-inboxOff true` asks; never in a live run. */
   readonly fixtureInboxOff?: boolean | undefined;
+  /** Whether a fixture run's account stands with the Inbox feed experiment on, which `-inboxFeed true` asks; never in a live run. */
+  readonly fixtureInboxFeed?: boolean | undefined;
   /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
   readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
@@ -422,10 +424,11 @@ const stagedFixture = (
   setupOwed: boolean,
   inboxOff: boolean,
   resetCredits: boolean,
+  inboxFeed: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff, resetCredits);
+      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff, resetCredits, inboxFeed);
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
@@ -603,6 +606,7 @@ export function composeMobile(
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
+              options.fixtureInboxFeed === true,
             );
 
       return Layer.provideMerge(staged, standing);

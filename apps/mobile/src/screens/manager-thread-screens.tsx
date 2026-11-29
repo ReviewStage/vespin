@@ -3,10 +3,13 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
+import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/inbox-list-model";
+import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
+import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
   AskNote,
@@ -29,6 +32,7 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
+  UndeliveredReply,
   useColors,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -47,15 +51,24 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
+import { useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatFaces } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/use-inbox.js";
+import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
+import {
+  ThreadComposer as AskComposer,
+  type OptionMediaDoors,
+  openAskMedia,
+  undeliveredLineOf,
+} from "./inbox-ask.js";
 
 /** No row, while the thread is not read yet, the same array every render so nothing read off the rows reads again. */
 const NO_ROWS: readonly TranscriptItem[] = [];
@@ -139,6 +152,82 @@ function ThreadComposer({
 }
 
 /**
+ * The thread's box while the Manager's ask on one of its messages waits on
+ * the reader (`useChatThreadAsk`): the Inbox's own box over that ask's
+ * thread, its controls standing over the field, as the panel's thread box
+ * holds a chat ask, so Send answers through the Inbox with the note beside
+ * it; and the ask's thread marked read as it stands, as opening it in the
+ * Inbox marks it. Once answered, the chat's own box comes back.
+ */
+function ChatAskBox({
+  listed,
+  readerId,
+  agentName,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly agentName: string;
+}) {
+  const { holder, item } = listed;
+  const answer = useThreadAnswer(listed, readerId);
+  // Note that an answer that did not go stands over the ask with Retry, Edit, and Delete, since the chat's thread draws no Inbox reply of its own, as the Inbox's thread draws it at its foot.
+  const undelivered = useUndeliveredShown(item);
+  const workspaceId = holderWorkspaceId(holder);
+  const openLink = useOpenLink(workspaceId);
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
+  const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
+  useReadOnOpen(listed);
+
+  // Note that only the ask's option files are read here, since the chat draws the thread's own messages.
+  const media = useMemo(() => openAskMedia(item), [item]);
+
+  const { sources, retry } = useThreadMedia(item.id, media);
+  const task = holderTask(holder);
+
+  const doors: OptionMediaDoors = {
+    source: (attachmentId) => sources.get(attachmentId),
+    retry,
+    openPage: (page) =>
+      openLink(
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
+          workspaceStep,
+        ),
+      ),
+    openLink,
+    openVideoElsewhere: () =>
+      openInSafari(
+        linkOf(
+          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+          workspaceStep,
+        ),
+      ),
+    repository: holderRepository(holder),
+  };
+
+  return (
+    <AskComposer
+      item={item}
+      answer={answer}
+      agentName={agentName}
+      place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+      doors={doors}
+      replies={
+        undelivered.lines.length === 0
+          ? undefined
+          : undelivered.lines.map((line) => (
+              <UndeliveredReply
+                key={line.key}
+                words={line.text}
+                line={undeliveredLineOf(line, answer)}
+              />
+            ))
+      }
+    />
+  );
+}
+
+/**
  * One thread of a Manager's chat, the agent `id`'s, named by `root`, the
  * message it hangs on: that message alone under its sender's name, a rule
  * counting the replies, the replies in their runs, and the reader's replies
@@ -153,10 +242,11 @@ function ThreadComposer({
  */
 export function ManagerThread({
   id,
-  root,
+  root: named,
   message,
 }: {
   readonly id: string;
+  /** The thread's root, or one of its replies, whose thread it opens on, as an ask keyed by a reply names it. */
   readonly root: string;
   /** The reply a link names, which the thread lands on once it holds it. */
   readonly message?: string | undefined;
@@ -168,6 +258,8 @@ export function ManagerThread({
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const chatHeld = useManagerChat(id, shown?.kind === AGENT_KIND.MANAGER);
   const chatPage = chatHeld?.rows;
+  // Note that a reply named as the root opens the thread it stands in, landed on it.
+  const root = chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
   const held = useAgentTranscript(id);
   const transcript = held?.rows;
   const messages = transcript?.messages;
@@ -279,6 +371,19 @@ export function ManagerThread({
     [sending, composer.undelivered],
   );
 
+  // The thread's own messages by id, its replies the newest first and then its root, on which a Manager's ask may stand.
+  const threadMessages = useMemo(
+    () =>
+      (chatPage?.messages ?? [])
+        .filter((each) => each.id === root || each.threadRoot === root)
+        .toSorted((a, b) => b.seq - a.seq)
+        .map((each) => each.id),
+    [chatPage?.messages, root],
+  );
+
+  // Note that while an ask on one of the thread's messages waits on the reader the box is the Inbox's, which answers it, as the panel's thread box holds it.
+  const ask = useChatThreadAsk(id, threadMessages);
+
   const failed = chatHeld?.failed === true;
   const gone = chatPage !== undefined && items === undefined && older === undefined;
 
@@ -295,7 +400,19 @@ export function ManagerThread({
       };
 
   return (
-    <GlassDock bar={<ThreadComposer composer={composer} note={undefined} />}>
+    <GlassDock
+      bar={
+        ask === undefined ? (
+          <ThreadComposer composer={composer} note={undefined} />
+        ) : (
+          <ChatAskBox
+            listed={ask.listed}
+            readerId={ask.readerId}
+            agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
+          />
+        )
+      }
+    >
       <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
         <AgentTranscript
           items={rows}

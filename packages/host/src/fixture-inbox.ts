@@ -144,6 +144,10 @@ import {
   type ManagerFace,
   sameManagerFace,
 } from "@repo/features/manager-face";
+import type {
+  ManagerThreadMessage,
+  ManagerThreadsPageView,
+} from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import {
@@ -2770,6 +2774,43 @@ const MANAGER_CHAT: AppManagerChat = {
   ],
 };
 
+/** One of the release Manager's chat messages, by its id, as the Manager threads read carries it, its Manager beside it. */
+function managerThreadMessage(id: string): ManagerThreadMessage {
+  const message = MANAGER_CHAT.messages.find((each) => each.id === id);
+
+  if (message === undefined) throw new Error(`The release Manager's chat holds no message ${id}.`);
+
+  return { ...message, agentId: AGENT.MANAGER };
+}
+
+/**
+ * The Manager chat threads the account is in, as the threads read delivers
+ * them: the release Manager's one thread, its message the account answered
+ * and their two replies, read through the account's question, so the
+ * Manager's answer after it stands new (`manager-threads-live.ts`).
+ */
+const MANAGER_THREADS: ManagerThreadsPageView = {
+  threads: [
+    {
+      agentId: AGENT.MANAGER,
+      rootId: MANAGER_THREAD_ROOT,
+      rootSeq: 2,
+      latestSeq: 5,
+      replyCount: 2,
+      managerTitle: MANAGER.title ?? null,
+      managerFace: MANAGER.face ?? null,
+      lastActivityAt: MANAGER_STARTED + 5 * MINUTE,
+      unread: true,
+      readThrough: MANAGER_STARTED + 4 * MINUTE,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: managerThreadMessage(MANAGER_THREAD_ROOT),
+      replies: [managerThreadMessage("5d9e2a70"), managerThreadMessage("c81f0b37")],
+    },
+  ],
+};
+
 /** The account's reactions given the release Manager's chat or taken off it in this run, oldest pressed first, which the chat stands with, as the service would. */
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
@@ -3348,6 +3389,7 @@ export function inboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: { rows: reactedManagerChat() },
     },
+    [LIVE_READ.MANAGER_THREADS]: { [ADA.userId]: { rows: MANAGER_THREADS } },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,

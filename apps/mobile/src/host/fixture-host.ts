@@ -84,7 +84,7 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate } from "effect";
 
@@ -189,6 +189,9 @@ const SETUP_OWED = new WeakSet<object>();
 /** The runs whose account stands with its Inbox turned off, as `-inboxOff true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_OFF = new WeakSet<object>();
 
+/** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const INBOX_FEED_ON = new WeakSet<object>();
+
 /** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const RESET_CREDITS = new WeakSet<object>();
 
@@ -286,6 +289,22 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
 
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
+}
+
+/** The account's settings with the Inbox feed experiment on, where the run asks it, so the Inbox stands as the feed (`maestro/inbox-feed.yaml`). */
+function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!inboxFeed || settings === undefined || settings.experiments[EXPERIMENT.INBOX_FEED] === true)
+    return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
+    },
+  };
 }
 
 function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
@@ -465,6 +484,8 @@ function keepSend(
  * turned off until the run turns it on (`maestro/inbox-off.yaml`). Where
  * `resetCredits`, as `-resetCredits true` asks, the account holds the
  * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
+ * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
+ * feed experiment on (`maestro/inbox-feed.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -473,6 +494,7 @@ export function stageFixture(
   setupOwed = false,
   inboxOff = false,
   resetCredits = false,
+  inboxFeed = false,
 ): void {
   if (machineAsk) MACHINE_ASKED.add(state);
 
@@ -481,6 +503,8 @@ export function stageFixture(
   if (inboxOff) INBOX_OFF.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
+
+  if (inboxFeed) INBOX_FEED_ON.add(state);
 
   const snapshot = state.snapshot();
 
@@ -534,7 +558,10 @@ export function stageFixture(
   const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
 
   const staged = {
-    ...withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+    ...withInboxFeed(
+      withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+      INBOX_FEED_ON.has(state),
+    ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
