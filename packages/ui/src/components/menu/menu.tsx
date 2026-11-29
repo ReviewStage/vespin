@@ -473,6 +473,18 @@ export function riseAbove(button: HTMLElement): MenuPlacement {
   };
 }
 
+/** Where a menu raised from a button at a rail's foot hangs: beside it, past its right edge, its bottom level with the button's. */
+export function riseBeside(button: HTMLElement): MenuPlacement {
+  const bounds = button.getBoundingClientRect();
+
+  return {
+    x: bounds.right + MENU_DROP,
+    y: bounds.bottom,
+    align: MENU_ALIGN.START,
+    grow: MENU_GROW.UP,
+  };
+}
+
 /** Where a menu raised from a button at a row's right end hangs: over it, its right edge on the button's. */
 export function riseAboveEnd(button: HTMLElement): MenuPlacement {
   const bounds = button.getBoundingClientRect();

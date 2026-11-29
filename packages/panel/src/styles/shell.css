@@ -878,3 +878,195 @@
 .desktop-shell[data-sidebar-collapsed="true"] .desktop-main {
   --ui-toolbar-start-at: var(--sidebar-toggle-clearance);
 }
+
+/* Prototype: the chat app's frame (`slack-frame.tsx`) ------------------------
+
+   Behind `?layout=slack` alone. A title bar across the window's top, then
+   the workspaces' tiles, the rail of places, and the sidebar and the work
+   laid side by side as one rounded panel on the frame, the sidebar on a
+   ground a step off the frame's and the work on the sheet's. The pages'
+   own sheets inside the work lie flat in it, parted by hairlines, as the
+   chat app's header, list, and thread stand in one pane. */
+.desktop-shell[data-layout="slack"] {
+  --slack-bar-height: calc(var(--ui-control-height) + 2 * var(--ui-space-6));
+  --slack-workspaces: calc(var(--ui-space-48) + var(--ui-space-8));
+  --slack-frame: light-dark(
+    color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
+    var(--ui-color-sidebar)
+  );
+  --slack-sidebar: light-dark(
+    var(--ui-color-sidebar),
+    color-mix(in srgb, var(--ui-color-text) 5%, var(--ui-color-ground))
+  );
+  --slack-radius: var(--ui-radius-10);
+
+  grid-template-columns:
+    var(--slack-workspaces) calc(var(--ui-space-64) + var(--ui-space-16)) var(--sidebar-width)
+    minmax(0, 1fr);
+  grid-template-rows: var(--slack-bar-height) minmax(0, 1fr);
+  background: var(--slack-frame);
+}
+
+[data-ui-profile="desktop"] .desktop-shell[data-layout="slack"] {
+  background: var(--slack-frame);
+}
+
+/* The title bar: Back and Forward against the search's start, the search
+   centered on the window, and Send feedback at the end. */
+.slack-title-bar {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  padding-inline: var(--column-inset);
+  grid-column: 1 / -1;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--ui-space-96) * 7)) minmax(0, 1fr);
+  column-gap: var(--ui-space-12);
+}
+
+[data-ui-profile="desktop"] .slack-title-bar {
+  -webkit-app-region: drag;
+}
+
+[data-ui-profile="desktop"] .slack-title-bar :is(button, .ui-title-search) {
+  -webkit-app-region: no-drag;
+}
+
+.slack-title-bar-start {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.slack-title-bar-start > .title-bar-controls {
+  --title-bar-ground: var(--slack-frame);
+  position: static;
+}
+
+.slack-title-bar-end {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The workspaces' tiles, a column of their own down the window's edge. */
+.slack-workspaces {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--ui-space-4);
+  gap: var(--ui-space-12);
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.desktop-shell[data-layout="slack"] .ui-rail {
+  padding-top: var(--ui-space-4);
+  grid-column: 2;
+  grid-row: 2;
+}
+
+/* The sidebar and the work: one rounded panel, a gap in from the window's
+   foot and end, its start on the sidebar's ground and the rest the sheet's. */
+.desktop-shell[data-layout="slack"] > .desktop-sidebar {
+  --ui-list-row-ground: var(--slack-sidebar);
+
+  position: relative;
+  margin-bottom: var(--sheet-gap);
+  border-start-start-radius: var(--slack-radius);
+  border-end-start-radius: var(--slack-radius);
+  background: var(--slack-sidebar);
+  box-shadow:
+    inset 1px 0 0 var(--ui-color-card-edge),
+    inset 0 1px 0 var(--ui-color-card-edge),
+    inset 0 -1px 0 var(--ui-color-card-edge);
+  grid-column: 3;
+  grid-row: 2;
+}
+
+[data-ui-profile="desktop"]
+  .desktop-shell[data-layout="slack"]:not(
+    [data-sidebar-overlay="peek"],
+    [data-sidebar-overlay="open"]
+  )
+  > .desktop-sidebar {
+  background: var(--slack-sidebar);
+}
+
+/* What the frame now holds stands in the sidebar no more: its title-bar row
+   (Back and Forward), the places (the rail's), and the account's foot. */
+.desktop-shell[data-layout="slack"]
+  > .desktop-sidebar
+  > :is(.desktop-drag-strip, .title-bar-controls),
+.desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-places,
+.desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-places + *,
+.desktop-shell[data-layout="slack"] > .desktop-sidebar .sidebar-foot {
+  display: none;
+}
+
+/* The workspace's name heads the panel as the chat app's does, its tile
+   standing in the column beside it rather than here. */
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout="slack"] .sidebar-workspace {
+  min-height: calc(2 * var(--title-bar-middle));
+  margin-top: 0;
+  padding-block: 0;
+}
+
+.desktop-shell[data-layout="slack"] .sidebar-workspace .workspace-ref > :first-child {
+  display: none;
+}
+
+/* Note that Home's pane, which has no head row, starts level with the
+   sidebar too, against the gap the shell lays above it beside the sidebar. */
+:where(:root):not([data-ui-room="narrow"]) .desktop-shell[data-layout="slack"] > .desktop-main {
+  margin: 0 var(--sheet-gap) var(--sheet-gap) 0 !important;
+  border-start-end-radius: var(--slack-radius);
+  border-end-end-radius: var(--slack-radius);
+  background: var(--ui-color-ground);
+  box-shadow: 0 0 0 1px var(--ui-color-card-edge);
+  grid-column: 4;
+  grid-row: 2;
+}
+
+/* The pages' sheets lie flat in the panel, each parted from its head by a
+   hairline; the side panel, the thread, from the work by one down its start. */
+.desktop-shell[data-layout="slack"] > .desktop-main::before,
+.desktop-shell[data-layout="slack"]
+  > .desktop-main
+  .desktop-task
+  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel)::before {
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: inset 0 1px 0 var(--ui-color-border) !important;
+}
+
+.desktop-shell[data-layout="slack"] > .desktop-main .desktop-task > .side-panel {
+  margin-left: 0 !important;
+  box-shadow: inset 1px 0 0 var(--ui-color-border);
+}
+
+/* The side panel's toggle stands at the end of the work's head row, under
+   the title bar rather than in it. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell[data-layout="slack"]
+  > .title-bar-controls[data-edge="end"] {
+  --title-bar-ground: var(--ui-color-ground);
+  top: calc(var(--slack-bar-height) + var(--title-bar-middle) - var(--ui-control-height) / 2);
+  right: calc(var(--sheet-gap) + var(--column-inset));
+}
+
+/* The Managers, the members' direct conversations, stand under the tasks,
+   as the chat app's direct messages stand under its channels; what stood
+   after them takes the top's place and none of its gap. */
+.desktop-shell[data-layout="slack"]
+  .sidebar-section-body
+  > nav.sidebar-group[aria-label="Managers"] {
+  order: 1;
+  margin-top: var(--ui-section-gap);
+}
+
+.desktop-shell[data-layout="slack"]
+  .sidebar-section-body
+  > nav.sidebar-group[aria-label="Managers"]
+  + .sidebar-group {
+  margin-top: 0;
+}

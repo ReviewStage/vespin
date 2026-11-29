@@ -2,6 +2,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarAction, BarItem, BarItems, MENU_KEEPS_CLEAR, PlusIcon, SearchIcon } from "@repo/ui";
 import { raiseKeyboard } from "@repo/ui/command";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
@@ -16,7 +17,9 @@ import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type AutomationsPlace, automationsTab } from "../tasks/automations-place.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { useInboxViewCount } from "./places-waiting.js";
+import { slackLayoutOn } from "./slack-frame.js";
 
 /**
  * mobile-bar.tsx -- a phone's way between the window's places: a bar
@@ -126,6 +129,17 @@ export function MobileBar({
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
+  // The prototype's chat-app layout names the places as the chat app's phone tabs do (`slack-frame.tsx`).
+  const slack = slackLayoutOn();
+
+  const { managers } = useWorkspaceManagers(
+    tasks.workspace?.id,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  );
+
+  const firstManager = managers?.[0]?.id;
+
   // Note that a press leaves what stands over the places first, so the place it opens is the one on screen.
   const go = (open: () => void) => () => {
     leave?.();
@@ -139,43 +153,87 @@ export function MobileBar({
       {...MENU_KEEPS_CLEAR}
     >
       <ReplayUnmask>
-        <BarItems>
-          {inboxOn ? (
+        {slack ? (
+          <BarItems>
             <BarItem
-              icon={<InboxIcon />}
-              current={inInbox}
-              count={inboxCount}
-              onPress={go(inbox.open)}
+              icon={<EntityGlyph kind={ENTITY_KIND.HOME} />}
+              current={inTasks}
+              onPress={go(board.open)}
             >
-              Inbox
+              Home
             </BarItem>
-          ) : null}
-          <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
-            Tasks
-          </BarItem>
-          <BarItem
-            icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
-            current={inAutomations}
-            onPress={go(() => automations.open())}
-          >
-            Automations
-          </BarItem>
-          <BarItem
-            icon={<SearchIcon />}
-            current={searching}
-            onPress={
-              searching
-                ? () => undefined
-                : go(() => {
-                    // A tap opening Search brings the keyboard up with it, as a phone's own search does.
-                    raiseKeyboard();
-                    runAppCommand(APP_COMMAND.COMMAND_PALETTE);
-                  })
-            }
-          >
-            Search
-          </BarItem>
-        </BarItems>
+            <BarItem
+              icon={<GLYPH.MANAGER />}
+              onPress={go(() => {
+                if (firstManager !== undefined) tasks.agentView.onOpen(firstManager);
+              })}
+            >
+              DMs
+            </BarItem>
+            {inboxOn ? (
+              <BarItem
+                icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
+                current={inInbox}
+                count={inboxCount}
+                onPress={go(inbox.open)}
+              >
+                Activity
+              </BarItem>
+            ) : null}
+            <BarItem
+              icon={<SearchIcon />}
+              current={searching}
+              onPress={
+                searching
+                  ? () => undefined
+                  : go(() => {
+                      raiseKeyboard();
+                      runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+                    })
+              }
+            >
+              Search
+            </BarItem>
+          </BarItems>
+        ) : (
+          <BarItems>
+            {inboxOn ? (
+              <BarItem
+                icon={<InboxIcon />}
+                current={inInbox}
+                count={inboxCount}
+                onPress={go(inbox.open)}
+              >
+                Inbox
+              </BarItem>
+            ) : null}
+            <BarItem icon={<ListTodoIcon />} current={inTasks} onPress={go(board.open)}>
+              Tasks
+            </BarItem>
+            <BarItem
+              icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}
+              current={inAutomations}
+              onPress={go(() => automations.open())}
+            >
+              Automations
+            </BarItem>
+            <BarItem
+              icon={<SearchIcon />}
+              current={searching}
+              onPress={
+                searching
+                  ? () => undefined
+                  : go(() => {
+                      // A tap opening Search brings the keyboard up with it, as a phone's own search does.
+                      raiseKeyboard();
+                      runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+                    })
+              }
+            >
+              Search
+            </BarItem>
+          </BarItems>
+        )}
         <BarAction
           icon={<PlusIcon />}
           label="New task"

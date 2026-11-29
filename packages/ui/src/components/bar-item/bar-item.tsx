@@ -83,6 +83,15 @@ export interface BarItemProps {
   onPress: () => void;
 }
 
+/** What a place counts, as a badge on its glyph's top corner, in its tone; a phone's bar and a window's rail (`rail.tsx`) draw it alike. */
+export function BarItemCount({ count }: { count: BarCount }): React.JSX.Element {
+  return (
+    <span className={cn(BAR_ITEM_COUNT, BAR_COUNT_TONE[count.tone ?? STATUS_TONE.ATTENTION])}>
+      {cappedCount(count.value)}
+    </span>
+  );
+}
+
 /** A place in a phone's bar; see the module's head. */
 export function BarItem({
   icon,
@@ -108,11 +117,7 @@ export function BarItem({
     >
       <span className="relative flex [&_svg]:size-ui-20" aria-hidden="true">
         {icon}
-        {counted ? (
-          <span className={cn(BAR_ITEM_COUNT, BAR_COUNT_TONE[count.tone ?? STATUS_TONE.ATTENTION])}>
-            {cappedCount(count.value)}
-          </span>
-        ) : null}
+        {counted ? <BarItemCount count={count} /> : null}
       </span>
       <span>
         {children}

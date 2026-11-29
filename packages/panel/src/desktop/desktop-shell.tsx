@@ -109,6 +109,7 @@ import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
 import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
+import { SlackRail, SlackTitleBar, SlackWorkspaces, slackFrameShown } from "./slack-frame.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
@@ -1167,6 +1168,9 @@ export function ShellPlaces(): React.JSX.Element {
     ? { ...sidebar, collapsed: false, overlay: SIDEBAR_OVERLAY.CLOSED }
     : sidebar;
 
+  // The prototype's chat-app frame, its title bar, workspaces, and rail around the sidebar and the work (`slack-frame.tsx`).
+  const slack = slackFrameShown(room);
+
   return (
     <div
       ref={shellRef}
@@ -1176,8 +1180,22 @@ export function ShellPlaces(): React.JSX.Element {
       data-sidebar-overlay={placed.overlay}
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
+      data-layout={slack ? "slack" : undefined}
     >
       <ShellMarks hold={marks.hold}>
+        {slack ? (
+          <>
+            <SlackTitleBar history={history} tasks={tasks} />
+            <SlackWorkspaces tasks={tasks} />
+            <SlackRail
+              tasks={tasks}
+              tab={tab}
+              onTabChange={onTabChange}
+              account={account}
+              onSignOut={settings.onSignOut}
+            />
+          </>
+        ) : null}
         <DesktopSidebar
           sidebar={placed}
           history={history}
@@ -1237,7 +1255,7 @@ export function ShellPlaces(): React.JSX.Element {
           where these stood; off the places bar's places, the drawer opens by a swipe in from the screen's edge. */}
         {room === SHELL_ROOM.NARROW ? (
           <SidebarChord sidebar={sidebar} />
-        ) : (
+        ) : slack ? null : (
           <PanePin
             as={PANE_PIN_ELEMENT.DIV}
             className="title-bar-controls"
