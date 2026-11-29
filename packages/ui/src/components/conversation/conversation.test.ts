@@ -97,6 +97,7 @@ function mountLog(onNearTop?: () => void) {
     },
   });
   let keys = Array.from({ length: 10 }, (_, index) => `line-${index}`);
+  let counted: readonly string[] | undefined;
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
@@ -111,6 +112,7 @@ function mountLog(onNearTop?: () => void) {
           null,
           createElement(ConversationRows, {
             keys,
+            lines: counted,
             estimate: 160,
             gap: 12,
             children: (index: number) => createElement("p", null, keys[index]),
@@ -128,8 +130,9 @@ function mountLog(onNearTop?: () => void) {
     act(() => draw(room));
   };
 
-  const land = (lines: readonly string[]) => {
-    keys = [...lines];
+  const land = (rows: readonly string[], lines?: readonly string[]) => {
+    keys = [...rows];
+    counted = lines;
     act(() => draw(floated));
   };
 
@@ -177,6 +180,18 @@ test("lines landing below a reader scrolled up the log are counted on the way ba
   });
   scroll(box, 300);
   assert.notEqual(container.querySelector(WAY_BACK), null, "the count let go at the end");
+});
+
+test("a line landing above rows that are no lines, as a reply not delivered and the reply box are, is counted", () => {
+  const { container, box, land } = mountLog();
+  const lines = Array.from({ length: 10 }, (_, index) => `line-${index}`);
+  land([...lines, "not-delivered", "reply-box"], lines);
+  act(() => {
+    box.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  scroll(box, 300);
+  land([...lines, "line-10", "not-delivered", "reply-box"], [...lines, "line-10"]);
+  assert.notEqual(container.querySelector("[aria-label='Scroll down to 1 new']"), null);
 });
 
 test("a log standing at its end keeps to it as something floating over its end takes more room", () => {

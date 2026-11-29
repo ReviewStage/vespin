@@ -1632,6 +1632,15 @@ export function InboxPane({
     [rows, docked],
   );
 
+  // The thread's lines as the way back to its newest line counts them: the draft reply's row and the reader's own replies on their way or not delivered, which stand after the lines landing before them, left out.
+  const lines = useMemo(
+    () =>
+      rows
+        .filter((row) => row.kind !== THREAD_ROW.PENDING && row.kind !== THREAD_ROW.UNDELIVERED)
+        .map((row) => row.key),
+    [rows],
+  );
+
   // The reader's own newest reply, on its way or landed, which takes the thread to its end as it lands, as TanStack's example does on a send.
   const ownLast = rows.findLast(
     (row) =>
@@ -1831,6 +1840,7 @@ export function InboxPane({
                   aria-label="Messages"
                   handle={run}
                   ownLast={ownLast}
+                  lines={lines}
                 >
                   {(at, place) => {
                     const row = rows[at];

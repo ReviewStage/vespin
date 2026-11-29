@@ -1,3 +1,4 @@
+import { landedBelow } from "@repo/features/new-below-model";
 import {
   type ComponentProps,
   createContext,
@@ -80,24 +81,6 @@ const NEAR_TOP_SCREENS = 1;
 
 /** No lines, as a log stands before any are said. */
 const NO_KEYS: readonly string[] = [];
-
-/**
- * How many of `keys` landed below the reader since they left the log's end
- * holding `seen`, first to last: those after the last line held that were
- * not among them, a line standing last both then and now, as a reply box's
- * row does, passed over, so lines opened up or read in among those held
- * count none.
- */
-function landedBelow(seen: readonly string[], keys: readonly string[]): number {
-  const held = new Set(seen);
-  const last = seen.at(-1);
-  const standsLast = last !== undefined && last === keys.at(-1) ? last : undefined;
-  const from = keys.findLastIndex((key) => held.has(key) && key !== standsLast);
-
-  if (from < 0) return 0;
-
-  return keys.slice(from + 1).filter((key) => !held.has(key)).length;
-}
 
 interface ConversationScroll {
   /** Whether the log keeps to its end (`@repo/ui/end-anchor`). */
@@ -367,6 +350,7 @@ export function ConversationRows({
   "aria-label": label,
   handle,
   ownLast,
+  lines,
   children,
 }: {
   keys: readonly string[];
@@ -386,13 +370,22 @@ export function ConversationRows({
   handle?: RefObject<VirtualRowsHandle | null> | undefined;
   /** The key of the reader's own newest line, which takes the log to its end as it lands; none where the reader has written none. */
   ownLast?: string | undefined;
+  /**
+   * The keys, first to last, of the rows that are lines landing in the log,
+   * which the way back to the newest line counts, where some rows are not,
+   * as a reply box's row and the reader's own replies on their way or not
+   * delivered, which stand after the lines landing before them; every key
+   * where none is handed.
+   */
+  lines?: readonly string[] | undefined;
   /** Draws the line at an index, which wears `place` where the lines are list items of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
   const { list, hold, askOlder, stick, release, overEnd, logEnd, sayKeys } = useConversation();
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
-  useLayoutEffect(() => sayKeys(keys), [keys, sayKeys]);
+  const counted = lines ?? keys;
+  useLayoutEffect(() => sayKeys(counted), [counted, sayKeys]);
   // The reader's own line landing takes the log back to its end; the line the log opened on does not, since the log opens there.
   const sent = useRef(ownLast);
   useLayoutEffect(() => {
