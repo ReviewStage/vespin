@@ -1,0 +1,9 @@
+pinned to 00050a97ca
+== bundle PJjautofin11285 base 00050a97ca
+  built 00050a97ca base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+main-automations: fails 0 shots 13 
+  main-automations shots: automation-page-more.png automation-page-runs.png automation-page-where.png automation-page.png automation-run-agent.png automations-by-name.png automations-delete-ask.png automations-finished-open.png automations-list.png automations-menu.png automations-order.png automations-runs-failed.png automations-runs.png 
