@@ -64,8 +64,11 @@ export const TASK_WINDOW = {
   LIVE: "live",
   /**
    * The tasks a search, a picker, or the `@` offer finds among in a
-   * workspace: the live list as `LIVE` holds it, and every task read
-   * outside it, as the service's search draws the older tasks it finds.
+   * workspace: every task the list holds there, which is its live list
+   * where the list is kept on disk (a task kept past its days ages out of
+   * it, but one an agent pinned holds it there, as the service's list
+   * does), and every task read outside it, as the service's search draws
+   * the older tasks it finds.
    */
   FOUND: "found",
   /** Every task of a workspace, whatever its status. */
@@ -108,11 +111,7 @@ export type TaskWindow =
       readonly workspaceId: string | undefined;
       readonly since: number;
     }
-  | {
-      readonly kind: typeof TASK_WINDOW.FOUND;
-      readonly workspaceId: string | undefined;
-      readonly since: number;
-    }
+  | { readonly kind: typeof TASK_WINDOW.FOUND; readonly workspaceId: string | undefined }
   | { readonly kind: typeof TASK_WINDOW.WORKSPACE; readonly workspaceId: string | undefined };
 
 /** A window of the task list's agents a screen reads. */
@@ -314,25 +313,9 @@ export function planWindowWhere(
         or(planOpen(plan), not(isNull(plan.pinnedAt)), gte(plan.updatedAt, window.since)),
       );
     case TASK_WINDOW.FOUND:
-      return planWindowWhere(plan, { ...window, kind: TASK_WINDOW.LIVE });
     case TASK_WINDOW.WORKSPACE:
       return workspace(window.workspaceId);
   }
-}
-
-/**
- * The filter a live query reads `window` of the tasks read outside the list
- * by, over `plan`: as `planWindowWhere` reads the kept plans, but the tasks
- * a search finds among, which are every such task of the workspace, since
- * none stands in the live list.
- */
-export function coldPlanWindowWhere(
-  plan: Ref<PlanRow>,
-  window: TaskWindow,
-): IR.BasicExpression<boolean> {
-  return window.kind === TASK_WINDOW.FOUND
-    ? planWindowWhere(plan, { kind: TASK_WINDOW.WORKSPACE, workspaceId: window.workspaceId })
-    : planWindowWhere(plan, window);
 }
 
 /** The filter a live query reads `window` of the agents' rows by, over `agent`, keeping the agents `agentWindowWhere` keeps of their summaries. */

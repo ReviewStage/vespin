@@ -141,6 +141,11 @@ test.each<[string, TaskWindow, readonly string[]]>([
     ["open-todo", "open-backlog", "done-pinned", "canceled-old", "made-by-manager"],
   ],
   [
+    "a search finds every task of the workspace the list holds, a settled one past its days among them",
+    { kind: TASK_WINDOW.FOUND, workspaceId: ACME },
+    ["open-todo", "open-backlog", "done-pinned", "done-child", "canceled-old", "made-by-manager"],
+  ],
+  [
     "an agent's made tasks are those it made",
     { kind: TASK_WINDOW.MADE_BY_AGENT, workspaceId: ACME, agentId: "manager" },
     ["made-by-manager"],
