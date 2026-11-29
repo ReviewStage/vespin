@@ -55,6 +55,11 @@ import { REVIEW_PANEL_WORDS, ReviewPress, type ReviewWords } from "./review-pane
  * written, is held as a comment on the whole page and sent last. A start is
  * taken once under its key, so a send that stopped part way is simply sent
  * again.
+ *
+ * The held comment, its edit and its Undo'd delete, and the Review press
+ * are a review's whatever it is of: a Browser tab's notes are held and
+ * finished through the same (`cloud-browser-review.ts`), and only how a
+ * review is sent is each one's own.
  */
 
 /** What starting, holding, and deleting a comment of a review say. */
@@ -68,22 +73,22 @@ export const PAGE_REVIEW_WORDS = {
 } as const;
 
 /** Where a page's review goes, said before what it holds. */
-const PAGE_LEAD = "Sent as you to the agent that wrote the page.";
+export const PAGE_REVIEW_LEAD = "Sent as you to the agent that wrote the page.";
 
-/** The page's Review press's and panel's words. */
-const PAGE_REVIEW_PRESS_WORDS: ReviewWords = {
-  open: "Review",
-  openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
-  title: REVIEW_PANEL_WORDS.TITLE,
-  lead: (count) =>
-    count === 0
-      ? PAGE_LEAD
-      : `${PAGE_LEAD} ${REVIEW_PANEL_WORDS.pending(count)} will be sent together.`,
-  body: REVIEW_PANEL_WORDS.BODY,
-  placeholder: "Leave a summary comment (optional)",
-  send: "Send review",
-  sending: "Sending review",
-};
+/** A review's Review press's and panel's words, `lead` saying where it goes. */
+function reviewPressWords(lead: string): ReviewWords {
+  return {
+    open: "Review",
+    openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
+    title: REVIEW_PANEL_WORDS.TITLE,
+    lead: (count) =>
+      count === 0 ? lead : `${lead} ${REVIEW_PANEL_WORDS.pending(count)} will be sent together.`,
+    body: REVIEW_PANEL_WORDS.BODY,
+    placeholder: "Leave a summary comment (optional)",
+    send: "Send review",
+    sending: "Sending review",
+  };
+}
 
 /** What Discard asks before it lets every held comment go. */
 const DISCARD_QUESTION: DialogQuestion = {
@@ -95,15 +100,15 @@ const DISCARD_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-/** One comment held in a member's review of a page, unsent. */
-export interface HeldComment {
-  readonly taskId: string;
-  readonly pageId: string;
-  /** The key its thread is started under, which is its thread's id too. */
+/**
+ * One comment held in a member's review, unsent, as its pin, its card, and
+ * the Review panel draw it: one on a task's page (`HeldComment`), or a note
+ * on an element picked in a cloud Browser tab (`cloud-browser-review.ts`).
+ */
+export interface PendingComment {
+  /** Its own key, which a page's thread is started under too. */
   readonly clientKey: string;
-  /** The version of the page it was written on. */
-  readonly version: number;
-  /** The element it is on, as a thread being started names it; none for the whole page. */
+  /** The element it is on, its words or name its quote line says; none for the whole page. */
   readonly element:
     | {
         readonly path: string;
@@ -118,6 +123,14 @@ export interface HeldComment {
   readonly attachments: readonly AgentAttachment[];
   /** Whether a send that stopped part way posted it held already, so it is sent no more, and neither edited nor deleted, since the service holds it as it stood. */
   readonly landed?: true;
+}
+
+/** One comment held in a member's review of a page, unsent. */
+export interface HeldComment extends PendingComment {
+  readonly taskId: string;
+  readonly pageId: string;
+  /** The version of the page it was written on. */
+  readonly version: number;
 }
 
 /** A held comment as the renderer's storage keeps it: all of it but its files. */
@@ -159,10 +172,10 @@ const reviewLines = keptLines<HeldComment, typeof keptHeldSchema.Type>({
 });
 
 /** A held comment a press removed: its key, where it stood among the rest, and the comment as it stood, its files with it. */
-interface RemovedComment {
+interface RemovedComment<Held extends PendingComment> {
   readonly clientKey: string;
   readonly at: number;
-  readonly gone: HeldComment;
+  readonly gone: Held;
 }
 
 /**
@@ -171,17 +184,71 @@ interface RemovedComment {
  * removed again by ⇧⌘Z only while it stands as Undo put it back, unedited
  * and unsent.
  */
-const COMMENT_REMOVAL = {
-  words: PAGE_REVIEW_WORDS.REMOVED,
-  glyph: GLYPH.DELETE,
-  unmasked: () => true,
-  act: (lines, { clientKey }) =>
-    lines.set((now) => now.filter((comment) => comment.clientKey !== clientKey)),
-  undo: (lines, { at, gone }) => lines.set((now) => [...now.slice(0, at), gone, ...now.slice(at)]),
-  holds: (lines, { clientKey }) =>
-    !lines.store.state.some((comment) => comment.clientKey === clientKey),
-  undone: (lines, { gone }) => lines.store.state.includes(gone),
-} satisfies LocalWrite<AccountLines<HeldComment>, RemovedComment>;
+function commentRemoval<Held extends PendingComment>(): LocalWrite<
+  AccountLines<Held>,
+  RemovedComment<Held>
+> {
+  return {
+    words: PAGE_REVIEW_WORDS.REMOVED,
+    glyph: GLYPH.DELETE,
+    unmasked: () => true,
+    act: (lines, { clientKey }) =>
+      lines.set((now) => now.filter((comment) => comment.clientKey !== clientKey)),
+    undo: (lines, { at, gone }) =>
+      lines.set((now) => [...now.slice(0, at), gone, ...now.slice(at)]),
+    holds: (lines, { clientKey }) =>
+      !lines.store.state.some((comment) => comment.clientKey === clientKey),
+    undone: (lines, { gone }) => lines.store.state.includes(gone),
+  };
+}
+
+/** Takes a held comment out of `lines` at once, saying so with Undo, which puts it back where it stood; one a send posted already stays. */
+export function removeHeld<Held extends PendingComment>(
+  lines: AccountLines<Held>,
+  clientKey: string,
+): void {
+  const all = lines.store.state;
+  const at = all.findIndex((comment) => comment.clientKey === clientKey);
+  const gone = all[at];
+
+  if (gone === undefined || gone.landed === true) return;
+  pressLocal(commentRemoval<Held>(), () => lines, { clientKey, at, gone });
+}
+
+/** Writes a held comment's words and files anew in `lines`, unless a send posted it already. */
+export function editHeld<Held extends PendingComment>(
+  lines: AccountLines<Held>,
+  clientKey: string,
+  words: string,
+  attachments: readonly AgentAttachment[],
+): void {
+  lines.set((now) =>
+    now.map((comment) =>
+      comment.clientKey === clientKey && comment.landed !== true
+        ? { ...comment, words, attachments }
+        : comment,
+    ),
+  );
+}
+
+/** Which held comments' edits stand open, by key, as a review counts them: a held comment may be drawn, and edited, in two places at once. */
+export function useHeldEdits(): Pick<ReviewControl, "editing" | "markEditing"> {
+  const [edits, setEdits] = useState<ReadonlyMap<string, number>>(new Map());
+
+  const markEditing = useCallback((clientKey: string, open: boolean) => {
+    setEdits((was) => {
+      const count = (was.get(clientKey) ?? 0) + (open ? 1 : -1);
+      const next = new Map(was);
+
+      if (count > 0) next.set(clientKey, count);
+      else next.delete(clientKey);
+
+      return next;
+    });
+  }, []);
+
+  return { editing: edits.size > 0, markEditing };
+}
 
 /** Whether a held comment is the page's, on the plan named. */
 function heldOn(comment: HeldComment, taskId: string | undefined, pageId: string): boolean {
@@ -256,17 +323,15 @@ async function sendReview(
   return sendHeld(control, last, along.length === 0 ? {} : { along });
 }
 
-/** A page's review as its pane draws and presses it. */
-export interface PageReviewControl {
-  /** The comments held on the page, in the order they were held. */
-  readonly held: readonly HeldComment[];
+/** A review as its Review press, its pins, and its cards draw and press it, a page's or a Browser tab's. */
+export interface ReviewControl<Held extends PendingComment = PendingComment> {
+  /** The comments held, in the order they were held. */
+  readonly held: readonly Held[];
   /** Whether a send that stopped part way posted any of them already, which Retry finishes and nothing takes back. */
   readonly landed: boolean;
   readonly sending: boolean;
   /** Whether the last send stopped part way, until the next. */
   readonly failed: boolean;
-  /** Holds a comment in the review, starting it where none was held. */
-  readonly hold: (comment: Omit<HeldComment, "taskId" | "pageId">) => void;
   /** Writes a held comment's words and files anew. */
   readonly edit: (
     clientKey: string,
@@ -285,6 +350,12 @@ export interface PageReviewControl {
   readonly markEditing: (clientKey: string, open: boolean) => void;
 }
 
+/** A page's review as its pane draws and presses it. */
+export interface PageReviewControl extends ReviewControl<HeldComment> {
+  /** Holds a comment in the review, starting it where none was held. */
+  readonly hold: (comment: Omit<HeldComment, "taskId" | "pageId">) => void;
+}
+
 /** The review of one page, at the version shown, of the plan the control holds, held in this window. */
 export function usePageReview(
   control: DescriptionCommentsControl | undefined,
@@ -296,20 +367,8 @@ export function usePageReview(
   const setAll = reviewLines.set;
   // Note that a refused send has no words of its own: the panel says the one line it always does.
   const sends = useAsyncAction<true>(() => true);
-  // How many edits stand open on each held comment, by its key: a held reply is drawn in its thread and in the panel, and each may edit it.
-  const [edits, setEdits] = useState<ReadonlyMap<string, number>>(new Map());
-
-  const markEditing = useCallback((clientKey: string, open: boolean) => {
-    setEdits((was) => {
-      const count = (was.get(clientKey) ?? 0) + (open ? 1 : -1);
-      const next = new Map(was);
-
-      if (count > 0) next.set(clientKey, count);
-      else next.delete(clientKey);
-
-      return next;
-    });
-  }, []);
+  // Note that a held reply is drawn in its thread and in the panel, and each may edit it.
+  const { editing, markEditing } = useHeldEdits();
 
   const held = useMemo(
     () => all.filter((comment) => heldOn(comment, taskId, pageId)),
@@ -318,7 +377,7 @@ export function usePageReview(
 
   const send = async (summary: string): Promise<boolean> => {
     // Note that an edit standing open would land after the words it changes went, so it is saved or canceled first.
-    if (control === undefined || taskId === undefined || edits.size > 0) return false;
+    if (control === undefined || taskId === undefined || editing) return false;
     const words = summary.trim();
 
     // Note that the summary is held before it goes, so a send that stops part way keeps it, under its key, for the next.
@@ -363,14 +422,6 @@ export function usePageReview(
 
   const drop = (keep: (comment: HeldComment) => boolean) => setAll((now) => now.filter(keep));
 
-  const remove = (clientKey: string) => {
-    const at = all.findIndex((comment) => comment.clientKey === clientKey);
-    const gone = all[at];
-
-    if (gone === undefined || gone.landed === true) return;
-    pressLocal(COMMENT_REMOVAL, () => reviewLines, { clientKey, at, gone });
-  };
-
   return {
     held,
     landed: held.some((comment) => comment.landed === true),
@@ -379,39 +430,35 @@ export function usePageReview(
     hold: (comment) => {
       if (taskId !== undefined) setAll((now) => [...now, { ...comment, taskId, pageId }]);
     },
-    edit: (clientKey, words, attachments) =>
-      setAll((now) =>
-        now.map((comment) =>
-          comment.clientKey === clientKey && comment.landed !== true
-            ? { ...comment, words, attachments }
-            : comment,
-        ),
-      ),
-    remove,
+    edit: (clientKey, words, attachments) => editHeld(reviewLines, clientKey, words, attachments),
+    remove: (clientKey) => removeHeld(reviewLines, clientKey),
     discard: () => {
       sends.clear();
       drop((comment) => !heldOn(comment, taskId, pageId));
     },
     send,
-    editing: edits.size > 0,
+    editing,
     markEditing,
   };
 }
 
 /**
- * The page's Review press and its Finish your review panel, as a pull
- * request's tab draws them: the count of held comments at its corner; in
- * the panel, where the review goes, each held comment (`pendingOf`), the
- * summary, why the last send did not land, then Discard, which asks first,
- * Cancel, and Send review.
+ * A review's Review press and its Finish your review panel, a page's or a
+ * Browser tab's, as a pull request's tab draws them: the count of held
+ * comments at its corner; in the panel, where the review goes (`lead`),
+ * each held comment (`pendingOf`), the summary, why the last send did not
+ * land, then Discard, which asks first, Cancel, and Send review.
  */
-export function PageReviewPress({
+export function CommentReviewPress<Held extends PendingComment>({
   review,
+  lead,
   pendingOf,
 }: {
-  review: PageReviewControl;
+  review: ReviewControl<Held>;
+  /** Where the review goes and as whom, said before what it holds. */
+  lead: string;
   /** A held comment as the panel lists it, with its Edit and Delete; none while the review is on its way, since a start out may still post it. */
-  pendingOf: (comment: HeldComment, busy: boolean) => ReactNode;
+  pendingOf: (comment: Held, busy: boolean) => ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
@@ -431,7 +478,7 @@ export function PageReviewPress({
     <>
       <ReviewPress
         className="page-review"
-        words={PAGE_REVIEW_PRESS_WORDS}
+        words={reviewPressWords(lead)}
         count={count}
         open={open}
         onOpen={setOpen}

@@ -31,6 +31,8 @@ import {
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
+  type AgentRemindThreadParams,
+  type AgentRemindThreadView,
   type AgentRenameParams,
   type AgentServersParams,
   type AgentStartParams,
@@ -77,6 +79,7 @@ import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
@@ -191,6 +194,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { type HeldManagerChats, heldManagerChats } from "./manager-chat-follow.js";
+import { type HeldManagerThreads, heldManagerThreads } from "./manager-threads-follow.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
@@ -208,7 +212,7 @@ import {
   type ScopeInboxes,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
   followTranscript,
@@ -303,6 +307,7 @@ export type AgentClient = Pick<
   | "archive"
   | "pin"
   | "markRead"
+  | "remindThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -369,6 +374,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
   inboxKeeping?: InboxKeeping;
+  /** The kinds the task list's plans and agents stand in (`taskListKinds`), every write to an agent drawn over the agents'; in memory where none is named. */
+  taskListKinds?: TaskListKinds;
   /** The words the kept Inbox messages say, which a search reads, where the Inbox is kept lean (`LocalCopy.words`). */
   keptWords?: KeptWords;
   /**
@@ -685,6 +692,17 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
     });
 
+    const managerThreads = yield* heldManagerThreads({
+      seal: (userId, poll, after) =>
+        asked(client.liveRead(MANAGER_THREADS_READ, { userId }, poll ? { after } : undefined)),
+      accountId: dependencies.accountId,
+      gate,
+      now: dependencies.kernel.now,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+    });
+
+    const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
+
     // Note that a session's reads close before the window is told it holds none, so nothing the last account drew lands after.
     const sessionReads = yield* accountReads<LiveRead>(
       () => (gate() ? dependencies.accountId() : undefined),
@@ -789,7 +807,7 @@ export function composeAgents(
       { inboxes, holders, accountWide },
       { accounts, followed: accountFollow },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
-      { repositoryChapters, origins, managerChats },
+      { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
       fetched,
       { parts, repositoryParts },
     );
@@ -855,6 +873,10 @@ interface LiveFollows {
   readonly origins: HeldSlice<string>;
   /** Every Manager's chat, its newest page and the older pages read past it, by the agent. */
   readonly managerChats: HeldManagerChats;
+  /** The Manager chat threads the account is in, their newest page, by the account. */
+  readonly managerThreads: HeldManagerThreads;
+  /** The windows' hold on the threads, under the account signed in. */
+  readonly managerThreadsHold: AccountHeld;
 }
 
 /** The pull requests the windows hold: what each agent published, and every Pull request tab's parts by the repository and number. */
@@ -937,13 +959,14 @@ function composed(
     older,
     searchFibers,
   }: SessionReads,
-  /** The pull requests' chapters, the agents' origins, and the Managers' chats the windows hold. */
-  { repositoryChapters, origins, managerChats }: LiveFollows,
+  /** The pull requests' chapters, the agents' origins, the Managers' chats, and the Manager threads the account is in the windows hold. */
+  { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
   { tools, models, modelsHold }: FetchedReads,
   /** The parts of the pull requests the windows' Pull request tabs hold. */
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
+  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const gate = gateOf(dependencies);
   /** What a follow the gate keeps from the service is told; no account where the gate stands open but names none. */
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
@@ -1189,7 +1212,7 @@ function composed(
     };
 
     return {
-      kind: AGENT,
+      kind: listKinds.agent,
       keys: ({ agentId }) => [agentId],
       change,
       send: (input, { key }) =>
@@ -1327,7 +1350,7 @@ function composed(
     { readonly agentId: string },
     AgentDeleteAnswerView
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: ({ agentId }) => [agentId],
     change: () => () => ROW_GONE,
     send: ({ agentId }) =>
@@ -1358,16 +1381,69 @@ function composed(
    * A look at a Manager's chat, drawn on the reader's mark of its row at
    * once, never moved back, or Mark unread from one of its messages, drawn
    * just before it; each kept once the list carries the service's instant.
+   * Note that a look at one of its threads draws nothing on the row, since
+   * the row's mark is the whole chat's, which the thread's leaves alone; it
+   * is drawn on the thread's own row of the account's Manager threads as it
+   * is sent, and put back by reading them again where the service refuses it.
    */
   const markedRead = agentWrite<AgentMarkReadParams>(
-    ({ readMark, unreadFrom }) =>
-      (row) =>
-        unreadFrom === undefined
+    ({ readMark, unreadFrom, thread }) =>
+      (row) => {
+        if (thread !== undefined) return {};
+
+        return unreadFrom === undefined
           ? markedAs(readMark, row, kernel.now())
-          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true },
-    ({ agentId, readMark, unreadFrom }, key) =>
-      asked(client.markRead(agentId, readMark, key, unreadFrom?.messageId)),
+          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true };
+      },
+    ({ agentId, readMark, unreadFrom, thread }, key) => {
+      const sent = asked(
+        client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }),
+      );
+
+      if (thread === undefined) return sent;
+
+      const press =
+        unreadFrom === undefined
+          ? { agentId, thread, readMark }
+          : { agentId, thread, readMark, unreadFrom };
+
+      return Effect.andThen(
+        managerThreads.markingThread(press),
+        Effect.tap(sent, (answer) => ("failure" in answer ? managerThreads.redrawn : Effect.void)),
+      );
+    },
   );
+
+  /**
+   * The reader's reminder on one thread of a Manager's chat set or cleared,
+   * which draws nothing on the agent's row, whose mark is the whole chat's,
+   * and is drawn on the thread's own row of the account's Manager threads
+   * as it is sent, put back by reading them again where the service refuses
+   * it; kept on the transaction the service names.
+   */
+  const remindedThread: WriteDeclaration<
+    AgentRow,
+    FieldChange<AgentRow>,
+    AgentRemindThreadParams,
+    AgentRemindThreadView
+  > = {
+    kind: listKinds.agent,
+    keys: () => [],
+    change: () => () => ({}),
+    send: ({ agentId, thread, until }, { key }) =>
+      Effect.andThen(
+        managerThreads.remindingThread({ agentId, thread, until }),
+        Effect.map(
+          Effect.tap(asked(client.remindThread(agentId, thread, until, key)), (answered) =>
+            "thread" in answered ? Effect.void : managerThreads.redrawn,
+          ),
+          (answered) =>
+            "thread" in answered
+              ? { answer: answered, txid: answered.txid }
+              : { refused: answered },
+        ),
+      ),
+  };
 
   /**
    * A Start, on a task or from another agent, which draws no row, since
@@ -1384,7 +1460,7 @@ function composed(
     AgentStartParams,
     AgentAgentAnswer
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: () => [],
     change: () => () => ({}),
     send: ({ taskId, ...request }) =>
@@ -1737,6 +1813,7 @@ function composed(
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
     AGENTS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
+    AGENTS_REMIND_THREAD: declaredWrite(dependencies.pool, remindedThread),
     // Note that a repository added draws nothing on the agent's row, which lists no repositories, so it is asked and answered alone.
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
@@ -1829,6 +1906,16 @@ function composed(
       hold: ({ agentId }) => managerChats.hold(agentId),
       retry: ({ agentId }) => managerChats.retry(agentId),
     },
+    // The Manager chat threads the account is in are held for the windows while the Inbox shows them, under the account signed in.
+    AGENTS_MANAGER_THREADS_FOLLOW: {
+      hold: () => managerThreadsHold.hold,
+      retry: () =>
+        Effect.suspend(() => {
+          const userId = dependencies.accountId();
+
+          return userId === undefined ? Effect.void : managerThreads.retry(userId);
+        }),
+    },
     // An agent's origin is held for a window while its page shows it.
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
@@ -1919,6 +2006,7 @@ function composed(
     yield* repositoryChapters.end;
     yield* origins.end;
     yield* managerChats.end;
+    yield* managerThreads.end;
     yield* FiberHandle.clear(accountFollow);
 
     for (const key of yield* RcMap.keys(transcripts)) yield* RcMap.invalidate(transcripts, key);
@@ -1946,6 +2034,7 @@ function composed(
     yield* repositoryChapters.open;
     yield* origins.open;
     yield* managerChats.open;
+    yield* managerThreadsHold.open;
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;

@@ -1,12 +1,10 @@
 // host-provider.tsx -- the host started as the app mounts, its document followed into the Query client every screen reads.
 
-import type { ListedAgent } from "@repo/features/agent-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
-import { windowRows } from "@repo/host/read-window";
 import type { TaskListCollections } from "@repo/host/task-list-following";
+import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { listenToRow } from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -40,10 +38,12 @@ import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js"
 import {
   launchBusyAccount,
   launchFixtureProfile,
+  launchInboxFeed,
   launchInboxOff,
   launchMachineAsk,
   launchMediaOrigin,
   launchRefusesWrites,
+  launchResetCredits,
   launchSetupOwed,
   launchStubsAuthServer,
   launchUpdateNeeded,
@@ -56,7 +56,6 @@ import {
 } from "./mobile-runtime.js";
 import { followQueryLifecycle } from "./query-lifecycle.js";
 import { standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
-import { useWindow } from "./use-window.js";
 
 /** The version a build that names none reports, which no shipped build is. */
 const UNVERSIONED = "0.0.0";
@@ -76,6 +75,7 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
+      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
@@ -93,6 +93,19 @@ const TaskListCollectionsContext = createContext<TaskListCollections | undefined
 
 /** The pool's Inbox kind, which the screens read where its items are kept on disk, once the host stands. */
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, which the screens read where its plans and agents are kept on disk, once the host stands. */
+const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
+
+/** The task list's kept kinds, for a live query over its kept plans and agents, for a screen drawn under `HostProvider`. */
+export function useTaskListRowsSource(): TaskListRowsSource {
+  const source = useContext(TaskListRowsContext);
+
+  if (source === undefined)
+    throw new Error("A screen read the task list outside the host's provider.");
+
+  return source;
+}
 
 /** The pool's Inbox kind, for a live query over its kept items, for a screen drawn under `HostProvider`. */
 export function useInboxRowsSource(): InboxRowsSource {
@@ -260,50 +273,6 @@ export function useWholeListRead(): boolean {
   return reading;
 }
 
-/** Every row of one of the task list's pull-request collections, in no order, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard. */
-export function useTaskListRows<Row extends object>(
-  collection: Collection<Row, string>,
-  reading = true,
-): readonly Row[] {
-  return windowRows(useWindow((q) => (reading ? q.from({ row: collection }) : undefined)));
-}
-
-/**
- * The task list's tasks newest started first, as the document lists them, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard.
- */
-export function useListedTasks(reading = true): readonly TaskSummary[] {
-  const { tasks } = useTaskListCollections();
-
-  return windowRows(
-    useWindow((q) =>
-      reading
-        ? q
-            .from({ task: tasks })
-            .orderBy(({ task }) => task.createdAt, "desc")
-            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" })
-        : undefined,
-    ),
-  );
-}
-
-/**
- * The task list's agents, the archived among them, first started first, as the document lists them, as one live query, drawn again only when one of them moves; none while `reading` is false, when nothing is read and no change is heard.
- */
-export function useListedAgents(reading = true): readonly ListedAgent[] {
-  const { agents } = useTaskListCollections();
-
-  return windowRows(
-    useWindow((q) =>
-      reading
-        ? q
-            .from({ agent: agents })
-            .orderBy(({ agent }) => agent.createdAt)
-            .orderBy(({ agent }) => agent.id, { stringSort: "lexical" })
-        : undefined,
-    ),
-  );
-}
-
 /**
  * What this launch starts the host on: the device, or, where a flow names
  * the stubbed account service, the device with its sign-in sheet and every
@@ -320,6 +289,8 @@ function launchOptions(): MobileHostStartOptions {
     fixtureMachineAsk: launchMachineAsk(),
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
+    fixtureInboxFeed: launchInboxFeed(),
+    fixtureResetCredits: launchResetCredits(),
     fixtureRefusesWrites: launchRefusesWrites(),
     fixtureMediaOrigin: launchMediaOrigin(),
     appVersion: APP_VERSION,
@@ -390,6 +361,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
             follow: host.follow,
             count: host.bridge.recordSurfaceEvent,
             inboxRows: host.inboxRows,
+            taskListRows: host.taskListRows,
           });
         } else void host.close();
       },
@@ -423,7 +395,9 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                {children}
+                <TaskListRowsContext.Provider value={standing.taskListRows}>
+                  {children}
+                </TaskListRowsContext.Provider>
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

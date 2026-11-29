@@ -26,6 +26,7 @@ import {
   agentStartRequestFields,
   agentSummarySchema,
   localAgentRefusalSchema,
+  type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
@@ -314,6 +315,9 @@ const AGENT_MESSAGE_CALLS = {
     remindItem: inboxContract.remindItem,
     markAllRead: inboxContract.markAllRead,
   },
+  agents: {
+    remindThread: agentsContract.remindThread,
+  },
 };
 
 /**
@@ -436,6 +440,11 @@ export type DevicePresenceAnswerView = typeof devicePresenceAnswerViewSchema.Typ
 export const machineAllowedAppsAnswerViewSchema = answerView(hostsContract.allowedApps);
 
 export type MachineAllowedAppsAnswerView = typeof machineAllowedAppsAnswerViewSchema.Type;
+
+/** One app's icon as one of the account's own Macs drew it, as the window hears it: the icon, none, or why not. */
+export const macAppIconAnswerViewSchema = answerView(hostsContract.appIcon);
+
+export type MacAppIconAnswerView = typeof macAppIconAnswerViewSchema.Type;
 
 /** A host removed, as the window hears it: done, or why not. */
 export const hostDoneAnswerViewSchema = answerView(hostsContract.remove);
@@ -804,6 +813,8 @@ export interface SendingMessage {
   readonly taskId?: string;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
+  /** The line drawn in place of its words, where they are notes on a page (`messageCommentSchema`); none for a typed message. */
+  readonly comment?: MessageComment;
   /** Why the service did not take it, where it did not; none while it is on its way. */
   readonly refused?: AgentMessageRefusal;
 }
@@ -1148,14 +1159,31 @@ export const agentUnreadFromSchema = EffectSchema.Struct({
   sentAt: countedNumber,
 });
 
-/** A look at a Manager's chat, or Mark unread from one of its messages (`unreadFrom`), as the window names it to move the reader's own mark (`read-mark.ts`). */
+/** A look at a Manager's chat, or Mark unread from one of its messages (`unreadFrom`), as the window names it to move the reader's own mark (`read-mark.ts`); naming a thread (`thread`, its root message's id) moves the reader's mark of that thread alone. */
 export const agentMarkReadParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   readMark: readMarkSchema,
   unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
+  thread: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentMarkReadParams = typeof agentMarkReadParamsSchema.Type;
+
+/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, or cleared where `until` is null; whether it is read stands as it was. */
+export const agentRemindThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.NonEmptyString,
+  until: EffectSchema.NullOr(countedNumber),
+});
+
+export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
+
+/** The reader's reminder on a thread set or cleared, as the window hears it: the thread's id and when the reminder comes due, or why there is no answer. */
+export const agentRemindThreadViewSchema = answerView(agentsContract.remindThread, {
+  as: AGENT_INBOX_WRITE_RENAMES,
+});
+
+export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
 /** One agent, as the window names it to stop or to delete. */
 export const agentStopParamsSchema = EffectSchema.Struct({

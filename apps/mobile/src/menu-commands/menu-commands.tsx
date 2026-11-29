@@ -1,6 +1,5 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
-import type { ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -40,9 +39,8 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAgentPinned, selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { and, type Collection, eq, isUndefined } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
 import {
@@ -55,8 +53,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useFrontSteps, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { openInSafari } from "../open-link.js";
@@ -64,6 +61,7 @@ import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
+import { useAgentRow, useAgentWindow, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -179,13 +177,8 @@ function useSubject(signedIn: boolean): Subject {
   const ownPage = signedIn ? menuOwnPageOf(pathname, params) : undefined;
 
   const thread = useInboxThread(focus.kind === MENU_SUBJECT.THREAD ? focus.id : undefined).listed;
-  const collections = useTaskListCollections();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
-
-  const agent = useTaskListRow(
-    collections.agents,
-    focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined,
-  );
+  const agent = useAgentRow(focus.kind === MENU_SUBJECT.AGENT ? focus.id : undefined);
 
   const pinnedOf = useMemo(() => selectAgentPinned(agent?.id ?? ""), [agent?.id]);
   const agentPinned = useQuery({ ...appStateQuery, select: pinnedOf }).data ?? false;
@@ -193,7 +186,7 @@ function useSubject(signedIn: boolean): Subject {
   // Note that the task in front is read by its key alone, so the menu bar is drawn again only as that task moves, never as any other of the account's tasks does.
   const taskNamed = useHeldTasksNamed(focus.kind === MENU_SUBJECT.TASK ? focus.id : undefined)[0];
 
-  const task = useTaskListRow(collections.tasks, taskNamed?.id ?? agent?.taskId ?? undefined);
+  const task = useTaskRow(taskNamed?.id ?? agent?.taskId ?? undefined);
 
   const workspaceId =
     (thread === undefined ? undefined : holderWorkspaceId(thread.holder)) ?? task?.workspaceId;
@@ -276,42 +269,13 @@ function useSubject(signedIn: boolean): Subject {
   };
 }
 
-/**
- * How many agents of `taskId` are starting or running as Mark Done is
- * pressed, read off the agents the list holds at that moment, so marking it
- * done stops them and asks first. Note that it is read on the press rather
- * than followed, because following it built a query over every agent each
- * time a task came in front, inside the commit its page's push waited on.
- */
-function workingAgentsNow(agents: Collection<ListedAgent, string>, taskId: string): number {
-  let working = 0;
-
-  for (const agent of agents.values()) {
-    if (
-      agent.taskId === taskId &&
-      agent.archivedAt === undefined &&
-      agentStillWriting(agent.status)
-    ) {
-      working += 1;
-    }
-  }
-
-  return working;
-}
-
 /** How many agents of the task are starting or running, followed while Mark Done's question stands, so its words count them as they stop. */
 function useWorkingAgents(taskId: string | undefined): number {
-  const { agents } = useTaskListCollections();
-
   // Note that the query's identity is the values it captures, as TanStack DB 1.0 derives it, so it is made again only for another task.
-  const onTask = windowRows(
-    useWindow((q) =>
-      taskId === undefined
-        ? undefined
-        : q
-            .from({ agent: agents })
-            .where(({ agent }) => and(eq(agent.taskId, taskId), isUndefined(agent.archivedAt))),
-    ),
+  const onTask = useAgentWindow(
+    taskId === undefined
+      ? undefined
+      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [taskId], archived: false },
   );
 
   // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
@@ -382,7 +346,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   ];
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
-  const { agents } = useTaskListCollections();
   const working = useWorkingAgents(asking === ASK.MARK_DONE ? subject.task?.id : undefined);
   // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
   const told = useRef<string>(undefined);
@@ -493,7 +456,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.MARK_DONE:
-        if (task !== undefined && workingAgentsNow(agents, task.id) > 0) {
+        // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
+        if (task !== undefined && (task.agents?.working ?? 0) > 0) {
           setAsking(ASK.MARK_DONE);
         } else markDone();
 

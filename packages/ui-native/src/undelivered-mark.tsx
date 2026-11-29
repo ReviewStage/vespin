@@ -1,11 +1,12 @@
-// undelivered-mark.tsx -- the mark under a message of the reader's that did not go, an Inbox reply's or a line sent to an agent: the alert and "Not delivered" in the danger ink, whose press opens the system's menu headed by why, with Retry, Edit, and Delete.
+// undelivered-mark.tsx -- the mark under a message of the reader's that did not go, an Inbox reply's or a line sent to an agent: the alert and "Not delivered" in the danger ink, whose press opens the system's menu headed by why, with Retry, Edit, and Delete; and such a reply standing in a box's head with its words.
 
-import { HStack, Image, Menu, Section, Button as SwiftUIButton } from "@expo/ui/swift-ui";
+import { HStack, Image, Menu, Section, Spacer, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityLabel,
   font,
   foregroundStyle,
+  lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -85,5 +86,38 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
         onPress={line.onDelete}
       />
     </Menu>
+  );
+}
+
+/**
+ * A reply of the reader's that did not go, standing in a box's head where
+ * the page over it draws no message of its own for it, such as an ask's
+ * answer sent from a Manager's chat thread, which goes to the ask's Inbox
+ * thread: its words, cut to one line in the muted ink, then its mark, whose
+ * menu offers Retry, Edit, and Delete (`UndeliveredMark`).
+ */
+export function UndeliveredReply({
+  words,
+  line,
+}: {
+  readonly words: string;
+  readonly line: UndeliveredLine;
+}) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={SPACE.ROW}>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          foregroundStyle(colors.TEXT_MUTED),
+          lineLimit(1),
+        ]}
+      >
+        {words}
+      </Text>
+      <Spacer />
+      <UndeliveredMark line={line} />
+    </HStack>
   );
 }

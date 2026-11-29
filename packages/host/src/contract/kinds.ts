@@ -267,6 +267,8 @@ export const AGENT_ACT_KIND = {
   HOSTS_PAIRING_READ: "hosts.pairingRead",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, which an agent's `@` offers where it is typed off the agent's Mac; asked of the service on every host. */
   HOSTS_ALLOWED_APPS: "hosts.allowedApps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, which a chip naming the app draws where it is drawn off that Mac; asked of the service on every host. */
+  HOSTS_APP_ICON: "hosts.appIcon",
   HOSTS_PAIRING_APPROVE: "hosts.pairingApprove",
   HOSTS_PAIRING_DENY: "hosts.pairingDeny",
   AGENTS_LIST: "agents.list",
@@ -298,6 +300,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
   /** A held Manager's chat, which the panel reads on app state, read again at once, as Try again asks. */
   AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
+  /**
+   * The Manager chat threads the account is in, across every Manager it
+   * reaches, their newest page held followed while a window holds the stream
+   * open, under the account signed in: what it holds reaches the panel on
+   * app state (`LIVE_READ.MANAGER_THREADS`), so the stream carries nothing.
+   */
+  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
+  /** The held Manager chat threads, which the panel reads on app state, read again at once, as Try again asks. */
+  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
   /** The page of a held Manager's chat older than the oldest message it holds, as the held chat names it, laid past them on app state: whether it landed, or why it was not read. */
   AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
   AGENTS_MESSAGE: "agents.message",
@@ -357,6 +368,8 @@ export const AGENT_ACT_KIND = {
   AGENTS_PIN: "agents.pin",
   /** A look at a Manager's chat, which moves the reader's own read mark of it. */
   AGENTS_MARK_READ: "agents.markRead",
+  /** The reader's own reminder on one thread of a Manager's chat set for an instant, or cleared. */
+  AGENTS_REMIND_THREAD: "agents.remindThread",
   AGENTS_DELETE: "agents.delete",
   /**
    * Which agent's tab the panel shows, or none: what an agent's end leaves no
@@ -1190,6 +1203,7 @@ export const PORT_ACT_USE = {
   HOSTS_THIS_MAC_SET: ACT_USE.WRITE,
   HOSTS_PAIRING_READ: ACT_USE.FETCH,
   HOSTS_ALLOWED_APPS: ACT_USE.FETCH,
+  HOSTS_APP_ICON: ACT_USE.FETCH,
   HOSTS_PAIRING_APPROVE: ACT_USE.WRITE,
   HOSTS_PAIRING_DENY: ACT_USE.WRITE,
   AGENTS_LIST: ACT_USE.READ,
@@ -1204,6 +1218,8 @@ export const PORT_ACT_USE = {
   AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
+  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
+  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_CHAT_REACT: ACT_USE.WRITE,
@@ -1240,6 +1256,7 @@ export const PORT_ACT_USE = {
   AGENTS_ARCHIVE: ACT_USE.WRITE,
   AGENTS_PIN: ACT_USE.WRITE,
   AGENTS_MARK_READ: ACT_USE.WRITE,
+  AGENTS_REMIND_THREAD: ACT_USE.WRITE,
   AGENTS_DELETE: ACT_USE.WRITE,
   AGENTS_SHOWN: ACT_USE.WRITE,
   AGENTS_SEEN: ACT_USE.WRITE,

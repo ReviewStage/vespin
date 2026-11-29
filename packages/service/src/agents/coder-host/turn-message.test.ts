@@ -76,7 +76,8 @@ import { coderTurnMessage } from "./turn-message.js";
  * keeps, and in UTC, said to be so, only where it keeps none; and a
  * Manager's spoken turn is told to answer in plain text, and its
  * `chat_send` refused, until the typed turn after it, whose message is
- * written to the chat under the id it answers. Synthetic accounts, tasks,
+ * written to the chat under the id it answers, though a spoken turn may
+ * still send a message carrying an ask. Synthetic accounts, tasks,
  * and words throughout.
  */
 
@@ -237,7 +238,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           );
 
         // A send as the runner leaves the session's row once the turn's message is composed.
-        const sentOn = (handed: TurnHanded) =>
+        const sentOn = (handed: TurnHanded, ask?: WireRecord) =>
           Effect.gen(function* () {
             yield* recordNativeHanded(opened.admitted.target, handed);
             const agentSessions = fakeAgentSessions().agentSessions("deployment");
@@ -250,7 +251,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
                 writer: storeWriter({ tools: CODER_TOOL_SET }),
                 clientKey: randomUUID(),
               },
-              unparsedWire({ text: "The invite email is sent." }),
+              unparsedWire({
+                text: "The invite email is sent.",
+                ...(ask === undefined ? undefined : { ask }),
+              }),
+              noSandbox,
             );
           });
 
@@ -259,8 +264,17 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.ok(spokenText.includes("do not call `chat_send` this turn"), spokenText);
         assert.deepEqual(yield* sentOn(spoken.handed), {
           status: ACTION_RESULT_STATUS.REJECTED,
-          reason: "You're on a call: answer in plain text; the voice will say it.",
+          reason:
+            "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
         });
+
+        // A call may still put a to-do to a person, as an ask that waits on them in their Inbox.
+        const asked = yield* sentOn(spoken.handed, {
+          type: "do",
+          steps: ["Turn on the invite flag in staging."],
+        });
+
+        assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
 
         const typed = yield* turnOn(false, spoken.handed);
         const typedText = typed.text ?? "";
@@ -316,6 +330,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           runSendToUser(
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
+            noSandbox,
           );
 
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });

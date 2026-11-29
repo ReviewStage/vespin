@@ -20,6 +20,7 @@ import {
   type AgentQueueChange,
   type AgentSummary,
   type AgentTranscriptMessage,
+  messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import type { EntityPool, Refused, RowKind, WriteDeclaration, Written } from "@repo/sync";
@@ -338,6 +339,7 @@ function sendingOf({
   sentAt,
   taskId,
   sentBy,
+  comment,
 }: MessageWrite): SendingMessage {
   return {
     id: sentLineId(clientKey),
@@ -350,6 +352,7 @@ function sendingOf({
     ...(rewinds?.restoreFiles === true ? { restoresFiles: true } : undefined),
     ...(taskId === undefined ? undefined : { taskId }),
     ...(sentBy === undefined ? undefined : { sentBy }),
+    ...(comment === undefined ? undefined : { comment }),
   };
 }
 
@@ -482,7 +485,7 @@ export interface AgentQueues {
   ) => WriteDeclaration<OutboxRow, OutboxChange, AgentRewindParams, AgentAgentAnswer>;
 }
 
-/** A refused message as the local database keeps it: all of it but its files' bytes and its sender, who is the store's account, and the facts of its failure. */
+/** A refused message as the local database keeps it: all of it but its files' bytes and its sender, who is the store's account, and the facts of its failure, its comment line among it, so a relaunch draws it as it was drawn. */
 const keptRefusedSchema = Schema.Struct({
   agentId: Schema.String,
   id: Schema.String,
@@ -496,6 +499,7 @@ const keptRefusedSchema = Schema.Struct({
   rewinds: Schema.optionalKey(Schema.String),
   restoresFiles: Schema.optionalKey(Schema.Boolean),
   taskId: Schema.optionalKey(Schema.String),
+  comment: Schema.optionalKey(messageCommentSchema),
   refused: agentAgentAnswerSchema,
 });
 
@@ -525,6 +529,7 @@ function keptOf(
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
+    ...(message.comment === undefined ? undefined : { comment: message.comment }),
     refused: why,
   };
 }

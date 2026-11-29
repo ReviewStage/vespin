@@ -135,6 +135,9 @@ const MACHINE_COMMAND_REFUSAL = {
     "Not run: the action does not read; name the app, and only the fields its action takes.",
 } as const;
 
+/** The kinds an agent's call asks of a Mac; an app's icon is asked by a reader, never by an agent (`mac-app-icon.ts`). */
+type AgentCommandKind = MachineCommandAsk["kind"];
+
 /** Why a call ran nothing by its kind: no Mac that runs that kind listening, an ask the Mac's read would refuse, or no word back from the Mac, which a shell command may have run before. */
 const MACHINE_COMMAND_KIND_REFUSAL = {
   [MACHINE_COMMAND_KIND.SHELL]: {
@@ -148,7 +151,7 @@ const MACHINE_COMMAND_KIND_REFUSAL = {
     NO_ANSWER: MACHINE_COMMAND_REFUSAL.COMPUTER_NO_ANSWER,
   },
 } as const satisfies Record<
-  MachineCommandKind,
+  AgentCommandKind,
   { readonly NO_MAC: string; readonly UNREADABLE: string; readonly NO_ANSWER: string }
 >;
 
@@ -268,6 +271,9 @@ export function macListening(userId: string): TaskStoreEffect<boolean> {
 
 /** What a call answers for what the Mac said: what a shell command did, or why the Mac ran nothing. */
 function answered(result: MachineCommandResult): MachineCommandAnswer {
+  // Note that an icon answers a reader's ask alone, which no agent's call queues, so one here is a Mac's word out of place.
+  if ("appIcon" in result) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
+
   if ("refused" in result) {
     const { refused, missingPermissions, outcome } = result;
 
@@ -327,6 +333,40 @@ export function askMac(
   deviceId?: string,
 ): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
   return Effect.map(askMacHeard(userId, ask, deviceId), ({ answer }) => answer);
+}
+
+/**
+ * Runs one command a reader asked for, rather than an agent's call, on any
+ * of the account's Macs that runs its kind, and answers what it came to
+ * where a Mac said within `wait`; none otherwise, as where no Mac of the
+ * account listens, where none that listens runs its kind, or where the
+ * command could not be queued. The row is withdrawn however the wait ends,
+ * so a Mac that never claimed it never runs it later.
+ */
+export function askMacWithin(
+  userId: string,
+  command: MachineCommand,
+  wait: Duration.Duration,
+): Effect.Effect<Option.Option<MachineCommandResult>, never, DatabaseServices> {
+  const run = Effect.gen(function* () {
+    if (!(yield* macListening(userId))) return Option.none();
+
+    return yield* Effect.gen(function* () {
+      if (!(yield* queueMachineCommand(userId, command))) return Option.none();
+
+      const held = yield* heldUntil(
+        machineCommandResult(userId, command.id),
+        Option.isSome,
+        commandTopics(userId),
+        MACHINE_COMMAND_SERVICE.POLL,
+        wait,
+      );
+
+      return Option.flatMap(held, ({ read }) => read);
+    }).pipe(Effect.ensuring(Effect.ignore(withdrawMachineCommand(userId, command.id))));
+  });
+
+  return Effect.catch(run, () => Effect.succeed(Option.none()));
 }
 
 /** What a call heard back: what the command came to, and a stopped recording's video, where the Mac posted one. */
@@ -410,7 +450,7 @@ export function askMacHeard(
 /** Where a call of the kind given goes from the conversation given (`machine-routing.ts`). */
 export function routedCall(
   target: ConversationTarget,
-  kind: MachineCommandKind,
+  kind: AgentCommandKind,
 ): TaskStoreEffect<MachineRoute> {
   return routeOf(target, {
     kind,

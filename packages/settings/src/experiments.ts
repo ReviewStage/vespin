@@ -34,6 +34,8 @@ export const EXPERIMENT = {
   CURSOR: "cursor",
   /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
   MANAGERS: "managers",
+  /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
+  INBOX_FEED: "inbox-feed",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -104,6 +106,17 @@ export interface ExperimentEntry {
  * Settings sets it, and every other read treats it as any experiment.
  */
 export const EXPERIMENTS = [
+  {
+    key: EXPERIMENT.INBOX_FEED,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    // Note that the feed is unlisted until the panel draws it (the Inbox feed's panel PR).
+    listed: false,
+    name: "Inbox feed",
+    detail:
+      "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
+    owner: "Dean",
+    since: "2026-11-28",
+  },
   {
     key: EXPERIMENT.MANAGERS,
     scope: EXPERIMENT_SCOPE.WORKSPACE,

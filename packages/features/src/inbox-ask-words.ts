@@ -1,4 +1,5 @@
 import { INBOX_ASK, type InboxAsk, type InboxAskRead } from "./inbox-wire.js";
+import { PRODUCT_NAME } from "./product-name.js";
 
 /**
  * inbox-ask-words.ts -- what an Inbox ask asks, in the words its box leads with: the one name the box, the list's row, and the agent's transcript say it by; and what an unfinished answer lacks, in the words its refused send says it by.
@@ -68,6 +69,11 @@ export function missingWords(missing: InboxMissing): string {
   }
 }
 
+/** What a `do` ask's step of a fence alone is named by, by its place from the first at 0, since it says nothing of its own. */
+export function unnamedStep(at: number): string {
+  return `Step ${at + 1}`;
+}
+
 /** What the presses closing an open `do` ask say, the one going ahead first. */
 export const ASK_PRESS = {
   DONE: "Mark done",
@@ -100,3 +106,6 @@ export const INBOX_BOX_WORDS = {
  * puts the panel away, and its mark is never Close's ×.
  */
 export const RESOLVE = "Resolve";
+
+/** What an ask's card says where its type is one this build does not know, the box still replying. */
+export const NEWER_APP_ASK = `Answer this in a newer ${PRODUCT_NAME}.`;
