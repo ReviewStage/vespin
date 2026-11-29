@@ -37,7 +37,7 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import { type ReactNode, useDeferredValue, useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -94,6 +94,21 @@ const styles = StyleSheet.create({
   words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE, gap: SPACE.ROW },
   excerpt: { paddingHorizontal: SPACE.EDGE },
 });
+
+/**
+ * The most a thread's hosted words stand across on the commit that first
+ * lays them out: the window's width, or the reading width in a wider one,
+ * which is never narrower than the column SwiftUI then gives them.
+ * Note that SwiftUI reports a hosted view's width to Yoga only after its
+ * first layout, and until it does, expo's shadow node measures the content
+ * with no bound but the content's own (`ExpoViewShadowNode`'s
+ * `hostedContentConstraints`), so a message's every paragraph stood on one
+ * line, the thread fit the screen, stood at its top, and jumped to its foot
+ * once the width landed; SwiftUI's width overrides this one when it does.
+ */
+function useFirstMeasureBound() {
+  return { maxWidth: Math.min(useWindowDimensions().width, READING_WIDTH) };
+}
 
 /** What a message's file is drawn as after its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
 export const THREAD_MEDIA = {
@@ -543,6 +558,7 @@ function MessageView({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
+  const bound = useFirstMeasureBound();
   const { writer } = message;
   const moment = now ?? Date.now();
 
@@ -658,7 +674,7 @@ function MessageView({
         {message.values === undefined ? null : <AnswerValues values={message.values} />}
         <HostedViews matchContents={{ vertical: true }}>
           <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
-            <View style={styles.words}>
+            <View style={[styles.words, bound]}>
               {message.words.trim() === "" ? null : (
                 <Markdown
                   words={message.words}
@@ -756,6 +772,7 @@ export function ThreadPage(props: ThreadPageProps) {
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
   const reduceMotion = useReduceMotion();
+  const bound = useFirstMeasureBound();
 
   const runs = useMemo(() => threadRuns(messages), [messages]);
 
@@ -773,7 +790,7 @@ export function ThreadPage(props: ThreadPageProps) {
     />
   );
 
-  // Note that a thread opens at its newest message and keeps to its foot as it grows or the keyboard rises, as Messages does and the panel's board does, while one too short to scroll stands under its heading.
+  // Note that a thread opens at its newest message and keeps to its foot as it grows or the keyboard rises, as Messages does and the panel's board does, while one too short to scroll stands under its heading; the initial anchor holds only because each message's words stand at their own height in the first layout (`useFirstMeasureBound`).
   // Note that the thread's pictures are one set its viewer swipes through, every message's together.
   return (
     <PictureSetProvider>
@@ -808,7 +825,7 @@ export function ThreadPage(props: ThreadPageProps) {
               />
               {excerpt === undefined ? null : (
                 <HostedViews matchContents={{ vertical: true }}>
-                  <View style={styles.excerpt}>{excerpt}</View>
+                  <View style={[styles.excerpt, bound]}>{excerpt}</View>
                 </HostedViews>
               )}
               {(opening ?? []).map((event) => (
