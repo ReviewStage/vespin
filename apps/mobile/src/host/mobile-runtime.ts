@@ -44,9 +44,11 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-/** The host as started: what the screens read and act through, the follows they hold open, and its close, which drains it. */
-export interface StandingMobileHost extends MobileHost {
+/** The host as started: what the screens read and act through, the follows they hold open, when the account's opening beside it is over, and its close, which drains it. */
+export interface StandingMobileHost extends Omit<MobileHost, "opened"> {
   readonly follow: HostFollow;
+  /** Answers once the account's concerns have opened beside the standing host; rejects with what ended the opening, its close among it. */
+  readonly opened: Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -79,8 +81,9 @@ function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
 
 /**
  * Composes the host and reads what stands once every composer has started
- * and the first bootstrap is in the document. A host that cannot stand
- * rejects, its runtime disposed, so the root can say so.
+ * and the first bootstrap is in the document, the account's concerns then
+ * opening beside it (`opened`). A host that cannot stand rejects, its
+ * runtime disposed, so the root can say so.
  */
 export async function startMobileHost(
   options: MobileHostStartOptions,
@@ -117,6 +120,7 @@ export async function startMobileHost(
 
     return {
       bridge: host.bridge,
+      opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
       taskListRows: host.taskListRows,

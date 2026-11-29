@@ -30,8 +30,8 @@ import {
   noteHostStood,
   noteLaunchPhase,
 } from "../launch-phases.js";
-import { HostFailedScreen, HostStartingScreen } from "../screens/host-failed.js";
-import { releaseSplashAfterFrame } from "../splash.js";
+import { HostFailedScreen } from "../screens/host-failed.js";
+import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
 import { followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
@@ -312,17 +312,21 @@ function launchOptions(): MobileHostStartOptions {
 
 /**
  * Starts the host once, follows its document into a Query client of the
- * app's own, and draws the screens once the first reading is in it, so no
- * screen draws an empty document first; the launch splash stands until then
- * (`splash.ts`). A host that cannot stand is said on
- * the console, reported to Sentry, and shown in the screens' place with Try again, which starts it
- * again, rather than drawing an empty Inbox over nothing; a host that stands
- * but refuses its first read is said on the console too, and the screens
- * draw over the empty client, which the next delivery fills. Until the host
- * stands, the brand's ground stands in the screens' place, under the splash,
- * so no frame shows the window's own black in dark mode, as an empty tree
- * once did. The host is drained as the tree
- * unmounts, which on a device is the app ending.
+ * app's own, and draws the screens once the first reading is in it: the
+ * account as the Keychain holds it, read as soon as the composers have
+ * started, while the account's concerns open beside the screens
+ * (`compose-mobile.ts`), as a sign-in opens them, so the tabs draw what the
+ * phone keeps as the app starts. The launch splash stands over the root
+ * until the screens first drew (`splash.ts`), so the empty root drawn
+ * before the first reading is never seen. A host that cannot stand, or whose
+ * opening ends in a defect, is said on the console, reported to Sentry, and
+ * shown in the screens' place with Try again, which starts it again, rather
+ * than drawing an empty Inbox over nothing; a host that stands but refuses
+ * its first read is said on the console too, and the screens draw over the
+ * empty client, which the next delivery fills. Once the opening is over
+ * with no Inbox kept on the phone to read, the Inbox the launch landed on
+ * holds the splash no longer (`releaseSplashForLanding`). The host is
+ * drained as the tree unmounts, which on a device is the app ending.
  */
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
@@ -335,10 +339,29 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
     let stopFollowing: (() => void) | undefined;
     setStanding(undefined);
     noteHostStarting();
+
+    const failed = (said: string, cause: unknown) => {
+      console.error(said, cause);
+      reportHostFailure(cause);
+
+      if (live) setStanding({ failed: true });
+    };
+
     startMobileHost(launchOptions()).then(
       async (host) => {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
+
+        // Note that a close, Try again's or the app's, ends the opening too, which says nothing, since nobody is left to tell.
+        host.opened.then(
+          () => {
+            if (live && host.inboxRows.standing() === undefined) releaseSplashForLanding();
+          },
+          (cause: unknown) => {
+            if (live) failed("The account's concerns could not open.", cause);
+          },
+        );
+
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
         stopFollowing = following.stop;
@@ -354,23 +377,22 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         if (live) {
           noteHostStood();
-          setStanding({
-            client,
-            taskList: following.taskList,
-            acts: host.acts,
-            follow: host.follow,
-            count: host.bridge.recordSurfaceEvent,
-            inboxRows: host.inboxRows,
-            taskListRows: host.taskListRows,
-          });
+          setStanding((held) =>
+            held !== undefined && "failed" in held
+              ? held
+              : {
+                  client,
+                  taskList: following.taskList,
+                  acts: host.acts,
+                  follow: host.follow,
+                  count: host.bridge.recordSurfaceEvent,
+                  inboxRows: host.inboxRows,
+                  taskListRows: host.taskListRows,
+                },
+          );
         } else void host.close();
       },
-      (cause: unknown) => {
-        console.error("The app's host could not start.", cause);
-        reportHostFailure(cause);
-
-        if (live) setStanding({ failed: true });
-      },
+      (cause: unknown) => failed("The app's host could not start.", cause),
     );
 
     return () => {
@@ -379,10 +401,16 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       void started?.close();
     };
   }, [attempt]);
-  // Note that the splash stands over the launch until the screens, or the failure in their place, first draw, so no blank screen shows while the host starts.
-  useEffect(() => (standing === undefined ? undefined : releaseSplashAfterFrame()), [standing]);
+  // Note that the splash stands over the launch until the screens, or the failure in their place, first draw, so no blank screen shows while the host starts; a failure lets it go whatever the landing list waited on.
+  useEffect(() => {
+    if (standing === undefined) return undefined;
 
-  if (standing === undefined) return <HostStartingScreen />;
+    if ("failed" in standing) releaseSplashForLanding();
+
+    return releaseSplashAfterFrame();
+  }, [standing]);
+
+  if (standing === undefined) return null;
 
   if ("failed" in standing) {
     return <HostFailedScreen onRetry={() => setAttempt((count) => count + 1)} />;

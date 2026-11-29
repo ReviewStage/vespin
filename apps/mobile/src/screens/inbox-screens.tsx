@@ -63,6 +63,7 @@ import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -190,6 +191,7 @@ import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns } from "../split-columns.js";
 import {
   SPLIT_TAB,
@@ -1625,6 +1627,26 @@ type InboxHeld = {
   readonly setUnreadsOnly: (on: boolean) => void;
 };
 
+/**
+ * Lets the launch's splash go once the Inbox it landed on drew its first read
+ * (`holdSplashForLanding`): rows, the feed's answer or its failure, or, where
+ * the phone keeps the Inbox on disk, its reading state over a kept read that
+ * held none. Note that the document's own items, which the Inbox reads before
+ * the host says it keeps them, are no first read: they stand empty at once.
+ */
+function useInboxLandingDrawn(listed: boolean, feed: InboxFeed, read: boolean): void {
+  const { data: stored = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => state[LIVE_READ.INBOX_ITEMS].stored === true,
+  });
+
+  const drawn = listed || feed !== INBOX_FEED.READING || (stored && read);
+
+  useEffect(() => {
+    if (drawn) releaseSplashForLanding();
+  }, [drawn]);
+}
+
 /** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */
 function useInboxScreen(
   { agent, search, setSearch, remind, scope }: InboxHeld,
@@ -1652,6 +1674,7 @@ function useInboxScreen(
 
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
   useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(listing.listed.length > 0, listing.feed, listing.read);
   const acts = useInboxActs();
   const scopes = scopePills(show, choose, listing.counts);
   const selecting = useInboxChoosing();
@@ -2049,6 +2072,7 @@ function useInboxFeedScreen(held: InboxHeld) {
   const hostActs = useHostActs();
 
   useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(shown.entries.length > 0, shown.feed, shown.read);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
