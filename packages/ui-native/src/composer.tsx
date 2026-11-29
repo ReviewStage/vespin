@@ -20,7 +20,6 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityValue,
   buttonStyle,
   clipped,
   fixedSize,
@@ -128,11 +127,34 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-/** How faded a held Send stands, as Messages' gray Send before a recipient is named. */
-const HELD_OPACITY = 0.3;
+/**
+ * Send with nothing it can send: the same round, in its place, under the
+ * system's own disabled state, as the desktop's send stands unpressable
+ * while its box is empty, so nothing beside it moves as the first word is
+ * typed and VoiceOver hears it dimmed. Note that its mark takes the
+ * system's disabled ink rather than the ground, since the ground's white on
+ * the system's disabled fill all but vanished on the composer's light glass.
+ */
+function DisabledSend() {
+  const colors = useColors();
+  const round = useScaledSize(SEND_SIZE);
+  const sendSize = useScaledSize(MARK_SIZE.GLYPH);
 
-/** What VoiceOver hears a held Send as, beside its name. */
-const HELD_HEARD = "Dimmed";
+  return (
+    <Button
+      modifiers={[
+        buttonStyle("borderedProminent"),
+        SwiftModifiers.buttonBorderShape("circle"),
+        tint(colors.TEXT),
+        ...roundFrame(round),
+        SwiftModifiers.disabled(true),
+        accessibilityLabel("Send"),
+      ]}
+    >
+      <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+    </Button>
+  );
+}
 
 /** What VoiceOver hears the round's spinner as: a Stop out, or words waiting on their holder. */
 const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
@@ -247,9 +269,9 @@ type ComposerProps = {
   readonly onWords?: ((words: string) => void) | undefined;
   /** Whether Send stands lit with no words typed, as it does once an ask's answer is picked. */
   readonly sendable?: boolean | undefined;
-  /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and nothing while the field is empty. */
+  /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and Send disabled while the field is empty. */
   readonly onSend?: ComposerSend | undefined;
-  /** Whether Send stands faded under words and does nothing, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
+  /** Whether Send stands disabled under words, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
   readonly sendHeld?: boolean | undefined;
   /** What Send stands for while the field is empty and `sendable`, where that is an act of its own rather than a message, such as a notice's Got it: its glyph on the same round and its name; Send's own once a word is typed. */
   readonly sendAs?: ComposerSendAs | undefined;
@@ -602,12 +624,12 @@ function SaveButton({
  * while nothing is typed, Stop while a turn runs, and the system's spinner
  * once it is pressed, and else Talk where the composer calls its agent, the
  * waveform on the same circle, as ChatGPT's composer offers voice, so the
- * first word turns it into Send; and nothing at all while the field is empty
- * and none of those stands, as Messages draws no Send before a word is typed.
+ * first word turns it into Send; and Send disabled while the field is empty
+ * and none of those stands, or while its words have nowhere to go yet, as
+ * the desktop's send stands unpressable in its place (`DisabledSend`).
  * Words its holder cannot send yet, as a start's while what it starts in is
  * still being read or while a start is out, stand the system's spinner in
- * Send's place, as the desktop's start box shows one while a start is out,
- * rather than a dimmed round that reads as a broken button.
+ * Send's place, as the desktop's start box shows one while a start is out.
  * Where the empty field's Send stands for an act of its own (`sendAs`), such
  * as a notice's Got it, the round wears that act's glyph and name until a
  * word is typed.
@@ -664,24 +686,8 @@ function SendButton({
     );
   }
 
-  // Note that an empty field with nothing for Send to stand for draws no Send, as Messages draws none before a word is typed, rather than a dimmed round that reads as a broken button; Dictate, where the composer offers it, then ends the row.
-  if (empty) return null;
-
-  // Note that a held Send stands as the same round faded, as Messages' gray Send stands before a recipient, with no act and heard as dimmed; the system's disabled style was used first and drew the round all but invisible on the composer's light glass.
-  if (held) {
-    return (
-      <Button
-        modifiers={[
-          ...roundModifiers(colors, round),
-          SwiftModifiers.opacity(HELD_OPACITY),
-          accessibilityLabel("Send"),
-          accessibilityValue(HELD_HEARD),
-        ]}
-      >
-        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
-      </Button>
-    );
-  }
+  // Note that an empty field with nothing for Send to stand for, and words whose holder has nowhere to send them yet, stand Send disabled in its place (Dean, Nov 29, 2026, as the desktop's), so the row never shifts as the first word is typed.
+  if (empty || held) return <DisabledSend />;
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
