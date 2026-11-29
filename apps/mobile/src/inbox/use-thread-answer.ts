@@ -135,6 +135,8 @@ interface ThreadHeld {
   readonly pressed?: InboxPushPress;
   /** Whether the box's next send starts a new thread with the thread's agent rather than replying. */
   readonly asNew?: boolean;
+  /** Whether the box's next plain reply on a Manager's ask goes to the chat's top too (`broadcast`), as its Also send to chat ticks it; let go once a reply goes. */
+  readonly alsoSend?: boolean;
   /** The key the last thread start went under, its words and its pictures, which a start of the same words and pictures goes under again, so a retry starts one thread. */
   readonly started?: {
     readonly key: string;
@@ -210,11 +212,19 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  /** Whether it goes to the Manager's chat's top too, which only a plain reply does. */
+  readonly broadcast?: true | undefined;
 }
 
 /** The words a reply is known by, which the same reply sent again after Edit is known by too, so it goes under the same key. */
-function sentWords({ text, attachments, answers }: ReplySent): string {
-  return JSON.stringify([text, attachments.map(({ name, data }) => [name, data]), answers]);
+function sentWords({ text, attachments, answers, broadcast }: ReplySent): string {
+  // Note that whether it went to the chat's top too is part of it, so one Edit sends there after all goes under a key of its own, which the service would take as the same reply again under the old one.
+  return JSON.stringify([
+    text,
+    attachments.map(({ name, data }) => [name, data]),
+    answers,
+    broadcast === true,
+  ]);
 }
 
 /** Whether a refusal the act threw is the host's or the service's, said in a sentence, rather than a send no answer came back for. */
@@ -338,16 +348,23 @@ export function threadDraftEnd(itemId: string): DraftEnd {
     take: () => {
       const carried = inboxDraftCarried(draftOf());
 
-      if (carried !== undefined) {
-        hold(itemId, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
-      }
+      if (carried === undefined) return undefined;
+      // Note that Also send to chat goes with the words it was ticked for, so a swap never changes where the reply goes.
+      const alsoSend = heldNow(itemId).alsoSend === true;
 
-      return carried;
+      hold(itemId, (was) => ({
+        ...was,
+        draft: { ...was.draft, note: "", attachments: [] },
+        alsoSend: false,
+      }));
+
+      return alsoSend ? { ...carried, alsoSend } : carried;
     },
     lay: (carried) =>
       hold(itemId, (was) => ({
         ...was,
         draft: { ...was.draft, note: carried.words, attachments: carried.files },
+        alsoSend: carried.alsoSend === true,
       })),
   };
 }
@@ -626,6 +643,9 @@ export interface ThreadAnswer {
   /** Whether the box's next send starts a new thread with the thread's agent, as the panel's "Send as a new thread to" asks. */
   readonly asNew: boolean;
   readonly setAsNew: (asNew: boolean) => void;
+  /** Whether the box's next plain reply goes to the Manager's chat's top too, which its Also send to chat ticks, and its change. */
+  readonly alsoSend: boolean;
+  readonly setAlsoSend: (alsoSend: boolean) => void;
   /**
    * The box's Send, on the words it took out of the field: a new thread's
    * start where the box starts one, Got it where the box holds nothing to
@@ -677,6 +697,7 @@ export function useThreadAnswer(
   const holding = heldOf(itemId);
   const note = useHeldValue(holding, (held) => held.note);
   const asNew = useHeldValue(holding, (held) => held.asNew === true);
+  const alsoSend = useHeldValue(holding, (held) => held.alsoSend === true);
   const nodding = useHeldValue(holding, (held) => held.nodding);
   const notified = useHeldValue(holding, (held) => held.pressed);
   const thread = item.thread ?? [];
@@ -746,6 +767,7 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
+      broadcast: sent.broadcast,
       at,
     };
 
@@ -758,6 +780,7 @@ export function useThreadAnswer(
           ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
           ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
           ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
+          ...(sent.broadcast === true ? { broadcast: true } : undefined),
           clientKey: key,
         }).then(
           (answer) => {
@@ -810,12 +833,24 @@ export function useThreadAnswer(
       return false;
     }
 
-    const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
+    // Note that only a plain reply goes to the chat's top too, never one carrying an answer, as the service keeps it only there.
+    const broadcast = heldNow(itemId).alsoSend === true && message.answers === undefined;
+
+    const sent = {
+      ...message,
+      revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
+      ...(broadcast ? { broadcast: true as const } : undefined),
+    };
+
     // Note that the reply Edit took back, sent again as it was, goes under the key it went under, so one that landed unheard is taken once.
     const edited = heldNow(itemId).edited;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
     // Note that the box lets go of what it sent at once and never takes it back.
-    hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+    hold(itemId, ({ edited: _sent, ...was }) => ({
+      ...was,
+      draft: EMPTY_INBOX_DRAFT,
+      alsoSend: false,
+    }));
     sendReply(sent, key, Date.now());
 
     return true;
@@ -918,6 +953,11 @@ export function useThreadAnswer(
 
   const setAsNew = useCallback(
     (on: boolean) => hold(itemId, (was) => ({ ...was, asNew: on, note: undefined })),
+    [itemId],
+  );
+
+  const setAlsoSend = useCallback(
+    (on: boolean) => hold(itemId, (was) => ({ ...was, alsoSend: on })),
     [itemId],
   );
 
@@ -1064,6 +1104,8 @@ export function useThreadAnswer(
       ...was,
       draft: undeliveredTakenBack(was.draft, went),
       note: undefined,
+      // Note that a reply sent to the chat too comes back with Also send to chat ticked, so sending it again sends it there again.
+      alsoSend: line.broadcast === true,
       ...(line.startsThread === true
         ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
         : { edited: { key, words: sentWords(line) } }),
@@ -1094,6 +1136,8 @@ export function useThreadAnswer(
     acknowledge,
     asNew,
     setAsNew,
+    alsoSend,
+    setAlsoSend,
     sendTyped,
     retryUndelivered,
     editUndelivered,

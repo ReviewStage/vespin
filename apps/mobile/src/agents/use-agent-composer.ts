@@ -320,7 +320,7 @@ export function useAgentComposer(
   // The suggestion whose words the box last laid in, so each is laid in once.
   const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
   // Whether a thread's next reply goes to the chat's top too (`broadcast`), as Slack's Also send to channel; let go once a reply goes with it.
-  const [alsoSend, setAlsoSend] = useState(false);
+  const [alsoSend, setAlsoSend] = useState(() => keptDraft(agentId, thread)?.alsoSend === true);
 
   // The queued message whose words the field holds, and the field's own words and pictures kept aside meanwhile; none while it holds its own.
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
@@ -332,14 +332,18 @@ export function useAgentComposer(
   // Note that the field's own words are kept while it holds a queued message's or a sent line's, so a page drawn anew opens on the member's draft, not the message.
   const ownWords = editing?.words ?? rewriting?.words ?? words;
 
-  // Note that the words and the suggestion laid in are kept beside the agent as they change, so a page drawn anew for it opens on them.
+  // Note that the words, the suggestion laid in, and a thread's Also send to chat are kept beside the agent as they change, so a page drawn anew for it opens on them.
   useEffect(() => {
+    const ticked = thread !== undefined && alsoSend;
+
     keepDraft(
       agentId,
       thread,
-      ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
+      ownWords === "" && laidFor === undefined && !ticked
+        ? undefined
+        : { words: ownWords, laidFor, ...(ticked ? { alsoSend: true } : undefined) },
     );
-  }, [agentId, thread, ownWords, laidFor]);
+  }, [agentId, thread, ownWords, laidFor, alsoSend]);
 
   if (suggested !== undefined && suggested.key !== laidFor) {
     setLaidFor(suggested.key);
@@ -1014,13 +1018,20 @@ export function useAgentComposer(
     take: () => {
       if (!own || !holdsOwn) return undefined;
       const held = pictures.take();
+      const ticked = thread !== undefined && alsoSend;
       setWords("");
+      setAlsoSend(false);
 
-      return { words, files: held.map((picture) => picture.file) };
+      return {
+        words,
+        files: held.map((picture) => picture.file),
+        ...(ticked ? { alsoSend: true } : undefined),
+      };
     },
     lay: (draft) => {
       setWords(draft.words);
       pictures.putBack(draft.files.map(heldPictureOf));
+      setAlsoSend(draft.alsoSend === true);
     },
   };
 

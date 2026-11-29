@@ -434,6 +434,7 @@ export function ManagerThread({
             listed={ask.listed}
             readerId={ask.readerId}
             agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
+            alsoSends
           />
         )
       }
