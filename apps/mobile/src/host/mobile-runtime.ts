@@ -7,11 +7,13 @@
  * Nothing else in the app runs an Effect.
  */
 
+import { HOSTED_SERVICE_PATH } from "@repo/features";
 import type { RunProfile } from "@repo/host/app-state";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
   type DeviceSeams,
@@ -58,6 +60,41 @@ export interface StandingMobileHost extends MobileHost {
   readonly close: () => Promise<void>;
 }
 
+/** Whether a request's address is the Inbox's items read, its query aside. */
+function readsInboxItems(url: string): boolean {
+  return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
+}
+
+/**
+ * The client `layer` gives, noting when the launch's first Inbox items read
+ * went out and when its answer's headers came back
+ * (`LAUNCH_PHASE.INBOX_SENT`, `INBOX_ANSWERED`), so `app:ready` says how
+ * much of its wait was the service's. Note that only the path is read, and
+ * nothing of the request or its answer is kept.
+ */
+function notingInboxRead(
+  layer: Layer.Layer<HttpClient.HttpClient>,
+): Layer.Layer<HttpClient.HttpClient> {
+  const noted = Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+
+    return client.pipe(
+      HttpClient.tapRequest((request) =>
+        Effect.sync(() => {
+          if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+        }),
+      ),
+      HttpClient.tap((response) =>
+        Effect.sync(() => {
+          if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+        }),
+      ),
+    );
+  });
+
+  return Layer.effect(HttpClient.HttpClient)(noted).pipe(Layer.provide(layer));
+}
+
 /**
  * Composes the host and reads what stands once every composer has started
  * and the first bootstrap is in the document. A host that cannot stand
@@ -66,7 +103,7 @@ export interface StandingMobileHost extends MobileHost {
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const httpClient = notingInboxRead(options.httpClient ?? FetchHttpClient.layer);
   // Note that a count is forked only once the host stands, by which time the runtime is set.
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
 

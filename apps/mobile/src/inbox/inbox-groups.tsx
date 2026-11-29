@@ -216,6 +216,17 @@ function useGroupsOfRows(
     if (read) noteLaunchPhase(LAUNCH_PHASE.INBOX);
   }, [read]);
 
+  // Note that the launch notes when the document first said the Inbox is kept, and when the kept rows were first read, so `app:ready` says whether its wait was the host's word or the disk's.
+  const rowsRead = stored && rows !== undefined;
+
+  useEffect(() => {
+    if (stored) noteLaunchPhase(LAUNCH_PHASE.KEPT_TOLD);
+  }, [stored]);
+
+  useEffect(() => {
+    if (rowsRead) noteLaunchPhase(LAUNCH_PHASE.KEPT_ROWS);
+  }, [rowsRead]);
+
   return useMemo(() => {
     if (kept !== undefined) {
       const groups = inboxGroupsIn(kept.counted, listed, workspaceId, listedAgents);
