@@ -97,6 +97,7 @@
     "packages/service/src/agents/workspace-mcp/bearer.ts": ["presentedLaunch"],
     "packages/service/src/agents/workspace-mcp/call-key.ts": ["nativeCallDigest"],
     "packages/service/src/github/github-app.ts": ["GitHubAppNotConfigured"],
+    "packages/service/src/inbox/inbox-store.ts": ["waitingOnReader"],
     "packages/service/src/slack/slack-app.ts": ["SLACK_APP_ENVIRONMENT"],
     "packages/service/src/storage/blob-store.ts": [
       "BLOB_PRESIGN_MAX_SECONDS",
