@@ -25,6 +25,7 @@ import { HostProvider } from "../host/host-provider.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { MentionSourceProvider } from "../mention-source.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
@@ -172,7 +173,7 @@ const COLUMN_WIDTHS = {
   maximumSupplementaryColumnWidth: 480,
 } as const;
 
-/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`), an iPad's sidebar and list columns' rows as much as its pages'. */
+/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */
 function KeptScreens() {
   return (
     <KeepingProvider keeping={useKeeping()}>
@@ -180,7 +181,9 @@ function KeptScreens() {
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
-              <AppFrame />
+              <MentionSourceProvider>
+                <AppFrame />
+              </MentionSourceProvider>
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>
