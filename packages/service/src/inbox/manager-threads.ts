@@ -192,6 +192,7 @@ export function threadsMemberIsIn(
       threadRead.markedUnread,
       threadRead.remindAt,
       threadRead.remindThrough,
+      threadRead.remindMessageId,
       agentRead.readThrough,
     )
     .having(
