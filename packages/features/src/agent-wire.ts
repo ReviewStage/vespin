@@ -1053,6 +1053,8 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
+  /** Whether a reply in a thread also stands at the chat's top, as Slack's "Also send to channel"; ignored on a message of the chat itself. */
+  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
 
 export type AgentChatSendRequest = typeof agentChatSendRequestSchema.Type;
