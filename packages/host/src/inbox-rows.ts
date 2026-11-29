@@ -27,13 +27,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
-import {
-  type ROW_GONE,
-  type RowCollection,
-  type RowKind,
-  rowOf,
-  type StandingRows,
-} from "@repo/sync";
+import { ROW_GONE, type RowCollection, type RowKind, rowOf, type StandingRows } from "@repo/sync";
 import { eq, type IR, isUndefined, not, or, type Ref } from "@tanstack/db";
 import type { AppInboxItems } from "./app-state.js";
 import {
@@ -154,7 +148,9 @@ export interface InboxRowsSource {
    * The row `id` names as the collection holds it now, every write standing
    * drawn over it (`EntityPool.row`), read at once with no query, as a list
    * that drew it left it loaded; none where it holds no such row, as before
-   * any read loaded it.
+   * any read loaded it. Note that it answers the very object until that row
+   * or a write over it moves, so a reader may take it as an external store's
+   * snapshot.
    */
   readonly row: (id: string) => PlacedInboxRow | undefined;
   /**
@@ -188,7 +184,15 @@ export function inboxRowsSource(
     standing: () => pool.standing(INBOX_THREAD),
     messages: () => pool.standing(INBOX_MESSAGE)?.collection,
     watch: pool.watch,
-    row: (id) => pool.row(INBOX_THREAD, id),
+    row: (id) => {
+      const standing = pool.standing(INBOX_THREAD);
+      const pending = standing?.pending.get(id);
+
+      if (pending === undefined) return pool.row(INBOX_THREAD, id);
+
+      // Note that a row a write stands over is read from the rows the writes draw, the very object until they move it, since the pool draws it afresh each time it is asked.
+      return pending === ROW_GONE ? undefined : standing?.drawn.get(id);
+    },
     threadsSaying: words.threadsSaying,
     wordsMoved: words.heard,
   };

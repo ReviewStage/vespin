@@ -64,6 +64,7 @@ import { TestClock } from "effect/testing";
 import type { AppManagerChats, AppTranscript } from "./app-state.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { inboxRowsSource } from "./inbox-rows.js";
 import { LIVE_RESTART } from "./live-follow.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -2868,6 +2869,36 @@ it.effect(
       assert.deepEqual(
         { status: drawn?.status, taskId: drawn?.taskId },
         { status: INBOX_STATUS.CLOSED, taskId: TASK_ID },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "where the account's database keeps the Inbox kind, a thread's row read by its key while a close stands over it is drawn closed, the very object each time until it moves",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-row-by-key-");
+      const launch = yield* keptLaunch(root);
+      launch.sealItems(LIVE_ANSWERED);
+      yield* launch.open;
+      yield* settled;
+      deliverItems(launch.live, [stampOf(HELD_ITEM, TASK_ID)], [HELD_ITEM]);
+      yield* toldTimes(launch.accountItems, 1);
+      launch.leaveWritesUnanswered(true);
+
+      yield* launch.acts.AGENTS_INBOX_CLOSE({
+        itemId: HELD_ITEM.id,
+        revision: HELD_ITEM.revision,
+        clientKey: "close-1",
+      });
+
+      // Note that a screen reads the row as an external store's snapshot, which must answer the same object until it moves or React draws it again without end.
+      const rows = inboxRowsSource(launch.pool, launch.local.words);
+      const first = rows.row(HELD_ITEM.id);
+
+      assert.deepEqual(
+        { status: first?.status, again: rows.row(HELD_ITEM.id) === first },
+        { status: INBOX_STATUS.CLOSED, again: true },
       );
     }).pipe(Effect.provide(keptPlatform)),
 );

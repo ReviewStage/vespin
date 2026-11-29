@@ -23,9 +23,12 @@ import {
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
+
+/** What a reader of nothing hears: never anything. */
+const NOTHING_TO_HEAR = () => undefined;
 
 /** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, PlacedInboxRow> = new Map();
@@ -100,22 +103,14 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
  */
 export function useInboxRow(id: string | undefined): PlacedInboxRow | undefined {
   const source = useInboxRowsSource();
-  const [moves, moved] = useReducer((count: number) => count + 1, 0);
 
-  // Note that the row is read again once the watch stands, since a move between the render's read and the watch is told nobody.
-  useEffect(() => {
-    if (id === undefined) return;
-    const stop = source.watch(moved);
-    moved();
-
-    return stop;
-  }, [source, id]);
-
-  // Note that `moves` is read only to read the row again each time the rows move.
-  return useMemo(
-    () => (id === undefined || moves < 0 ? undefined : source.row(id)),
-    [source, id, moves],
+  const subscribe = useCallback(
+    (heard: () => void) => (id === undefined ? NOTHING_TO_HEAR : source.watch(heard)),
+    [source, id],
   );
+
+  // Note that the source answers the very row until it moves, so the screen draws again only as its own row does, never as another row of the kind moves.
+  return useSyncExternalStore(subscribe, () => (id === undefined ? undefined : source.row(id)));
 }
 
 /**
