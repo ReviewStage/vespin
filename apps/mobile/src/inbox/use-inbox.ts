@@ -925,13 +925,19 @@ export function useInboxActs(): {
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under; a refusal's notice stands in its place.
+        settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        let sends = 0;
         write(
-          () =>
-            acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
+          () => {
+            sends += 1;
+
+            return acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
               itemId: item.id,
               revision: item.revision,
               clientKey,
-            }),
+            });
+          },
           {
             refused: (answer) =>
               "failure" in answer
@@ -943,8 +949,10 @@ export function useInboxActs(): {
             // Note that a thread answered or resolved already offers no Try again, which could never take.
             retry: (answer) => "failure" in answer,
             went: BUZZ.SUCCESS,
-            // Note that a Try again that went offers Undo as the first send's would.
-            done: () => settled([{ item, key: clientKey }], SETTLE.RESOLVE),
+            // Note that a Try again that went offers Undo again, as the refusal's notice took the press's place.
+            done: () => {
+              if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+            },
           },
         );
       },
