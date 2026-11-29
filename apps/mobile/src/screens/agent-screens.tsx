@@ -185,6 +185,7 @@ import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
+import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -1048,6 +1049,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatPage, messages, running],
   );
 
+  // Note that each thread's summary says why it needs the reader, as the panel's chat says it.
+  const threadReasons = useChatThreadReasons(id, chatView);
+
   // Note that a Manager's chat is its rows alone, with the work of each turn a press away, read from the transcript held beside it.
   const chatItems = useMemo(
     () =>
@@ -1066,6 +1070,7 @@ const AgentConversation = memo(function AgentConversation({
             readerName: chatFaces?.readerName,
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
+            threadReasons,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1088,6 +1093,7 @@ const AgentConversation = memo(function AgentConversation({
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
+      threadReasons,
     ],
   );
 

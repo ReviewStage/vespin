@@ -28,6 +28,7 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage, menuActContent } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
+import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, NewAboveTop, useNewAbove } from "./new-above.js";
 import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
@@ -152,17 +153,20 @@ export function FeedList<Entry>({
   );
 }
 
-/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`); then its acts. */
+/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), as the panel's card says it; then its acts. */
 function FeedHead({
   place,
   onOpenPlace,
   unread,
+  need,
   remind,
   markRead,
 }: {
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
+  /** Why the thread needs the reader ("Asked you", "Mentioned you", "Reminder"); none where it needs nothing. */
+  readonly need?: string | undefined;
   readonly remind?: BarMenu | undefined;
   readonly markRead?: BarAction | undefined;
 }) {
@@ -177,6 +181,7 @@ function FeedHead({
         hint={PLACE_HINT}
         onPress={onOpenPlace}
       />
+      {need === undefined ? null : <MetaReasonText reason={{ words: need, needsReader: true }} />}
       <Spacer />
       {remind === undefined ? null : (
         <BarMenuButton
@@ -252,7 +257,8 @@ export type FeedCardThread = {
 /**
  * One thread of the Inbox feed: its place's name alone heading it, quiet,
  * semibold while something of it is new, which opens the place (the task,
- * or the Manager's chat), with Remind me and, while it is unread, Mark as
+ * or the Manager's chat), then why it needs the reader in copper ("Asked
+ * you", "Mentioned you", "Reminder"), as the panel's card says it, with Remind me and, while it is unread, Mark as
  * read at the head's end; then its root under its writer, "N earlier
  * replies" at the words' column, which opens the whole thread, New over the
  * first reply new to the reader, and its latest replies, each message drawn
@@ -267,6 +273,7 @@ export function FeedCard({
   place,
   onOpenPlace,
   unread,
+  need,
   remind,
   markRead,
   thread,
@@ -278,6 +285,8 @@ export function FeedCard({
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
+  /** Why the thread needs the reader, which its head says after its place in copper; none where it needs nothing. */
+  readonly need?: string | undefined;
   /** Remind me's times on the thread. */
   readonly remind?: BarMenu | undefined;
   /** Mark as read, while something of the thread is new; none once it is read. */
@@ -300,6 +309,7 @@ export function FeedCard({
         place={place}
         onOpenPlace={onOpenPlace}
         unread={unread}
+        need={need}
         remind={remind}
         markRead={markRead}
       />

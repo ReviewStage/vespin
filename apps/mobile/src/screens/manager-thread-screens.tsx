@@ -58,6 +58,7 @@ import {
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
+import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
@@ -293,31 +294,49 @@ export function ManagerThread({
   const older = useOlderChatPages(id, chatPage?.before);
   const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
 
-  const items = useMemo(
+  const chatView = useMemo(
     () =>
       chatPage === undefined
         ? undefined
-        : managerThreadItems(
-            managerChatView(chatPage.messages, messages ?? [], {
-              running,
-              sending: chatPage.sending ?? [],
-            }),
-            root,
-            messages ?? [],
-            {
-              writing: false,
-              readerId,
-              toggles,
-              now: Date.now(),
-              pullRequests: [],
-              wholePart: whole.read,
-              sending: chatPage.sending,
-              managerName: chatFaces?.managerName,
-              readerName: chatFaces?.readerName,
-              placeAddress,
-            },
-          ),
-    [chatPage, messages, running, root, readerId, toggles, whole.read, chatFaces, placeAddress],
+        : managerChatView(chatPage.messages, messages ?? [], {
+            running,
+            sending: chatPage.sending ?? [],
+          }),
+    [chatPage, messages, running],
+  );
+
+  // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
+  const threadReasons = useChatThreadReasons(id, chatView);
+
+  const items = useMemo(
+    () =>
+      chatPage === undefined || chatView === undefined
+        ? undefined
+        : managerThreadItems(chatView, root, messages ?? [], {
+            writing: false,
+            readerId,
+            toggles,
+            now: Date.now(),
+            pullRequests: [],
+            wholePart: whole.read,
+            sending: chatPage.sending,
+            managerName: chatFaces?.managerName,
+            readerName: chatFaces?.readerName,
+            placeAddress,
+            threadReasons,
+          }),
+    [
+      chatPage,
+      chatView,
+      messages,
+      root,
+      readerId,
+      toggles,
+      whole.read,
+      chatFaces,
+      placeAddress,
+      threadReasons,
+    ],
   );
 
   // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, as the panel's thread tab reads for it.

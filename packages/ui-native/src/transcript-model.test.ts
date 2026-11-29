@@ -1771,6 +1771,51 @@ describe("managerChatItems", () => {
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
   });
 
+  it("says each thread's reason after its summary and over its replies, and beside Reply in thread on a root asking before anyone answered", () => {
+    const rows = [
+      row("r1", 2, {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: "u1",
+        authorName: "Ada",
+        text: "Which one?",
+        threadRoot: "q1",
+      }),
+      row("q1", 1, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ship it?" }),
+      row("a1", 0, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Cut the release?" }),
+    ];
+
+    const view = managerChatView(rows, [], { running: undefined, sending: [] });
+    const asked = { words: "Asked you", needsReader: true };
+    const answered = { words: "Answered", needsReader: false };
+
+    const reading = {
+      writing: false,
+      readerId: "u1",
+      toggles: NO_TOGGLES,
+      now: 3 * minute,
+      pullRequests: [],
+      threadReasons: new Map([
+        ["a1", asked],
+        ["q1", answered],
+      ]),
+    };
+
+    const summaries = managerChatItems(view, [], reading).flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.SAID ? [[item.thread?.words, item.thread?.reason]] : [],
+    );
+
+    expect(summaries).toEqual([
+      ["Reply in thread", asked],
+      ["1 reply", answered],
+    ]);
+
+    const rule = managerThreadItems(view, "q1", [], reading)?.find(
+      (item) => item.kind === TRANSCRIPT_ITEM.RULE,
+    );
+
+    expect(rule).toMatchObject({ words: "1 reply", reason: answered });
+  });
+
   it("folds a finished turn's work over the Manager's message that opens it, under the Manager's head, saying how long it worked, and opens it on the work", () => {
     const said = row("m1", 1, {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,

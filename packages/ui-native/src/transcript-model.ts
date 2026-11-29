@@ -103,6 +103,7 @@ import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { fileMarkers } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
+import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { threadLineTitle, threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
@@ -111,6 +112,7 @@ import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
   type ChatRepliedTo,
+  CHAT_THREAD_WORDS,
   type ChatRunPlace,
   chatWorkWords,
   type ManagerChatLine,
@@ -428,8 +430,10 @@ export interface ChatThreadMark {
   readonly replies: number;
   /** One sender to each replier, the first to answer first, whose faces stand beside the count. */
   readonly repliers: readonly ChatSender[];
-  /** How the replies are counted ("2 replies"); empty where no one answered. */
+  /** How the replies are counted ("2 replies"), or Reply in thread where no one answered yet a reason stands; empty where neither does. */
   readonly words: string;
+  /** Why the thread needs the reader, or where its asks stand, said after the count, as the panel's summary says it; none where it says nothing. */
+  readonly reason?: ThreadReason | undefined;
 }
 
 /**
@@ -639,6 +643,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** Which rule it is: a thread's count of its replies, or New; a thread's where none is named. */
       readonly look?: RuleLook | undefined;
+      /** Why the thread needs the reader, or where its asks stand, said after a thread's count; none where it says nothing. */
+      readonly reason?: ThreadReason | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.PAGE;
@@ -752,6 +758,8 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly newAfter?: number | undefined;
   /** Whether New may stand over the reader's own message too, as where they marked the chat unread from it. */
   readonly newOverOwn?: boolean | undefined;
+  /** Each thread's mark by its root's id, why it needs the reader or where its asks stand (`managerThreadReason`), which its summary and the rule over its replies say after their count; none for a thread that says nothing. */
+  readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -2346,6 +2354,9 @@ export function transcriptItems(
   ];
 }
 
+/** No thread's reason, for a chat read with none. */
+const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
+
 /** No rows, while a worker's page has read nothing yet, the same array each time so a page reading it reads no change. */
 const NO_ITEMS: readonly TranscriptItem[] = [];
 
@@ -2540,15 +2551,29 @@ function repliersOf(replies: readonly ManagerChatLine[]): readonly ChatSender[] 
 }
 
 /** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it. */
-function threadMarkOf(line: ManagerChatLine, view: ManagerChatView): ChatThreadMark {
+function threadMarkOf(
+  line: ManagerChatLine,
+  view: ManagerChatView,
+  reasons: ReadonlyMap<string, ThreadReason>,
+): ChatThreadMark {
   const root = line.message.threadRoot ?? line.message.id;
   const replies = view.threads.get(root) ?? [];
+  const reason = reasons.get(root);
+
+  // Note that a root asking before anyone answered says so beside Reply in thread, as the panel's does, so its ask is never missed.
+  const words =
+    replies.length > 0
+      ? repliesWords(replies.length)
+      : reason === undefined
+        ? ""
+        : CHAT_THREAD_WORDS.REPLY;
 
   return {
     root,
     replies: replies.length,
     repliers: repliersOf(replies),
-    words: replies.length === 0 ? "" : repliesWords(replies.length),
+    words,
+    reason,
   };
 }
 
@@ -2557,15 +2582,15 @@ function threadMarkOf(line: ManagerChatLine, view: ManagerChatView): ChatThreadM
  * as a channel's row is: a person's as their line; the Manager's words as
  * its line and what it showed as the set's pictures under them; and, over
  * the Manager's first message of a finished turn, the turn's work folded,
- * as the panel folds it. In the channel (`threads`), its line offers the
- * thread it stands in.
+ * as the panel folds it. In the channel (`threads`, each thread's reason by
+ * its root), its line offers the thread it stands in.
  */
 function chatLineItems(
   line: ManagerChatLine,
   view: ManagerChatView,
   turns: ReadonlyMap<string, AgentTranscriptMessage>,
   reading: ItemsReading,
-  threads: boolean,
+  threads: ReadonlyMap<string, ThreadReason> | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
   const base = { place: linePlace(message.id, message.id), depth: 0 };
@@ -2579,9 +2604,9 @@ function chatLineItems(
     joinsAbove: false,
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
-    thread: threads ? threadMarkOf(line, view) : undefined,
-    repliedTo: threads ? line.repliedTo : undefined,
-    alsoSent: threads ? undefined : line.alsoSent,
+    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads),
+    repliedTo: threads === undefined ? undefined : line.repliedTo,
+    alsoSent: threads === undefined ? line.alsoSent : undefined,
     edited: message.editedAt !== null,
   } as const;
 
@@ -2724,7 +2749,7 @@ export function managerChatItems(
 
   const items = view.top.flatMap((line) => [
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
-    ...chatLineItems(line, view, turns, read, true),
+    ...chatLineItems(line, view, turns, read, reading.threadReasons ?? NO_REASONS),
   ]);
 
   const newest = view.top.at(-1)?.message;
@@ -2799,8 +2824,9 @@ export function managerThreadItems(
   const turns = new Map(transcript.map((message) => [message.id, message]));
   const replies = view.threads.get(root) ?? [];
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
-  const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, turns, read, false);
-  const lines = replies.flatMap((line) => chatLineItems(line, view, turns, read, false));
+  const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, turns, read, undefined);
+  const lines = replies.flatMap((line) => chatLineItems(line, view, turns, read, undefined));
+  const reason = reading.threadReasons?.get(root);
 
   const runs = new Map<string, ChatRunPlace>([
     [root, CHAT_RUN_ALONE],
@@ -2817,6 +2843,7 @@ export function managerThreadItems(
             depth: 0,
             kind: TRANSCRIPT_ITEM.RULE,
             words: repliesWords(replies.length),
+            reason,
           },
         ];
 

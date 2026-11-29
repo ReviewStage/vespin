@@ -431,6 +431,41 @@ export function managerThreadNeed(
   return needFields(managerThreadNeeds(thread, asks, readerId, now)).need;
 }
 
+/** What a Manager thread's mark says, after its summary or its rule: why it needs the reader, or where its asks stand, and whether the words need the reader, which every client draws in its attention ink, the rest muted. */
+export interface ThreadReason {
+  readonly words: string;
+  readonly needsReader: boolean;
+}
+
+/**
+ * A Manager thread's mark at `now`, as every client's chat draws it under its
+ * root and over its replies: why it needs the reader by the feed's own rule
+ * (`managerThreadNeed`), so the chat marks a thread exactly where the Inbox
+ * counts it; else where its asks stand (`threadAskStanding`), muted; none
+ * where it needs nothing and asks nothing.
+ */
+export function managerThreadReason(
+  thread: ManagerThreadView | undefined,
+  asks: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): ThreadReason | undefined {
+  const need = managerThreadNeed(thread, asks, readerId, now);
+
+  if (need !== undefined) return { words: FEED_NEED_WORDS[need], needsReader: true };
+
+  const standing = asks.length === 0 ? undefined : threadAskStanding(asks, readerId, now);
+
+  switch (standing?.kind) {
+    case THREAD_ASK.WAITING_ON:
+      return { words: waitingOnWords(standing.waitsOn.name), needsReader: false };
+    case THREAD_ASK.ANSWERED:
+      return { words: THREAD_ASK_WORDS.ANSWERED, needsReader: false };
+    default:
+      return undefined;
+  }
+}
+
 /** A Manager thread's entry, its asks folded in: active and unread as the thread or any of its asks is. */
 function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
   thread: ManagerThreadView,
