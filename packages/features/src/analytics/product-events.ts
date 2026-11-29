@@ -75,6 +75,12 @@ export const PRODUCT_EVENT = {
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
   /** A pull request's page opened on the iOS app, counted once an open by how long from its first render each of its three parts took to first draw, the pull request itself, its checks, and its conversation, each on a rung of `productOpenMilliseconds` and left off where the page left first, and whether its heading drew at once from the task list's line or waited on its read: never which pull request or what it holds. */
   PULL_REQUEST_DRAWN: "pull_request:drawn",
+  /** A tap on the iOS app, anywhere in its windows, counted once a tap by how long from its finger lifting, as the system stamped it, to JavaScript hearing of it, on a rung of `productLagMilliseconds`: how far the JS thread stood behind the finger; never what was touched or where. */
+  TAP_LAG: "tap:lag",
+  /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`; never the words. */
+  KEY_LAG: "key:lag",
+  /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that the system's own hold before a long press is recognized is in it. */
+  MENU_SHOWN: "menu:shown",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -107,6 +113,9 @@ export const PRODUCT_SURFACE_EVENT = {
   STANDING_DRAWN: PRODUCT_EVENT.STANDING_DRAWN,
   ATTACHMENT_TOO_LARGE: PRODUCT_EVENT.ATTACHMENT_TOO_LARGE,
   PULL_REQUEST_DRAWN: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+  TAP_LAG: PRODUCT_EVENT.TAP_LAG,
+  KEY_LAG: PRODUCT_EVENT.KEY_LAG,
+  MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -206,6 +215,14 @@ export const PRODUCT_EVENT_PROPERTY = {
   CHECKS_MS: "checks_ms",
   CONVERSATION_MS: "conversation_ms",
   HEADING_FROM: "heading_from",
+  /** How long the JS thread stood behind an input, on a rung of `productLagMilliseconds`: a tap's own (`tap:lag`), or a stretch of keys' 95th percentile (`key:lag`). */
+  LAG_MS: "lag_ms",
+  /** The longest a key of a stretch waited on the JS thread, on a rung of `productLagMilliseconds` (`key:lag`). */
+  LONGEST_LAG_MS: "longest_lag_ms",
+  /** How many keys a stretch typed, on a rung of `productLoadCount` (`key:lag`). */
+  KEYS: "keys",
+  /** How long from the finger landing to a row's menu being built, on a rung of `productLagMilliseconds` (`menu:shown`). */
+  MENU_MS: "menu_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -796,6 +813,52 @@ export function productLoadMilliseconds(milliseconds: number): ProductLoadMillis
   return PRODUCT_LOAD_MS_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LOAD_MS.UNDER_250;
 }
 
+/**
+ * The rungs an input's lag travels on, in milliseconds (`tap:lag`,
+ * `key:lag`, `menu:shown`), each the least that reaches it. Note that they
+ * start finer than an open's, at a frame and its halves, since a lag
+ * nobody feels is a few milliseconds and one a person feels is a frame or
+ * two, and they reach ten seconds, where a JS thread held by a catch-up has
+ * been seen to keep a tap waiting.
+ */
+const PRODUCT_LAG_MS = {
+  UNDER_4: 0,
+  MS_4: 4,
+  MS_8: 8,
+  MS_16: 16,
+  MS_25: 25,
+  MS_33: 33,
+  MS_50: 50,
+  MS_75: 75,
+  MS_100: 100,
+  MS_150: 150,
+  MS_200: 200,
+  MS_300: 300,
+  MS_400: 400,
+  MS_500: 500,
+  MS_600: 600,
+  MS_750: 750,
+  MS_1000: 1000,
+  MS_1500: 1500,
+  MS_2000: 2000,
+  MS_3000: 3000,
+  MS_5000: 5000,
+  MS_10000: 10_000,
+} as const;
+
+export type ProductLagMilliseconds = (typeof PRODUCT_LAG_MS)[keyof typeof PRODUCT_LAG_MS];
+
+const PRODUCT_LAG_LADDER: readonly ProductLagMilliseconds[] = Object.values(PRODUCT_LAG_MS).sort(
+  (left, right) => right - left,
+);
+
+/** The highest rung an input's lag in milliseconds reaches; anything under the first rung, or a lag that is no number, is the first. */
+export function productLagMilliseconds(milliseconds: number): ProductLagMilliseconds {
+  if (!Number.isFinite(milliseconds)) return PRODUCT_LAG_MS.UNDER_4;
+
+  return PRODUCT_LAG_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LAG_MS.UNDER_4;
+}
+
 /** Whether a launch's load was counted over its whole window, or cut short as the app left the front before the window ended. */
 export const PRODUCT_LOAD_WINDOW = {
   WHOLE: "whole",
@@ -1018,6 +1081,10 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: ProductHeadingFrom;
+  [PRODUCT_EVENT_PROPERTY.LAG_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
 }
 
 /**
@@ -1075,6 +1142,10 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS
   | typeof PRODUCT_EVENT_PROPERTY.CHECKS_MS
   | typeof PRODUCT_EVENT_PROPERTY.CONVERSATION_MS
+  | typeof PRODUCT_EVENT_PROPERTY.LAG_MS
+  | typeof PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS
+  | typeof PRODUCT_EVENT_PROPERTY.KEYS
+  | typeof PRODUCT_EVENT_PROPERTY.MENU_MS
 >;
 
 /** Every value each enumerable property may ever hold. */
@@ -1213,6 +1284,13 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SIZE_BUCKET,
   ],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [PRODUCT_EVENT_PROPERTY.HEADING_FROM],
+  [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.LAG_MS],
+  [PRODUCT_EVENT.KEY_LAG]: [
+    PRODUCT_EVENT_PROPERTY.KEYS,
+    PRODUCT_EVENT_PROPERTY.LAG_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS,
+  ],
+  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.MENU_MS],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 /**
@@ -1295,6 +1373,9 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
+  [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 /** The properties `Name` may leave off; none for an event with no entry. */
@@ -1449,6 +1530,12 @@ function loadMillisecondsReader(value: UnparsedWireValue): ProductLoadMillisecon
   return isProductLoadMilliseconds(value) ? value : undefined;
 }
 
+const isProductLagMilliseconds = Schema.is(Schema.Literals(Object.values(PRODUCT_LAG_MS)));
+
+function lagReader(value: UnparsedWireValue): ProductLagMilliseconds | undefined {
+  return isProductLagMilliseconds(value) ? value : undefined;
+}
+
 /** A build number as `CFBundleVersion` holds one: a whole number of up to six digits and nothing else, which has no room for a word. */
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
@@ -1542,6 +1629,10 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.EXPERIMENT_SCOPE]: experimentScopeReader,
+  [PRODUCT_EVENT_PROPERTY.LAG_MS]: lagReader,
+  [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: lagReader,
+  [PRODUCT_EVENT_PROPERTY.KEYS]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.MENU_MS]: lagReader,
 };
 
 /** Whether `name` is an event `PRODUCT_EVENT_OPTIONAL_PROPERTIES` names properties it may leave off for. */

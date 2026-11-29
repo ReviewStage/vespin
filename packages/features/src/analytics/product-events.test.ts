@@ -20,6 +20,7 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,
   productLoadMilliseconds,
@@ -387,6 +388,49 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
       properties: {
         [PRODUCT_EVENT_PROPERTY.DRAWN_MS]: 640,
         [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: PRODUCT_REPLY_KIND.WORDS,
+      },
+    }),
+    undefined,
+  );
+});
+
+test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
+  // Note that a lag nobody feels, one a frame late, and one held behind a catch-up each land on rungs of their own.
+  assert.equal(productLagMilliseconds(3), 0);
+  assert.equal(productLagMilliseconds(37), 33);
+  assert.equal(productLagMilliseconds(640), 600);
+  assert.equal(productLagMilliseconds(42_000), 10_000);
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        words: "ship it",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 37,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
       },
     }),
     undefined,

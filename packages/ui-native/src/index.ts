@@ -256,6 +256,8 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
+export { KeyHeardContext } from "./key-heard.js";
+
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
 export {

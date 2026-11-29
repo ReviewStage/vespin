@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# busy-account.sh -- one cold launch of the installed app on a simulator as a busy account after a gap, and what its first minutes held: the launch's own `launch:load` rungs, and an Instruments trace where asked.
+# busy-account.sh -- one cold launch of the installed app on a simulator as a busy account after a gap, and what its first minutes held: the launch's own `launch:load` rungs, its input marks, and an Instruments trace where asked.
 #
-# Usage: scripts/busy-account.sh [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] <simulator udid> <output directory>
+# Usage: scripts/busy-account.sh [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] [--flow <maestro flow>] <simulator udid> <output directory>
 #
 # The app must already be installed on the booted simulator, built from the
 # same commit as this tree, since the seed's local copy is written through
@@ -24,18 +24,22 @@
 #      the process's `-busyAccountOrigin`, and with --trace records
 #      Instruments' Time Profiler on every thread for the window, attached
 #      to the app's process;
-#   6. waits out the window, --seconds (190 unless named), and copies the
-#      launch's `launch:load` rungs (`src/launch-load.ts`), the trace, and
+#   6. with --flow, runs that Maestro flow on the launched app as the window
+#      opens, such as maestro/rig/input-lag.yaml's taps, keys and long press;
+#   7. waits out the window, --seconds (190 unless named), and copies the
+#      launch's `launch:load` rungs (`src/launch-load.ts`), its input marks
+#      (`src/input-lag.ts`'s marks.json), the flow's log, the trace, and
 #      the CPU time the answering process spent (`stub-cpu-ms`) to the
 #      output directory, the process stopped on the way out however the
 #      run ends.
-# Input during the window (scrolls, taps) is the caller's to drive, with
-# Maestro or by hand, so the same launch can be watched as a person meets it.
+# Without --flow, input during the window (scrolls, taps) is the caller's to
+# drive, with Maestro or by hand, so the same launch can be watched as a
+# person meets it.
 set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] <simulator udid> <output directory>"
+USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] [--flow <maestro flow>] <simulator udid> <output directory>"
 BUNDLE_ID=dev.vespin.ios
 # The stub's account, whose folder the host opens once the stub signs it in (`src/host/stub-auth-server.ts`'s `STUB_ACCOUNT.sub`).
 ACCOUNT=stub-account
@@ -46,6 +50,7 @@ trace=0
 empty=0
 in_app=0
 hermes_profile=0
+flow=
 while (($# > 0)); do
     case "$1" in
     --scale) scale=$2; shift 2 ;;
@@ -54,6 +59,7 @@ while (($# > 0)); do
     --empty) empty=1; shift ;;
     --stub-in-app) in_app=1; shift ;;
     --hermes-profile) hermes_profile=1; shift ;;
+    --flow) flow=$2; shift 2 ;;
     --) shift; break ;;
     -*) echo "$USAGE" >&2; exit 2 ;;
     *) break ;;
@@ -67,7 +73,7 @@ udid=$1
 output=$2
 mkdir -p "$output"
 # Note that an earlier run's count and trace are let go first, so a run that writes none never leaves an older one standing as its own, and xctrace, which refuses to record over a trace, records afresh.
-rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json"
+rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json" "$output/marks.json" "$output/flow.log"
 rm -rf "$output/launch.trace"
 seed=$(mktemp -d)
 server=
@@ -154,6 +160,11 @@ if ((trace)); then
         --time-limit "${seconds}s" --output "$output/launch.trace" >"$output/xctrace.log" 2>&1 &
     recorder=$!
 fi
+driver=
+if [[ -n "$flow" ]]; then
+    maestro --udid "$udid" test "$flow" >"$output/flow.log" 2>&1 &
+    driver=$!
+fi
 # Note that the window is waited out in the background, since bash runs a trapped signal only once its foreground command returns, so a kill mid-window stops the answering process at once rather than after the window.
 sleep "$seconds" &
 wait $!
@@ -161,6 +172,17 @@ traced=0
 if [[ -n "$recorder" ]] && ! wait "$recorder"; then
     echo "error: the Time Profiler recording failed; see $output/xctrace.log" >&2
     traced=1
+fi
+# Note that a flow still running past the window is stopped, since its marks after the window would be read from no file, and counts as failed.
+if [[ -n "$driver" ]]; then
+    if kill -0 "$driver" 2>/dev/null; then
+        kill "$driver" 2>/dev/null || true
+        echo "error: the flow outlasted the ${seconds}s window; see $output/flow.log" >&2
+        traced=1
+    elif ! wait "$driver"; then
+        echo "error: the flow failed; see $output/flow.log" >&2
+        traced=1
+    fi
 fi
 
 stop_server
@@ -198,5 +220,8 @@ if [[ -f "$host/busy-account/launch-load.json" ]]; then
     echo "launch:load $(cat "$output/launch-load.json")"
 else
     echo "warning: the launch wrote no launch:load; was it sent to the background, or begun there?" >&2
+fi
+if [[ -f "$host/busy-account/marks.json" ]]; then
+    cp "$host/busy-account/marks.json" "$output/marks.json"
 fi
 exit "$traced"
