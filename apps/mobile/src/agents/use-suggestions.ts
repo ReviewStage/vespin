@@ -33,11 +33,7 @@ import {
 } from "@repo/features/suggestion-model";
 import { unreachedAs } from "@repo/features/unreached";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectWorkspaceExperiment,
-  selectWorkspaces,
-  shareAppState,
-} from "@repo/host/app-state-reads";
+import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import {
   markdownReplyButtons,
@@ -45,7 +41,6 @@ import {
   type SuggestionLook,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
-  useKept,
 } from "@repo/ui-native";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -86,13 +81,6 @@ function eachButtonOnce(links: readonly ReplyButtonLink[]): readonly ReplyButton
         (each) => each.agentId === link.agentId && each.buttonId === link.buttonId,
       ) === at,
   );
-}
-
-/** What each button's read answered, in the order its buttons were asked; none for one still read. */
-function answersOf(
-  reads: readonly { readonly data: ReplyButtonAnswerView | undefined }[],
-): readonly (ReplyButtonAnswerView | undefined)[] {
-  return reads.map((read) => read.data);
 }
 
 /** The button a read answered, or none where it was refused or is unread. */
@@ -167,84 +155,76 @@ export function useSuggestionLooks(
 
   const { data: on = false } = useQuery({ ...appStateQuery, select: experimentSelect });
 
-  // Note that the links are kept while they stand the same, as the rows move on each change of a working turn, so the looks are read again only as a link or its read moves.
-  const links = useKept(
-    useMemo(() => {
-      if (!on) return NO_LINKS;
+  const links = useMemo(() => {
+    if (!on) return NO_LINKS;
 
-      const words = items.flatMap((item) =>
-        item.kind === TRANSCRIPT_ITEM.WORDS ? [item.words] : [],
-      );
+    const words = items.flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.WORDS ? [item.words] : [],
+    );
 
-      return eachButtonOnce(words.flatMap((each) => markdownReplyButtons(each, LINK_READING)));
-    }, [items, on]),
-    shareAppState,
-  );
+    return eachButtonOnce(words.flatMap((each) => markdownReplyButtons(each, LINK_READING)));
+  }, [items, on]);
 
-  const answers = useQueries({
+  const reads = useQueries({
     queries: links.map((link) => buttonQuery(acts, accountId, link)),
-    combine: answersOf,
   });
 
-  // Note that the looks are read through one function for as long as the buttons and their reads stand, so the transcript's rows are drawn again only as a suggestion moves.
-  return useMemo(() => {
-    // Note that each read is kept by the agent and then its button, never by a key built from both.
-    const views = new Map<string, Map<string, ReplyButtonView>>();
+  // Note that each read is kept by the agent and then its button, never by a key built from both.
+  const views = new Map<string, Map<string, ReplyButtonView>>();
 
-    links.forEach((link, at) => {
-      const view = viewOf(answers[at]);
+  links.forEach((link, at) => {
+    const view = viewOf(reads[at]?.data);
 
-      if (view === undefined) return;
-      const byButton = views.get(link.agentId) ?? new Map<string, ReplyButtonView>();
-      byButton.set(link.buttonId, view);
-      views.set(link.agentId, byButton);
-    });
+    if (view === undefined) return;
+    const byButton = views.get(link.agentId) ?? new Map<string, ReplyButtonView>();
+    byButton.set(link.buttonId, view);
+    views.set(link.agentId, byButton);
+  });
 
-    return (link: ReplyButtonLink, words: string): SuggestionLook | undefined => {
-      const view = views.get(link.agentId)?.get(link.buttonId);
+  return (link, words) => {
+    const view = views.get(link.agentId)?.get(link.buttonId);
 
-      if (view === undefined) return undefined;
-      const { action } = view;
-      const reached = view.pressed?.agent;
+    if (view === undefined) return undefined;
+    const { action } = view;
+    const reached = view.pressed?.agent;
 
-      if (reached !== undefined && reached !== null) {
-        return {
-          look: SUGGESTION_LOOK.REACHED,
-          suggests: action.kind,
-          name: reached.title,
-          onPress: () => router.push(onTab(iosAgentRoute(reached.id))),
-        };
+    if (reached !== undefined && reached !== null) {
+      return {
+        look: SUGGESTION_LOOK.REACHED,
+        suggests: action.kind,
+        name: reached.title,
+        onPress: () => router.push(onTab(iosAgentRoute(reached.id))),
+      };
+    }
+
+    // Note that a message's suggestion to an agent the reader can't see opens nowhere, so it stands as its plain link.
+    if (action.kind === REPLY_BUTTON_ACTION.SEND && view.sendTo === null) return undefined;
+
+    const params = { suggestedBy: link.agentId, button: link.buttonId };
+
+    const onPress = () => {
+      if (action.kind === REPLY_BUTTON_ACTION.START) {
+        if (taskId !== undefined)
+          router.push({ pathname: "/start-agent", params: { task: taskId, ...params } });
+
+        return;
       }
 
-      // Note that a message's suggestion to an agent the reader can't see opens nowhere, so it stands as its plain link.
-      if (action.kind === REPLY_BUTTON_ACTION.SEND && view.sendTo === null) return undefined;
-
-      const params = { suggestedBy: link.agentId, button: link.buttonId };
-
-      const onPress = () => {
-        if (action.kind === REPLY_BUTTON_ACTION.START) {
-          if (taskId !== undefined)
-            router.push({ pathname: "/start-agent", params: { task: taskId, ...params } });
-
-          return;
-        }
-
-        if (view.sendTo !== null) {
-          router.push({
-            pathname: onTab("/tasks/agent/[id]"),
-            params: { id: view.sendTo.id, ...params },
-          });
-        }
-      };
-
-      return {
-        look: SUGGESTION_LOOK.OFFERED,
-        suggests: action.kind,
-        label: view.label || words,
-        onPress,
-      };
+      if (view.sendTo !== null) {
+        router.push({
+          pathname: onTab("/tasks/agent/[id]"),
+          params: { id: view.sendTo.id, ...params },
+        });
+      }
     };
-  }, [links, answers, router, onTab, taskId]);
+
+    return {
+      look: SUGGESTION_LOOK.OFFERED,
+      suggests: action.kind,
+      label: view.label || words,
+      onPress,
+    };
+  };
 }
 
 /**
