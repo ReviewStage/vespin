@@ -1,4 +1,4 @@
-// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, the line over a reply also sent to the chat naming its thread, and the rule over a thread's replies.
+// channel-row.tsx -- a Manager's chat drawn as a team channel, as the panel's `ChannelMessage` draws it: who sent a message by their face and name over its words, a thread's replies summed under the message they answer, the line over a reply also sent to the chat naming its thread, the note under it in its thread saying so, and the rule over a thread's replies.
 //
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
@@ -277,6 +277,17 @@ export function RepliedTo({
         <Text style={{ fontWeight: "600", color: colors.TEXT }}>{excerpt}</Text>
       </Text>
     </Press>
+  );
+}
+
+/** The quiet line under a thread's reply that was also sent to the chat, saying so in muted words that take no press, as Slack marks one. */
+export function AlsoSentNote() {
+  const colors = useColors();
+
+  return (
+    <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+      {CHAT_THREAD_WORDS.ALSO_SENT}
+    </Text>
   );
 }
 

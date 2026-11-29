@@ -755,6 +755,9 @@ export function useAgentComposer(
         },
         undefined,
       );
+
+      // Note that a reply sent to the chat too comes back with Also send to chat ticked, so sending it again sends it there again.
+      if (thread !== undefined) setAlsoSend(line.broadcast === true);
     }
   };
 

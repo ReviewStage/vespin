@@ -1674,7 +1674,7 @@ describe("managerChatItems", () => {
     ]);
   });
 
-  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply also sent to the chat standing at the channel's top under its root's words", () => {
+  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply also sent to the chat standing at the channel's top under its root's words, and saying so in its thread", () => {
     const rows = [
       row("r2", 4, {
         authorKind: MANAGER_CHAT_AUTHOR.AGENT,
@@ -1741,6 +1741,13 @@ describe("managerChatItems", () => {
     ).toEqual(["Grace", "Pat"]);
 
     const thread = managerThreadItems(view, "q1", [], reading);
+
+    // Note that the reply also sent to the chat says so under its words in its thread.
+    expect(
+      thread?.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.alsoSent === true ? [item.words] : [],
+      ),
+    ).toEqual(["Done."]);
 
     expect(
       thread?.map((item) =>
