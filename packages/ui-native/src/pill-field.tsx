@@ -192,8 +192,8 @@ export function PillField({
     told.current = { markdown };
     setSeen(words.changes);
 
-    // Note that a key's time is told before the holder hears its words, so what the holder's change costs never counts in the key's wait.
-    if (changed && words.typedAt !== undefined) keyHeard?.(words.typedAt);
+    // Note that a key's time is told before the holder hears its words, so what the holder's change costs never counts in the key's wait, and whether or not its words were new, since UIKit tells a key's caret move, with its words, before the change itself.
+    if (words.typedAt !== undefined) keyHeard?.(words.typedAt);
 
     if (changed) onChange(markdown);
     const word = caretAtWord(words);
