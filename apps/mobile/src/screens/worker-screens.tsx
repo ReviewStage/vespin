@@ -10,6 +10,8 @@ import {
   BUTTON_LOOK,
   delegatedWorker,
   GLYPH,
+  GlassDock,
+  LatestFoot,
   NO_TOGGLES,
   openCuts,
   StackSubtitle,
@@ -131,31 +133,34 @@ export function WorkerScreen() {
       />
       {/* Note that where the worker stands and its pair stand under its job as the bar's own subtitle, as an agent's page says them under its name. */}
       <StackSubtitle words={subtitle} leading={regular} />
-      <AgentTranscript
-        items={items}
-        head={null}
-        empty={{
-          title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
-          loading: !failed,
-          action: failed
-            ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-        onOpenPage={(item) =>
-          router.push({
-            pathname: onOwnTab("/tasks/agent/[id]/page"),
-            params: { id, page: item.page, version: String(item.version), title: item.title },
-          })
-        }
-        mediaSource={(mediaId) => media.sources.get(mediaId)}
-        onRetryMedia={media.retry}
-        onOpenAddress={openInSafari}
-      />
+      {/* Note that the worker takes no message, so its dock's foot holds Jump to latest alone, standing where it stands over an agent's composer while the reader stands scrolled back. */}
+      <GlassDock bar={<LatestFoot />}>
+        <AgentTranscript
+          items={items}
+          head={null}
+          empty={{
+            title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
+            loading: !failed,
+            action: failed
+              ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+          onOpenPage={(item) =>
+            router.push({
+              pathname: onOwnTab("/tasks/agent/[id]/page"),
+              params: { id, page: item.page, version: String(item.version), title: item.title },
+            })
+          }
+          mediaSource={(mediaId) => media.sources.get(mediaId)}
+          onRetryMedia={media.retry}
+          onOpenAddress={openInSafari}
+        />
+      </GlassDock>
     </>
   );
 }

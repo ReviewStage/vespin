@@ -4,6 +4,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { CHAT_EDIT_WORDS, CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { landedBelow } from "@repo/features/new-below-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
@@ -12,7 +13,7 @@ import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AccessibilityActionEvent,
   AccessibilityInfo,
@@ -302,6 +303,30 @@ function fromEnd({
 /** An item's key in the list: its place, written out whole, since the list keys each row by a string. */
 function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
+}
+
+/**
+ * How many rows landed below the reader while `away` from the newest row:
+ * those after the first row the list held as they went away that it did
+ * not hold then (`@repo/features/new-below-model`), none while they stand
+ * at the newest row.
+ */
+function useLandedBelow(items: readonly TranscriptItem[], away: boolean): number {
+  const [seen, setSeen] = useState<ReadonlySet<string> | undefined>(undefined);
+  const latest = useRef(items);
+
+  useEffect(() => {
+    latest.current = items;
+  }, [items]);
+
+  useEffect(() => {
+    setSeen(away ? new Set(latest.current.map(itemKey)) : undefined);
+  }, [away]);
+
+  return useMemo(
+    () => (seen === undefined ? 0 : landedBelow(seen, items.map(itemKey))),
+    [seen, items],
+  );
 }
 
 /** The message id of the reader's own newest line, a line on its way among them; none where they sent none. */
@@ -2509,15 +2534,18 @@ export function AgentTranscript({
     list.current?.scrollToEnd({ animated: !reduceMotion });
   }, [reduceMotion]);
 
+  // Note that the rows landed below a reader scrolled back are counted from the rows the list held as they scrolled back, which it lets go at the newest row.
+  const landedBelowReader = useLandedBelow(items, away);
+
   // Note that the list offers Jump to latest to the dock it stands in while the reader stands scrolled back, so it stands at the end of the row of capsules over the composer rather than floating over the rows, and takes it back at the newest row or as it goes.
   const offerLatest = useOfferLatest();
 
   useEffect(() => {
     if (offerLatest === undefined || !away) return;
-    offerLatest(jumpToLatest);
+    offerLatest({ onPress: jumpToLatest, count: landedBelowReader });
 
     return () => offerLatest(undefined);
-  }, [offerLatest, away, jumpToLatest]);
+  }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {

@@ -136,7 +136,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips } from "./dock-chips.js";
+export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   DocumentField,

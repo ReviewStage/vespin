@@ -242,6 +242,26 @@ function DockedFoot({
 }
 
 /**
+ * What a dock with no bar of its own pins at its foot: its SwiftUI alone,
+ * such as the dock's Jump to latest in a row of its own, standing in the
+ * screen's bottom safe area as a bar does, and nothing while it holds
+ * nothing. Note that a foot holding nothing still tells its dock how tall it
+ * stands, since content waiting on its dock's room, as a transcript opening
+ * at its end does, would otherwise wait for good.
+ */
+export function DockedRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <DockedFoot unsized={-1}>
+      {children === undefined ? null : (
+        <Host matchContents={{ vertical: true }} style={styles.content}>
+          {children}
+        </Host>
+      )}
+    </DockedFoot>
+  );
+}
+
+/**
  * A bar of glass holding a composer's field and its buttons, floating over
  * the content it scrolls above, as the system's own bars do. Its children
  * are SwiftUI pieces, laid in a row on a host of its own, under its head
