@@ -737,7 +737,8 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
     <View>
       <Text
         allowFontScaling={false}
-        accessibilityElementsHidden
+        // Note that the unseen words are no element of their own, so VoiceOver reads the selected words once, from the text view.
+        accessible={false}
         importantForAccessibility="no-hide-descendants"
         style={[styles.unseen, { fontSize: size }]}
       >
