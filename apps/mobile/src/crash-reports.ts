@@ -377,9 +377,8 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init(sentryOptions(true, false));
-    // Note that the native half starts again on a fresh scope, so the account is named on it again.
-    setUser(sentryUser(namedAccountId));
+    // Note that the native half starts again on a fresh scope, and takes a user only once its init has finished, so the account is named on it again from `onReady`.
+    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
     traceScreens();
   } else void close();
 }
