@@ -15,10 +15,10 @@
  */
 
 /** How long a card stands in view before it reads as viewed, in milliseconds. */
-export const VIEW_DWELL_MS = 1_000;
+const VIEW_DWELL_MS = 1_000;
 
 /** How much of a card must stand in view for it to count as viewed. */
-export const VIEW_SHARE = 0.5;
+const VIEW_SHARE = 0.5;
 
 /** The cards in view of one feed, and when each is viewed. */
 export interface FeedViewDwell {
