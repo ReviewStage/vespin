@@ -12,8 +12,18 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { viewChoiceOf } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { OWN_TRANSCRIPT, RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import { inboxGroupsIn, selectExperiment, selectInboxHoldings } from "@repo/host/app-state-reads";
+import {
+  type AppStateSnapshot,
+  OWN_TRANSCRIPT,
+  RUN_PROFILE,
+  type RunProfile,
+} from "@repo/host/app-state";
+import {
+  followAppStateOver,
+  inboxGroupsIn,
+  selectExperiment,
+  selectInboxHoldings,
+} from "@repo/host/app-state-reads";
 import { ForegroundClock, foregroundClockOver } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { EXPERIMENT, THEME } from "@repo/settings";
@@ -547,19 +557,31 @@ it.effect(
         const root = yield* ownFolder;
         const { acts, bridge } = yield* standingHost(root, undefined, stubDevice);
 
+        // Note that the preferences are read from a fiber of their own once the account signs in, so the document is followed from before the sign-in until it says they were read.
+        const read = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const { promise: done, resolve: settle } = Promise.withResolvers<AppStateSnapshot>();
+
+            const followed = followAppStateOver(
+              bridge,
+              (state) => {
+                if (state.settings?.accountRead === true) settle(state);
+
+                return undefined;
+              },
+              () => undefined,
+            );
+
+            return { done, followed };
+          }),
+          ({ followed }) => Effect.sync(() => followed.stop()),
+        );
+
         yield* Effect.promise(() =>
           acts[ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]({ provider: ACCOUNT_PROVIDER.GITHUB }),
         );
 
-        // Note that the preferences are read from a fiber of their own once the account signs in, so the host is given turns until it has read them.
-        const read = yield* Effect.promise(() => bridge.requestAppState()).pipe(
-          Effect.tap(() => Effect.yieldNow),
-          Effect.repeat({ until: (state) => state.settings?.accountRead === true, times: 500 }),
-        );
-
-        expect(read.settings?.accountRead).toBe(true);
-
-        return selectExperiment(EXPERIMENT.INBOX_FEED)(read);
+        return selectExperiment(EXPERIMENT.INBOX_FEED)(yield* Effect.promise(() => read.done));
       }),
     ).pipe(
       // Note that Effect keeps the first global `fetch` it read as the default for every later call, which an earlier test's stands for, so the host is handed this test's.
