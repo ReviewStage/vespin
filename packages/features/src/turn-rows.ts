@@ -24,7 +24,7 @@
  * (Dean, Nov 17).
  */
 
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 import type { IntegrationProvider } from "./integration-wire.js";
 import { COMPUTER_ACTION, type ComputerAction } from "./machine-command-wire.js";
 import { countWords } from "./words.js";
@@ -686,8 +686,7 @@ export function sameFieldsBy<T extends object>(
   b: T,
   by: { readonly [K in keyof T]?: (ours: T[K], theirs: T[K]) => boolean },
 ): boolean {
-  // SAFETY: a component's props hold only the props T declares, so a's own keys are T's keys.
-  const keys = Object.keys(a) as (keyof T)[];
+  const keys = Struct.keys(a);
 
   return (
     keys.length === Object.keys(b).length &&
