@@ -398,6 +398,7 @@ const READ = {
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
   remindAt: qualified(inboxItemRead, inboxItemRead.remindAt),
   remindThrough: qualified(inboxItemRead, inboxItemRead.remindThrough),
+  remindMessageId: qualified(inboxItemRead, inboxItemRead.remindMessageId),
 };
 
 /**
@@ -419,6 +420,9 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
   return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
+/** Whether the reader's marker holds a reminder no change of the item ended (`remindAtFor`), inside a read of their marker. */
+const REMINDER_STANDS = sql`coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT})`;
+
 /**
  * When the reader's reminder on the item comes due, as their marker holds
  * it, while the item has not changed since they set it; null where they
@@ -431,7 +435,14 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
  * database for a while.
  */
 function remindAtFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT}))`;
+  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
+}
+
+/** The message of the item's thread the reader's reminder stands on, while it stands as `remindAtFor` reads it; null where it stands on the item as a whole or none stands. */
+function remindMessageIdFor(readerId: string): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select ${READ.remindMessageId} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
 }
 
 /** `remindAtFor` in epoch milliseconds, as the wire carries an instant; null where the reader set no reminder on the item. */
@@ -491,6 +502,7 @@ function inboxColumns(readerId: string) {
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
     remindAt: remindAtMillisFor(readerId),
+    remindMessageId: remindMessageIdFor(readerId),
   };
 }
 
@@ -610,6 +622,7 @@ const InboxRowSchema = Schema.Struct({
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
   remindAt: Schema.NullOr(Schema.Number),
+  remindMessageId: Schema.NullOr(Schema.String),
 });
 
 type InboxRow = typeof InboxRowSchema.Type;
@@ -657,6 +670,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.remindAt === null
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
+      ...(row.remindMessageId === null ? undefined : { remindMessageId: row.remindMessageId }),
     },
     answerKey: row.answerKey,
   };
@@ -1817,6 +1831,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
         openAskMessageId: inboxItem.openAskMessageId,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
+        remindMessageId: remindMessageIdFor(readerId),
       },
       instants: {
         postedAt: inboxItem.postedAt,
@@ -2086,6 +2101,7 @@ function stampsAndItemsOf(
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
+        remindMessageId: remindMessageIdFor(userId),
       },
       instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
     },
@@ -2556,16 +2572,19 @@ const upsertUnread = SqlSchema.findOneOption({
  * unread by no one, which reads the item as having none does
  * (`unreadFor`). A change after it ends the reminder (`remindAtFor`). A
  * reminder canceled is none, so the item stands where it stood before it
- * was set, never as come due.
+ * was set, never as come due. A reminder set on a message of the item's
+ * thread names it, and one set on a message of no such thread writes
+ * nothing, as an item the account does not reach does.
  */
 const upsertReminder = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     itemId: Schema.String,
     until: Schema.NullOr(Schema.Date),
+    messageId: Schema.NullOr(Schema.String),
   }),
   Result: MarkedSchema,
-  execute: ({ userId, itemId, until }) =>
+  execute: ({ userId, itemId, until, messageId }) =>
     Database.use((db) =>
       db
         .insert(inboxItemRead)
@@ -2582,15 +2601,27 @@ const upsertReminder = SqlSchema.findOneOption({
                 ? sql<Date | null>`null::timestamptz`
                 : sql<Date | null>`${inboxItem.updatedAt}`
               ).as(inboxItemRead.remindThrough.name),
+              remindMessageId: sql<string | null>`${messageId}::text`.as(
+                inboxItemRead.remindMessageId.name,
+              ),
             })
             .from(inboxItem)
-            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+            .where(
+              and(
+                eq(inboxItem.id, itemId),
+                itemVisibleTo(userId),
+                messageId === null
+                  ? undefined
+                  : sql`exists (select 1 from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID} and ${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId})`,
+              ),
+            ),
         )
         .onConflictDoUpdate({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
           set: {
             remindAt: excluded(inboxItemRead.remindAt),
             remindThrough: excluded(inboxItemRead.remindThrough),
+            remindMessageId: excluded(inboxItemRead.remindMessageId),
           },
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
@@ -3531,20 +3562,30 @@ export function markInboxItemUnread(
 }
 
 /**
- * The item's reminder set for the member for `until`, or canceled
- * where `until` is null, leaving whether it is read alone; the transaction that
- * wrote it and whether the item is unread for them, or false where the
- * account reaches no such item. Another member's marker is never touched.
+ * The item's reminder set for the member for `until`, on the message of
+ * its thread `messageId` names or on the item as a whole where none is
+ * named, or canceled where `until` is null, leaving whether it is read
+ * alone; the transaction that wrote it and whether the item is unread for
+ * them, or false where the account reaches no such item, or its thread
+ * holds no such message. The member's one reminder on the item moves to
+ * wherever it is set last. Another member's marker is never touched.
  */
 export function remindInboxItem(
   userId: string,
   itemId: string,
   until: Date | null,
+  messageId: string | null = null,
 ): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
   const request = { userId, itemId };
 
   return Effect.gen(function* () {
-    const marked = yield* markerFound(yield* upsertReminder({ ...request, until }), request);
+    // Note that a reminder canceled stands on no message, whichever one the caller named.
+    const on = until === null ? null : messageId;
+    const written = yield* upsertReminder({ ...request, until, messageId: on });
+
+    // Note that a message of no thread of the item writes nothing, which reads as no such item rather than a reminder already standing.
+    if (Option.isNone(written) && on !== null) return false;
+    const marked = yield* markerFound(written, request);
 
     if (marked === false) return false;
     const read = yield* findReaderUnread(request);

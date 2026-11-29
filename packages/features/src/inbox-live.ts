@@ -337,6 +337,8 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   /** Null where the reader set no reminder on the item; absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  /** The message the reader's reminder stands on; null where it stands on the item as a whole or none stands, and absent from a service before it. */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   /** The reminder under its name before the rename, carried for a desktop from before it; this build reads `remindAt`. */
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
@@ -494,6 +496,7 @@ function inboxItemOfLiveRow(
     settledAt,
     markedUnread,
     remindAt,
+    remindMessageId,
     snoozedUntil: _snoozedUntil,
     ...item
   } = row;
@@ -526,6 +529,9 @@ function inboxItemOfLiveRow(
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),
     ...(remindAt === undefined || remindAt === null ? undefined : { remindAt }),
+    ...(remindMessageId === undefined || remindMessageId === null
+      ? undefined
+      : { remindMessageId }),
   };
 }
 
@@ -566,6 +572,8 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   /** When the reader's reminder on the item comes due, which a reminder moves without moving `updatedAt`; null where they set none, absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  /** The message the reader's reminder stands on, which moving it to another message changes without moving `remindAt`; null where none, absent from a service before it. */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   waitsOn: EffectSchema.String,
   messages: countedNumber,
   /** The item's workspace, carried for a desktop from before the inbox's channels were removed, which decodes a stamp without it as no stamp. */

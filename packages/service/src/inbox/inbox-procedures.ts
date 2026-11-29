@@ -864,14 +864,15 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, or ended where none is: its id and read state, or not found where they reach no such item. */
+/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
+  messageId: string | null = null,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until)),
+    remindInboxItem(userId, itemId, until === null ? null : new Date(until), messageId),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -886,7 +887,7 @@ const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until);
+  return yield* remindAsMember(userId, itemId, input.body.until, input.body.messageId ?? null);
 });
 
 /**

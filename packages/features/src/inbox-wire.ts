@@ -1261,6 +1261,12 @@ export const inboxItemSchema = EffectSchema.Struct({
    */
   remindAt: EffectSchema.optionalKey(countedNumber),
   /**
+   * The message of the item's thread the reminder stands on, which it marks
+   * when it comes due; absent where it stands on the item as a whole, where
+   * `remindAt` is, and from a service before it.
+   */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
+  /**
    * `remindAt` under the key a desktop from before the rename reads, which
    * the service still fills and no client reads: the key goes with the
    * minimum supported desktop version.
@@ -1560,6 +1566,13 @@ const LATEST_INSTANT = 8_640_000_000_000_000;
 /** Setting an item's reminder for the member for an instant, in epoch milliseconds, or canceling it where none is named. */
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
+  /**
+   * The message of the thread the reminder is set on, which it marks when
+   * it comes due; absent to set it on the thread as a whole, as a client
+   * from before messages could be named does. A member keeps one reminder
+   * on a thread, so setting it on another message moves it there.
+   */
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;

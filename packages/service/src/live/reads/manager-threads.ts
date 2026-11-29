@@ -104,6 +104,7 @@ function threadsStatement(userId: string, before: string) {
         unread: threadUnreadFor(userId),
         mentionsUnread: threadMentionsUnreadFor(userId),
         markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
+        remindMessageId: outerJoined(threadRead.remindMessageId),
       },
       instants: {
         lastActivityAt: THREAD_LAST_ACTIVE,

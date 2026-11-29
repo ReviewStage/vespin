@@ -69,6 +69,8 @@ const THREADS = liveRows({
     markedUnread: EffectSchema.Boolean,
     remindAt: EffectSchema.NullOr(countedNumber),
     remindThrough: EffectSchema.NullOr(countedNumber),
+    /** The message of the thread, its root or a reply, the reader's reminder stands on; null where it stands on the thread as a whole or none stands, and absent from a service before it. */
+    remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   }),
   key: "rootSeq",
   order: [["latestSeq", ORDER.DESC]],
