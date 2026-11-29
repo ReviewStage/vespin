@@ -38,7 +38,8 @@ private func processStartedAt() -> Double? {
 
   guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
 
-  let started = info.kp_proc.p_starttime
+  // Note that `p_starttime` is a C macro for this union member, which Swift doesn't import, so the member is read by its own name.
+  let started = info.kp_proc.p_un.__p_starttime
 
   return Double(started.tv_sec) * 1000 + Double(started.tv_usec) / 1000
 }

@@ -30,7 +30,6 @@ import {
   type LaunchPhase,
   launchDelivered,
   launchPhaseMs,
-  launchStartedAt,
   launchStood,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -68,6 +67,20 @@ let stopWatching: () => void = () => undefined;
 
 /** Where a busy-account launch also writes its `app:ready` rungs, beside the answers it was served, for the rig to read. */
 const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
+
+/**
+ * When React Native's own start was, in epoch milliseconds, from one reading
+ * of the wall clock taken beside the monotonic time since that start, as this
+ * module is first evaluated; none where the runtime keeps no start. Note that
+ * it's read once, early, rather than when the launch counts, because a step
+ * of the wall clock in between would otherwise pass straight into a time
+ * measured from the process's start.
+ */
+const LAUNCH_STARTED_AT = (() => {
+  const since = sinceLaunch();
+
+  return since === undefined ? undefined : Date.now() - since;
+})();
 
 /** The build number this build was released as (`CFBundleVersion`), which a rung of the launch is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
@@ -137,7 +150,7 @@ function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
  * through, so the kernel's start of the process is added in front of it.
  */
 function sinceProcessStart(ms: number): number | undefined {
-  const startedAt = launchStartedAt();
+  const startedAt = LAUNCH_STARTED_AT;
 
   try {
     const processAt = crashReportsModule.processStartedAt();
