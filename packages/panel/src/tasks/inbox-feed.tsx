@@ -183,6 +183,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { FEED_WRITER, FeedMessage, type FeedWriter } from "./feed-message.js";
 import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
+import { filesByName } from "./file-chips.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -191,7 +192,7 @@ import {
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
 import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
-import { MessageWords } from "./inbox-message.js";
+import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import {
   ChatMessageAsk,
@@ -311,7 +312,15 @@ function readSeen(
       return;
     case FEED_ENTRY.MANAGER_THREAD: {
       const { thread } = entry;
-      acts.markAgent({ agentId: thread.agentId, readMark: READ_MARK.READ, thread: thread.rootId });
+
+      // Note that a thread's reminder stands due until its mark is read past it, so viewing a thread whose reminder came due leaves its mark, and its reminder, standing.
+      if (by === READ_BY.HAND || !entry.due) {
+        acts.markAgent({
+          agentId: thread.agentId,
+          readMark: READ_MARK.READ,
+          thread: thread.rootId,
+        });
+      }
 
       for (const { item } of entry.asks) {
         if (item.unread === true) readItem(item, by, acts);
@@ -419,6 +428,15 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   return task?.name ?? holderName(holder);
 }
 
+/** An agent as the task list lists it, as its name in a card names it (`lineSubject`), the agent itself kept beside, so a Manager hangs its own card (`ManagerCard`). */
+function listedSubject(
+  agent: ListedAgent,
+  models: AgentsControl["models"],
+  readerId: string | undefined,
+): AgentSubject {
+  return { ...lineSubject(agent, models, readerId), agent };
+}
+
 /** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
 interface ItemWriter {
   readonly subject: AgentSubject | undefined;
@@ -451,9 +469,13 @@ function HeldItemMessage({
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
+  const { chips } = useMessageFiles(item.id, message, images);
+
   // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
   const actions = useMessageActions({
     words: message.text,
+    files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     onMarkUnread,
@@ -893,7 +915,7 @@ function TaskThreadBody({
 
   // Note that the agent is named as the Inbox's thread names it, its card hung from its name, and a Manager's own item, on no task, wears its Manager's face, as its chat does.
   const writer: ItemWriter = {
-    subject: agentRow === undefined ? undefined : lineSubject(agentRow, agents.models, readerId),
+    subject: agentRow === undefined ? undefined : listedSubject(agentRow, agents.models, readerId),
     name: agentRow === undefined ? holderName(holder) : agentName(agentRow, agents.models),
     face: "agent" in holder ? holder.agent.face : undefined,
     models: agents.models,
@@ -1212,7 +1234,7 @@ function ThreadMessageLine({
   const writer: FeedWriter = byManager
     ? {
         kind: FEED_WRITER.AGENT,
-        subject: manager === undefined ? undefined : lineSubject(manager, models, readerId),
+        subject: manager === undefined ? undefined : listedSubject(manager, models, readerId),
         name: message.authorName,
         face: thread.managerFace ?? undefined,
         models,
@@ -1499,7 +1521,7 @@ function AgentFailedCard({
         messageId={agent.id}
         writer={{
           kind: FEED_WRITER.AGENT,
-          subject: lineSubject(agent, agents.models, tasks.me),
+          subject: listedSubject(agent, agents.models, tasks.me),
           name: label,
           face: undefined,
           models: agents.models,
@@ -1698,6 +1720,7 @@ function OpenedFeed({
   head,
   phone = false,
   onViewThread,
+  shown,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
@@ -1837,6 +1860,7 @@ function OpenedFeed({
 
   const viewReads = useFeedViewReads({
     root: stream,
+    shown,
     activityOf: (key) => byKey.get(key)?.activityAt,
     onView: (key) => {
       const entry = byKey.get(key);

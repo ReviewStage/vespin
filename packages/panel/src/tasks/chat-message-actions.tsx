@@ -13,6 +13,7 @@ import { useLinkItems, usePlaceLink } from "../copy-link-item.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
+import type { WordFiles } from "./file-chips.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -63,6 +64,8 @@ interface MessageReactions {
 export interface MessageOffers {
   /** Its Markdown words, which Copy copies; none to copy where it is empty. */
   readonly words: string;
+  /** The files its words name, which Copy carries beside them; read from around the message where none are given (`useMessageCopy`). */
+  readonly files?: Pick<WordFiles, "file"> | undefined;
   /** Its reactions; none where it takes none, as an Inbox item's message takes none. */
   readonly reactions?: MessageReactions | undefined;
   /** Opens the message's thread, which Reply in thread presses; none where no thread opens from here. */
@@ -78,7 +81,7 @@ export interface MessageOffers {
 }
 
 /** What a chat message offers: what any message does, and its reactions where `react` is given. */
-export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "reactions"> {
+export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "files" | "reactions"> {
   readonly message: ManagerChatLiveMessage;
   /** Gives the message the reader's reaction of any emoji, or takes it off; none where reactions are not offered. */
   readonly react?: ChatReact | undefined;
@@ -106,6 +109,7 @@ export interface ChatMessageActions {
  */
 export function useMessageActions({
   words,
+  files,
   reactions,
   onThread,
   link,
@@ -115,7 +119,7 @@ export function useMessageActions({
 }: MessageOffers): ChatMessageActions {
   const copy = useCopyToast();
   const menuCopy = useMenuCopy();
-  const copyMessage = useMessageCopy();
+  const copyMessage = useMessageCopy(files);
   const menu = useMenu(true);
   const linkItemsOf = useLinkItems();
   const placeLink = usePlaceLink();

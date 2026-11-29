@@ -247,29 +247,7 @@ export function MessageWords({
   images: InboxImageReads;
 }): React.JSX.Element {
   const fromAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-
-  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
-  const files = useMemo(() => {
-    const carried = optionFileIds(message.ask);
-    const all = message.files ?? NO_FILES;
-
-    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
-  }, [message.files, message.ask]);
-
-  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
-  const queries = useQueries({
-    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
-  });
-
-  const reads = new Map(
-    files.flatMap((file, at) => {
-      const read = queries[at];
-
-      return read === undefined ? [] : [[file.attachmentId, read] as const];
-    }),
-  );
-
-  const chips = inboxFileChips(files, readUrls(reads));
+  const { files, reads, chips } = useMessageFiles(itemId, message, images);
   // Note that an agent's words write no markers, so they name none of its files.
   const shown = useWordFiles(chips, fromAgent ? "" : message.text);
   const { named, viewer } = shown;
@@ -297,6 +275,51 @@ export function MessageWords({
       {viewer}
     </WordFilesContext>
   );
+}
+
+/** A message's files as its thread reads them (`useMessageFiles`). */
+interface MessageFiles {
+  readonly files: NonNullable<InboxMessage["files"]>;
+  readonly reads: ReadonlyMap<string, InboxFileRead>;
+  readonly chips: readonly FileChip[];
+}
+
+/**
+ * A message's files as its thread reads them: those it carried, but the
+ * ones its ask's options carry, each's read, and each as its chip, which
+ * its words and a copy of it name. Note that each file is read once, as it
+ * is first drawn, and kept as the window's pictures are, so a second reader
+ * of the same message reads nothing again.
+ */
+export function useMessageFiles(
+  itemId: string,
+  message: InboxMessage,
+  images: InboxImageReads,
+): MessageFiles {
+  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
+  const files = useMemo(() => {
+    const carried = optionFileIds(message.ask);
+    const all = message.files ?? NO_FILES;
+
+    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
+  }, [message.files, message.ask]);
+
+  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
+  const queries = useQueries({
+    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
+  });
+
+  const reads = new Map(
+    files.flatMap((file, at) => {
+      const read = queries[at];
+
+      return read === undefined ? [] : [[file.attachmentId, read] as const];
+    }),
+  );
+
+  const chips = inboxFileChips(files, readUrls(reads));
+
+  return { files, reads, chips };
 }
 
 /** What the reader's own head names them by, where nothing else names them. */

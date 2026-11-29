@@ -20,6 +20,9 @@ const VIEW_DWELL_MS = 1_000;
 /** How much of a card must stand on screen for it to count as in view. */
 const VIEW_SHARE = 0.5;
 
+/** Where the observer tells a card's share of the screen moved: often enough low that a card taller than the screen is told as it fills it. */
+const VIEW_THRESHOLDS = [0, 0.05, 0.1, 0.2, 0.3, 0.4, VIEW_SHARE];
+
 /** How often the ticker weighs the cards in view, in milliseconds. */
 const VIEW_TICK_MS = 200;
 
@@ -56,6 +59,16 @@ interface HeldViews {
   ticker: ReturnType<typeof setInterval> | undefined;
 }
 
+/** Whether a card stands in view: half of it on screen, or, for one taller than twice the screen, half the screen filled by it. */
+function standsInView(entry: IntersectionObserverEntry): boolean {
+  if (!entry.isIntersecting) return false;
+
+  if (entry.intersectionRatio >= VIEW_SHARE) return true;
+  const screen = entry.rootBounds?.height;
+
+  return screen !== undefined && entry.intersectionRect.height >= screen * VIEW_SHARE;
+}
+
 /** Whether the reader can be looking at the window: it has focus and is shown. */
 function windowLooked(): boolean {
   return document.visibilityState === "visible" && document.hasFocus();
@@ -63,22 +76,25 @@ function windowLooked(): boolean {
 
 /**
  * The feed's view reads (the module's head), watched from `root`, its
- * scroller: `onView` is told each card's key as it is viewed, and
- * `activityOf` answers what a card's newest activity stands at, which a card
- * viewed again reads past.
+ * scroller, while the feed stands shown (`shown`): `onView` is told each
+ * card's key as it is viewed, and `activityOf` answers what a card's newest
+ * activity stands at, which a card viewed again reads past.
  */
 export function useFeedViewReads({
   root,
+  shown,
   activityOf,
   onView,
 }: {
   root: RefObject<HTMLElement | null>;
+  /** Whether the feed stands shown; a feed kept mounted but hidden, as a Manager's page's behind a panel, reads nothing. */
+  shown: boolean;
   activityOf: (key: string) => number | undefined;
   onView: (key: string) => void;
 }): FeedViewReads {
   // Note that the doors are read as they stand at each tick, so the observer outlives the renders that hand them.
-  const doors = useRef({ activityOf, onView });
-  doors.current = { activityOf, onView };
+  const doors = useRef({ shown, activityOf, onView });
+  doors.current = { shown, activityOf, onView };
 
   const state = useRef<HeldViews>({
     keys: new Map(),
@@ -116,7 +132,8 @@ export function useFeedViewReads({
     const held = state.current;
 
     const tick = () => {
-      if (!windowLooked()) {
+      // Note that time the feed stands hidden, or the window unlooked at, never counts, so each card's second starts over.
+      if (!doors.current.shown || !windowLooked()) {
         const now = Date.now();
 
         for (const key of held.since.keys()) held.since.set(key, now);
@@ -151,7 +168,7 @@ export function useFeedViewReads({
 
         if (key === undefined) continue;
 
-        if (entry.isIntersecting && entry.intersectionRatio >= VIEW_SHARE) {
+        if (standsInView(entry)) {
           if (!held.since.has(key)) held.since.set(key, Date.now());
         } else {
           // Note that a card leaving view may be told viewed again once it comes back.
@@ -166,7 +183,7 @@ export function useFeedViewReads({
     const observer = () => {
       held.observer ??= new IntersectionObserver(seen, {
         root: root.current,
-        threshold: [0, VIEW_SHARE],
+        threshold: VIEW_THRESHOLDS,
       });
 
       return held.observer;

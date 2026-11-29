@@ -232,11 +232,11 @@ function comeNear(element: Element): void {
   report(element, true);
 }
 
-/** The card whose place is `place`. */
+/** The card whose place is `place`, whatever its head says after it ("Reminder"). */
 function cardNamed(page: HTMLElement, place: string): HTMLElement {
   return (
     cardsOf(page).find(
-      (each) => each.querySelector(".ui-feed-card-place")?.textContent === place,
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent?.startsWith(place) === true,
     ) ?? assert.fail(`the card of ${place}`)
   );
 }
@@ -839,4 +839,42 @@ test("a card read by viewing it stays unread once it is marked unread on screen,
   vi.useRealTimers();
   await settle();
   assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`, `read:${THRESHOLD.id}`]);
+});
+
+test("viewing a Manager thread's card whose reminder came due leaves the thread's mark, so its reminder stands", async () => {
+  vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const marksSent: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (request.kind === ACT_KIND.AGENTS_MARK_READ) marksSent.push(request);
+
+      return previous(request);
+    },
+  });
+
+  // The thread was read before its reminder, which has since come due.
+  const reminded: ManagerThreadView = {
+    ...THREAD,
+    readThrough: THREAD.lastActivityAt,
+    remindAt: THREAD.lastActivityAt + 1,
+    remindThrough: THREAD.lastActivityAt,
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [reminded] } } },
+    }),
+  );
+  await settle();
+
+  viewFor(cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title")));
+  vi.useRealTimers();
+  await settle();
+
+  assert.deepEqual(marksSent, [], "the thread's mark stays behind its reminder");
 });
