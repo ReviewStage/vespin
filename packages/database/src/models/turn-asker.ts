@@ -1,6 +1,6 @@
 import { MESSAGE_ROLE } from "@repo/wire";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -58,7 +58,11 @@ const openerMember = alias(member, "opener_member");
 const startMember = alias(member, "start_member");
 
 /** The member behind a line as `actingMember` reads it: the member who sent it, or the member the agent that sent it acted for. */
-function actingSenderOf(line: typeof opener) {
+function actingSenderOf(line: {
+  readonly sender: AnyPgColumn;
+  readonly senderUserId: AnyPgColumn;
+  readonly senderAskerUserId: AnyPgColumn;
+}) {
   return sql`case ${line.sender}
     when ${MESSAGE_SENDER.MEMBER} then ${line.senderUserId}
     when ${MESSAGE_SENDER.AGENT} then ${line.senderAskerUserId}

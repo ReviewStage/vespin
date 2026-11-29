@@ -1091,6 +1091,12 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     mentions,
   );
 
+  // Note that the agent whose start_agent asked relays the member it acts for, so the started agent acts for them too.
+  const relayed =
+    ask.startedBy === undefined
+      ? undefined
+      : yield* hostedStoreOrUnavailable(relayedLineSender(ask.startedBy));
+
   // Where it runs, the runtime, and the payer are decided as the agent is made, by the place it names or else its source or its starter's default, and its model, and never change.
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
@@ -1183,10 +1189,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       );
 
       asked = true;
-
-      // Note that the agent whose start_agent asked relays the member it acts for, so the started agent acts for them too.
-      const relayed =
-        ask.startedBy === undefined ? undefined : yield* relayedLineSender(ask.startedBy);
 
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
