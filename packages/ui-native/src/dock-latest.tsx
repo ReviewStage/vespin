@@ -1,15 +1,18 @@
-// dock-latest.tsx -- Jump to latest, handed by the transcript a dock holds to the row of capsules over the dock's composer, where it stands.
+// dock-latest.tsx -- Jump to latest, handed by the transcript a dock holds to the row of capsules over the dock's composer, where it stands, with how many rows landed below the reader.
 
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 
-/** Brings the dock's content to its newest row, as Jump to latest's press does. */
-type Jump = () => void;
+/** What the dock's content offers while the reader stands scrolled back: the press that brings it to its newest row, and how many rows landed below the reader since they scrolled back (`@repo/features/new-below-model`). */
+interface Latest {
+  readonly onPress: () => void;
+  readonly count: number;
+}
 
 /** Offers the dock's jump, or takes it back with none; none outside a dock. */
-const OfferLatest = createContext<((jump: Jump | undefined) => void) | undefined>(undefined);
+const OfferLatest = createContext<((jump: Latest | undefined) => void) | undefined>(undefined);
 
 /** The jump the dock's content offers now, while the reader stands scrolled back from its newest row; none otherwise. */
-const DockLatest = createContext<Jump | undefined>(undefined);
+const DockLatest = createContext<Latest | undefined>(undefined);
 
 /**
  * Holds the one Jump to latest of a dock: its content, such as an agent's
@@ -19,23 +22,22 @@ const DockLatest = createContext<Jump | undefined>(undefined);
  * than floating over the transcript.
  */
 export function DockLatestProvider({ children }: { readonly children: ReactNode }) {
-  const [jump, setJump] = useState<Jump | undefined>(undefined);
-  // Note that the jump is set through an updater, since a function handed to the setter is called as one.
-  const offer = useCallback((next: Jump | undefined) => setJump(() => next), []);
+  const [latest, setLatest] = useState<Latest | undefined>(undefined);
+  const offer = useCallback((next: Latest | undefined) => setLatest(next), []);
 
   return (
     <OfferLatest value={offer}>
-      <DockLatest value={jump}>{children}</DockLatest>
+      <DockLatest value={latest}>{children}</DockLatest>
     </OfferLatest>
   );
 }
 
 /** Offers the dock's Jump to latest, or takes it back with none; none outside a dock. */
-export function useOfferLatest(): ((jump: Jump | undefined) => void) | undefined {
+export function useOfferLatest(): ((jump: Latest | undefined) => void) | undefined {
   return useContext(OfferLatest);
 }
 
 /** The dock's Jump to latest while its content offers it; none otherwise, and outside a dock. */
-export function useDockLatest(): Jump | undefined {
+export function useDockLatest(): Latest | undefined {
   return useContext(DockLatest);
 }
