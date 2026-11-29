@@ -71,6 +71,9 @@ const WAITING_OUT = 3;
 /** What a flow finds the switcher by. */
 const SWITCHER_ID = "workspace-switcher";
 
+/** What a flow finds the account's Settings row by, since Manage wears the same glyph and "Settings" matches both by words. */
+const SETTINGS_ID = "switcher-settings";
+
 /** The signed-in account as the list's row that opens Settings. */
 export type SwitcherAccount = {
   /** The account's name, or its address where it has none. */
@@ -311,6 +314,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
           <SwiftUIButton
             {...menuActContent(SETTINGS, GLYPH.SETTINGS, undefined, undefined, account.menuPhoto)}
             onPress={account.onPress}
+            modifiers={[accessibilityIdentifier(SETTINGS_ID)]}
           />
         </Section>
       )}
