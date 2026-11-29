@@ -29,6 +29,7 @@
  * it held main's loop for over half a second at launch.
  */
 
+import { failureKind } from "@repo/runtime/effect";
 import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
 import { Effect, Predicate, Schema } from "effect";
 import type { LocalDatabaseConnection, LocalDatabaseStatement } from "./local-database.js";
@@ -260,6 +261,87 @@ const loadedFrom = Effect.fnUntraced(function* (
 
   return { rows, cursor: stored.cursor } satisfies KeptLoad;
 });
+
+/** How many keys a drop of a retired read deletes in one transaction before it yields, so no launch holds its thread for the whole read. */
+const DROP_SLICE = 500;
+
+/** A key of a read's `held`, as a drop reads it. */
+const heldOfReadSchema = Schema.Struct({ workspace: Schema.String, key: Schema.String });
+
+/** A row's key no read holds any longer, as a drop reads it. */
+const unheldRowSchema = Schema.Struct({ key: Schema.String });
+
+const decodeHeldOfRead = Schema.decodeUnknownSync(Schema.Array(heldOfReadSchema));
+const decodeUnheldRows = Schema.decodeUnknownSync(Schema.Array(unheldRowSchema));
+
+/** Runs `slice` until it deletes nothing, yielding between each, answering nothing. */
+function inSlices(slice: () => number): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    while ((yield* Effect.try(slice)) > 0) yield* Effect.yieldNow;
+  }).pipe(Effect.orDie);
+}
+
+/**
+ * Drops what `connection` keeps of each of `reads`, reads no build of this
+ * platform keeps any longer, as the iPhone's task list and Inbox once kept
+ * here before their kinds were kept on disk whole: every key each held, its
+ * cursor, and every row of its kind no read holds once those keys are gone.
+ * Note that each is deleted a slice of keys at a time, yielding between
+ * slices, since a busy account's task list runs to tens of thousands of
+ * rows and the platform's driver runs each statement on the caller's thread;
+ * a failure is logged and leaves the rest for the next launch.
+ */
+export function keptReadsDropped(
+  connection: LocalDatabaseConnection,
+  reads: readonly { readonly name: string; readonly kind: string }[],
+): Effect.Effect<void> {
+  const heldOf = connection.prepare(
+    `SELECT workspace, key FROM held WHERE read = ? LIMIT ${DROP_SLICE}`,
+  );
+
+  const heldGone = connection.prepare(
+    "DELETE FROM held WHERE read = ? AND workspace = ? AND key = ?",
+  );
+
+  const cursorGone = connection.prepare("DELETE FROM cursor WHERE read = ?");
+
+  const unheld = connection.prepare(
+    `SELECT key FROM row WHERE kind = ? AND NOT EXISTS (SELECT 1 FROM held WHERE held.kind = row.kind AND held.key = row.key) LIMIT ${DROP_SLICE}`,
+  );
+
+  const rowGone = connection.prepare("DELETE FROM row WHERE kind = ? AND key = ?");
+
+  return Effect.forEach(
+    reads,
+    ({ name, kind }) =>
+      Effect.gen(function* () {
+        yield* inSlices(() => {
+          const held = decodeHeldOfRead(heldOf.all(name));
+          inTransaction(connection, () => {
+            for (const { workspace, key } of held) heldGone.run(name, workspace, key);
+          });
+
+          return held.length;
+        });
+
+        yield* Effect.try(() => cursorGone.run(name)).pipe(Effect.orDie);
+
+        yield* inSlices(() => {
+          const rows = decodeUnheldRows(unheld.all(kind));
+          inTransaction(connection, () => {
+            for (const { key } of rows) rowGone.run(kind, key);
+          });
+
+          return rows.length;
+        });
+      }),
+    { discard: true },
+  ).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logWarning(`the retired local rows were not dropped: ${failureKind(defect)}`),
+    ),
+  );
+}
 
 /** The pool's rows store over the account's open database. */
 export function localRows(connection: LocalDatabaseConnection): RowsStore {
