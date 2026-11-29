@@ -789,9 +789,10 @@ export function fixtureStreamedManager(
     };
   });
 
-  const growing = STREAMED_WORDS.slice(
-    0,
-    Math.min(STREAMED_WORDS.length, within * WORDS_PER_CHANGE),
+  // Note that the words run on past the sentence, from its start again, so every change of a call's thirty grows them and none is the document as it stood, which the store would drop.
+  const growing = Array.from(
+    { length: within * WORDS_PER_CHANGE },
+    (_, at) => STREAMED_WORDS[at % STREAMED_WORDS.length],
   );
 
   const streaming: AgentTranscriptMessage = {
