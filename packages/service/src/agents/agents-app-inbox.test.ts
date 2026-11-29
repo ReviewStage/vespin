@@ -17,7 +17,10 @@ import {
   readConversationPicture,
   readServedConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessage,
+  readManagerChatThread,
+} from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
@@ -341,7 +344,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy, and the member's answer reaches the Manager naming that message as thread_ts",
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -423,6 +426,34 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         // Note that the two copies are kept apart, since deleting a row removes the bytes under its keys.
         assert.notEqual(item.thread?.[0]?.files?.[0]?.attachmentId, shown.id);
+
+        // A plain reply while the ask stands open is the member's message in its thread too, which a reader drawing the Inbox's copy beside the chat skips by its id.
+        const heard = agentSessions.sent.length;
+        const reply = { text: "What do you recommend?", clientKey: randomUUID() };
+
+        const replied = readAnswer(
+          inboxMessagedSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* message(item.id, reply),
+        ).item;
+
+        const written = replied.thread?.find((each) => each.clientKey === reply.clientKey);
+        assert.ok(written !== undefined, JSON.stringify(replied.thread));
+        assert.equal(agentSessions.sent.length, heard + 1, "the Manager hears the reply once");
+        const thread = yield* readManagerChatThread(owner, agent.id, messageId);
+
+        assert.deepEqual(
+          thread.map((each) => [
+            each.authorUserId,
+            each.threadRoot,
+            each.text,
+            each.inboxMessageId,
+          ]),
+          [
+            [null, null, row.text, null],
+            [owner, messageId, reply.text, written.id],
+          ],
+        );
 
         const before = agentSessions.sent.length;
 
@@ -913,6 +944,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           yield* message(id, body),
         );
 
+        // Note that the reply answers the transaction it was written in, which a window following the item waits for before it lets go of the reply it drew.
+        assert.match(sent.txid ?? "", /^\d+$/u);
         assert.deepEqual(
           [sent.item.status, sent.item.revision, sent.item.answeredBy],
           [INBOX_STATUS.ANSWERED, answered.revision, answered.answeredBy],

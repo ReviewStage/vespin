@@ -110,6 +110,7 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
+  type ChatRepliedTo,
   type ChatRunPlace,
   chatWorkWords,
   type ManagerChatLine,
@@ -490,6 +491,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly channel?: ChatSender | undefined;
       /** In a Manager's chat's channel, the thread it stands in, which Reply in thread opens, its replies summed under it; none in a thread's own page, or outside a chat. */
       readonly thread?: ChatThreadMark | undefined;
+      /** In a Manager's chat's channel, the thread a reply also sent to the chat answers, which the line over its words names and opens in place of its replies' summary (`ManagerChatLine.repliedTo`); none for every other line. */
+      readonly repliedTo?: ChatRepliedTo | undefined;
       /** In a Manager's chat, whether its sender edited its words since it was sent, which a mark after them says; none outside one. */
       readonly edited?: boolean | undefined;
       /** Who sent an automation's prompt, or the agent whose suggestion a line was sent from, part by part; it stands over the sender. */
@@ -2575,6 +2578,7 @@ function chatLineItems(
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
     thread: threads ? threadMarkOf(line, view) : undefined,
+    repliedTo: threads ? line.repliedTo : undefined,
     edited: message.editedAt !== null,
   } as const;
 

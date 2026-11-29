@@ -123,25 +123,36 @@ test("a Manager's chat stands oldest first in runs by sender, a pause past ten m
   assert.deepEqual(heldWork(view.live), ["start_agent start-1"]);
 });
 
-test("a reply stands in its root's thread, in runs of its own, and one also posted to the chat stands at the chat's top too", () => {
+test("a reply stands in its root's thread, in runs of its own, and one also posted to the chat stands at the chat's top too, opening a run of its own under the words of its root, where they are read", () => {
   const view = managerChatView(
     [
+      { ...row("older-too", 5, 5, { turn: "t" }), threadRoot: "unread", broadcast: true },
       { ...row("sent-too", 4, 4, { turn: "t" }), threadRoot: "ask", broadcast: true },
       { ...row("answer", 3, 3, { turn: "t" }), threadRoot: "ask" },
+      row("plan", 2.5, 3, { turn: "t" }),
       { ...row("again", 2, 2, { person: "ada" }), threadRoot: "ask" },
-      row("ask", 1, 1, { person: "ada" }),
+      { ...row("ask", 1, 1, { person: "ada" }), text: "**Cut** the release?\n\nIt is `v2`." },
     ],
     [],
     { running: undefined },
   );
 
   assert.deepEqual(
-    view.top.map((line) => line.message.id),
-    ["ask", "sent-too"],
+    view.top.map((line) => [line.message.id, line.place, line.repliedTo]),
+    [
+      ["ask", { opens: true, closes: true }, undefined],
+      ["plan", { opens: true, closes: true }, undefined],
+      [
+        "sent-too",
+        { opens: true, closes: false },
+        { root: "ask", excerpt: "Cut the release? It is v2." },
+      ],
+      ["older-too", { opens: false, closes: true }, undefined],
+    ],
   );
   assert.deepEqual(
     view.messages.map((line) => line.message.id),
-    ["ask", "again", "answer", "sent-too"],
+    ["ask", "again", "plan", "answer", "sent-too", "older-too"],
   );
 
   assert.deepEqual(

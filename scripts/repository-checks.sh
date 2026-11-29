@@ -192,6 +192,12 @@ pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-manager-faces.ts
 # emojibase-data was not written through.
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --check
 
+# Every hosted answer a client decodes reads its closed sets through
+# @repo/wire's tolerant readers (lenient-read.ts), so a word the service
+# gains never fails a released build's read; --check fails on a strict set
+# beyond scripts/strict-read-sets.json, and on one in it that no longer is.
+pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
+
 # The loopback sign-in page the desktop and the CLI serve is @repo/ui's
 # AuthPage, rendered with its sheet, face, and favicon into
 # @repo/credentials' generated module; --check fails if it drifted.

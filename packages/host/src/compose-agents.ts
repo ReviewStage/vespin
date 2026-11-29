@@ -3,7 +3,7 @@ import type {
   HostedAgentPortsClient,
   HostedPullRequestClient,
 } from "@repo/features";
-import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
+import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
@@ -404,8 +404,11 @@ export interface AgentsDependencies extends AccountGateDependencies {
   agentListed?: (agentId: string) => AgentSummary | undefined;
   /** Reads an agent a window opens into the task list with its task where the list holds neither (`TasksComposer.openedOutside`); none reads nothing. */
   openedOutside?: (agentId: string) => Effect.Effect<void>;
-  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not (`TasksComposer.inboxNamed`); none reads nothing. */
-  inboxNamed?: (taskIds: readonly string[]) => Effect.Effect<void>;
+  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not, drawing those its answer carried the rows of rather than reading them (`TasksComposer.inboxNamed`); none reads nothing. */
+  inboxNamed?: (
+    taskIds: readonly string[],
+    carried: TaskListLiveRows | undefined,
+  ) => Effect.Effect<void>;
   /** Marks the task list now and answers how to draw rows read after the mark into it as cold tasks (`TasksComposer.coldMarked`), as the older Inbox items' tasks and agents are; none while it cannot be read outside of, and none where nothing draws them. */
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   /** The task list's summaries of the tasks named, of those it holds now, which the account's kept Inbox keeps beside its items (`account-items-follow.ts`); none keeps none. */
@@ -623,8 +626,16 @@ export function composeAgents(
     });
 
     const accounts = yield* accountInboxes({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(ACCOUNT_INBOX_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, carry) =>
+        asked(
+          client.liveRead(
+            ACCOUNT_INBOX_READ,
+            carry === true
+              ? { userId, [ACCOUNT_INBOX_OUTSIDE.QUERY]: ACCOUNT_INBOX_OUTSIDE.CARRY }
+              : { userId },
+            poll ? { after } : undefined,
+          ),
+        ),
       pool: dependencies.pool,
       accountWide,
       ...(dependencies.inboxKeeping === undefined
@@ -1990,10 +2001,10 @@ function composed(
         const tell = (answer: AgentAccountInboxAnswerView) =>
           Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
 
-        // Note that the tasks an answer names are read into the list where it holds them not, so the Inbox lists and counts their items.
-        const told = (answer: AccountInboxAnswer) =>
+        // Note that the tasks an answer names are read into the list where it holds them not, those it carried the rows of drawn from them, so the Inbox lists and counts their items.
+        const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
           Effect.andThen(
-            dependencies.inboxNamed?.(inboxTaskIds(answer)) ?? Effect.void,
+            dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void,
             tell(answer),
           );
 

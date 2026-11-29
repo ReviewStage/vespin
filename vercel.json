@@ -558,7 +558,7 @@
     },
     "chat-picture-backfill": {
       "schedule": "*/10 * * * *",
-      "path": "/api/maintenance/chat-picture-backfill",
+      "path": "/api/maintenance/chat-picture-backfill?write=1",
       "requestMethod": "GET"
     }
   },

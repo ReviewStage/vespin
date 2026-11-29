@@ -1044,9 +1044,9 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
         const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
-        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread.
+        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread; "ask" as a word, since a task's picture is told of too.
         const words = unasked?.description ?? "";
-        assert.ok(words.length > 0 && !words.includes("ask") && !words.includes("Inbox"), words);
+        assert.ok(words.length > 0 && !/\bask/u.test(words) && !words.includes("Inbox"), words);
       }),
   );
 

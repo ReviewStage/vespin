@@ -15,6 +15,7 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
+  ComposerCheck,
   ComposerInCard,
   EditingLine,
   GLYPH,
@@ -163,6 +164,16 @@ function ThreadComposer({
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     head,
+    // Note that the box offers to send the reply to the chat's top too, as Slack's thread box offers Also send to channel, shut rather than gone while it holds a sent reply's words to save in place, because a foot that comes and goes draws the field anew and drops its keyboard.
+    foot:
+      composer.alsoSend === undefined ? undefined : (
+        <ComposerCheck
+          label={CHAT_THREAD_WORDS.ALSO_SEND}
+          checked={composer.alsoSend.checked}
+          onChange={composer.alsoSend.onChange}
+          shut={composer.cancelMessageEdit !== undefined}
+        />
+      ),
     focusAsk: composer.focusAsk,
     pills: composer.pills,
   };

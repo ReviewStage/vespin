@@ -2347,6 +2347,7 @@ it.effect(
           text: "Ship it.",
           clientKey: "send-1",
           threadRoot: "c0ffee00",
+          broadcast: true,
         }),
       );
 
@@ -2364,6 +2365,7 @@ it.effect(
           text: "Ship it.",
           sentAt: NOW,
           threadRoot: "c0ffee00",
+          broadcast: true,
           sentBy: "user-dana",
           refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
         },
