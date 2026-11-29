@@ -73,6 +73,8 @@ export const PRODUCT_EVENT = {
   STANDING_DRAWN: "standing:drawn",
   /** A file refused for being over the size its kind may be, counted once a file by its kind and its size on a rung: never its name, its type, or where it was handed. */
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
+  /** A pull request's page opened on the iOS app, counted once an open by how long from its first render each of its three parts took to first draw, the pull request itself, its checks, and its conversation, each on a rung of `productOpenMilliseconds` and left off where the page left first, and whether its heading drew at once from the task list's line or waited on its read: never which pull request or what it holds. */
+  PULL_REQUEST_DRAWN: "pull_request:drawn",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -104,6 +106,7 @@ export const PRODUCT_SURFACE_EVENT = {
   PICTURE_SHOWN: PRODUCT_EVENT.PICTURE_SHOWN,
   STANDING_DRAWN: PRODUCT_EVENT.STANDING_DRAWN,
   ATTACHMENT_TOO_LARGE: PRODUCT_EVENT.ATTACHMENT_TOO_LARGE,
+  PULL_REQUEST_DRAWN: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -189,6 +192,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   PRESSES: "presses",
   LONGEST_TASK_MS: "longest_task_ms",
   AWAY_SECONDS: "away_seconds",
+  PULL_REQUEST_MS: "pull_request_ms",
+  CHECKS_MS: "checks_ms",
+  CONVERSATION_MS: "conversation_ms",
+  HEADING_FROM: "heading_from",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -806,6 +813,14 @@ export const PRODUCT_PAGE_VERSION = {
 
 export type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
 
+/** Where a pull request's page drew its heading from as it opened: the task list's line of it, at once, or its own read, once that landed. */
+export const PRODUCT_HEADING_FROM = {
+  ROW: "row",
+  READ: "read",
+} as const;
+
+export type ProductHeadingFrom = (typeof PRODUCT_HEADING_FROM)[keyof typeof PRODUCT_HEADING_FROM];
+
 /** Where a picture drawn came from: the copy an earlier read left on the phone, a read through the service downloaded straight into a file, or one read as its bytes. */
 export const PRODUCT_PICTURE_FROM = {
   KEPT: "kept",
@@ -975,6 +990,10 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.PRESSES]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: ProductLoadMilliseconds;
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: ProductElapsedSeconds;
+  [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: ProductOpenMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: ProductOpenMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: ProductOpenMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: ProductHeadingFrom;
 }
 
 /**
@@ -1021,6 +1040,9 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.PRESSES
   | typeof PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS
   | typeof PRODUCT_EVENT_PROPERTY.AWAY_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS
+  | typeof PRODUCT_EVENT_PROPERTY.CHECKS_MS
+  | typeof PRODUCT_EVENT_PROPERTY.CONVERSATION_MS
 >;
 
 /** Every value each enumerable property may ever hold. */
@@ -1057,6 +1079,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.LOAD_WINDOW]: Object.values(PRODUCT_LOAD_WINDOW),
   [PRODUCT_EVENT_PROPERTY.KIND]: Object.values(PRODUCT_ATTACHMENT_KIND),
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: Object.values(PRODUCT_ATTACHMENT_SIZE),
+  [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 /**
@@ -1156,6 +1179,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KIND,
     PRODUCT_EVENT_PROPERTY.SIZE_BUCKET,
   ],
+  [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [PRODUCT_EVENT_PROPERTY.HEADING_FROM],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 /**
@@ -1214,6 +1238,12 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.LAUNCH_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.RESUME_LOAD]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
   [PRODUCT_EVENT.PAGE_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [
+    PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS,
+    PRODUCT_EVENT_PROPERTY.CHECKS_MS,
+    PRODUCT_EVENT_PROPERTY.CONVERSATION_MS,
+    PRODUCT_EVENT_PROPERTY.APP_BUILD,
+  ],
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1453,6 +1483,9 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.PRESSES]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: loadMillisecondsReader,
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: elapsedReader,
+  [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: openReader,
+  [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: openReader,
+  [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.EXPERIMENT_SCOPE]: experimentScopeReader,
 };
 

@@ -117,6 +117,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useAgentPullRequests, useFollowedAgent, useShownAgent } from "../agents/use-agent.js";
 import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
+import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
 import { reactionMenu, reactionPills } from "../pull-requests/reaction-menu.js";
 import {
   type PullRequestKey,
@@ -622,6 +623,14 @@ function PullRequestPage({
   const url = pullRequest?.url ?? listed?.url ?? gitHubPullRequestUrl(key);
   const press = shownPressOf(pullRequest, method, writes.pending);
   const offered = offeredActionOf(pullRequest);
+  usePullRequestDrawnCount(
+    {
+      pullRequest: pullRequest !== undefined,
+      checks: checks !== undefined,
+      conversation: conversation !== undefined,
+    },
+    pullRequest === undefined && listed !== undefined,
+  );
 
   // The title typed into Edit title, drawn in the title's place until GitHub answers, as the panel's title stands as typed; the pull request it was typed on, so another route never draws it.
   const [retitled, setRetitled] = useState<{
