@@ -805,9 +805,8 @@ export function AddPress({
   );
 }
 
-/** The composer's pieces: the field, a call's presses, and Send or Stop, laid out on the pill's line (`PillEnd`) or in the row under a box's field (`ComposerRow`), and whether the field holds nothing to send. */
+/** The composer's pieces: the field, a call's presses, and Send or Stop, laid out on the pill's line (`PillEnd`) or in the row under a box's field (`ComposerRow`). */
 interface ComposerParts {
-  readonly empty: boolean;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
@@ -925,7 +924,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
   );
 
   return {
-    empty,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -1213,7 +1211,7 @@ function ComposerRow({
 /**
  * The pill's end, after its field, on the field's last line, as Messages'
  * field stands its presses: what is picked for the message (an agent's model
- * chip), Dictate while nothing is typed, and the round button, Send, or Stop
+ * chip), Dictate, and the round button, Send, or Stop
  * while the agent works; a dictation under way stands its strip in Dictate's
  * and the round's place. While a call into the agent stands, its three
  * presses take the model chip's and Dictate's place, since the call holds the
@@ -1241,7 +1239,8 @@ function PillEnd({
       {trailing === undefined || calling ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
-      {dictation === undefined || !parts.empty || calling ? null : (
+      {/* Note that Dictate stands whether or not words are typed, as the desktop's stands, so the field never widens under the first word (Dean, Nov 29, 2026). */}
+      {dictation === undefined || calling ? null : (
         <DictationPress
           glyph={GLYPH.DICTATE}
           label={DICTATION_WORDS.DICTATE}

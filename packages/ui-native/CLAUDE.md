@@ -83,7 +83,7 @@ builds a control of its own.
   as its words wrap with the presses on its last line, the model chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
-  regular window, `ModelChoicePopover`), Dictate while nothing is typed, and
+  regular window, `ModelChoicePopover`), Dictate, and
   its round button, Send, or, with nothing typed, Stop while an agent works,
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
