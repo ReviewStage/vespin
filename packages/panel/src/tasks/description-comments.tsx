@@ -1226,6 +1226,7 @@ function ReplyField({
   failure,
   variant = REPLY_VARIANT.REPLY,
   review,
+  files: opening,
 }: {
   label: string;
   /** Where the words are kept unsent, so Esc, a press away, or the thread closing finds them as the field opens again. */
@@ -1245,8 +1246,12 @@ function ReplyField({
   variant?: ReplyVariant;
   /** Where the words may be held in the writer's review rather than posted; none where they may not. */
   review?: CommentReview | undefined;
+  /** The files the field opens holding, a picture of the element a comment is started on; none where it opens empty. */
+  files?: readonly AgentAttachment[] | undefined;
 }): React.JSX.Element {
   const { draft, update } = useDraft(place);
+  // The field's files, opening as handed, so a picture of what the comment is on stands in it as any file attached does.
+  const [held, setHeld] = useState<readonly AgentAttachment[]>(opening ?? NO_ATTACHMENTS);
   const words = draft.text;
   const setWords = (text: string) => update((was) => ({ ...was, text }));
 
@@ -1259,6 +1264,7 @@ function ReplyField({
     onLeave: onCancel,
     onSubmit: () => submit(),
     focus: autoFocus,
+    holder: { attachments: held, update: (next) => setHeld(next) },
   });
 
   const { files } = box;
@@ -1866,6 +1872,7 @@ export function NewCommentCard({
   onSend,
   onCancel,
   review,
+  files,
 }: {
   /** Where its unsent words are kept. */
   draft: CommentPlace;
@@ -1881,6 +1888,8 @@ export function NewCommentCard({
   onCancel: () => void;
   /** Where it may be held in the writer's review rather than sent; the card closes once it is. */
   review?: CommentReview | undefined;
+  /** The files its field opens holding, a picture of what it is on; none where it opens empty. */
+  files?: readonly AgentAttachment[] | undefined;
 }): React.JSX.Element {
   return (
     <CommentCard place={place} open data-thread={PENDING_THREAD}>
@@ -1888,6 +1897,7 @@ export function NewCommentCard({
       <ReplyField
         label={COMMENT_WORDS.ADD}
         place={draft}
+        files={files}
         autoFocus
         onCancel={onCancel}
         variant={REPLY_VARIANT.FIRST}
@@ -1932,6 +1942,7 @@ function PendingCard({
   onStarted,
   onCancel,
   review,
+  files,
 }: {
   /** What the thread is started on, which its unsent words are kept under. */
   on: { readonly quote: string; readonly scope: DescriptionCommentThread["scope"] };
@@ -1945,12 +1956,15 @@ function PendingCard({
   onCancel: () => void;
   /** Where its first comment may be held in the writer's review rather than posted; the card closes once it is. */
   review?: CommentReview | undefined;
+  /** The files its field opens holding, a picture of the element it is on; none where it opens empty. */
+  files?: readonly AgentAttachment[] | undefined;
 }): React.JSX.Element {
   return (
     <NewCommentCard
       draft={{ kind: DRAFT_PLACE.DESCRIPTION_COMMENT, taskId: doors.control.taskId, on }}
       place={place}
       head={head}
+      files={files}
       onCancel={onCancel}
       review={review}
       onSend={(words, clientKey, attachments) => {
@@ -3714,20 +3728,11 @@ export interface PageCommentOn {
   readonly crop?: string;
 }
 
-/** A comment's files with the crop of its element first, where the crop is one and they still fit one comment with it. */
-function withCrop(
-  crop: string | undefined,
-  words: string,
-  files: readonly AgentAttachment[],
-): readonly AgentAttachment[] {
-  if (crop === undefined) return files;
-
-  const all = [
-    { name: "element.jpg", mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: crop },
-    ...files,
-  ];
-
-  return carried({ words, attachments: all }) ? all : files;
+/** The files a comment started on an element opens holding: the crop of the element as the page drew it, where it drew one. */
+function cropFiles(crop: string | undefined): readonly AgentAttachment[] {
+  return crop === undefined
+    ? NO_ATTACHMENTS
+    : [{ name: "element.jpg", mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: crop }];
 }
 
 /** What a page's thread being started is kept under in its draft: the page, one for each page. */
@@ -4708,16 +4713,12 @@ export function PageCommentLayer({
                 )
               }
               doors={full}
-              begin={(first) => {
-                const files = withCrop(pending.crop, first.words, first.attachments ?? []);
-
-                return {
-                  ...first,
-                  ...(files.length === 0 ? undefined : { attachments: files }),
-                  page: { id: page.id, version: page.version },
-                  ...(pending.element === undefined ? undefined : { element: pending.element }),
-                };
-              }}
+              files={cropFiles(pending.crop)}
+              begin={(first) => ({
+                ...first,
+                page: { id: page.id, version: page.version },
+                ...(pending.element === undefined ? undefined : { element: pending.element }),
+              })}
               onStarted={onStarted}
               onCancel={onCancel}
               review={
@@ -4731,7 +4732,7 @@ export function PageCommentLayer({
                           version: page.version,
                           element: pending.element,
                           words,
-                          attachments: withCrop(pending.crop, words, attachments),
+                          attachments,
                         });
 
                         return true;

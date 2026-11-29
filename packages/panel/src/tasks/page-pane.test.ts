@@ -747,6 +747,12 @@ function holdOnElement(control: DescriptionCommentsControl, words: string) {
   );
 
   assert.ok(field, "the comment is started by the element");
+  // The crop stands in the field as a file attached does, so a press away keeps the card, as any file held does.
+  assert.equal(
+    container.querySelector('.page-comment-float [data-held="true"]') === null,
+    false,
+    "the field opens holding the element's crop",
+  );
   writeInComposer(field, words);
   act(() => buttonNamed(container, "Start a review").click());
 

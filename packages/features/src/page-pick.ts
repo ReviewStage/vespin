@@ -172,9 +172,9 @@ export const pagePickAnswerSchema = EffectSchema.Union([
  * goes with a crop of it: a copy of it, each node's computed style written
  * on it, drawn in an SVG's foreign object onto a canvas over the nearest
  * ground behind it, as a JPEG no longer on a side than `CROP_SIDE`. A page
- * loads no image but its own data, so nothing taints the canvas; a frame
- * that cannot draw it, or takes more than a second to, sends the pick
- * without one.
+ * loads no image but its own data, so nothing taints the canvas; a part of
+ * an SVG drawing, which paints nothing outside it, and a frame that cannot
+ * draw it, or takes more than a second to, send the pick without one.
  */
 export const PAGE_PICK_SCRIPT = `(() => {
   "use strict";
@@ -494,8 +494,8 @@ export const PAGE_PICK_SCRIPT = `(() => {
       stop();
       const rect = element.getBoundingClientRect();
       const picked = { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(rect) };
-      // Note that an element drawing no box has nothing to crop, so it goes at once.
-      if (rect.width < 1 || rect.height < 1) return post({ picked });
+      // Note that an element drawing no box has nothing to crop, and a part of a drawing paints nothing outside its drawing, so each goes at once, with no crop rather than a blank one.
+      if (rect.width < 1 || rect.height < 1 || (element instanceof SVGElement && !(element instanceof SVGSVGElement))) return post({ picked });
       // Note that a crop not drawn within a second is left out, so the comment's card never waits on it longer.
       let timer;
       const late = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), 1000); });
