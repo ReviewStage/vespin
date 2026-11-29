@@ -442,6 +442,19 @@ export function PullRequestHead({
     </Text>
   );
 
+  const chips = (
+    <>
+      <FieldChip
+        label={stateLabel}
+        mark={{ glyph: look.symbol, tone: look.tone }}
+        menu={stateMenu}
+      />
+      {stack === undefined ? null : (
+        <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
+      )}
+    </>
+  );
+
   return (
     <VStack
       alignment="leading"
@@ -480,16 +493,14 @@ export function PullRequestHead({
           {` #${number}`}
         </Text>
       </Text>
-      <HStack spacing={SPACE.TIGHT + 2}>
-        <FieldChip
-          label={stateLabel}
-          mark={{ glyph: look.symbol, tone: look.tone }}
-          menu={stateMenu}
-        />
-        {stack === undefined ? null : (
-          <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
-        )}
-      </HStack>
+      {/* Note that past the accessibility sizes the chips stand one to a line, as every page's chips do there. */}
+      {large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
+          {chips}
+        </VStack>
+      ) : (
+        <HStack spacing={SPACE.TIGHT + 2}>{chips}</HStack>
+      )}
       {/* Note that the reviewers' faces stand after who opened it, as the panel's people line names them, on a line of their own past the accessibility sizes, where who opened it wraps. */}
       {reviewers.length === 0 ? (
         opened === undefined ? null : (
