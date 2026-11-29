@@ -399,6 +399,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           played.id,
           PLAYABLE_VIDEO_TYPE.MP4,
         );
+
         assert.deepEqual(
           Option.map(served, (one) => [...blobs.bytesOf(one.body)]),
           Option.some([...phoneCopy]),
