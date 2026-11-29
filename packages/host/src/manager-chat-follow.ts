@@ -44,7 +44,9 @@ import { pushLive } from "./live-push.js";
  * sent (`sending`), whether or not the chat is held, until a row written
  * under the key it went under stands in the chat's messages, which lets it go
  * in the draw the row lands in, whether the read brings the row before the
- * send answers or after. One the service
+ * send answers or after. A send the service leaves unanswered is sent again
+ * before it answers (`unanswered-resend.ts`), so it stands on its way
+ * meanwhile. One the service
  * refused stands marked with why until it is sent again under its key,
  * which draws it on its way again, or let go (`unsend`). Note that the
  * messages on their way are kept for the account that sent them, in this
@@ -328,7 +330,13 @@ export function heldManagerChats(
           };
 
           draw(agentId, message);
-          const answer = yield* send(params);
+
+          // Note that a send cut off while it waited to go again stands Not sent, so its line never stands on its way for good.
+          const answer = yield* Effect.onInterrupt(send(params), () =>
+            Effect.sync(() =>
+              draw(agentId, { ...message, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } }),
+            ),
+          );
 
           // Note that a message the service took stands on its way until its row lands, which may be before this answer or after.
           if ("failure" in answer) draw(agentId, { ...message, refused: answer });
