@@ -335,11 +335,20 @@ const sentryTriggerReadSchema = EffectSchema.Struct({
  * A trigger as an answer reads it; one this build does not know reads as a
  * webhook's, which names nothing to misread and fires only when called. Note
  * that the editor sends a trigger only where it changed, so the fallback is
- * never written back unasked.
+ * never written back unasked. Note too that a schedule's kind is marked as
+ * the trigger's (`itemKind`), because its two forms share the word, so the
+ * kind alone tells no member apart and would otherwise read as a set of its own.
  */
-const automationTriggerReadSchema = readingUnknownAs(
+export const automationTriggerReadSchema = readingUnknownAs(
   EffectSchema.Union([
-    ...scheduleTriggerSchema.members,
+    EffectSchema.Struct({
+      ...cronScheduleTriggerSchema.fields,
+      kind: itemKind(cronScheduleTriggerSchema.fields.kind),
+    }),
+    EffectSchema.Struct({
+      ...onceScheduleTriggerSchema.fields,
+      kind: itemKind(onceScheduleTriggerSchema.fields.kind),
+    }),
     githubTriggerReadSchema,
     webhookTriggerSchema,
     sentryTriggerReadSchema,
@@ -528,7 +537,7 @@ const [
  * integration's provider or event this build does not know reads as a "Run
  * now" by no one named, which says nothing it cannot know.
  */
-const automationFiringReadSchema = readingUnknownAs(
+export const automationFiringReadSchema = readingUnknownAs(
   EffectSchema.Union([
     scheduleFiringSchema,
     EffectSchema.Struct({
@@ -625,6 +634,18 @@ export const automationRunReasonSchema = EffectSchema.Literals(
   Object.values(AUTOMATION_RUN_REASON),
 );
 
+/** A run's status as an answer reads it; one this build does not know reads as queued, which claims nothing was done yet. */
+export const automationRunStatusReadSchema = literalsReadingUnknown(
+  Object.values(AUTOMATION_RUN_STATUS),
+  AUTOMATION_RUN_STATUS.QUEUED,
+);
+
+/** Why a run did not start, as an answer reads it; one this build does not know reads as the agents unreachable, the most general why. */
+export const automationRunReasonReadSchema = literalsReadingUnknown(
+  Object.values(AUTOMATION_RUN_REASON),
+  AUTOMATION_RUN_REASON.UNAVAILABLE,
+);
+
 /** The query an automation list may narrow by: one task's automations alone. */
 export const AUTOMATION_LIST_QUERY = { TASK_ID: "taskId", WORKSPACE_ID: "workspaceId" } as const;
 
@@ -637,15 +658,8 @@ export const AUTOMATION_LIST_QUERY = { TASK_ID: "taskId", WORKSPACE_ID: "workspa
 const automationRunSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   firing: automationFiringReadSchema,
-  /** A status this build does not know reads as queued, which claims nothing was done yet. */
-  status: literalsReadingUnknown(
-    Object.values(AUTOMATION_RUN_STATUS),
-    AUTOMATION_RUN_STATUS.QUEUED,
-  ),
-  /** A reason this build does not know reads as the agents unreachable, the most general why a run did not start. */
-  reason: EffectSchema.NullOr(
-    literalsReadingUnknown(Object.values(AUTOMATION_RUN_REASON), AUTOMATION_RUN_REASON.UNAVAILABLE),
-  ),
+  status: automationRunStatusReadSchema,
+  reason: EffectSchema.NullOr(automationRunReasonReadSchema),
   agent: EffectSchema.NullOr(
     EffectSchema.Struct({
       id: wireUuidSchema,

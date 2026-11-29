@@ -1,4 +1,4 @@
-import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
+import { optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { emojiSchema } from "./emoji-wire.js";
 import { glyphSchema } from "./glyph-wire.js";
@@ -170,23 +170,6 @@ export const taskSectionSchema = EffectSchema.Struct({
 
 export type TaskSection = typeof taskSectionSchema.Type;
 
-/**
- * One of the account's sections as an answer reads it: an icon of a kind
- * this build does not know reads as the folder glyph, so the section still
- * wears one. Note that `taskSectionSchema` keeps the kind strict, because
- * the sidebar's live row reads its icon as null or it (`sidebar-live.ts`),
- * and a reader that takes any value would take the null too.
- */
-const taskSectionReadSchema = EffectSchema.Struct({
-  ...taskSectionSchema.fields,
-  icon: EffectSchema.optionalKey(
-    readingUnknownAs(taskSectionIconReadSchema, {
-      kind: TASK_SECTION_ICON_KIND.GLYPH,
-      glyph: TASK_SECTION_GLYPH.FOLDER,
-    }),
-  ),
-});
-
 /** A task the account keeps in one of its sections. */
 export const taskSectionEntrySchema = EffectSchema.Struct({
   taskId: wireUuidSchema,
@@ -213,7 +196,12 @@ export type AgentSectionEntry = typeof agentSectionEntrySchema.Type;
 
 /** The account's sections and the tasks and agents in them (GET, and every PUT's answer). */
 export const taskSectionsAnswerSchema = EffectSchema.Struct({
-  sections: EffectSchema.Array(taskSectionReadSchema),
+  /**
+   * Note that a section's icon kind reads strictly, because a rename sends
+   * back the icon it read, so a kind this build read as another would be
+   * saved over the one it did not know.
+   */
+  sections: EffectSchema.Array(taskSectionSchema),
   entries: EffectSchema.Array(taskSectionEntrySchema),
   agentEntries: EffectSchema.Array(agentSectionEntrySchema),
 });

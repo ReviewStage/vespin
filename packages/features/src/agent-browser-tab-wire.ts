@@ -109,7 +109,11 @@ export const agentBrowserTabLineSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   address: EffectSchema.String,
   title: EffectSchema.String,
-  openedBy: EffectSchema.Literals(Object.values(AGENT_BROWSER_TAB_OPENER)),
+  /** Who opened it; an opener this build does not know reads as the agent, as the tab's own `openedBy` does. */
+  openedBy: literalsReadingUnknown(
+    Object.values(AGENT_BROWSER_TAB_OPENER),
+    AGENT_BROWSER_TAB_OPENER.AGENT,
+  ),
   openedByUserId: EffectSchema.NullOr(EffectSchema.String),
   driverUserId: EffectSchema.NullOr(EffectSchema.String),
   heldUntil: EffectSchema.NullOr(countedNumber),
@@ -117,7 +121,10 @@ export const agentBrowserTabLineSchema = EffectSchema.Struct({
   lastActedAt: countedNumber,
   cursorX: EffectSchema.NullOr(EffectSchema.Finite),
   cursorY: EffectSchema.NullOr(EffectSchema.Finite),
-  cursorKind: EffectSchema.NullOr(EffectSchema.Literals(Object.values(BROWSER_CURSOR_KIND))),
+  /** What the pointer last did; one this build does not know reads as a move, as the tab's own cursor does. */
+  cursorKind: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(BROWSER_CURSOR_KIND), BROWSER_CURSOR_KIND.MOVE),
+  ),
   cursorViewportW: EffectSchema.NullOr(countedNumber),
   cursorViewportH: EffectSchema.NullOr(countedNumber),
   cursorAt: EffectSchema.NullOr(countedNumber),

@@ -159,7 +159,7 @@ const [installedSkillGithubSourceSchema, installedSkillTextSourceSchema] =
  * does not know reads as files handed in from nowhere it names, and a Mac
  * app it does not know as no Mac named.
  */
-const installedSkillSourceReadSchema = readingUnknownAs(
+export const installedSkillSourceReadSchema = readingUnknownAs(
   EffectSchema.Union([
     installedSkillGithubSourceSchema,
     EffectSchema.Struct({
@@ -175,14 +175,16 @@ const installedSkillSourceReadSchema = readingUnknownAs(
   { type: INSTALLED_SKILL_SOURCE.TEXT },
 );
 
+/** A skill's scope as a list reads it; one this build does not know reads as personal, the narrower. */
+export const installedSkillScopeReadSchema = literalsReadingUnknown(
+  Object.values(INSTALLED_SKILL_SCOPE),
+  INSTALLED_SKILL_SCOPE.PERSONAL,
+);
+
 /** One installed skill as the account sees it. */
 const installedSkillSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  /** A scope this build does not know reads as personal, the narrower. */
-  scope: literalsReadingUnknown(
-    Object.values(INSTALLED_SKILL_SCOPE),
-    INSTALLED_SKILL_SCOPE.PERSONAL,
-  ),
+  scope: installedSkillScopeReadSchema,
   name: EffectSchema.String,
   description: EffectSchema.String,
   userInvocable: EffectSchema.Boolean,

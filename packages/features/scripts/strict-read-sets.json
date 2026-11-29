@@ -1,9 +1,4 @@
 {
-  "account": {
-    "saveMemory": [
-      ".outcome"
-    ]
-  },
   "agents": {
     "pressButton": [
       ".action.kind"
@@ -15,23 +10,19 @@
   "automations": {
     "change": [
       ".automation.action.choice.contextWindow",
-      ".automation.action.kind",
-      ".automation.trigger.kind"
+      ".automation.action.kind"
     ],
     "create": [
       ".automation.action.choice.contextWindow",
-      ".automation.action.kind",
-      ".automation.trigger.kind"
+      ".automation.action.kind"
     ],
     "list": [
       ".automations[].action.choice.contextWindow",
-      ".automations[].action.kind",
-      ".automations[].trigger.kind"
+      ".automations[].action.kind"
     ],
     "read": [
       ".automation.action.choice.contextWindow",
-      ".automation.action.kind",
-      ".automation.trigger.kind"
+      ".automation.action.kind"
     ]
   },
   "deviceAgents": {
@@ -51,152 +42,12 @@
     ]
   },
   "live": {
-    "agentBrowserTabs": [
-      ".rows.tabs[].cursorKind",
-      ".rows.tabs[].openedBy"
-    ],
-    "agentInbox": [
-      ".rows.messages[].ask.type"
-    ],
-    "agentOrigin": [
-      ".rows.origin[].origin.firing.event",
-      ".rows.origin[].origin.firing.kind",
-      ".rows.origin[].origin.firing.provider"
-    ],
-    "agentPages": [
-      ".rows.pages[].shownBy.kind"
-    ],
-    "agentTranscript": [
-      ".rows.window[].role",
-      ".rows.windowParts[].cutField"
-    ],
-    "automationRuns": [
-      ".rows.runs[].firing.event",
-      ".rows.runs[].firing.kind",
-      ".rows.runs[].firing.provider",
-      ".rows.runs[].reason",
-      ".rows.runs[].status"
-    ],
     "automations": [
       ".rows.automations[].action.choice.contextWindow",
-      ".rows.automations[].action.kind",
-      ".rows.automations[].runFiring.event",
-      ".rows.automations[].runFiring.kind",
-      ".rows.automations[].runFiring.provider",
-      ".rows.automations[].runReason",
-      ".rows.automations[].runStatus",
-      ".rows.automations[].scope",
-      ".rows.automations[].targetKind",
-      ".rows.automations[].trigger.event",
-      ".rows.automations[].trigger.filters.level[]",
-      ".rows.automations[].trigger.kind",
-      ".rows.automations[].trigger.moments[]",
-      ".rows.automations[].trigger.provider",
-      ".rows.automations[].trigger.senders[]"
-    ],
-    "automationWorkspaceRuns": [
-      ".rows.runs[].firing.event",
-      ".rows.runs[].firing.kind",
-      ".rows.runs[].firing.provider",
-      ".rows.runs[].reason",
-      ".rows.runs[].status"
-    ],
-    "inbox": [
-      ".rows.outsideAgents[].archivedBy.by",
-      ".rows.outsideAgents[].bootPhase",
-      ".rows.outsideAgents[].source.kind"
-    ],
-    "inboxItems": [
-      ".rows.messages[].ask.type"
-    ],
-    "inboxOlder": [
-      ".rows.messages[].ask.type",
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "inboxSearch": [
-      ".rows.messages[].ask.type",
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "installedSkills": [
-      ".rows.skills[].scope",
-      ".rows.skills[].source.mac.app",
-      ".rows.skills[].source.type"
-    ],
-    "integrationStatuses": [
-      ".rows.connections[].provider",
-      ".rows.connections[].status"
-    ],
-    "macCommands": [
-      ".rows.commands[].kind"
-    ],
-    "managerChat": [
-      ".rows.messages[].authorKind"
-    ],
-    "managerThreads": [
-      ".rows.messages[].authorKind"
-    ],
-    "personPage": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "pullRequestChapters": [
-      ".rows.chapters[].status"
-    ],
-    "repositoryPullRequestChapters": [
-      ".rows.chapters[].status"
+      ".rows.automations[].action.kind"
     ],
     "sidebar": [
       ".rows.sections[].icon.kind"
-    ],
-    "taskBrowserTabs": [
-      ".rows.tabs[].cursorKind",
-      ".rows.tabs[].openedBy"
-    ],
-    "taskComments": [
-      ".rows.threads[].scope",
-      ".rows.threads[].status",
-      ".rows.entries[].actor",
-      ".rows.entries[].askedActor",
-      ".rows.entries[].kind"
-    ],
-    "taskHistory": [
-      ".rows.revisions[].actor"
-    ],
-    "taskInbox": [
-      ".rows.messages[].ask.type"
-    ],
-    "taskPage": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "taskPages": [
-      ".rows.pages[].shownBy.kind"
-    ],
-    "taskRelations": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "taskRows": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "tasks": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
-    ],
-    "taskSearch": [
-      ".rows.agents[].archivedBy.by",
-      ".rows.agents[].bootPhase",
-      ".rows.agents[].source.kind"
     ]
   },
   "machineCommands": {
@@ -205,6 +56,14 @@
       ".command.action.mouse_button",
       ".command.action.op",
       ".command.kind"
+    ]
+  },
+  "taskSections": {
+    "list": [
+      ".sections[].icon.kind"
+    ],
+    "write": [
+      ".sections[].icon.kind"
     ]
   },
   "workspaceSandboxSetup": {

@@ -1,7 +1,12 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
-import { WIRE_BOOT_PHASES } from "./agent-boot.js";
+import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
   agentStatusOf,
@@ -165,7 +170,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
 
 /** Who archived an agent as its row holds it. */
 const archiveLiveSchema = EffectSchema.Struct({
-  by: agentArchiverSchema,
+  by: itemKind(agentArchiverSchema),
   userId: EffectSchema.String,
   agentId: EffectSchema.optionalKey(EffectSchema.String),
   agentName: EffectSchema.optionalKey(EffectSchema.String),
@@ -203,7 +208,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   runId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runAutomationId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   archivedAt: EffectSchema.NullOr(countedNumber),
-  archivedBy: EffectSchema.NullOr(archiveLiveSchema),
+  /** Who archived the agent; an archiver this build does not know reads as null, an archive whose banner names no one. */
+  archivedBy: readingUnknownAs(EffectSchema.NullOr(archiveLiveSchema), null),
   archiverName: EffectSchema.NullOr(EffectSchema.String),
   disabledServers: EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   published: EffectSchema.NullOr(agentPullRequestSchema),
@@ -211,8 +217,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
   /** The agent this one continues or forks, as its summary's `from` says it. */
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
-  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried. */
-  source: EffectSchema.optionalKey(EffectSchema.NullOr(agentSourceSchema)),
+  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried, and where it is a source this build does not know. */
+  source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   /** The reader's read mark (`read-mark.ts`): their look at the agent (a Manager's chat, or a coder marked read), else its start; absent from a service before read marks were kept. */
@@ -264,8 +270,10 @@ const agentLiveRowSchema = EffectSchema.Struct({
   sandboxState: EffectSchema.optionalKey(EffectSchema.NullOr(agentSandboxSchema.fields.state)),
   sandboxStateAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   sandboxRunsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. */
-  bootPhase: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literals(WIRE_BOOT_PHASES))),
+  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
+  bootPhase: EffectSchema.optionalKey(
+    EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
+  ),
   /** Whether that first launch waits on its workspace's drive being built, its phase said as starting meanwhile; null for every other agent, and absent from a statement before it was carried. */
   building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
