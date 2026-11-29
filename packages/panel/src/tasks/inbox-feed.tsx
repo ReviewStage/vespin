@@ -64,7 +64,9 @@ import {
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  holderRepository,
   holderTask,
+  holderWorkspaceId,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -865,11 +867,24 @@ function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
 /** A task agent's Inbox thread, through its item's controller where the window's Inbox holds one, else its own (`TaskThreadBody`). */
 function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
+  const { holder } = props;
 
-  return inboxes === undefined ? (
-    <OwnTaskThread {...props} />
-  ) : (
-    <HeldTaskThread {...props} inboxes={inboxes} />
+  const thread =
+    inboxes === undefined ? (
+      <OwnTaskThread {...props} />
+    ) : (
+      <HeldTaskThread {...props} inboxes={inboxes} />
+    );
+
+  // Note that a thread of an agent on no task, a Manager's, offers at an @ what the agent's page does, through the feed's shared source; a task's would read its description per card, so it offers none here.
+  if (holderTask(holder) !== undefined) return thread;
+
+  return (
+    <AgentPlaceMentions
+      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
+    >
+      {thread}
+    </AgentPlaceMentions>
   );
 }
 
