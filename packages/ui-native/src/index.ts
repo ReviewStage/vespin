@@ -31,7 +31,7 @@ export {
 
 export { AuthPage } from "./auth-page.js";
 
-export { type BarSubtitle, StackSubtitle } from "./bar-title.js";
+export { StackSubtitle } from "./bar-title.js";
 
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 

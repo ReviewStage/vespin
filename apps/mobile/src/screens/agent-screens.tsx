@@ -33,7 +33,7 @@ import {
   managerChatView,
 } from "@repo/features/manager-chat-view";
 import { managerGreeting } from "@repo/features/manager-greeting";
-import { agentName, modelLabel } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
@@ -60,7 +60,6 @@ import {
   askForName,
   BAR_TITLE,
   type BarMenu,
-  type BarSubtitle,
   BUTTON_LOOK,
   CallCardRow,
   ChipMarkProvider,
@@ -614,24 +613,6 @@ function suggestedSendOf(
 }
 
 /**
- * The line under the agent's name in its bar: where it stands and the model
- * it runs on, as the panel's tab and its model chip say them ("Working ·
- * Opus 5.5"); none before either is known. Note that it is UIKit's own
- * subtitle, which takes no press, so the model is chosen from the composer's
- * model chip.
- */
-function agentSubtitle(
-  statusWords: string | undefined,
-  model: string | undefined,
-): BarSubtitle | undefined {
-  const words = [statusWords, model]
-    .filter((each) => each !== undefined && each !== "")
-    .join(" · ");
-
-  return words === "" ? undefined : { words };
-}
-
-/**
  * One agent's page: the system's header naming the agent in the ink, as
  * Messages names a conversation, since the transcript opens at its newest
  * row and its head scrolls away, its back button leading to the task, with
@@ -1131,12 +1112,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const statusWords = status === undefined ? undefined : agentStateWords(status);
 
-  const subtitle = agentSubtitle(
-    statusWords,
-    agent === undefined ? undefined : modelLabel(agent.model),
-  );
-
-  // Note that a change of state is told to VoiceOver as it lands, such as Working turning to Finished or Failed, since the bar's line changes out of the reader's sight.
+  // Note that a change of state is told to VoiceOver as it lands, such as Working turning to Finished or Failed, since nothing in the bar says it.
   useAnnounced(statusWords);
 
   const actions = useAgentActions(id, address);
@@ -1635,11 +1611,11 @@ const AgentConversation = memo(function AgentConversation({
   return (
     <>
       <Stack.Screen options={barOptions} />
-      {/* Note that the agent's state and model stand under its name as the bar's own subtitle, as the panel's tab says them, since the line over the transcript scrolled out of sight as the page opened at its newest row, the model chosen from the composer's model chip. */}
+      {/* Note that the bar holds the name alone, with no line under it, as a conversation heads with who it is with (Dean, Nov 28, 2026): where the agent stands shows on its working line and its model on the composer's model chip. */}
       {/* Note that a regular window stands the name at the bar's leading edge, in the bar's own row, since on an iPad whose tab bar floats in the middle of that row UIKit dropped a centered name into a row of its own over the transcript. */}
       {/* Note that a Manager's name stands after its face, as the panel's page heads it, livelier while it works. */}
       <StackSubtitle
-        words={subtitle?.words ?? ""}
+        words=""
         leading={regular}
         face={
           shown?.face === undefined
