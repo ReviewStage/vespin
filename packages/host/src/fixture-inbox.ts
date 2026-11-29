@@ -222,6 +222,7 @@ import {
 } from "./app-state.js";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
+  FIXTURE_DIALOG_PICTURE_ID,
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
   fixtureAgentTranscript,
@@ -2793,7 +2794,8 @@ const MANAGER_THREAD_ROOT = "7b2d40e8";
  * holds them: the account's ask, then the two messages its turn sent the
  * account, a minute apart, so they stand in one run under the ask; in
  * the thread of the first of them, the account's question and the
- * Manager's answer, which the chat sums as "2 replies" under it. First
+ * Manager's answer, carrying the invite dialog's still it kept, which the
+ * chat sums as "2 replies" under it. First
  * of all stands a picture the account sent with no words with its ask,
  * whose own long press opens its thread. The Manager gave the account's
  * ask its 👍, the account and Grace gave its first answer theirs, and the
@@ -2810,7 +2812,15 @@ const MANAGER_CHAT: AppManagerChat = {
       authorUserId: null,
       authorName: "Release manager",
       text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
-      attachments: [],
+      attachments: [
+        {
+          id: FIXTURE_DIALOG_PICTURE_ID,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          caption: "The invite dialog",
+          width: 320,
+          height: 180,
+        },
+      ],
       threadRoot: MANAGER_THREAD_ROOT,
       broadcast: false,
       turnId: MANAGER_TURN,
