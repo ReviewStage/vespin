@@ -335,6 +335,7 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";

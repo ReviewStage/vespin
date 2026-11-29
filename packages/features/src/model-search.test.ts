@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { matchingModels, modelSearchRows, unsearchedModels } from "./model-search.js";
-import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
+import {
+  choiceModelId,
+  matchingModels,
+  modelSearchRows,
+  offeredModels,
+  pickedModelId,
+  readModelChoice,
+  speedOffer,
+  unsearchedModels,
+} from "./model-search.js";
+import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider } from "./models-wire.js";
 
 /**
  * The models every picker lists and how its search finds them, the panel's
@@ -73,4 +82,97 @@ test("a search reaches older versions, finds a model by its catalog name or prov
   // A provider's word finds its models.
   assert.deepEqual(ids(matchingModels(rows(undefined), "openai")), ["openai/gpt-6.1-sol"]);
   assert.deepEqual(matchingModels(rows(undefined), "nothing like it"), []);
+});
+
+test("a fast or Ultrafast version is folded into its base model by its id, read back as the base at that speed, and offered and kept as every picker offers it", () => {
+  const anthropic = (id: string, name: string) => model(id, name, MODEL_PROVIDER.ANTHROPIC);
+  const openai = (id: string, name: string) => model(id, name, MODEL_PROVIDER.OPENAI);
+
+  const models = [
+    anthropic("anthropic/claude-opus-5.5-fast", "Claude Opus 5.5 (Fast)"),
+    anthropic("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
+    anthropic("anthropic/claude-fable-5", "Claude Fable 5"),
+    // A suffixed id with no base beside it is a model of its own.
+    anthropic("anthropic/claude-haiku-4-fast", "Claude Haiku 4 (Fast)"),
+    openai("openai/gpt-6.1-sol", "GPT-6.1 Sol"),
+    openai("openai/gpt-6.1-sol-ultrafast", "GPT-6.1 Sol (Ultrafast)"),
+    openai("openai/gpt-6.1-sol-fast", "GPT-6.1 Sol (Fast)"),
+  ];
+
+  const offered = offeredModels(models);
+  assert.deepEqual(
+    offered.map((each) => [each.model.id, each.fast?.id, each.ultrafast?.id]),
+    [
+      ["anthropic/claude-opus-5.5", "anthropic/claude-opus-5.5-fast", undefined],
+      ["anthropic/claude-fable-5", undefined, undefined],
+      ["anthropic/claude-haiku-4-fast", undefined, undefined],
+      ["openai/gpt-6.1-sol", "openai/gpt-6.1-sol-fast", "openai/gpt-6.1-sol-ultrafast"],
+    ],
+  );
+  assert.deepEqual(readModelChoice(models, "anthropic/claude-opus-5.5-fast"), {
+    base: "anthropic/claude-opus-5.5",
+    speed: MODEL_SPEED.FAST,
+  });
+  assert.deepEqual(readModelChoice(models, "anthropic/claude-opus-5.5"), {
+    base: "anthropic/claude-opus-5.5",
+    speed: MODEL_SPEED.STANDARD,
+  });
+  assert.deepEqual(readModelChoice(models, "anthropic/claude-haiku-4-fast"), {
+    base: "anthropic/claude-haiku-4-fast",
+    speed: MODEL_SPEED.STANDARD,
+  });
+  assert.deepEqual(readModelChoice(models, "openai/gpt-6.1-sol-ultrafast"), {
+    base: "openai/gpt-6.1-sol",
+    speed: MODEL_SPEED.ULTRAFAST,
+  });
+  const [opus, fable, , sol] = offered;
+  assert.ok(opus && fable && sol);
+  assert.equal(choiceModelId(opus, MODEL_SPEED.FAST), "anthropic/claude-opus-5.5-fast");
+  assert.equal(choiceModelId(opus, MODEL_SPEED.STANDARD), "anthropic/claude-opus-5.5");
+  assert.equal(
+    choiceModelId(fable, MODEL_SPEED.FAST),
+    "anthropic/claude-fable-5",
+    "no fast version to name",
+  );
+  assert.equal(choiceModelId(sol, MODEL_SPEED.ULTRAFAST), "openai/gpt-6.1-sol-ultrafast");
+  assert.equal(
+    choiceModelId(opus, MODEL_SPEED.ULTRAFAST),
+    "anthropic/claude-opus-5.5",
+    "no Ultrafast version to name",
+  );
+
+  // A model with an Ultrafast version offers all three speeds, read from any of its versions.
+  const solSpeeds = speedOffer(models, "openai/gpt-6.1-sol-fast");
+  assert.deepEqual(solSpeeds?.speeds, [
+    MODEL_SPEED.STANDARD,
+    MODEL_SPEED.FAST,
+    MODEL_SPEED.ULTRAFAST,
+  ]);
+  assert.equal(solSpeeds?.speed, MODEL_SPEED.FAST);
+  assert.equal(solSpeeds?.idAt(MODEL_SPEED.ULTRAFAST), "openai/gpt-6.1-sol-ultrafast");
+  assert.deepEqual(speedOffer(models, "anthropic/claude-opus-5.5")?.speeds, [
+    MODEL_SPEED.STANDARD,
+    MODEL_SPEED.FAST,
+  ]);
+  assert.equal(speedOffer(models, "anthropic/claude-fable-5"), undefined, "one speed alone");
+  assert.equal(
+    speedOffer(models, "anthropic/claude-haiku-4-fast"),
+    undefined,
+    "a suffixed id with no base runs at its one speed",
+  );
+
+  // A pick of another model keeps the speed where that model has a version at it.
+  assert.equal(
+    pickedModelId(models, "openai/gpt-6.1-sol", "anthropic/claude-opus-5.5-fast"),
+    "openai/gpt-6.1-sol-fast",
+  );
+  assert.equal(
+    pickedModelId(models, "anthropic/claude-opus-5.5", "openai/gpt-6.1-sol-ultrafast"),
+    "anthropic/claude-opus-5.5",
+  );
+  assert.equal(
+    pickedModelId(models, "openai/gpt-6.1-sol", "anthropic/claude-haiku-4-fast"),
+    "openai/gpt-6.1-sol",
+    "a suffixed id with no base runs at standard speed",
+  );
 });

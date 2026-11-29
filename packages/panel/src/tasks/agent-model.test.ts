@@ -27,8 +27,7 @@ import {
 import { BILLING_REFUSAL, type BillingRefusal } from "@repo/features/billing-refusal-wire";
 import { FAILURE_REASON, remedyLabel } from "@repo/features/failure-remedy";
 import { choiceOn, effortFor } from "@repo/features/model-effort";
-import { offeredModels } from "@repo/features/model-search";
-import { type CatalogModel, MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -48,7 +47,6 @@ import {
   agentWorkingSince,
   checkoutCommand,
   choiceLabel,
-  choiceModelId,
   continueFailureNote,
   dockedPullRequests,
   finishedReplyLead,
@@ -61,7 +59,6 @@ import {
   planPayerOf,
   pullRequestPillLabel,
   pullRequestStateWord,
-  readModelChoice,
   SENT_LINE_STATE,
   type SentLine,
   startFailureNote,
@@ -404,7 +401,7 @@ test("the row says where the pull request stands only once it is a draft, merged
   );
 });
 
-test("a fast or Ultrafast version is folded into its base model by its id, read back as the base at that speed, and named in the choice line", () => {
+test("a fast or Ultrafast version is named in the choice line", () => {
   const model = (id: string, name: string) => ({
     id,
     name,
@@ -426,47 +423,6 @@ test("a fast or Ultrafast version is folded into its base model by its id, read 
     { ...model("openai/gpt-6.1-sol-fast", "GPT-6.1 Sol (Fast)"), provider: MODEL_PROVIDER.OPENAI },
   ];
 
-  const offered = offeredModels(models);
-  assert.deepEqual(
-    offered.map((each) => [each.model.id, each.fast?.id, each.ultrafast?.id]),
-    [
-      ["anthropic/claude-opus-5.5", "anthropic/claude-opus-5.5-fast", undefined],
-      ["anthropic/claude-fable-5", undefined, undefined],
-      ["anthropic/claude-haiku-4-fast", undefined, undefined],
-      ["openai/gpt-6.1-sol", "openai/gpt-6.1-sol-fast", "openai/gpt-6.1-sol-ultrafast"],
-    ],
-  );
-  assert.deepEqual(readModelChoice(models, "anthropic/claude-opus-5.5-fast"), {
-    base: "anthropic/claude-opus-5.5",
-    speed: MODEL_SPEED.FAST,
-  });
-  assert.deepEqual(readModelChoice(models, "anthropic/claude-opus-5.5"), {
-    base: "anthropic/claude-opus-5.5",
-    speed: MODEL_SPEED.STANDARD,
-  });
-  assert.deepEqual(readModelChoice(models, "anthropic/claude-haiku-4-fast"), {
-    base: "anthropic/claude-haiku-4-fast",
-    speed: MODEL_SPEED.STANDARD,
-  });
-  assert.deepEqual(readModelChoice(models, "openai/gpt-6.1-sol-ultrafast"), {
-    base: "openai/gpt-6.1-sol",
-    speed: MODEL_SPEED.ULTRAFAST,
-  });
-  const [opus, fable, , sol] = offered;
-  assert.ok(opus && fable && sol);
-  assert.equal(choiceModelId(opus, MODEL_SPEED.FAST), "anthropic/claude-opus-5.5-fast");
-  assert.equal(choiceModelId(opus, MODEL_SPEED.STANDARD), "anthropic/claude-opus-5.5");
-  assert.equal(
-    choiceModelId(fable, MODEL_SPEED.FAST),
-    "anthropic/claude-fable-5",
-    "no fast version to name",
-  );
-  assert.equal(choiceModelId(sol, MODEL_SPEED.ULTRAFAST), "openai/gpt-6.1-sol-ultrafast");
-  assert.equal(
-    choiceModelId(opus, MODEL_SPEED.ULTRAFAST),
-    "anthropic/claude-opus-5.5",
-    "no Ultrafast version to name",
-  );
   assert.equal(
     choiceLabel({ model: "anthropic/claude-opus-5.5-fast", effort: "high" }, models),
     "Opus 5.5 High Fast",

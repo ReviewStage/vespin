@@ -77,9 +77,10 @@ import { readerZone } from "@repo/features/date-mention";
 import { INTEGRATION_NAME, integrationConnectionOf } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
-import { effortFor, effortsOf } from "@repo/features/model-effort";
+import { choiceAtModel } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
-import { type CatalogModel, type ModelChoice, standardModelIdOf } from "@repo/features/models-wire";
+import { pickedModelId, readModelChoice } from "@repo/features/model-search";
+import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
 import { dayAndTimeText, timeZoneNames } from "@repo/features/time-format";
@@ -151,7 +152,6 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import {
-  atSpeed,
   effortOptions,
   modelOptions,
   useModelCatalog,
@@ -239,17 +239,6 @@ function nextRunsText(draft: AutomationDraft): string | undefined {
   const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
 
   return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
-}
-
-/** The model and effort a picked model runs at: the effort the draft had where the model lists it, else the nearest it lists, as the panel's menu keeps it. */
-function choiceAt(
-  catalog: readonly CatalogModel[],
-  model: string,
-  shown: ModelChoice | undefined,
-): ModelChoice | undefined {
-  const effort = effortFor(effortsOf(catalog, model), shown?.effort);
-
-  return effort === undefined ? undefined : { model, effort };
 }
 
 /** The sheet's bar: its title, the system's ✕ (Cancel to VoiceOver), and its act, lit while none is out. */
@@ -425,9 +414,9 @@ function ModelRows({
       <MenuPickRow
         label={AUTOMATION_EDITOR_WORDS.MODEL}
         options={models}
-        picked={standardModelIdOf(shown.model)}
+        picked={readModelChoice(catalog, shown.model).base}
         onPick={(model) => {
-          const picked = choiceAt(catalog, atSpeed(catalog, model, shown.model), shown);
+          const picked = choiceAtModel(catalog, pickedModelId(catalog, model, shown.model), shown);
 
           if (picked !== undefined) onChoice(picked);
         }}
