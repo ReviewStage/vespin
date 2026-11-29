@@ -360,6 +360,7 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
             thread,
             new Date(until),
             new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
+            null,
           ),
         );
 
