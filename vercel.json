@@ -232,10 +232,6 @@
           "dest": "/api/default.js?route=ios/app-site-association"
         },
         {
-          "src": "/api/maintenance/chat-picture-backfill",
-          "dest": "/api/default.js?route=maintenance/chat-picture-backfill"
-        },
-        {
           "src": "/api/maintenance/provider-keys-rewrap",
           "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
         },
@@ -554,11 +550,6 @@
     "workspace-drive-cleanup": {
       "schedule": "0 8 * * *",
       "path": "/api/maintenance/workspace-drives",
-      "requestMethod": "GET"
-    },
-    "chat-picture-backfill": {
-      "schedule": "*/10 * * * *",
-      "path": "/api/maintenance/chat-picture-backfill?write=1",
       "requestMethod": "GET"
     }
   },
