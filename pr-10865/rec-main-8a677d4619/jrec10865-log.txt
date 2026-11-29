@@ -1,0 +1,45 @@
+-- jrec10865: main pinned to 53f0f32778: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 2fd525684d
+== bundle PJjrec10865 base 2fd525684d
+  built 2fd525684d base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+  17aa4d2ca5-open recorder: Note: No display specified. Defaulting to display: 6DE0B064-257F-42BE-BD00-F5E4AA6AF4CD (screenID: 1, name: LCD) Recording started 
+17aa4d2ca5-open: fails 0 shots 2 
+  17aa4d2ca5-open recording: 104543 bytes; recorder: Recording completed. Writing to disk.
+  17aa4d2ca5-open shrunk: 17896 bytes
+17aa4d2ca5-askthread: fails 0 shots 1 
+17aa4d2ca5-askfeed: fails 1 shots 1 Scrolling DOWN until "How should a finished turn end\?" is visible with speed 40, visibility percentage 100%, 
+  17aa4d2ca5-askfeed around the failure: Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222| > Flow zaskfeed|Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, inboxFeed=true})... COMPLETED|Assert that "Release manager" is visible... COMPLETED|Scrolling DOWN until "How should a finished turn end\?" is visible with speed 40, visibility percentage 100%, ||
+== bundle PJjrec10865m base 8a677d4619
+  built 8a677d4619 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== before: main 8a677d4619 alone over Vmain-current.app
+  main-8a677d4619-open recorder: Note: No display specified. Defaulting to display: 8E4A7E78-7AC6-4122-A48A-710BD826C615 (screenID: 1, name: LCD) Recording started 
+main-8a677d4619-open: fails 1 shots 1 Assert that "The invite page" is visible... FAILED
+  main-8a677d4619-open around the failure:  > Flow zrecopen|Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED|Assert that "Recorded the invite flow" is visible... COMPLETED|Tap on "Recorded the invite flow"... COMPLETED|Assert that "The invite page" is visible... FAILED||
+  main-8a677d4619-open recording: 191001 bytes; recorder: Recording completed. Writing to disk.
+  main-8a677d4619-open shrunk: 21837 bytes
+  main-8a677d4619-descpic recorder: Note: No display specified. Defaulting to display: 02D5C0F0-7249-4F20-B4DA-BFBA7CC346FD (screenID: 1, name: LCD) Recording started 
+main-8a677d4619-descpic: fails 0 shots 1 
+  main-8a677d4619-descpic recording: 280539 bytes; recorder: Recording completed. Writing to disk.
+  main-8a677d4619-descpic shrunk: 39290 bytes
+main-8a677d4619-askthread: fails 0 shots 1 
+main-8a677d4619-askfeed: fails 1 shots 1 Scrolling DOWN until "How should a finished turn end\?" is visible with speed 40, visibility percentage 100%, 
+  main-8a677d4619-askfeed around the failure: Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222| > Flow zaskfeed|Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, inboxFeed=true})... COMPLETED|Assert that "Release manager" is visible... COMPLETED|Scrolling DOWN until "How should a finished turn end\?" is visible with speed 40, visibility percentage 100%, ||
+== bundle PJjrec10979f base f8fb62bba1
+  built f8fb62bba1 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+  b2b3229f82-descpic recorder: Note: No display specified. Defaulting to display: CBEC4FD0-2349-4C14-BF9E-225E990C3B5A (screenID: 1, name: LCD) Recording started 
+b2b3229f82-descpic: fails 0 shots 1 
+  b2b3229f82-descpic recording: 1249338 bytes; recorder: Recording completed. Writing to disk.
+  b2b3229f82-descpic shrunk: 35549 bytes
+PAIRS (a7405ae5 06:36): open + askthread + askfeed: fix 17aa4d2ca5 (merged with main 8a677d4619, or #10865's landed merge) vs before main 8a677d4619; descpic: fix #10979 b2b3229f82 merged with main 8a677d4619 (it carries #10869 and main up to its base) vs before main 8a677d4619 (before #10865 and #10869)
