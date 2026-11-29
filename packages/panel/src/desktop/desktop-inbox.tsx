@@ -57,6 +57,7 @@ import {
 import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js";
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
+import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -208,6 +209,7 @@ export const DesktopInbox = memo(function DesktopInbox({
   const narrowedTask = useInboxView(tasks).narrowed;
   const narrowedTaskRow = useNamedTask(narrowedTask, tasks.typedNames);
   const collections = useTaskListCollections();
+  const openManagerAsk = useOpenManagerAsk(tasks);
   const narrowedTaskName = narrowedTaskRow?.name;
 
   const {
@@ -275,6 +277,9 @@ export const DesktopInbox = memo(function DesktopInbox({
 
   // A row's press opens its item, the keyboard following it, one on no task as one on a task.
   const open = (listed: InboxListed<InboxAnyHolder>) => {
+    // Note that a Manager's ask standing on one of its chat's messages opens on that message's thread, where it is answered.
+    if (openManagerAsk(listed.item)) return;
+
     timeOpen(listed.item.id);
     choose(listed);
     columns.onOpen(listed.item.id);
