@@ -358,18 +358,21 @@ export interface SlicedLiveRows<Rows> {
 
 /**
  * A read's rows decoded as its `rows` decodes them, each row under its
- * part's `row` and one that does not read left out, but `ROWS_A_SLICE` rows
- * at a time, yielding between slices. Note that it is for a read whose whole
- * answer runs to thousands of rows, an account's Inbox or task list, because
- * the Mac's host decodes on Electron's main process, where one decode of such
- * an answer held main's loop for hundreds of milliseconds. A part an answer
- * leaves out decodes as no rows.
+ * part's `row` and one that does not read left out, but `rowsASlice` rows
+ * at a time (`ROWS_A_SLICE` where none is named), yielding between slices.
+ * Note that it is for a read whose whole answer runs to thousands of rows,
+ * an account's Inbox or task list, because the Mac's host decodes on
+ * Electron's main process, where one decode of such an answer held main's
+ * loop for hundreds of milliseconds, and a phone's host decodes on its JS
+ * thread, which a read of thousands of agents slices finer. A part an
+ * answer leaves out decodes as no rows, or, one declared optional, as absent.
  */
 export function liveRowsInSlices<const Parts extends LiveParts>(
   parts: Parts,
+  rowsASlice: number = ROWS_A_SLICE,
 ): SlicedLiveRows<Schema.Struct<RowsFields<Parts>>["Type"]> {
   const decoders = Object.entries<AnyLiveRows>(parts).map(
-    ([part, rows]) => [part, Schema.decodeUnknownOption(rows.row)] as const,
+    ([part, rows]) => [part, Schema.decodeUnknownOption(rows.row), rows.optional === true] as const,
   );
 
   return {
@@ -378,11 +381,13 @@ export function liveRowsInSlices<const Parts extends LiveParts>(
         const decoded: Record<string, unknown[]> = {};
         let read = 0;
 
-        for (const [part, decodeRow] of decoders) {
+        for (const [part, decodeRow, optional] of decoders) {
+          // Note that an optional part the answer leaves out stays out, as `rows` decodes it, so a reader tells a service before it from one that answered it empty.
+          if (optional && carried[part] === undefined) continue;
           const kept: unknown[] = [];
 
           for (const row of carried[part] ?? []) {
-            if (read > 0 && read % ROWS_A_SLICE === 0) yield* Effect.yieldNow;
+            if (read > 0 && read % rowsASlice === 0) yield* Effect.yieldNow;
             read += 1;
             const one = decodeRow(row);
 

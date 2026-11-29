@@ -16,7 +16,9 @@
  * task list whole come a page at a time; a page, and the task list
  * whole in one answer, wait a round trip and the time their bytes take at
  * the rate the Inbox whole was seen to arrive at (`BUSY_RATE`), so the two
- * ways are timed on one network.
+ * ways are timed on one network. "What waits" carries the old tasks' rows
+ * to a build that asks for them past no digest, as the service does, so
+ * such a build reads none of them alone.
  *
  * It takes the two Inbox writes a person makes most, a thread marked read
  * or unread and a thread settled by a nod or a close, as the service does:
@@ -32,6 +34,7 @@
  */
 
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { INBOX_ITEMS_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_STATUS, inboxItemSchema } from "@repo/features/inbox-wire";
 import { LIVE_FIRST_PAGE, LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
@@ -477,12 +480,16 @@ async function inboxAnswer(url: URL, askedAt: number): Promise<Response> {
 /** How many times "what waits" was asked this launch, so the first is answered at once and each after held, as the service holds one with nothing new. */
 let waitsAsked = 0;
 
-/** "What waits" whole: every task holding a thread. */
-function whatWaitsAnswer(askedAt: number): Promise<Response> {
+/** "What waits" whole: every task holding a thread, beside the old tasks' rows to an ask for them past no digest, as the service carries them (`ACCOUNT_INBOX_OUTSIDE`). */
+function whatWaitsAnswer(url: URL, askedAt: number): Promise<Response> {
   waitsAsked += 1;
 
+  const outside =
+    url.searchParams.get(ACCOUNT_INBOX_OUTSIDE.QUERY) === ACCOUNT_INBOX_OUTSIDE.CARRY &&
+    !url.searchParams.has(LIVE_POLL.AFTER);
+
   return answered(
-    "what-waits.json",
+    outside ? "what-waits-outside.json" : "what-waits.json",
     askedAt,
     waitsAsked === 1 ? BUSY_WAIT.WAITS_FIRST : BUSY_WAIT.WAITS_AGAIN,
   );
@@ -515,7 +522,7 @@ function busyAccountAnswer(request: Request): Promise<Response> | undefined {
     case HOSTED_SERVICE_PATH.LIVE_TASKS:
       return tasksAnswer(url, askedAt);
     case HOSTED_SERVICE_PATH.LIVE_INBOX:
-      return whatWaitsAnswer(askedAt);
+      return whatWaitsAnswer(url, askedAt);
     case HOSTED_SERVICE_PATH.LIVE_TASK_ROWS:
       return taskRowsAnswer(url.searchParams.get("id"), askedAt);
     default:
