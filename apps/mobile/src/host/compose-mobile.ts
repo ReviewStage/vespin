@@ -104,6 +104,12 @@ import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
 
+/** How often a fixture run that lands threads lands one (`-landThreads true`). */
+const LANDED_THREAD_EVERY = "8 seconds";
+
+/** How many threads such a run lands in all, so a flow's screenshots settle once they have. */
+const LANDED_THREADS = 6;
+
 /**
  * How long the share sheet sends a token after it is issued: ten minutes
  * short of the hour the service's access tokens last (`accessTokenExpiresIn`
@@ -194,6 +200,8 @@ export interface MobileHostOptions {
   readonly fixtureInboxOff?: boolean | undefined;
   /** Whether a fixture run's account stands with the Inbox feed experiment on, which `-inboxFeed true` asks; never in a live run. */
   readonly fixtureInboxFeed?: boolean | undefined;
+  /** Whether a fixture run lands a thread on the account's feed every few seconds while it stands, which `-landThreads true` asks; never in a live run. */
+  readonly fixtureLandThreads?: boolean | undefined;
   /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
   readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
@@ -415,7 +423,7 @@ const servedActPort = (
  * same data twice settles rather than loops.
  */
 const stagedFixture = (
-  stageFixture: typeof FixtureHost.stageFixture,
+  fixtureHost: Pick<typeof FixtureHost, "stageFixture" | "landThread">,
   state: AppStateStore,
   updateNeeded: boolean,
   machineAsk: boolean,
@@ -423,15 +431,27 @@ const stagedFixture = (
   inboxOff: boolean,
   resetCredits: boolean,
   inboxFeed: boolean,
+  landThreads: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
+      const { stageFixture, landThread } = fixtureHost;
       stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff, resetCredits, inboxFeed);
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
         report,
       );
+
+      // Note that the threads land on a clock of their own, so a flow scrolled down the feed sees them land above it.
+      if (landThreads) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => landThread(state)).pipe(
+            Effect.delay(LANDED_THREAD_EVERY),
+            Effect.repeat({ times: LANDED_THREADS - 1 }),
+          ),
+        );
+      }
     }),
   );
 
@@ -604,7 +624,7 @@ export function composeMobile(
         fixtureHost === undefined
           ? Layer.empty
           : stagedFixture(
-              fixtureHost.stageFixture,
+              fixtureHost,
               mobile.state,
               options.fixtureUpdateNeeded === true,
               options.fixtureMachineAsk === true,
@@ -612,6 +632,7 @@ export function composeMobile(
               options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
               options.fixtureInboxFeed === true,
+              options.fixtureLandThreads === true,
             );
 
       // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.

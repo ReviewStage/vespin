@@ -66,6 +66,7 @@ import {
   inboxTasksView,
   type KeptQueues,
   type KeptViewChoices,
+  landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   NEW_MEMORY_ID,
@@ -191,6 +192,9 @@ const INBOX_OFF = new WeakSet<object>();
 
 /** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_FEED_ON = new WeakSet<object>();
+
+/** How many threads each run landed on its feed while it stood, as `-landThreads true` asks, by the store each stages. */
+const LANDED_THREADS = new WeakMap<object, number>();
 
 /** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const RESET_CREDITS = new WeakSet<object>();
@@ -537,9 +541,12 @@ export function stageFixture(
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
 
-  const sendsKept = chatSentAppState(
-    sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
-    KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+  const sendsKept = landedThreadsAppState(
+    chatSentAppState(
+      sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
+      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+    ),
+    LANDED_THREADS.get(state) ?? 0,
   );
 
   const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
@@ -568,6 +575,16 @@ export function stageFixture(
   };
 
   state.update(stagedPatch(held, staged), listed.lists);
+}
+
+/**
+ * Lands one more thread on the run's feed and stages the document again, as
+ * the service's next read carries a thread posted while the reader reads
+ * (`-landThreads true`, `maestro/inbox-feed.yaml`).
+ */
+export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  LANDED_THREADS.set(state, (LANDED_THREADS.get(state) ?? 0) + 1);
+  stageFixture(state);
 }
 
 /**

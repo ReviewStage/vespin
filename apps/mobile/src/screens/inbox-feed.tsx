@@ -665,8 +665,11 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
+  unreadsOnly,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
+  /** Whether the feed lists its unread threads alone, which brings in no card counted as new as it turns. */
+  readonly unreadsOnly: boolean;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly remind: ReturnType<typeof useRemind>;
@@ -691,6 +694,13 @@ export function InboxFeedList({
   );
 
   return (
-    <FeedList entries={entries} keyOf={entryKey} card={card} onRefresh={onRefresh} empty={empty} />
+    <FeedList
+      entries={entries}
+      keyOf={entryKey}
+      card={card}
+      onRefresh={onRefresh}
+      empty={empty}
+      narrowing={unreadsOnly}
+    />
   );
 }
