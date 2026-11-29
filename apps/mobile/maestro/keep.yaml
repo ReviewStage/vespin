@@ -56,15 +56,17 @@ env:
 - assertVisible: "The invite settings"
 # The message's own menu, opened on its words. Note that the long press lands
 # on a paragraph of plain words, never one holding a mention's chip, whose own
-# hold opens the chip's menu instead; and that the words are scrolled down
-# until they stand above the reply box (`scroll-to.yaml`'s `ABOVE`), since
-# they first show under it, where the hold landed on the box and raised the
-# keyboard instead.
+# hold opens the chip's menu instead; and that the page is scrolled down until
+# a line two below those words stands above the reply box (`scroll-to.yaml`'s
+# `ABOVE`), so the words themselves stand clear of it, because they first show
+# under the box, and a scroll to them alone stopped with their middle level
+# with the box's, where the hold landed on the box and raised the keyboard.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "The recording is under this.*"
+      ELEMENT: ".*was asked too.*"
       ABOVE: composer-field
+- assertVisible: "The recording is under this.*"
 - longPressOn: "The recording is under this.*"
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
