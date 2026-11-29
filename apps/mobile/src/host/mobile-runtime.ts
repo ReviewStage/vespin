@@ -66,33 +66,25 @@ function readsInboxItems(url: string): boolean {
 }
 
 /**
- * The client `layer` gives, noting when the launch's first Inbox items read
- * went out and when its answer's headers came back
- * (`LAUNCH_PHASE.INBOX_SENT`, `INBOX_ANSWERED`), so `app:ready` says how
+ * `client`, noting when the launch's first Inbox items read went out and
+ * when its answer's headers came back (`LAUNCH_PHASE.INBOX_SENT`,
+ * `INBOX_ANSWERED`), over the socket or HTTP alike, so `app:ready` says how
  * much of its wait was the service's. Note that only the path is read, and
  * nothing of the request or its answer is kept.
  */
-function notingInboxRead(
-  layer: Layer.Layer<HttpClient.HttpClient>,
-): Layer.Layer<HttpClient.HttpClient> {
-  const noted = Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-
-    return client.pipe(
-      HttpClient.tapRequest((request) =>
-        Effect.sync(() => {
-          if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
-        }),
-      ),
-      HttpClient.tap((response) =>
-        Effect.sync(() => {
-          if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
-        }),
-      ),
-    );
-  });
-
-  return Layer.effect(HttpClient.HttpClient)(noted).pipe(Layer.provide(layer));
+function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+  return client.pipe(
+    HttpClient.tapRequest((request) =>
+      Effect.sync(() => {
+        if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+      }),
+    ),
+    HttpClient.tap((response) =>
+      Effect.sync(() => {
+        if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+      }),
+    ),
+  );
 }
 
 /**
@@ -103,7 +95,7 @@ function notingInboxRead(
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const httpClient = notingInboxRead(options.httpClient ?? FetchHttpClient.layer);
+  const httpClient = options.httpClient ?? FetchHttpClient.layer;
   // Note that a count is forked only once the host stands, by which time the runtime is set.
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
 
@@ -117,6 +109,7 @@ export async function startMobileHost(
     Layer.provideMerge(
       composeMobile({
         httpClient,
+        watchServiceCalls: notingInboxRead,
         fork,
         fixture: options.fixture,
         fixtureUpdateNeeded: options.fixtureUpdateNeeded,
