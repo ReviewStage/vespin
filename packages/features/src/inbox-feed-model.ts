@@ -339,12 +339,15 @@ function itemMentions(item: InboxRow, readerId: string): boolean {
   );
 }
 
-/** The first need of an entry that holds, in `FEED_NEED`'s order, as the entry carries it: none where none holds. */
-function needFields(needs: {
+/** What of an entry needs the reader, each reason apart, which `needFields` reads the first of. */
+interface FeedNeeds {
   readonly ask: boolean;
   readonly mention: boolean;
   readonly due: boolean;
-}): Pick<FeedStanding, "need"> {
+}
+
+/** The first need of an entry that holds, in `FEED_NEED`'s order, as the entry carries it: none where none holds. */
+function needFields(needs: FeedNeeds): Pick<FeedStanding, "need"> {
   if (needs.ask) return { need: FEED_NEED.ASK };
 
   if (needs.mention) return { need: FEED_NEED.MENTION };
@@ -374,7 +377,7 @@ function managerThreadNeeds(
   asks: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
-): { readonly ask: boolean; readonly mention: boolean; readonly due: boolean } {
+): FeedNeeds {
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
   // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.
@@ -581,9 +584,7 @@ export function inboxFeedEntries<
  * listed, so its words read nothing rather than another workspace's.
  */
 export function feedThreadPlace(
-  entry:
-    | FeedTaskThread<InboxAnyHolder, InboxFields>
-    | FeedManagerThread<InboxAnyHolder, InboxFields>,
+  entry: FeedTaskThread<InboxAnyHolder, InboxRow> | FeedManagerThread<InboxAnyHolder, InboxRow>,
   manager: FeedThreadPlace | undefined,
 ): FeedThreadPlace | undefined {
   if (entry.kind === FEED_ENTRY.MANAGER_THREAD) {
