@@ -57,7 +57,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
-import { useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
+import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatFaces } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
@@ -358,6 +358,9 @@ export function ManagerThread({
     [chatPage?.messages],
   );
 
+  // Note that a message of the thread carrying an open ask offers Resolve, as the Inbox resolves its thread.
+  const resolveOf = useChatMessageResolve(id);
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -366,6 +369,7 @@ export function ManagerThread({
     composer,
     calling: false,
     chatMessages,
+    resolveOf,
   });
 
   // A reply of the reader's the service refused, marked Not delivered where it went, with Retry, Edit, and Delete, by the key it went under.

@@ -184,6 +184,7 @@ import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
+import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -1395,6 +1396,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatPage?.messages],
   );
 
+  // Note that a Manager's message carrying an open ask offers Resolve, as the Inbox resolves its thread.
+  const resolveOf = useChatMessageResolve(chat ? id : undefined);
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -1404,6 +1408,7 @@ const AgentConversation = memo(function AgentConversation({
     calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
     chatMessages,
     markUnread: chatMark.markUnread,
+    resolveOf,
   });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
