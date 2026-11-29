@@ -52,11 +52,19 @@ function BarItem({ item }: { item: MenuAction }): ReactNode {
   );
 }
 
-/** What a message offers, each only where it is given. */
-export interface ChatMessageOffers {
-  readonly message: ManagerChatLiveMessage;
-  /** Gives the message the reader's reaction of any emoji, or takes it off; none where reactions are not offered. */
-  readonly react?: ChatReact | undefined;
+/** A message's reactions as its actions offer them: the presses first on its bar, the items its menu leads with, and whether its Add reaction picker stands open. */
+interface MessageReactions {
+  readonly bar: ReactNode;
+  readonly items: ReturnType<typeof useChatReactionMenu>;
+  readonly picking: boolean;
+}
+
+/** What any message offers, each only where it is given. */
+export interface MessageOffers {
+  /** Its Markdown words, which Copy copies; none to copy where it is empty. */
+  readonly words: string;
+  /** Its reactions; none where it takes none, as an Inbox item's message takes none. */
+  readonly reactions?: MessageReactions | undefined;
   /** Opens the message's thread, which Reply in thread presses; none where no thread opens from here. */
   readonly onThread?: (() => void) | undefined;
   /** The place the message is linked by, which Copy link copies; none where it has no link. */
@@ -69,6 +77,13 @@ export interface ChatMessageOffers {
   readonly work?: ChatWorkToggle | undefined;
 }
 
+/** What a chat message offers: what any message does, and its reactions where `react` is given. */
+export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "reactions"> {
+  readonly message: ManagerChatLiveMessage;
+  /** Gives the message the reader's reaction of any emoji, or takes it off; none where reactions are not offered. */
+  readonly react?: ChatReact | undefined;
+}
+
 /** A chat message's actions: the bar over its corner (`ChannelMessage`'s `actions`), none where it offers nothing, what its row spreads to open its menu on a right-click, none where it offers nothing, and the menu to draw beside the row. */
 export interface ChatMessageActions {
   readonly bar: ReactNode;
@@ -79,7 +94,7 @@ export interface ChatMessageActions {
 }
 
 /**
- * A chat message's actions, its bar and its menu built from one set of
+ * A message's actions, its bar and its menu built from one set of
  * offers. The menu leads with the reactions, as the bar does, apart
  * (`useChatReactionMenu`), then Reply in thread, then Copy
  * of its Markdown words, where it has any, carrying the files they name
@@ -89,26 +104,23 @@ export interface ChatMessageActions {
  * Mark as unread, and Show work or Hide work where the message opens a turn
  * that did work.
  */
-export function useChatMessageActions({
-  message,
-  react,
+export function useMessageActions({
+  words,
+  reactions,
   onThread,
   link,
   onEdit,
   onMarkUnread,
   work,
-}: ChatMessageOffers): ChatMessageActions {
+}: MessageOffers): ChatMessageActions {
   const copy = useCopyToast();
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy();
   const menu = useMenu(true);
   const linkItemsOf = useLinkItems();
   const placeLink = usePlaceLink();
-  const words = message.text;
   const linkItems = link === undefined ? [] : linkItemsOf(link);
   const linked = link === undefined ? undefined : placeLink(link);
-  const [picking, setPicking] = useState(false);
-  const reactionItems = useChatReactionMenu(message, react);
 
   const items = [
     ...(onThread === undefined
@@ -157,23 +169,18 @@ export function useChatMessageActions({
           },
         ];
 
-  const groups = [reactionItems, items, editItems, readItems, workItems].filter(
+  const groups = [reactions?.items ?? [], items, editItems, readItems, workItems].filter(
     (group) => group.length > 0,
   );
 
   const offered = groups.length > 0;
-  const barred = react !== undefined || onThread !== undefined || linked !== undefined || offered;
+
+  const barred =
+    reactions !== undefined || onThread !== undefined || linked !== undefined || offered;
 
   const bar = !barred ? null : (
     <>
-      {react === undefined ? null : (
-        <ReactMessageActions
-          message={message}
-          react={react}
-          picking={picking}
-          onPicking={setPicking}
-        />
-      )}
+      {reactions?.bar}
       {onThread === undefined ? null : (
         <MessageAction label={THREAD_WORDS.REPLY} tooltip onClick={onThread}>
           <MessageSquareTextIcon />
@@ -201,7 +208,7 @@ export function useChatMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
-    held: menu.open !== undefined || picking,
+    held: menu.open !== undefined || reactions?.picking === true,
     menu:
       !offered || menu.drawn === undefined ? null : (
         <ActionMenu
@@ -213,4 +220,34 @@ export function useChatMessageActions({
         />
       ),
   };
+}
+
+/** A chat message's actions (`useMessageActions`), its reactions first on its bar and in its menu where `react` is given. */
+export function useChatMessageActions({
+  message,
+  react,
+  ...offers
+}: ChatMessageOffers): ChatMessageActions {
+  const [picking, setPicking] = useState(false);
+  const items = useChatReactionMenu(message, react);
+
+  return useMessageActions({
+    ...offers,
+    words: message.text,
+    reactions:
+      react === undefined
+        ? undefined
+        : {
+            bar: (
+              <ReactMessageActions
+                message={message}
+                react={react}
+                picking={picking}
+                onPicking={setPicking}
+              />
+            ),
+            items,
+            picking,
+          },
+  });
 }
