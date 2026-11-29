@@ -44,6 +44,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
@@ -166,10 +167,13 @@ export function usePlacedManagers(
     select: (snapshot) => snapshot.tasks.taskAgentPins ?? NO_AGENT_PINS,
   });
 
-  const { data: sections = NO_TASK_SECTIONS } = useQuery({
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
+
+  // Note that a Manager moved into a section stands there in the press's own frame (`sidebar-drawn.ts`).
+  const sections = useDrawnSections(readSections);
 
   return useMemo(() => {
     const pinned = pinnedManagersOf(managers, pins);
