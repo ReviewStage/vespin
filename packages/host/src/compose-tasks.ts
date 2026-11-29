@@ -517,6 +517,8 @@ export interface TasksComposer extends Composer {
   agentsListed: () => readonly ListedAgent[] | undefined;
   /** The agent `agentId` names as the task list holds it now (`agentsListed`, or where kept on disk, its row in memory); none where it holds none. */
   agentListed: (agentId: string) => ListedAgent | undefined;
+  /** The task `taskId` names as the task list holds it now: as drawn, or, where kept on disk, its row in memory, summed up with no agent named; none where it holds none, or none is named. */
+  taskListed: (taskId: string | undefined) => TaskSummary | undefined;
   /** The task list as each drawing of it moves its tasks and agents, from the caller's listening until its scope closes, the list as last drawn told whole first where one was, which the client's notices follow (`client/client-notices.ts`). */
   taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   /** Reads the task or the agent `id` names into the list as a cold task where the list holds neither, behind the open that asked, which it answers at once; a second open reads nothing. */
@@ -1352,6 +1354,26 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   /** Whether a move of the list kept on disk was told yet, the first told whole. */
   let keptMovedTold = false;
 
+  /** The tasks and agents the moves of the list kept on disk named, as one drawing, built once each move only where a reader asks; none since the last move. */
+  let keptDrawn: TaskListDrawn | undefined;
+
+  /** The tasks and agents the moves of the list kept on disk named, as one drawing (`keptDrawn`). */
+  function keptDrawnNow(): TaskListDrawn {
+    keptDrawn ??= {
+      tasks: [...keptMoved.tasks.values()],
+      taskAgents: [...keptMoved.agents.values()],
+    };
+
+    return keptDrawn;
+  }
+
+  /** The tasks and agents as the list last drew them, or, where it is kept on disk, as its moves named them; none before its first. */
+  function listedNow(): TaskListDrawn | undefined {
+    if (!listKinds.stored) return listedBefore;
+
+    return keptMovedTold ? keptDrawnNow() : undefined;
+  }
+
   /** A move of `held` to `next` by id, each one that came, moved, or went. */
   function movesOf<Value>(
     held: Map<string, Value>,
@@ -1406,13 +1428,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ]),
     );
 
-    const drawn = {
-      tasks: [...keptMoved.tasks.values()],
-      taskAgents: [...keptMoved.agents.values()],
-    };
-
+    // Note that the moves are told as rows, and the whole drawing is built only where a reader asks for it, so a move costs its rows however many the launch named.
     const whole = !keptMovedTold;
     keptMovedTold = true;
+    keptDrawn = undefined;
 
     PubSub.publishUnsafe(
       listings,
@@ -1430,10 +1449,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     PubSub.publishUnsafe(
       moves,
-      whole ? { whole: true, drawn } : { whole: false, tasks: taskMoves, agents: agentMoves },
+      whole
+        ? { whole: true, drawn: keptDrawnNow() }
+        : { whole: false, tasks: taskMoves, agents: agentMoves },
     );
-
-    listedBefore = drawn;
   }
 
   const openTaskList = Effect.gen(function* () {
@@ -3553,11 +3572,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       anyWrite(sidebarWritten.sectionsWritten),
     ],
     pullRequestListings: Effect.map(PubSub.subscribe(listings), Stream.fromSubscription),
-    agentsListed: () => listedBefore?.taskAgents,
+    agentsListed: () => listedNow()?.taskAgents,
+    taskListed: listedTask,
     agentListed,
     // Note that the follower subscribes before the list as last drawn is read, so a drawing between the two is never missed.
     taskListMoves: Effect.map(PubSub.subscribe(moves), (subscription) => {
-      const drawn = listedBefore;
+      const drawn = listedNow();
       const following = Stream.fromSubscription(subscription);
 
       return drawn === undefined
@@ -3604,6 +3624,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       coldNone.clear();
       yield* Scope.close(taskList.scope, Exit.void);
       listedBefore = undefined;
+      // Note that what the moves of the list kept on disk named was the account's that left, so the next account's first move is told whole and names none of it.
+      keptMoved.tasks.clear();
+      keptMoved.agents.clear();
+      keptMoved.pullRequests.clear();
+      keptMovedTold = false;
+      keptDrawn = undefined;
       taskList = yield* openTaskList;
       yield* FiberHandle.clear(sidebarFollow);
       yield* Scope.close(sidebar.scope, Exit.void);

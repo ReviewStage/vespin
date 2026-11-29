@@ -150,7 +150,9 @@ function storedAged(
       theirs.flatMap(({ taskId, pinnedAt }) => (pinnedAt === null ? [] : [taskId])),
     );
 
-    const aged = new Set(ids.filter((id) => !pinned.has(id)));
+    // Note that the writes standing are read again after the last wait, since one asked meanwhile draws over its plan until it lands.
+    const standingNow = pool.standing(kinds.plan)?.pending;
+    const aged = new Set(ids.filter((id) => !pinned.has(id) && standingNow?.has(id) !== true));
 
     return {
       plans: [...aged],
@@ -245,6 +247,16 @@ export function storedTaskList(
     /** How many reads outside the list were asked, and the newest read each cold row was drawn from. */
     let coldAsked = 0;
     const coldDrawnBy = new Map<string, number>();
+
+    /** Lets the follow go of the rows `ids` names, at the answer given last, so a read outside the list asked before then reads each again. */
+    const letGo = (ids: readonly string[]) => {
+      for (const id of ids) {
+        letGoAt.set(id, answers);
+        planKeys.delete(id);
+        agentKeys.delete(id);
+      }
+    };
+
     // Note that a write still standing once the scope closed tells nothing, since a sign-out closed it and its rows were the account's that left.
     let open = true;
     yield* Effect.addFinalizer(() =>
@@ -324,22 +336,32 @@ export function storedTaskList(
     const coldPlanKeys = new Set<string>();
     const coldAgentKeys = new Set<string>();
 
-    /** Lets go of each cold row the follow now answered, which is the follow's alone from then on. */
-    const settleCold = Effect.suspend(() => {
-      const plansLetGo = [...coldPlanKeys].filter((id) => planKeys.has(id));
-      const agentsLetGo = [...coldAgentKeys].filter((id) => agentKeys.has(id));
+    /**
+     * Lets go of each cold row the follow now answered (`answered`), which is
+     * the follow's alone from then on. Note that only the rows the answer
+     * carried are asked of the cold ones, since a cold read never takes a
+     * row the follow holds, so an answer costs its own rows however many
+     * tasks were read outside the list.
+     */
+    const settleCold = (answered: TaskListLiveRows) =>
+      Effect.suspend(() => {
+        const plansLetGo = answered.tasks.flatMap(({ id }) => (coldPlanKeys.has(id) ? [id] : []));
 
-      for (const id of plansLetGo) coldPlanKeys.delete(id);
+        const agentsLetGo = answered.agents.flatMap(({ id }) =>
+          coldAgentKeys.has(id) ? [id] : [],
+        );
 
-      for (const id of agentsLetGo) coldAgentKeys.delete(id);
+        for (const id of plansLetGo) coldPlanKeys.delete(id);
 
-      return Effect.asVoid(
-        Effect.all([
-          plansLetGo.length === 0 ? Effect.void : coldPlans.answer([], { gone: plansLetGo }),
-          agentsLetGo.length === 0 ? Effect.void : coldAgents.answer([], { gone: agentsLetGo }),
-        ]),
-      );
-    });
+        for (const id of agentsLetGo) coldAgentKeys.delete(id);
+
+        return Effect.asVoid(
+          Effect.all([
+            plansLetGo.length === 0 ? Effect.void : coldPlans.answer([], { gone: plansLetGo }),
+            agentsLetGo.length === 0 ? Effect.void : coldAgents.answer([], { gone: agentsLetGo }),
+          ]),
+        );
+      });
 
     const mark = (): ColdMark => {
       coldAsked += 1;
@@ -448,33 +470,43 @@ export function storedTaskList(
               return Effect.void;
             }
 
+            // Note that the edge is marked as the scan starts, so an answer landing meanwhile starts no second one, and taken back where it fails, so the next answer scans again.
+            const before = agedThrough;
             agedThrough = liveSince;
 
-            return Effect.gen(function* () {
+            const scanned = Effect.gen(function* () {
               const aged = yield* storedAged(pool, kinds, liveSince);
 
               if (aged.agents.length > 0) yield* agents.answer([], { gone: aged.agents });
 
               if (aged.plans.length > 0) yield* plans.answer([], { gone: aged.plans });
-              yield* movedOf([], [], [...aged.plans, ...aged.agents]);
+              const agedIds = [...aged.plans, ...aged.agents];
+              // Note that a task aged out is no longer the follow's, so a read outside the list asked before it went is read again, and one asked after takes it.
+              letGo(agedIds);
+              yield* movedOf([], [], agedIds);
             });
+
+            return Effect.onError(scanned, () =>
+              Effect.sync(() => {
+                agedThrough = before;
+              }),
+            );
           });
 
           if (still) return Effect.as(keptAgedOut, false);
           answers += 1;
 
-          for (const id of gone) letGoAt.set(id, answers);
+          // Note that a whole answer names every row there is, so each the follow held that it leaves out is let go, as one past a sync id lets go only what it names.
+          const answeredIds = new Set([
+            ...answeredRows.tasks.map(({ id }) => id),
+            ...answeredRows.agents.map(({ id }) => id),
+          ]);
 
-          // Note that a whole answer names every row there is, so it holds its rows alone; one past a sync id lets go only what it names.
-          if (!past) {
-            planKeys.clear();
-            agentKeys.clear();
-          }
+          const left = past
+            ? gone
+            : [...planKeys, ...agentKeys].filter((id) => !answeredIds.has(id));
 
-          for (const id of gone) {
-            planKeys.delete(id);
-            agentKeys.delete(id);
-          }
+          letGo(left);
 
           for (const row of answeredRows.tasks) planKeys.add(row.id);
 
@@ -493,9 +525,9 @@ export function storedTaskList(
               ? yield* agents.answer(answeredRows.agents, { gone: [...gone], ...sinceAt })
               : yield* agents.answer(answeredRows.agents, sinceAt);
 
-            yield* settleCold;
+            yield* settleCold(answeredRows);
             yield* keptAgedOut;
-            yield* movedOf(plansMoved, agentsMoved, gone);
+            yield* movedOf(plansMoved, agentsMoved, left);
             yield* told();
 
             return plansMoved.length + agentsMoved.length > 0;
