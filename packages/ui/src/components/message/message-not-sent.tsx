@@ -49,9 +49,10 @@ export function MessageNotSent({
 
   return (
     <div className="ui-message-not-sent flex min-w-0 flex-wrap items-center gap-x-ui-6 text-caption text-muted-foreground">
-      <span className="ui-message-not-sent-label inline-flex flex-none items-center gap-ui-4 font-ui-semibold text-danger [&>svg]:size-icon-16">
+      {/* Note that the label shrinks and wraps, since a plan's limit says its whole reset time in it, which a narrow thread cannot fit on one line; its glyph keeps its size. */}
+      <span className="ui-message-not-sent-label inline-flex min-w-0 items-center gap-ui-4 font-ui-semibold text-danger [&>svg]:size-icon-16 [&>svg]:flex-none">
         <GLYPH.FAILED aria-hidden="true" />
-        {label}
+        <span className="min-w-0">{label}</span>
       </span>
       {first === undefined ? (
         reason === label ? null : (
