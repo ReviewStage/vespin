@@ -839,18 +839,20 @@ const CHAT_ASKING = {
  * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
  * the reader having picked Yes, or typed `words` without picking, and
  * pressed Send in the thread's box, each message to the Inbox answered by
- * `messageInbox` and each to the chat by `chatAnswer`, else left on its way:
- * the thread, what was sent to the Inbox, and the thread each message to the
- * chat went in.
+ * `messageInbox` and each to the chat by `chatAnswer`, else left on its way,
+ * Also send to chat ticked first where `alsoSend`: the thread, what was sent
+ * to the Inbox, and the thread each message to the chat went in, and whether
+ * it went to the chat's top too.
  */
 async function answerChatAsk(
   messageInbox: () => Promise<AgentInboxMessagedView>,
   words?: string,
   chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
+  alsoSend = false,
 ): Promise<{
   thread: Element;
   messaged: readonly AgentInboxMessageParams[];
-  chatted: readonly { text: string; threadRoot: string | undefined }[];
+  chatted: readonly { text: string; threadRoot: string | undefined; broadcast?: true }[];
 }> {
   const root = "a1b2c3d4";
   pushedTranscripts(() => [
@@ -879,14 +881,18 @@ async function answerChatAsk(
   });
 
   const messaged: AgentInboxMessageParams[] = [];
-  const chatted: { text: string; threadRoot: string | undefined }[] = [];
+  const chatted: { text: string; threadRoot: string | undefined; broadcast?: true }[] = [];
   const previous = fakeActsAnswer();
   fakeActs({
     ...appBridge(),
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind !== ACT_KIND.AGENTS_CHAT_SEND) return previous(request);
-      const { text, threadRoot } = request.payload;
-      chatted.push({ text, threadRoot: threadRoot ?? undefined });
+      const { text, threadRoot, broadcast } = request.payload;
+      chatted.push({
+        text,
+        threadRoot: threadRoot ?? undefined,
+        ...(broadcast === true ? { broadcast } : undefined),
+      });
 
       return chatAnswer;
     },
@@ -919,6 +925,14 @@ async function answerChatAsk(
     act(() => yes.click());
   } else {
     typeInComposer(box, words);
+  }
+
+  if (alsoSend) {
+    const tick =
+      box.querySelector<HTMLElement>('[role="checkbox"]') ??
+      assert.fail("the box offers Also send to chat");
+
+    act(() => tick.click());
   }
 
   await settleQueries();
@@ -954,6 +968,20 @@ test("words that answer nothing, sent from a Manager's thread while its ask wait
   ]);
   assert.equal(thread.querySelector("[data-chat-ask-sends]"), null, "nothing stands over the box");
   assert.ok(thread.querySelector("form.inbox-answer"), "the ask still waits in the box");
+});
+
+// Note that the regression this catches is the ask's box ticking a box of its own, which the chat's send never reads, so the words leave the chat's top out.
+test("words that answer nothing, sent from a Manager's thread while its ask waits with Also send to chat ticked, go to the chat's top too", async () => {
+  const { chatted } = await answerChatAsk(
+    () => new Promise(() => undefined),
+    "Hold on, checking the changelog first.",
+    undefined,
+    true,
+  );
+
+  assert.deepEqual(chatted, [
+    { text: "Hold on, checking the changelog first.", threadRoot: "a1b2c3d4", broadcast: true },
+  ]);
 });
 
 test("words that answer nothing, sent from a Manager's thread while its ask waits, that the host never hears come back into the ask's box", async () => {

@@ -446,13 +446,23 @@ export type ThreadSender = (
   unheard: (went: UnheardWords) => void,
 ) => void;
 
+/** The chat's own box's Also send to chat, which the ask's box in its place ticks too, so the thread holds one tick whichever box stands. */
+export interface AlsoSendTick {
+  readonly ticked: boolean;
+  readonly onTick: (ticked: boolean) => void;
+}
+
+/** No item's box ticked. */
+const NONE_TICKED: ReadonlySet<string> = new Set();
+
 /**
  * The thread's box while one of its messages' asks waits on the reader: the
  * Inbox's own box, its controls over the field, and the answers on their way
  * or that did not go over it (`AskSends`). Note that words that answer
  * nothing go as the chat's own message in the thread (`inThread`), since a
  * Manager's chat draws no plain reply on its ask's item, and the ask keeps
- * waiting; only an answer goes to the item.
+ * waiting; only an answer goes to the item. Its Also send to chat is the
+ * chat's own box's (`alsoSend`), which sends those words.
  */
 function AskBox({
   asks,
@@ -461,6 +471,7 @@ function AskBox({
   agent,
   replyScope,
   inThread,
+  alsoSend,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -468,6 +479,7 @@ function AskBox({
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
+  alsoSend: AlsoSendTick;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -475,11 +487,13 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken) => {
+      alsoSends: alsoSend.ticked ? new Set([item.id]) : NONE_TICKED,
+      onAlsoSend: (_on, ticked) => alsoSend.onTick(ticked),
+      onMessage: (on, draft, also) => {
         const message = inboxThreadSend(on.thread ?? [], draft);
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken);
+          asked.onMessage(on, draft, also);
 
           return;
         }
@@ -494,10 +508,10 @@ function AskBox({
             attachments: [...went.attachments, ...was.attachments],
           })),
         );
-        taken?.();
+        also?.taken?.();
       },
     }),
-    [asked, writer, inThread],
+    [asked, writer, inThread, alsoSend, item.id],
   );
 
   return (
@@ -553,7 +567,8 @@ function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void
  * ask the latest of the thread's `messages` carries while it waits on the
  * reader, root or reply alike, its words that answer nothing sent as the
  * chat's own (`inThread`), else `chatBox`, the chat's own box replying in
- * the thread.
+ * the thread. Either box ticks the chat's own Also send to chat
+ * (`alsoSend`), so the tick stays as the ask comes and goes.
  */
 export function ChatThreadBox({
   messages,
@@ -562,6 +577,7 @@ export function ChatThreadBox({
   replyScope,
   chatBox,
   inThread,
+  alsoSend,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
@@ -573,6 +589,8 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
+  /** The chat's own box's Also send to chat, which ticks the words `inThread` sends. */
+  alsoSend: AlsoSendTick;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -620,6 +638,7 @@ export function ChatThreadBox({
       agent={agent}
       replyScope={replyScope}
       inThread={inThread}
+      alsoSend={alsoSend}
     />
   );
 }

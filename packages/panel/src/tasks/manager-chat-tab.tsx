@@ -1106,8 +1106,12 @@ function useManagerChatBox({
     </Checkbox>
   );
 
+  /** The box's Also send to chat, which the ask's box standing in its place ticks too (`ChatThreadBox`). */
+  const alsoSendTick = useMemo(() => ({ ticked: alsoSend, onTick: setAlsoSend }), [alsoSend]);
+
   return {
     alsoSendTools,
+    alsoSendTick,
     transcript,
     read,
     chat,
@@ -1618,6 +1622,7 @@ export function ManagerThreadTab({
               agent={agent}
               replyScope={list}
               inThread={composer.sendWords}
+              alsoSend={chatBox.alsoSendTick}
               chatBox={chatBox.dock({
                 box: threadReplyBox(box, chatBox.alsoSendTools),
                 approvalsWaiting: chatBox.approvals.waiting,
@@ -1691,6 +1696,7 @@ export function ManagerThreadBox({
           agent={agent}
           replyScope={replyScope}
           inThread={chatBox.composer.sendWords}
+          alsoSend={chatBox.alsoSendTick}
           chatBox={chatBox.dock({
             box: threadReplyBox(chatBox.box, chatBox.alsoSendTools),
             approvalsWaiting: chatBox.approvals.waiting,
