@@ -59,6 +59,7 @@ import {
 import {
   isTaskSettled,
   type ListedPullRequest,
+  type RepositoryPin,
   type Task,
   type TaskPriority,
   type TaskStatus,
@@ -116,6 +117,12 @@ import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import {
+  sendRepositoryPin,
+  sendSectionWrites,
+  useDrawnRepositoryPins,
+  useDrawnSections,
+} from "./sidebar-drawn.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
@@ -365,15 +372,17 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const write = useWrite();
   const notices = useFailureNotices();
 
-  const { data: state = NO_TASK_SECTIONS } = useQuery({
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
     select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
   });
 
-  const { data: pinnedRepositories = NO_REPOSITORY_PINS } = useQuery({
-    ...appStateQuery,
-    select: selectPinnedRepositories,
-  });
+  const { data: readPins = NO_PINS } = useQuery({ ...appStateQuery, select: selectRepositoryPins });
+  // Note that the sections and the pins are drawn with the writes pressed here laid over them, so each stands in the press's own frame (`sidebar-drawn.ts`).
+  const state = useDrawnSections(readSections);
+  const drawnPins = useDrawnRepositoryPins(readPins);
+
+  const pinnedRepositories = useMemo(() => drawnPins.map((pin) => pin.repository), [drawnPins]);
 
   const { listed } = useWorkspaceRepositories(workspaceId);
   const repositoryPictureOf = useMenuRepositoryPictures(listed);
@@ -390,7 +399,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
 
       if (first === undefined) return Promise.resolve(false);
 
-      return write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
+      return write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id },
         went: BUZZ.SUCCESS,
@@ -433,7 +442,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     };
 
     const pinRepository = (repository: string, pinned: boolean) => {
-      void write(() => acts[ACT_KIND.TASKS_PIN_REPOSITORY]({ repository, pinned }), {
+      void write(() => sendRepositoryPin(acts, repository, pinned), {
         refused: (changed) =>
           changed
             ? undefined
@@ -477,7 +486,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       if (first === undefined) return;
       // Note that Try again is offered only where the move writes this task alone, because a batch that also places its neighbors would put back one the member has since moved.
       const alone = rest.every((each) => "taskId" in each && each.taskId === taskId);
-      void write(() => acts[ACT_KIND.TASKS_WRITE_SECTION]({ writes: [first, ...rest] }), {
+      void write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         retry: alone,
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id: taskId },
@@ -690,11 +699,11 @@ function selectListingParts(state: AppStateSnapshot) {
 }
 
 /** No repository kept at top, the same array every render. */
-const NO_REPOSITORY_PINS: readonly string[] = [];
+const NO_PINS: readonly RepositoryPin[] = [];
 
-/** The repositories the account keeps at the top of its list, by name, the first kept first. */
-function selectPinnedRepositories(state: AppStateSnapshot): readonly string[] {
-  return (state.tasks.repositoryPins ?? []).map((pin) => pin.repository);
+/** The repositories the account keeps at the top of its list, as the document holds them. */
+function selectRepositoryPins(state: AppStateSnapshot): readonly RepositoryPin[] {
+  return state.tasks.repositoryPins ?? NO_PINS;
 }
 
 /** The ids of `tasks`, the same array while they name the same tasks in the same order, so a window over them is not read again. */
@@ -865,6 +874,9 @@ export function useTasksListing(search: string): ReadListing {
   const write = useWrite();
   const workspace = useTasksWorkspace();
   const { data: view } = useQuery({ ...appStateQuery, select: selectListingParts });
+  // Note that the tree is built over the sections and pins with the writes pressed here laid over them, so a move or a pin stands in the press's own frame (`sidebar-drawn.ts`).
+  const taskSections = useDrawnSections(view?.taskSections ?? NO_TASK_SECTIONS);
+  const repositoryPins = useDrawnRepositoryPins(view?.repositoryPins ?? NO_PINS);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const waiting = useWaiting(workspace?.id);
   const reading = useWholeListRead();
@@ -936,7 +948,7 @@ export function useTasksListing(search: string): ReadListing {
 
     const tree = keepTree(
       taskTree({
-        view: { tasks, taskSections: view?.taskSections, repositoryPins: view?.repositoryPins },
+        view: { tasks, taskSections, repositoryPins },
         workspaceId: workspace?.id,
         readerId,
         noRepository: NO_REPOSITORY,
@@ -951,10 +963,7 @@ export function useTasksListing(search: string): ReadListing {
     // Note that the host draws the move on the list the moment it is asked, and puts it back where the service refused it, which the failure notice says.
     const place = (taskId: string, sectionId: string | null) =>
       write(
-        () =>
-          acts[ACT_KIND.TASKS_WRITE_SECTION]({
-            writes: [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }],
-          }),
+        () => sendSectionWrites(acts, [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId }]),
         {
           refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
           // Note that the move offers no Try again, but voids an older menu move's, which would put the task back.
@@ -998,7 +1007,7 @@ export function useTasksListing(search: string): ReadListing {
       markRead,
       pin,
       place,
-      sectionOf: (taskId: string) => sectionOfTask(view?.taskSections ?? NO_TASK_SECTIONS, taskId),
+      sectionOf: (taskId: string) => sectionOfTask(taskSections, taskId),
       rename,
       glanceOf,
       placing,
@@ -1013,6 +1022,8 @@ export function useTasksListing(search: string): ReadListing {
     listedAgents,
     taskPullRequests,
     view,
+    taskSections,
+    repositoryPins,
     workspace,
     readerId,
     waiting,
