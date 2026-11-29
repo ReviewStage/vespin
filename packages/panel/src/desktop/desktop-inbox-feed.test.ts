@@ -399,9 +399,22 @@ test.each(MENTION_CARDS)(
   },
 );
 
+/** The model chip of the fixture's agents, `AGENT`'s Opus 5.5 at high effort, by the name a reader hears for it. */
+const MODEL_CHIP = "Opus 5.5 High";
+
+/** The model chip's button in `within`, found by its role and name; none where the box offers no model. */
+function modelChip(within: HTMLElement): HTMLButtonElement | undefined {
+  return [...within.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.getAttribute("aria-label") === MODEL_CHIP,
+  );
+}
+
 test("a Manager thread card's box keeps the words typed in it as an ask lands on its thread, and offers no model chip either side of it", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
-  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
   const { page } = mount({ drawnWhileOpen: true });
 
   act(() =>
@@ -416,8 +429,14 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
       (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
     ) ?? assert.fail("the Manager's thread's card");
 
+  const task =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === BILLING.name,
+    ) ?? assert.fail("the task's card");
+
   await vi.waitFor(() => composerEditor(card));
-  assert.equal(card.querySelector(".agent-model-chip"), null, "the thread's box offers no model");
+  await vi.waitFor(() => assert.ok(modelChip(task), "a task's box offers its agent's model"));
+  assert.equal(modelChip(card), undefined, "the thread's box offers no model");
   typeInComposer(card, "Half a thought");
   await settle();
 
@@ -434,7 +453,7 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   await settle();
 
   await vi.waitFor(() => assert.ok(card.querySelector("form.inbox-answer"), "the Inbox's box"));
-  assert.equal(card.querySelector(".agent-model-chip"), null, "the ask's box offers no model");
+  assert.equal(modelChip(card), undefined, "the ask's box offers no model");
   assert.equal(composerWords(card), "Half a thought");
 });
 
