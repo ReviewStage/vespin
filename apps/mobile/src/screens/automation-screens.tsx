@@ -107,7 +107,11 @@ import {
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHeldSearchPlacement, useRefilledSearchField } from "../search-field.js";
+import {
+  TAB_ROOT_SEARCH,
+  useHeldSearchPlacement,
+  useRefilledSearchField,
+} from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
@@ -365,7 +369,7 @@ function AutomationsStackScreen() {
           ref={field}
           placeholder={SEARCH_AUTOMATIONS}
           placement={placement}
-          allowToolbarIntegration={false}
+          {...TAB_ROOT_SEARCH}
           onChangeText={(event) => setSearch(event.nativeEvent.text)}
           onCancelButtonPress={() => setSearch("")}
         />
