@@ -49,11 +49,16 @@ function keepFold<Key extends ViewChoiceKey>(
   fold.held.set(value);
 }
 
-/** The fold `name` keeps in the defaults, once the account's `key`, read once a launch: none where none reads as a value of `key`'s. */
+/** The fold `name` keeps in the defaults, once the account's `key`, read once a launch, as JSON or as an earlier build kept it: none where neither reads as a value of `key`'s. */
 export function deviceFold<Key extends ViewChoiceKey>(key: Key, name: string): DeviceFold<Key> {
   const valueSchema: Schema.Codec<ViewChoiceValue<Key>, unknown> = VIEW_CHOICE[key].schema;
   const schema = Schema.fromJsonString(valueSchema);
-  const kept = Schema.decodeUnknownOption(schema)(Settings.get(name));
+  const stored: unknown = Settings.get(name);
+
+  // Note that an earlier build kept some folds in the defaults as they are, before they were the account's, which reads as this phone's own until the next press keeps it as JSON.
+  const kept = Option.orElse(Schema.decodeUnknownOption(schema)(stored), () =>
+    Schema.decodeUnknownOption(valueSchema)(stored),
+  );
 
   return { key, name, schema, held: heldValue(Option.getOrUndefined(kept)) };
 }

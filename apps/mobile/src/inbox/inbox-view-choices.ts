@@ -124,8 +124,8 @@ export interface InboxRunFolds {
   readonly onFold: (run: InboxRun, shut: boolean) => void;
 }
 
-/** Where this phone keeps the runs folded. */
-const FOLDED_RUNS = deviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, "inboxRunsFolded");
+/** Where this phone keeps the runs folded, the name an earlier build kept them under before the account kept them, so a phone that never moved them up keeps them. */
+const FOLDED_RUNS = deviceFold(VIEW_CHOICE_KEY.INBOX_FOLDED_RUNS, "inboxFoldedRuns");
 
 /** No run folded. */
 const NO_RUNS: readonly InboxRun[] = [];
