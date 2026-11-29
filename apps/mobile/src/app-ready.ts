@@ -101,8 +101,9 @@ const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
  * The launch's stages between its local copy and its Inbox's first grouping,
  * each on the rung `rung` gives where it was reached: the kept collections
  * opened, the document first telling the Inbox kept, the kept rows first
- * read, and the first Inbox items read sent and answered, so both counts say
- * whether a slow Inbox waited on the disk, the host, or the service.
+ * read, the first Inbox items read sent and answered, and each step of the
+ * account gate's opening ended, so both counts say whether a slow Inbox
+ * waited on the disk, the host, the service, or a gate step that never ended.
  */
 function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
   const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
@@ -110,6 +111,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
   const keptRows = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_ROWS));
   const inboxSent = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_SENT));
   const inboxAnswered = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_ANSWERED));
+  const gateAccess = rung(launchPhaseMs(LAUNCH_PHASE.GATE_ACCESS));
+  const gateTasks = rung(launchPhaseMs(LAUNCH_PHASE.GATE_TASKS));
+  const gateWorkspaces = rung(launchPhaseMs(LAUNCH_PHASE.GATE_WORKSPACES));
+  const gateAgents = rung(launchPhaseMs(LAUNCH_PHASE.GATE_AGENTS));
+  const gateOpen = rung(launchPhaseMs(LAUNCH_PHASE.GATE_OPEN));
 
   return {
     ...(kept === undefined ? undefined : { kept_seconds: kept }),
@@ -117,6 +123,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
     ...(keptRows === undefined ? undefined : { kept_rows_seconds: keptRows }),
     ...(inboxSent === undefined ? undefined : { inbox_sent_seconds: inboxSent }),
     ...(inboxAnswered === undefined ? undefined : { inbox_answered_seconds: inboxAnswered }),
+    ...(gateAccess === undefined ? undefined : { gate_access_seconds: gateAccess }),
+    ...(gateTasks === undefined ? undefined : { gate_tasks_seconds: gateTasks }),
+    ...(gateWorkspaces === undefined ? undefined : { gate_workspaces_seconds: gateWorkspaces }),
+    ...(gateAgents === undefined ? undefined : { gate_agents_seconds: gateAgents }),
+    ...(gateOpen === undefined ? undefined : { gate_open_seconds: gateOpen }),
   };
 }
 
