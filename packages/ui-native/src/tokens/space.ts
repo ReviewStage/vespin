@@ -30,7 +30,7 @@ export const GLYPH_GAP = {
   COMPACT: 4,
   /** A regular piece in the body style: a button, a capsule, a path, a group header. */
   REGULAR: 6,
-  /** A row's words beside the mark or face that leads them. */
+  /** A row's words beside the mark or face that leads them, and a picker's picked value. */
   ROW: 8,
   /** A message's words beside its writer's face (`MessageRow`), wider than a row's beside its larger face, as Slack stands a message's words past its avatar. */
   MESSAGE: 12,
