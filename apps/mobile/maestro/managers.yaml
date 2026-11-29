@@ -184,7 +184,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-face-picker
-- tapOn: "Cat"
+# Note that the face standing, picked Pink from the row above, is heard by
+# its whole name, as VoiceOver hears the one picked, in Recent and among the
+# characters alike; the first is tapped.
+- tapOn: "Pink cat"
 - extendedWaitUntil:
     visible: "Teal"
     timeout: 10000
