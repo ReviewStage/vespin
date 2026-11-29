@@ -34,77 +34,9 @@
       ".automation.trigger.kind"
     ]
   },
-  "descriptionComments": {
-    "act": [
-      ".refused",
-      ".thread.entries[].asked.actor",
-      ".thread.entries[].kind",
-      ".thread.entries[].writer.actor",
-      ".thread.scope",
-      ".thread.status",
-      ".unsent[].actor"
-    ],
-    "read": [
-      ".threads[].entries[].asked.actor",
-      ".threads[].entries[].kind",
-      ".threads[].entries[].writer.actor",
-      ".threads[].scope",
-      ".threads[].status"
-    ],
-    "start": [
-      ".body.refused",
-      ".body.thread.entries[].asked.actor",
-      ".body.thread.entries[].kind",
-      ".body.thread.entries[].writer.actor",
-      ".body.thread.scope",
-      ".body.thread.status",
-      ".body.unsent[].actor"
-    ]
-  },
   "deviceAgents": {
     "claimRequest": [
       ".request.kind"
-    ]
-  },
-  "github": {
-    "claim": [
-      ".claim"
-    ],
-    "repositories": [
-      ".addable[].access",
-      ".installations[].repositorySelection",
-      ".repositories[].access"
-    ],
-    "repositoryFile": [
-      ".refusal"
-    ],
-    "repositoryIssue": [
-      ".issue.state"
-    ],
-    "repositoryPullRequest": [
-      ".pullRequest.state"
-    ],
-    "repositorySkills": [
-      ".refusal",
-      ".skills.skills[].source"
-    ],
-    "repositoryTree": [
-      ".folder.entries[].kind",
-      ".refusal"
-    ]
-  },
-  "githubToken": {
-    "read": [
-      ".rejected",
-      ".token.status"
-    ],
-    "remove": [
-      ".rejected",
-      ".token.status"
-    ],
-    "save": [
-      ".rejected",
-      ".token.status"
     ]
   },
   "hosts": {
@@ -113,57 +45,9 @@
       ".platform"
     ]
   },
-  "inbox": {
-    "account": [
-      ".failedRuns[].reason"
-    ],
-    "agent": [
-      ".items[].thread[].ask.fields[].type",
-      ".items[].thread[].ask.options[].media[].type",
-      ".items[].thread[].ask.type"
-    ],
-    "answer": [
-      ".item.thread[].ask.fields[].type",
-      ".item.thread[].ask.options[].media[].type",
-      ".item.thread[].ask.type"
-    ],
-    "close": [
-      ".item.thread[].ask.fields[].type",
-      ".item.thread[].ask.options[].media[].type",
-      ".item.thread[].ask.type"
-    ],
-    "message": [
-      ".item.thread[].ask.fields[].type",
-      ".item.thread[].ask.options[].media[].type",
-      ".item.thread[].ask.type"
-    ],
-    "start": [
-      ".item.thread[].ask.fields[].type",
-      ".item.thread[].ask.options[].media[].type",
-      ".item.thread[].ask.type"
-    ],
-    "takeBack": [
-      ".item.thread[].ask.fields[].type",
-      ".item.thread[].ask.options[].media[].type",
-      ".item.thread[].ask.type",
-      ".outcome"
-    ],
-    "task": [
-      ".items[].thread[].ask.fields[].type",
-      ".items[].thread[].ask.options[].media[].type",
-      ".items[].thread[].ask.type"
-    ]
-  },
   "integrations": {
     "rename": [
       ".account.provider"
-    ]
-  },
-  "linkPreviews": {
-    "read": [
-      ".preview.icon.type",
-      ".preview.image.type",
-      ".refused"
     ]
   },
   "live": {
@@ -172,8 +56,6 @@
       ".rows.tabs[].openedBy"
     ],
     "agentInbox": [
-      ".rows.messages[].ask.fields[].type",
-      ".rows.messages[].ask.options[].media[].type",
       ".rows.messages[].ask.type"
     ],
     "agentOrigin": [
@@ -220,31 +102,21 @@
       ".rows.runs[].status"
     ],
     "inbox": [
-      ".rows.failedRuns[].reason",
-      ".rows.outsideTasks[].mode",
       ".rows.outsideAgents[].archivedBy.by",
       ".rows.outsideAgents[].bootPhase",
       ".rows.outsideAgents[].source.kind"
     ],
     "inboxItems": [
-      ".rows.messages[].ask.fields[].type",
-      ".rows.messages[].ask.options[].media[].type",
       ".rows.messages[].ask.type"
     ],
     "inboxOlder": [
-      ".rows.messages[].ask.fields[].type",
-      ".rows.messages[].ask.options[].media[].type",
       ".rows.messages[].ask.type",
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
     ],
     "inboxSearch": [
-      ".rows.messages[].ask.fields[].type",
-      ".rows.messages[].ask.options[].media[].type",
       ".rows.messages[].ask.type",
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
@@ -268,7 +140,6 @@
       ".rows.messages[].authorKind"
     ],
     "personPage": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
@@ -280,7 +151,6 @@
       ".rows.chapters[].status"
     ],
     "sidebar": [
-      ".rows.sections[].icon.color",
       ".rows.sections[].icon.kind"
     ],
     "taskBrowserTabs": [
@@ -298,12 +168,9 @@
       ".rows.revisions[].actor"
     ],
     "taskInbox": [
-      ".rows.messages[].ask.fields[].type",
-      ".rows.messages[].ask.options[].media[].type",
       ".rows.messages[].ask.type"
     ],
     "taskPage": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
@@ -312,25 +179,21 @@
       ".rows.pages[].shownBy.kind"
     ],
     "taskRelations": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
     ],
     "taskRows": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
     ],
     "tasks": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
     ],
     "taskSearch": [
-      ".rows.tasks[].mode",
       ".rows.agents[].archivedBy.by",
       ".rows.agents[].bootPhase",
       ".rows.agents[].source.kind"
@@ -342,185 +205,6 @@
       ".command.action.mouse_button",
       ".command.action.op",
       ".command.kind"
-    ]
-  },
-  "taskFiles": {
-    "file": [
-      ".refusal"
-    ],
-    "keepPicture": [
-      ".body.refused"
-    ],
-    "skills": [
-      ".refusal",
-      ".skills.skills[].source"
-    ],
-    "tree": [
-      ".folder.entries[].kind",
-      ".refusal"
-    ]
-  },
-  "tasks": {
-    "block": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "create": [
-      ".body.agentRefusal.billingRefusal",
-      ".body.agentRefusal.localAgentRefusal",
-      ".body.agentRefusal.provider",
-      ".body.task.lastEdit.actor",
-      ".body.task.mode",
-      ".body.task.origin.actor",
-      ".body.task.runsOn.device.kind",
-      ".body.task.runsOn.device.platform",
-      ".body.task.runsOn.machine",
-      ".body.task.sectionEdits[].actor"
-    ],
-    "descriptionRevisions": [
-      ".revisions[].lastEdit.actor"
-    ],
-    "editDescription": [
-      ".conflict.by.actor",
-      ".refused",
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "list": [
-      ".tasks[].agents.pullRequests[].checks",
-      ".tasks[].agents.pullRequests[].state",
-      ".tasks[].mode",
-      ".tasks[].origin.actor",
-      ".tasks[].runsOn.device.kind",
-      ".tasks[].runsOn.device.platform",
-      ".tasks[].runsOn.machine"
-    ],
-    "open": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "parent": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "relation": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "restoreDescription": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ],
-    "update": [
-      ".task.lastEdit.actor",
-      ".task.mode",
-      ".task.origin.actor",
-      ".task.runsOn.device.kind",
-      ".task.runsOn.device.platform",
-      ".task.runsOn.machine",
-      ".task.sectionEdits[].actor"
-    ]
-  },
-  "taskSections": {
-    "list": [
-      ".sections[].icon.color",
-      ".sections[].icon.kind"
-    ],
-    "write": [
-      ".sections[].icon.color",
-      ".sections[].icon.kind"
-    ]
-  },
-  "workspaceGithub": {
-    "disconnect": [
-      ".workspace.role"
-    ]
-  },
-  "workspaceInvitations": {
-    "cancel": [
-      ".invitations[].role"
-    ],
-    "invite": [
-      ".invitation.role"
-    ],
-    "list": [
-      ".invitations[].role"
-    ],
-    "offer": [
-      ".offer.role",
-      ".refused"
-    ]
-  },
-  "workspaceMachines": {
-    "list": [
-      ".machines[].arch",
-      ".machines[].platform"
-    ]
-  },
-  "workspaces": {
-    "changeRole": [
-      ".members[].role"
-    ],
-    "create": [
-      ".workspace.role"
-    ],
-    "list": [
-      ".workspaces[].role"
-    ],
-    "machines": [
-      ".machines[].commandMode",
-      ".machines[].platform"
-    ],
-    "members": [
-      ".members[].role"
-    ],
-    "removeMember": [
-      ".members[].role"
-    ],
-    "rename": [
-      ".workspace.role"
-    ],
-    "setExperiment": [
-      ".workspace.role"
-    ],
-    "setPhoto": [
-      ".workspace.role"
-    ],
-    "setSlug": [
-      ".workspace.role"
-    ],
-    "transfer": [
-      ".members[].role"
     ]
   },
   "workspaceSandboxSetup": {

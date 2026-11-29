@@ -1,3 +1,4 @@
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
@@ -240,7 +241,8 @@ export const workspaceSchema = EffectSchema.Struct({
    * absent where it never changed, and from a service before slugs could.
    */
   formerSlugs: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  role: EffectSchema.Literals(Object.values(WORKSPACE_ROLE)),
+  /** A role this build does not know reads as a member, the least a member of it may do, as `roleOf` reads one. */
+  role: literalsReadingUnknown(Object.values(WORKSPACE_ROLE), WORKSPACE_ROLE.MEMBER),
   /** The GitHub account of its first-linked installation still active, else its first-linked, or null where none is connected: what a desktop from before several installations reads. */
   github: EffectSchema.NullOr(workspaceGithubSchema),
   /** Every installation connected to it, the first linked first; absent from a service from before several, where `github` is the whole of it. */
@@ -433,10 +435,12 @@ export const workspaceMachinesAnswerSchema = EffectSchema.Struct({
     EffectSchema.Struct({
       id: EffectSchema.String,
       name: EffectSchema.String,
-      platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
+      /** A platform this build does not know reads as Linux, which offers nothing of a Mac's. */
+      platform: literalsReadingUnknown(Object.values(DEVICE_PLATFORM), DEVICE_PLATFORM.LINUX),
       userId: EffectSchema.String,
       online: EffectSchema.Boolean,
-      commandMode: EffectSchema.optionalKey(machineCommandModeSchema),
+      /** A mode this build does not know reads as unsaid, as from a machine that carried none up. */
+      commandMode: optionalReadingUnknown(machineCommandModeSchema),
       computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
     }),
   ),

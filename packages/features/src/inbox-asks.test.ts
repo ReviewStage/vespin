@@ -108,21 +108,23 @@ test("a nod on a notice is a revision, the acknowledgment, and a key, and takes 
   assert.equal(read(inboxAcknowledgeRequestSchema, { ...nod, reply: INBOX_REPLY.DONE }), undefined);
 });
 
-test("a known ask that fails its own shape is refused, and an ask without where it stands is too", () => {
+test("a known ask that fails its own shape reads as none, as does an ask without where it stands, and the message still reads", () => {
+  const { ask: _ask, ...unasked } = ASKING;
+
   const oneOption = {
     ...ASKING,
     ask: { ...DEPLOY, options: [{ label: "Ship it" }], status: "open" },
   };
 
-  assert.equal(read(inboxMessageSchema, oneOption), undefined);
+  assert.deepEqual(read(inboxMessageSchema, oneOption), unasked);
 
   const tooManySteps = {
     ...ASKING,
     ask: { ...SECRET, steps: Array(51).fill("Step."), status: "open" },
   };
 
-  assert.equal(read(inboxMessageSchema, tooManySteps), undefined);
-  assert.equal(read(inboxMessageSchema, { ...ASKING, ask: DEPLOY }), undefined);
+  assert.deepEqual(read(inboxMessageSchema, tooManySteps), unasked);
+  assert.deepEqual(read(inboxMessageSchema, { ...ASKING, ask: DEPLOY }), unasked);
 });
 
 test("a do ask of more steps than an agent may post reads, so a build reads what a later service lets an agent post", () => {

@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubConnectionSchema } from "./github-connection-view.js";
 
@@ -56,5 +57,6 @@ export const GITHUB_CONNECT_CLAIM = {
 export type GitHubConnectClaim = (typeof GITHUB_CONNECT_CLAIM)[keyof typeof GITHUB_CONNECT_CLAIM];
 
 export const githubConnectClaimAnswerSchema = EffectSchema.Struct({
-  claim: EffectSchema.Literals(Object.values(GITHUB_CONNECT_CLAIM)),
+  /** A settling this build does not know reads as expired, which claims nothing. */
+  claim: literalsReadingUnknown(Object.values(GITHUB_CONNECT_CLAIM), GITHUB_CONNECT_CLAIM.EXPIRED),
 });
