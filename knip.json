@@ -44,7 +44,14 @@
         "metro.config.js"
       ],
       "project": ["src/**", "scripts/**"],
-      "ignoreDependencies": ["effect", "@expo/ui", "expo-haptics", "expo-video"]
+      "ignoreDependencies": [
+        "effect",
+        "@expo/ui",
+        "expo-haptics",
+        "expo-video",
+        "@expo-google-fonts/geist",
+        "@expo-google-fonts/geist-mono"
+      ]
     },
     "apps/e2e": {
       "entry": ["playwright.config.ts", "specs/**/*.e2e.ts", "server/e2e-server.ts"],
