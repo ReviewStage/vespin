@@ -208,7 +208,7 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
-export { useKept } from "./kept.js";
+export { keptMembers, useKept } from "./kept.js";
 
 export {
   NO_WRITES,

@@ -33,7 +33,11 @@ import {
 } from "@repo/features/suggestion-model";
 import { unreachedAs } from "@repo/features/unreached";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  selectWorkspaceExperiment,
+  selectWorkspaces,
+  shareAppState,
+} from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import {
   markdownReplyButtons,
@@ -41,6 +45,7 @@ import {
   type SuggestionLook,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
+  useKept,
 } from "@repo/ui-native";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -162,15 +167,19 @@ export function useSuggestionLooks(
 
   const { data: on = false } = useQuery({ ...appStateQuery, select: experimentSelect });
 
-  const links = useMemo(() => {
-    if (!on) return NO_LINKS;
+  // Note that the links are kept while they stand the same, as the rows move on each change of a working turn, so the looks are read again only as a link or its read moves.
+  const links = useKept(
+    useMemo(() => {
+      if (!on) return NO_LINKS;
 
-    const words = items.flatMap((item) =>
-      item.kind === TRANSCRIPT_ITEM.WORDS ? [item.words] : [],
-    );
+      const words = items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.WORDS ? [item.words] : [],
+      );
 
-    return eachButtonOnce(words.flatMap((each) => markdownReplyButtons(each, LINK_READING)));
-  }, [items, on]);
+      return eachButtonOnce(words.flatMap((each) => markdownReplyButtons(each, LINK_READING)));
+    }, [items, on]),
+    shareAppState,
+  );
 
   const answers = useQueries({
     queries: links.map((link) => buttonQuery(acts, accountId, link)),
