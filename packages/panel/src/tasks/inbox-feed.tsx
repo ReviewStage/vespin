@@ -1561,9 +1561,9 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-/** The feed's cards, one under another. */
+/** The feed's cards, one under another, a block's gap apart as every list of cards stands its cards (`SuggestionCards`, a Manager's overview). */
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-tight-gap">{children}</div>;
+  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
 /** The feed while it is read, drawn as its cards are: each card's frame, its place, and its messages' lines (`FEED_SKELETON_CARDS`). */
@@ -1859,7 +1859,10 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset">
+        {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
+        <div
+          className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
+        >
           {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
           {readFailed ? (
             <ReplayUnmask>
