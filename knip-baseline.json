@@ -86,6 +86,7 @@
     "packages/panel/src/settings/mac-skills-model.ts": ["MAC_SKILL_SKIPPED"],
     "packages/panel/src/tasks/cloud-browser-pane.tsx": ["browserOf"],
     "packages/panel/src/tasks/inbox-feed.tsx": ["FEED_WORDS", "InboxFeedSkeleton"],
+    "packages/panel/src/tasks/manager-chat-ask.tsx": ["AskSends"],
     "packages/panel/src/tasks/use-inbox-listing.ts": ["choiceOf", "onTask"],
     "packages/service/src/agents/coder-host/agent-runtime-choice.ts": ["PAYER_KIND"],
     "packages/service/src/agents/coder-host/runner-lease.ts": ["RunnerLeaseBusy"],
@@ -178,7 +179,7 @@
     "packages/panel/src/tasks/mac-apps.ts": ["MachineAllowedApps"],
     "packages/panel/src/tasks/no-repositories-banner.tsx": ["GitHubState"],
     "packages/panel/src/tasks/starter-tasks.ts": ["StarterNeed"],
-    "packages/panel/src/tasks/task-mentions.tsx": ["SharedTasklessMentions"],
+    "packages/panel/src/tasks/task-mentions.tsx": ["SharedMentions"],
     "packages/panel/src/tasks/use-agent-composer.ts": ["ComposerHeld"],
     "packages/panel/src/tasks/use-agents.ts": [
       "ArchivePress",
