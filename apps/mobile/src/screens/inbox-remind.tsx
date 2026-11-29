@@ -161,24 +161,25 @@ export function useRemind(): UseRemindResult {
 
   const itemMenu = useCallback((item: InboxFields) => menu([item]), [menu]);
 
-  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared beside it, so the time picked, or Clear, is the card's alone.
+  // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared once it went, so the time picked, or Clear, is the card's alone.
   const threadMenu = useCallback(
     ({ agentId, rootId, remindAt, asks }: ChatThreadReminder): RemindMenu => {
       const reminded = asks.filter(hasReminder).map((item) => item.id);
 
+      // Note that the asks' reminders are cleared only once the thread's went, its Try again's included, so a pick that did not go never leaves the card with no reminder at all.
       return menuOf(
-        (until) => {
+        (until) =>
           void write(
             () => acts[ACT_KIND.AGENTS_REMIND_THREAD]({ agentId, thread: rootId, until }),
             {
               refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
               retry: true,
               subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
+              done: () => {
+                if (reminded.length > 0) remindMany(reminded, null);
+              },
             },
-          );
-
-          if (reminded.length > 0) remindMany(reminded, null);
-        },
+          ),
         { has: remindAt !== undefined || reminded.length > 0, many: false },
       );
     },
