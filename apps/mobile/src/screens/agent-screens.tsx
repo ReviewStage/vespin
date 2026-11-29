@@ -1491,8 +1491,8 @@ const AgentConversation = memo(function AgentConversation({
     router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
   };
 
-  // Note that an archived agent takes no message until it is brought back, so its bar stands in the composer's place, as the panel's note stands in its box's.
-  const archived = shown?.archivedAt !== undefined;
+  // Note that an archived agent takes no message until it is brought back, so its bar stands in the composer's place, as the panel's note stands in its box's; one brought back here stands back at once.
+  const archived = shown?.archivedAt !== undefined && !actions.broughtBack;
 
   const continueAgent = () =>
     router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
@@ -1514,7 +1514,7 @@ const AgentConversation = memo(function AgentConversation({
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   const composerBar = archived ? (
-    <ArchivedBar unarchiving={actions.unarchiving} note={note} onUnarchive={actions.unarchive} />
+    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
   ) : (
     <AgentComposerArea
       id={id}
