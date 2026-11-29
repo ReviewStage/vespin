@@ -1,0 +1,34 @@
+pinned to 70211c59b9
+== bundle PJj11507b base 70211c59b9
+  built 70211c59b9 base app Vmain22.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+A #11507 70211c59b9, B main ac0f9be07f, PB probe-rows-main 8297e30972, PA probe-rows-b dda942432a, all over Vmain22.app
+== bundle PJj11507bB base ac0f9be07f
+  built ac0f9be07f base app Vmain22.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJj11507bPB base 8297e30972
+  built 8297e30972 base app Vmain22.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJj11507bPA base dda942432a
+  built dda942432a base app Vmain22.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+B-main-traced 3x: first rc 0
+B-main-traced traced: flow ok | JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 33%, 30-60s 25%, 60-90s 12%, 90-120s 13%, 120-150s 10% JS holds: over 50 ms 60, total 18527 ms, longest 2161 ms 
+A-11507-traced 3x: first rc 0
+A-11507-traced traced: flow ok | JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 33%, 30-60s 25%, 60-90s 10%, 90-120s 12%, 120-150s 10% JS holds: over 50 ms 74, total 17878 ms, longest 1624 ms 
+PB-probe-main 3x: first rc 0
+PB-probe-main commits: flow ok | no probe:commit lines in the device log at all 
+PA-probe-b 3x: first rc 0
+PA-probe-b commits: flow ok | no probe:commit lines in the device log at all 
