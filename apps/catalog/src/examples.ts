@@ -98,6 +98,7 @@ import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
 import { NAV_ITEMS_EXAMPLE } from "./examples/nav-items";
 import { NESTED_ROWS_EXAMPLE } from "./examples/nested-rows";
+import { NEW_ABOVE_EXAMPLE } from "./examples/new-above";
 import { NOTE_LINES_EXAMPLE } from "./examples/note-lines";
 import { ONE_LINE_EXAMPLE } from "./examples/one-line";
 import { OVER_PANES_EXAMPLE } from "./examples/over-panes";
@@ -358,6 +359,7 @@ export const EXAMPLES: readonly Example[] = [
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
+  NEW_ABOVE_EXAMPLE,
   LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   PANE_PINS_EXAMPLE,
