@@ -76,6 +76,7 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
+import { type RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -243,10 +244,12 @@ interface FeedDoors {
   readonly writerOpen: ReturnType<typeof useWriterOpen>;
   /** Each card's door telling the feed whether it stands in view, by its key, which reads it as the reader views it (`useFeedViewReads`). */
   readonly inView: (key: string) => (inView: boolean) => void;
+  /** Remind me about this on a card's messages, each the thread's one reminder (`useRemind`'s `messageMenu`). */
+  readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu">;
 }
 
-/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks. */
-function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
+/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, and Remind me about this on it (`remind`). */
+function messageMenu(onPress: () => void, remind: RemindMenu): ThreadMessage["menu"] {
   return [
     [
       {
@@ -255,6 +258,7 @@ function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
         tone: ROW_ACTION_TONE.READ,
         onPress,
       },
+      remind,
     ],
   ];
 }
@@ -264,7 +268,8 @@ function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
  * each under its writer, a press on whom opens their page; the answer a
  * reply carries stamped at its head, as the thread stamps it ("Chose
  * Both"); and Mark as unread in its long press, which marks the whole item,
- * since an item keeps one read mark, as the panel's card marks it.
+ * since an item keeps one read mark, as the panel's card marks it, beside
+ * Remind me about this, which sets the item's reminder on that message.
  */
 function itemCardMessages(
   item: InboxRow,
@@ -272,7 +277,7 @@ function itemCardMessages(
   doors: FeedDoors,
   markUnread: () => void,
 ): readonly ThreadMessage[] {
-  const { readerId, pictureOf, writerOpen } = doors;
+  const { readerId, pictureOf, writerOpen, remind } = doors;
   // Note that the latest answer is stamped by the ask its whole thread holds (`digest.answeredAsk`), since its ask may stand before the tail the row carries.
   const latest = item.digest.tail.at(-1);
 
@@ -300,7 +305,14 @@ function itemCardMessages(
           harness: message.writer.agent ? agent.harness : undefined,
           onOpen: writerOpen(item.agentId, message.writer),
         },
-        menu: markUnreadMenu(markUnread),
+        menu: messageMenu(
+          markUnread,
+          remind.messageMenu({
+            item,
+            messageId: message.id,
+            holds: item.remindMessageId === message.id,
+          }),
+        ),
       };
     },
   );
@@ -551,6 +563,13 @@ function ManagerThreadCard({
     ),
   );
 
+  const reminder = {
+    agentId,
+    rootId,
+    remindAt: entry.remindAt,
+    asks: asks.map(({ item }) => item),
+  };
+
   const messages = lines.flatMap((line) => {
     const drawn =
       line.kind === CHAT_THREAD_LINE.CHAT
@@ -562,7 +581,14 @@ function ManagerThreadCard({
             (pictured.get(line.message.id) ?? []).map((picture) =>
               chatPictureMedia(picture, refOf, retry),
             ),
-            markUnreadMenu(() => mark(READ_MARK.UNREAD, line.message)),
+            messageMenu(
+              () => mark(READ_MARK.UNREAD, line.message),
+              doors.remind.messageMenu({
+                thread: reminder,
+                messageId: line.message.id,
+                holds: thread.remindAt !== null && thread.remindMessageId === line.message.id,
+              }),
+            ),
           )
         : inboxMessages.get(line.message.id);
 
@@ -713,26 +739,31 @@ export function InboxFeedList({
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
   const inView = useFeedViewReads(entries);
+  const { messageMenu, sheet } = useRemind();
+  const remind = useMemo(() => ({ messageMenu }), [messageMenu]);
 
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
         key={entry.key}
         entry={entry}
-        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView }}
+        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView],
+    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind],
   );
 
   return (
-    <FeedList
-      entries={entries}
-      keyOf={entryKey}
-      card={card}
-      onRefresh={onRefresh}
-      empty={empty}
-      narrowing={unreadsOnly}
-    />
+    <>
+      <FeedList
+        entries={entries}
+        keyOf={entryKey}
+        card={card}
+        onRefresh={onRefresh}
+        empty={empty}
+        narrowing={unreadsOnly}
+      />
+      {sheet}
+    </>
   );
 }

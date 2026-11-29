@@ -835,8 +835,8 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 export function useInboxActs(): {
   /** Marks a thread read or unread, a notice marked read acknowledged too. */
   readonly mark: (item: InboxRow, unread: boolean) => void;
-  /** Sets the thread's reminder for an instant, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
-  readonly remind: (itemId: string, until: number | null) => void;
+  /** Sets the thread's reminder for an instant, on its message `messageId` or on the thread as a whole, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
+  readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   /** Resolves an open thread against the revision its row drew, as the thread's own Resolve does, buzzing as it lands or is refused, and offering Undo once it went. */
   readonly resolve: (item: InboxFields) => void;
   /** Marks every thread given that is unread as read, and acknowledges the notices among them. */
@@ -936,18 +936,26 @@ export function useInboxActs(): {
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
         });
       },
-      remind: (itemId, until) => {
-        write(() => acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId, until }), {
-          refused: (answer) =>
-            "failure" in answer
-              ? until === null
-                ? REMIND_REFUSED.CLEAR
-                : REMIND_REFUSED.SET
-              : undefined,
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
-          went: BUZZ.SUCCESS,
-        });
+      remind: (itemId, until, messageId) => {
+        const on = until === null ? undefined : messageId;
+
+        write(
+          () =>
+            acts[ACT_KIND.AGENTS_INBOX_REMIND](
+              on === undefined ? { itemId, until } : { itemId, until, messageId: on },
+            ),
+          {
+            refused: (answer) =>
+              "failure" in answer
+                ? until === null
+                  ? REMIND_REFUSED.CLEAR
+                  : REMIND_REFUSED.SET
+                : undefined,
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.

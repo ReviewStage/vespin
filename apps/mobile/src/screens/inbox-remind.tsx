@@ -1,4 +1,4 @@
-// inbox-remind.tsx -- Remind me on an Inbox thread, on several chosen at once, or on a Manager's chat thread: the menu a row's swipe, its long press, the thread's ⋯ menu, a feed card's head, or the Inbox's Select mode opens, offering the panel's times, and the sheet its "Pick a date and time…" opens.
+// inbox-remind.tsx -- Remind me on an Inbox thread, on several chosen at once, on a Manager's chat thread, or on one message of either: the menu a row's swipe, its long press, the thread's ⋯ menu, a feed card's head, a feed message's long press, or the Inbox's Select mode opens, offering the panel's times, and the sheet its "Pick a date and time…" opens.
 
 import type { InboxFields } from "@repo/features/inbox-digest";
 import { hasReminder } from "@repo/features/inbox-list-model";
@@ -38,7 +38,7 @@ const REMIND_TIME_GLYPH: ReadonlyMap<string, Glyph> = new Map([
 ]);
 
 /** Remind me as one menu every place draws: a row's swipe and long press take it as a submenu, a bar as its menu. */
-type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
+export type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
 
 type UseRemindResult = {
   /** Remind me's menu on the threads given, calling `after` once a time is sent, such as Select mode letting go. */
@@ -47,6 +47,8 @@ type UseRemindResult = {
   readonly itemMenu: (item: InboxFields) => RemindMenu;
   /** Remind me's menu on one of a Manager's chat threads, by its Manager and its root, with Clear where `remindAt` names a reminder ahead, as a feed card's head offers it. */
   readonly threadMenu: (thread: ChatThreadReminder) => RemindMenu;
+  /** Remind me about this on one message of a thread, as a feed message's long press offers it: Change reminder, with Remove reminder, where the thread's reminder stands on that message. */
+  readonly messageMenu: (message: MessageReminder) => RemindMenu;
   /** The picker sheet "Pick a date and time…" opens, which a screen draws beside its rows. */
   readonly sheet: ReactNode;
 };
@@ -58,6 +60,11 @@ export type ChatThreadReminder = {
   readonly remindAt: number | undefined;
   readonly asks: readonly InboxFields[];
 };
+
+/** One message of a thread as Remind me about this sets it: an Inbox item's, or one of a Manager's chat thread's, and whether the thread's reminder stands on it now. */
+export type MessageReminder =
+  | { readonly item: InboxFields; readonly messageId: string; readonly holds: boolean }
+  | { readonly thread: ChatThreadReminder; readonly messageId: string; readonly holds: boolean };
 
 /** What the picker sends its time by once picked, and when it opened. */
 type Held = {
@@ -105,9 +112,9 @@ export function useRemind(): UseRemindResult {
     [today],
   );
 
-  // The menu of times over one way of sending them, with Clear where something it stands on holds a reminder, worded for one or for several.
+  // The menu of times over one way of sending them, with Clear where something it stands on holds a reminder, in the words given.
   const menuOf = useCallback(
-    (sendAt: (until: number | null) => void, clearing: { has: boolean; many: boolean }) => {
+    (sendAt: (until: number | null) => void, clearing: { has: boolean; words: string }) => {
       const times: RowAction[] = REMIND_TIMES.map((time, at) => ({
         label: time.label,
         // Note that VoiceOver's Actions hear a time with its verb, "Remind me tomorrow", as Mail's do, since they list it apart from its menu.
@@ -126,13 +133,11 @@ export function useRemind(): UseRemindResult {
         onPress: () => setHeld({ send: sendAt, at: Date.now() }),
       };
 
-      const clearWords = clearing.many ? REMIND_WORDS.CLEAR_ALL : REMIND_WORDS.CLEAR;
-
       const clear: RowAction[] = clearing.has
         ? [
             {
-              label: clearWords,
-              heard: clearWords,
+              label: clearing.words,
+              heard: clearing.words,
               symbol: GLYPH.INBOX,
               tone: ROW_ACTION_TONE.NEUTRAL,
               onPress: () => sendAt(null),
@@ -154,7 +159,7 @@ export function useRemind(): UseRemindResult {
     (items: readonly InboxFields[], after?: () => void): RemindMenu =>
       menuOf((until) => send(items, until, after), {
         has: items.some(hasReminder),
-        many: items.length !== 1,
+        words: items.length === 1 ? REMIND_WORDS.CLEAR : REMIND_WORDS.CLEAR_ALL,
       }),
     [menuOf, send],
   );
@@ -162,12 +167,13 @@ export function useRemind(): UseRemindResult {
   const itemMenu = useCallback((item: InboxFields) => menu([item]), [menu]);
 
   // Note that a chat thread's reminder goes as the panel's feed sets it (`AGENTS_REMIND_THREAD`), saying so where it did not go, as an item's does; and since its card stands for its asks too, whose reminders the feed weighs with the thread's, any reminder of theirs is cleared with it, so the time picked, or Clear, is the card's alone.
-  const threadMenu = useCallback(
-    ({ agentId, rootId, remindAt, asks }: ChatThreadReminder): RemindMenu => {
+  const threadSender = useCallback(
+    ({ agentId, rootId, asks }: ChatThreadReminder, messageId?: string) => {
       const reminded = asks.filter(hasReminder);
+      const on = messageId === undefined ? undefined : { messageId };
 
       // Note that the asks' reminders are cleared as the time is picked, so the card says it in the press's own frame, and put back where the thread's did not go, so a pick that did not go never leaves the card with no reminder at all; a Try again that goes clears them again.
-      const sendAt = (until: number | null) => {
+      return (until: number | null) => {
         const clear = () => {
           if (reminded.length > 0)
             remindMany(
@@ -179,25 +185,57 @@ export function useRemind(): UseRemindResult {
         let putBack = false;
         clear();
 
-        void write(() => acts[ACT_KIND.AGENTS_REMIND_THREAD]({ agentId, thread: rootId, until }), {
-          refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
-          done: () => {
-            if (putBack) clear();
-            putBack = false;
+        void write(
+          () =>
+            acts[ACT_KIND.AGENTS_REMIND_THREAD]({
+              agentId,
+              thread: rootId,
+              until,
+              ...(until === null ? undefined : on),
+            }),
+          {
+            refused: (answer) => ("failure" in answer ? REMIND_REFUSED : undefined),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: rootId },
+            done: () => {
+              if (putBack) clear();
+              putBack = false;
+            },
           },
-        }).then((went) => {
+        ).then((went) => {
           if (went || reminded.length === 0) return;
           putBack = true;
 
-          for (const item of reminded) remind(item.id, item.remindAt ?? null);
+          for (const item of reminded) remind(item.id, item.remindAt ?? null, item.remindMessageId);
         });
       };
-
-      return menuOf(sendAt, { has: remindAt !== undefined || reminded.length > 0, many: false });
     },
-    [menuOf, acts, write, remind, remindMany],
+    [acts, write, remind, remindMany],
+  );
+
+  const threadMenu = useCallback(
+    (thread: ChatThreadReminder): RemindMenu =>
+      menuOf(threadSender(thread), {
+        has: thread.remindAt !== undefined || thread.asks.some(hasReminder),
+        words: REMIND_WORDS.CLEAR,
+      }),
+    [menuOf, threadSender],
+  );
+
+  // Note that a message's menu offers Remove reminder only on the message the reminder stands on, since the thread keeps one reminder and the others would move it there.
+  const messageMenu = useCallback(
+    (message: MessageReminder): RemindMenu => {
+      const sendAt =
+        "item" in message
+          ? (until: number | null) => remind(message.item.id, until, message.messageId)
+          : threadSender(message.thread, message.messageId);
+
+      return {
+        ...menuOf(sendAt, { has: message.holds, words: REMIND_WORDS.REMOVE }),
+        label: message.holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
+      };
+    },
+    [menuOf, remind, threadSender],
   );
 
   const openedAt = held?.at ?? Date.now();
@@ -214,5 +252,5 @@ export function useRemind(): UseRemindResult {
     />
   );
 
-  return { menu, itemMenu, threadMenu, sheet };
+  return { menu, itemMenu, threadMenu, messageMenu, sheet };
 }
