@@ -1,4 +1,10 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ListNewAbove,
+  NEW_ITEMS_TOWARD,
+  NewItemsPill,
+  useNewAbove,
+} from "../new-above/new-above.js";
 import { PAGE_FRAME, PAGE_WIDTH, type PageHeading } from "../page-frame/page-frame.js";
 import { type PageScroll, PageScrollContext } from "../page-frame/page-scroll.js";
 import { useHeadingAway } from "../page-header/heading-away.js";
@@ -76,6 +82,12 @@ const COLUMN_CLASS =
 /** A column's content, ending on the page's inset or clear of a phone's call card, whichever is more, a long word broken rather than run past the column. */
 const CONTENT_CLASS = "pb-detail-page-end wrap-anywhere";
 
+/** No scroller, for a page whose rows land nowhere above the reader, which keeps no place (`newAbove`). */
+const NO_SCROLLER = { current: null };
+
+/** No rows. */
+const NO_KEYS: readonly string[] = [];
+
 /** What stands beside the main content: facts about the thing, its people, its history. */
 export type DetailSecondary = {
   /** What the column is, said to a reader as the landmark's name. */
@@ -88,6 +100,7 @@ export function DetailPage({
   secondary,
   inset = DETAIL_PAGE_INSET.PAGE,
   onPickUp,
+  newAbove,
   children,
   ...heading
 }: PageHeading & {
@@ -102,6 +115,14 @@ export function DetailPage({
   onPickUp?: ((pickUp: ToolbarPickUp) => void) | undefined;
   /** How far in from its sides the words stand; a page's inset where left out. */
   inset?: DetailPageInset | undefined;
+  /**
+   * The rows its main content lists, newest first, where rows land at their
+   * top while the reader reads further down, as Home's Inbox does: the page
+   * keeps the reader where they read and floats "↑ N new" over its top
+   * until they go up (`useNewAbove`, `NewItemsPill`). None where nothing
+   * lands there.
+   */
+  newAbove?: ListNewAbove | undefined;
   /** The main content (sections, a document, a transcript). */
   children: ReactNode;
 }): React.JSX.Element {
@@ -117,6 +138,13 @@ export function DetailPage({
   const [mainScroll] = useState((): PageScroll => ({ scroller: main, shiftedBy: mainContent }));
   const [sideScroll] = useState((): PageScroll => ({ scroller: side, shiftedBy: sideContent }));
   const underToolbar = heading.frame === PAGE_FRAME.TOOLBAR;
+
+  const landed = useNewAbove({
+    scroller: newAbove === undefined ? NO_SCROLLER : main,
+    keys: newAbove?.keys ?? NO_KEYS,
+    narrowing: newAbove?.narrowing,
+  });
+
   const barOutside = !underToolbar && onPickUp !== undefined;
   // Note that the caller hears the name when it or its visibility changes, because its bar stands outside this page and cannot read the header itself.
   useEffect(() => {
@@ -137,7 +165,9 @@ export function DetailPage({
       ) : barOutside ? null : (
         <Toolbar pickUp={{ name: named.name, shown: named.away }} />
       )}
-      <div ref={body} className="ui-detail-page-body flex-1 min-h-0">
+      <div ref={body} className="ui-detail-page-body relative flex-1 min-h-0">
+        {/* Note that "↑ N new" floats over the top of the columns, out of their flow, so it moves no row as it comes and goes. */}
+        {newAbove === undefined ? null : <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...landed} />}
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a column scrolls on its own, and a column of words holds nothing else a keyboard could reach to scroll it by. */}
         <div ref={main} className={`ui-detail-page-main ${COLUMN_CLASS}`} tabIndex={0}>
           {underToolbar ? null : (

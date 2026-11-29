@@ -878,6 +878,8 @@ export function VirtualRows({
     "aria-label": label,
     onPointerDown,
     "data-row-drop-rows": dropRows,
+    // Note that the block says which end keeps the reader's place, so a list reading its rows as its entries (`useNewAbove`) reads those of a run read from its top alone, never a log's.
+    "data-run-anchor": anchor,
     // Note that the row holding the keyboard is kept as it takes it and let go as it loses it, a row taking it from another being kept in its place.
     ...(holdsFocus && {
       onFocus: (event: FocusEvent<HTMLElement>) => {
