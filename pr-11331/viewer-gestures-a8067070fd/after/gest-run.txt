@@ -1,0 +1,45 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow zpv-gest
+Tap on "The invite page"... COMPLETED
+Assert that id: picture-viewer-close is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-1-open... COMPLETED
+Swipe from (85%,50%) to (15%,50%) in 400 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-2-paged... COMPLETED
+Tap on point (50%,50%)... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-3a-tap... COMPLETED
+Tap on point (50%,50%)... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-3b-tap-again... COMPLETED
+Double tap on point (40%,45%)... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-4a-zoomed-in... COMPLETED
+Double tap on point (40%,45%)... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-4b-zoomed-out... COMPLETED
+Swipe from (15%,50%) to (85%,50%) in 400 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-5-paged-back... COMPLETED
+Double tap on point (65%,50%)... COMPLETED
+Wait for animation to end... COMPLETED
+Swipe from (50%,30%) to (50%,75%) in 800 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-6a-panned-down... COMPLETED
+Swipe from (50%,75%) to (50%,30%) in 800 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-6b-panned-up... COMPLETED
+Swipe from (85%,50%) to (20%,50%) in 500 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-6c-at-edge... COMPLETED
+Swipe from (85%,50%) to (15%,50%) in 400 ms... COMPLETED
+Swipe from (85%,50%) to (15%,50%) in 400 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-6d-handed-off... COMPLETED
+Swipe from (50%,40%) to (50%,88%) in 1800 ms... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot pv-7-dismissed... COMPLETED

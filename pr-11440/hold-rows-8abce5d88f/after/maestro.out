@@ -1,0 +1,19 @@
+1795940097154 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1795940097186 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1795940097216 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1795940104572 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+1795940104598  > Flow fhold11440
+1795940105589 Assert that "Thread \d+: .*" is visible... COMPLETED
+1795940106101 Wait for animation to end... COMPLETED
+1795940106208 Take screenshot hold-0-top... COMPLETED
+1795940107878 Swipe from (50%, 66%) to (50%, 50%) in 600 ms... COMPLETED
+1795940108351 Wait for animation to end... COMPLETED
+1795940108440 Take screenshot hold-a-start... COMPLETED
+1795940122300 Assert that (Optional) "zz-never-shown-hold" is visible... WARNED
+1795940122380 Take screenshot hold-a-end... COMPLETED
+1795940124068 Swipe from (50%, 30%) to (50%, 92%) in 400 ms... COMPLETED
+1795940125722 Swipe from (50%, 30%) to (50%, 92%) in 400 ms... COMPLETED
+1795940126224 Wait for animation to end... COMPLETED
+1795940126335 Take screenshot hold-b-top... COMPLETED
+1795940135068 Assert that (Optional) "zz-never-shown-hold" is visible... WARNED
+1795940135139 Take screenshot hold-b-end... COMPLETED

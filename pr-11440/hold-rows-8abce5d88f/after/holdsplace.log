@@ -1,0 +1,6 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "composedMessage CONTAINS "[Vespin] holdsPlace""
+Timestamp               Ty Process[PID:TID]
+2026-11-29 00:15:09.120 Df Vespin[38884:df6184c] (Foundation) [Vespin] holdsPlace moved the offset 74.3 pt for rows above
+2026-11-29 00:15:14.858 Df Vespin[38884:df6184c] (Foundation) [Vespin] holdsPlace moved the offset 74.3 pt for rows above
+Child process terminated with signal 15: Terminated

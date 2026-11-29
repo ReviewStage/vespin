@@ -1,0 +1,92 @@
+Auto-merging apps/mobile/maestro/agent.yaml
+Auto-merging packages/ui-native/src/held-menu.tsx
+built main 83d7d698e0 + #11332 (on main) #11331 a8067070fd #11155 e01338e48b #11384 bf767c65a5 #11419 4deb90b6dc #11440 8abce5d88f as 03f13aaf97
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 23:28:43 26908 MB
+curve 23:29:13 26991 MB
+curve 23:29:44 24992 MB
+curve 23:30:14 24589 MB
+curve 23:30:44 24575 MB
+curve 23:31:14 24509 MB
+curve 23:31:44 24453 MB
+curve 23:32:14 24045 MB
+curve 23:32:45 24543 MB
+curve 23:33:15 24527 MB
+curve 23:33:45 24494 MB
+curve 23:34:15 24349 MB
+curve 23:34:46 24238 MB
+curve 23:35:16 24211 MB
+curve 23:35:46 24142 MB
+curve 23:36:16 24108 MB
+curve 23:36:46 24097 MB
+curve 23:37:17 24074 MB
+curve 23:37:47 24062 MB
+curve 23:38:17 24055 MB
+curve 23:38:47 24036 MB
+curve 23:39:17 24019 MB
+curve 23:39:48 23989 MB
+curve 23:40:18 23966 MB
+curve 23:40:48 23950 MB
+curve 23:41:18 23940 MB
+curve 23:41:48 23896 MB
+curve 23:42:19 23775 MB
+curve 23:42:49 23758 MB
+curve 23:43:19 23845 MB
+curve 23:43:49 23822 MB
+curve 23:44:19 23798 MB
+curve 23:44:50 23781 MB
+curve 23:45:20 23754 MB
+curve 23:45:50 23726 MB
+curve 23:46:20 23718 MB
+curve 23:46:50 23670 MB
+curve 23:47:21 23476 MB
+curve 23:47:51 23468 MB
+curve 23:48:21 22955 MB
+curve 23:48:51 22791 MB
+curve 23:49:22 22722 MB
+curve 23:49:52 22603 MB
+curve 23:50:22 22491 MB
+curve 23:50:52 22666 MB
+curve 23:51:22 22629 MB
+curve 23:51:52 22538 MB
+curve 23:52:23 22435 MB
+curve 23:52:53 22430 MB
+curve 23:53:23 22402 MB
+curve 23:53:53 22332 MB
+curve 23:54:23 22306 MB
+curve 23:54:53 22241 MB
+curve 23:55:24 22181 MB
+curve 23:55:54 22110 MB
+curve 23:56:24 22102 MB
+curve 23:56:54 22077 MB
+curve 23:57:24 22077 MB
+curve 23:57:55 22238 MB
+curve 23:58:25 22220 MB
+curve 23:58:55 22194 MB
+curve 23:59:25 22167 MB
+curve 23:59:55 22137 MB
+curve 00:00:26 22123 MB
+curve 00:00:56 21945 MB
+curve 00:01:26 21908 MB
+curve 00:01:56 21908 MB
+curve 00:02:26 21900 MB
+curve 00:02:57 21871 MB
+curve 00:03:27 21869 MB
+BUILD EXIT 0 00:03:57
+sizes: Assets.car 25457928 bytes (main Vmain21.app 25460232), .app 129212 KB (main 128364 KB), zipped .app 48831849 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnatpv11331.app: replacing existing signature
+p11331-after nav: fails 0 shots 3 
+p11331-after gest: fails 0 shots 12 
+p11331-after recording 11197882 bytes
+p11155-iphone18pro-light-preview: fails 1 shots 1 Assert that ".*[Tt]eammate invitations.*" is visible... FAILED
+p11155-iphone18pro-dark-preview: fails 1 shots 1 Assert that ".*[Tt]eammate invitations.*" is visible... FAILED
+p11419-busy: rc 0, process_ms PRESENT, app-ready.json: {"launch_ms":1969.3142911195755,"process_ms":4042.9524747133255,"local_ms":439.9696661233902,"started_ms":1050.2299990653992,"screens_ms":1769.367208123207,"inbox_ms":1438.779708147049,"active_ms":297.7044161558151,"first_rows":"kept"}
+p11440: build log /Users/deanstratakos/vespin-ipad-agent/keep-build-11440-jnatpv11331.log; NativeInteractionsModule.swift warnings: 0
+p11440-after: busy rc 0, driver pass, raw 19861468 bytes, cfr60 ok, frames 3, holdsPlace lines: 2
+p11384-settled-light: fails 1 shots 2 Tap on "Select text"... FAILED
+p11384-settled-dark: fails 1 shots 2 Tap on "Select text"... FAILED
