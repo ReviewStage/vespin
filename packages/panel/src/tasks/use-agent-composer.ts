@@ -116,6 +116,12 @@ export type MessageUnsender = (agentId: string, lineId: string) => void;
 /** Why a message did not go, with the answer that said so, which the shown failure reports in its place. */
 export type ComposerNote = Failure & { readonly cause?: unknown };
 
+/** The words and files of a line the host never heard, handed back to the box they came from. */
+export interface UnheardWords {
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+}
+
 /** The words and files a composer holds, as `AgentComposerControl.held` hands them. */
 export interface ComposerHeld {
   readonly words: BoxWords;
@@ -323,8 +329,18 @@ export interface HeldComposer extends AgentComposerControl {
   readonly takeBackLine: (id: string) => void;
   /** Why each refused line did not go, by its id. */
   readonly failedNotes: ReadonlyMap<string, ComposerNote>;
-  /** Sends the words given as a new line of the developer's own, under a fresh key, leaving the box as it is; nothing on a closed agent. */
-  readonly sendWords: (text: string) => void;
+  /**
+   * Sends the words and files given as a new line of the developer's own,
+   * under a fresh key, leaving the box as it is; nothing where both are
+   * empty, or on a closed agent. One the host never heard comes back to
+   * `unheard` where it is given, the box its words came from, else into
+   * this box.
+   */
+  readonly sendWords: (
+    text: string,
+    attachments?: readonly AgentAttachment[],
+    unheard?: (went: UnheardWords) => void,
+  ) => void;
   /** The developer's line open for writing again where it stands, by its message id; none while none is. */
   readonly editing: string | undefined;
   /** Opens one of the developer's lines for writing again where it stands. */
@@ -508,6 +524,8 @@ export function useAgentComposer(input: {
     readonly steers: boolean;
     readonly rewinds?: { readonly messageId: string; readonly restoreFiles: boolean } | undefined;
     readonly comment?: MessageComment | undefined;
+    /** Where the words of a send the host never heard go back to; none for this box. */
+    readonly unheard?: ((went: UnheardWords) => void) | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -540,13 +558,16 @@ export function useAgentComposer(input: {
       })
       .then(
         (answer) => answered(answer),
-        // A send the host never heard drew nothing, so its words come back into the box.
+        // A send the host never heard drew nothing, so its words come back into the box they came from.
         () => {
-          putBackRefused({
-            went: { text: line.text, attachments: line.attachments },
-            most: AGENT_BOUNDS.MAX_MESSAGE_CHARS,
-            update: updateHeld,
-          });
+          const went = { text: line.text, attachments: line.attachments };
+
+          if (line.unheard === undefined) {
+            putBackRefused({ went, most: AGENT_BOUNDS.MAX_MESSAGE_CHARS, update: updateHeld });
+          } else {
+            line.unheard(went);
+          }
+
           answered(UNANSWERED);
         },
       );
@@ -840,13 +861,14 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text) => {
-        if (text.trim() === "" || closed !== undefined) return;
+      sendWords: (text, attachments = NO_FILES, unheard = undefined) => {
+        if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
           text: text.trim(),
-          attachments: [],
+          attachments,
           steers: input.running === true,
+          unheard,
         });
       },
       sent,
