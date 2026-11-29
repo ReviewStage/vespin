@@ -537,8 +537,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     /** An agent as the task list holds it now; none where it lists no such agent. */
     const agentListed = (agentId: string) => tasks.agentListed(agentId);
 
-    /** The tasks of `taskIds` the task list holds now, as it sums them up; none before it is drawn. */
+    /** The tasks of `taskIds` the task list holds now, as it sums them up; none before it is drawn. Where it is kept on disk and none is drawn, each one's row in memory, as the Inbox's holders are read. */
     const tasksListed = (taskIds: readonly string[]) => {
+      if (listKinds.stored) return taskIds.flatMap((taskId) => tasks.taskListed(taskId) ?? []);
       const named = new Set(taskIds);
 
       return tasks.snapshot().tasks.filter((task) => named.has(task.id));

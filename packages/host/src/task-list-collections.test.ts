@@ -28,7 +28,11 @@ import { taskListDelivery } from "./app-state.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { DRAW_TICK, rowWriteOn } from "./live-collection.js";
 import { heldApart } from "./task-list-archived.js";
-import { type LiveTaskList, taskListCollections } from "./task-list-collections.js";
+import {
+  type LiveTaskList,
+  type TaskListRowsMoved,
+  taskListCollections,
+} from "./task-list-collections.js";
 import {
   AGENT,
   PLAN,
@@ -860,18 +864,21 @@ function storedLaunch<Out>(
     pool: EntityPool,
     kinds: TaskListKinds,
   ) => Effect.Effect<Out>,
+  moved: (rows: TaskListRowsMoved) => void = () => undefined,
 ) {
   return Effect.gen(function* () {
     const database = nodeKeptCollections(file);
     const scope = yield* Scope.make();
     const kinds = taskListKinds(TASK_LIST_KEEPING.STORED);
+    // Note that the pool is handed the one database a launch opens, as the platform hands it, so each kind's collection is made once.
+    const kept = { keep: database.keep, scope };
 
     const out = yield* Effect.scoped(
       Effect.gen(function* () {
         const pool = yield* entityPool({
           mintKey: () => "key",
           replayRefused: Effect.void,
-          store: { collections: () => ({ keep: database.keep, scope }) },
+          store: { collections: () => kept },
         });
 
         const collections = yield* taskListCollections({
@@ -880,7 +887,7 @@ function storedLaunch<Out>(
           txWait: () => undefined,
           readAgain: () => Effect.undefined,
           kinds,
-          moved: () => undefined,
+          moved,
         });
 
         return yield* run(collections, pool, kinds);
@@ -1000,7 +1007,7 @@ it.effect(
         ),
       );
 
-      const left = yield* storedLaunch(file, (collections, pool, kinds) =>
+      const left = yield* storedLaunch(file, (_, pool, kinds) =>
         Effect.gen(function* () {
           return {
             plans: yield* keptIds(pool, kinds.plan),
@@ -1050,5 +1057,72 @@ it.effect(
           kept: [INVITES],
         },
       );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "where the account's database keeps the task list, a whole answer that leaves out a task the follow answered before tells it gone",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-whole-");
+      const file = join(root, "collections.sqlite");
+      const invites = planListRow(INVITES, "Invites");
+      const billing = planListRow(BILLING, "Billing");
+      const told: string[] = [];
+
+      yield* storedLaunch(
+        file,
+        (collections) =>
+          Effect.gen(function* () {
+            yield* collections.answer(
+              { tasks: [invites, billing], agents: [] },
+              { past: undefined, next: "5", gone: [] },
+              undefined,
+              { at: "5" },
+            );
+            yield* collections.answer(
+              { tasks: [invites], agents: [] },
+              { past: undefined, next: "6", gone: [] },
+              undefined,
+              { at: "6" },
+            );
+          }),
+        (moved) => told.push(...moved.gone),
+      );
+
+      assert.deepEqual(told, [BILLING]);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "where the account's database keeps the task list, a task the follow answered that then ages out is taken by a read outside the list",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-aged-cold-");
+      const file = join(root, "collections.sqlite");
+      const settled = { ...planListRow(BILLING, "Billing"), status: TASK_STATUS.DONE };
+      const hours = 2 * 60 * 60 * 1000;
+
+      const read = yield* storedLaunch(file, (collections, pool) =>
+        Effect.gen(function* () {
+          yield* collections.answer(
+            { tasks: [settled], agents: [] },
+            { past: undefined, next: "5", gone: [] },
+            settled.updatedAt - 1,
+            { at: "5" },
+          );
+          yield* collections.answer(
+            { tasks: [], agents: [] },
+            { past: "5", next: "6", gone: [] },
+            settled.updatedAt + hours,
+            { at: "6" },
+          );
+          yield* collections.cold({ tasks: [settled], agents: [] }, collections.mark());
+
+          return pool.row(PLAN, BILLING)?.name;
+        }),
+      );
+
+      assert.equal(read, "Billing");
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
