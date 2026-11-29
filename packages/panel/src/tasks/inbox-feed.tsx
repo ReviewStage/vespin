@@ -79,7 +79,12 @@ import {
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK, chatAskOf, chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  chatAsksByMessage,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -1020,6 +1025,8 @@ function TaskThreadBody({
             agent={agentRow}
             keywords={answerKeywords(holder, item)}
             replyScope={scope}
+            // Note that a Manager's ask on a message of its chat is answered in that message's thread, so its box is the thread's, as the thread's own card draws it.
+            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
           />
         ),
       )}
