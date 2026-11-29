@@ -37,10 +37,13 @@ export function InboxItemBox({
   readerId,
   agentName,
   inCard = false,
+  alsoSends = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
+  /** Whether it stands over a Manager's chat thread, whose plain replies may go to the chat's top too (`ThreadComposer`'s `alsoSends`). */
+  readonly alsoSends?: boolean | undefined;
   /** Whether it stands at an Inbox feed card's foot rather than docked over a screen. */
   readonly inCard?: boolean | undefined;
 }) {
@@ -96,6 +99,7 @@ export function InboxItemBox({
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
         inCard={inCard}
+        alsoSends={alsoSends}
         replies={
           undelivered.lines.length === 0
             ? undefined

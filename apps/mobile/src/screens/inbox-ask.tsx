@@ -53,6 +53,7 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -71,6 +72,7 @@ import {
   ChoiceList,
   type ChoiceMedia,
   Composer,
+  ComposerCheck,
   ComposerFoot,
   ComposerInCard,
   GLYPH,
@@ -549,6 +551,7 @@ export function ThreadComposer({
   place,
   doors,
   replies,
+  alsoSends = false,
 }: {
   readonly item: InboxItem;
   /** What the open ask's option media is opened and drawn by. */
@@ -569,8 +572,10 @@ export function ThreadComposer({
   readonly inCard?: boolean | undefined;
   /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
+  /** Whether its replies may go to the chat's top too, as a Manager's chat thread's may, which Also send to chat under its field ticks; none on any other thread. */
+  readonly alsoSends?: boolean | undefined;
 }) {
-  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
+  const { onDraft, note: sendNote, sendTyped, asNew, setAsNew, alsoSend, setAlsoSend } = answer;
   // Note that the box reads its draft itself, so a key typed in it draws the box again and never the page around it.
   const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
@@ -704,6 +709,15 @@ export function ThreadComposer({
     sendAs: nods ? GOT_IT_SEND : undefined,
     // Note that what a send that did not go said stands in the box's head with the pictures, beside the words it put back, as a comment's reply says it.
     head,
+    // Note that a Manager's chat thread offers to send a plain reply to the chat's top too, shut rather than gone while the box starts a new thread, because a foot that comes and goes draws the field anew and drops its keyboard.
+    foot: alsoSends ? (
+      <ComposerCheck
+        label={CHAT_THREAD_WORDS.ALSO_SEND}
+        checked={alsoSend}
+        onChange={setAlsoSend}
+        shut={asNew}
+      />
+    ) : undefined,
     dictation: dictated.dictation,
     onDropPictures: drop,
     onLongPaste: pasteText,
