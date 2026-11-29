@@ -449,13 +449,26 @@ export function managerChatView(
   const roots = new Map(ordered.map((message) => [message.id, message]));
 
   // Note that a reply at the top names the thread it answers only where its root is read, since its words are what the line quotes.
-  const topLines = linesOf(top, sending.channel, topGoing).map((line): ManagerChatLine => {
-    const root = line.message.threadRoot === null ? undefined : roots.get(line.message.threadRoot);
+  const repliedTo = (message: ManagerChatLiveMessage): ChatRepliedTo | undefined => {
+    const root = message.threadRoot === null ? undefined : roots.get(message.threadRoot);
 
-    return root === undefined
-      ? line
-      : { ...line, repliedTo: { root: root.id, excerpt: chatRootExcerpt(root.text) } };
-  });
+    return root === undefined ? undefined : { root: root.id, excerpt: chatRootExcerpt(root.text) };
+  };
+
+  // Note that a reply at the top opens a run of its own under its sender's name, and closes the one before it, so the line naming its thread heads it, as Slack's does.
+  const topLines = linesOf(top, sending.channel, topGoing).map(
+    (line, index, lines): ManagerChatLine => {
+      const answers = repliedTo(line.message);
+      const next = lines[index + 1];
+      const closes =
+        line.place.closes || (next !== undefined && repliedTo(next.message) !== undefined);
+
+      if (answers === undefined)
+        return closes === line.place.closes ? line : { ...line, place: { ...line.place, closes } };
+
+      return { ...line, place: { opens: true, closes }, repliedTo: answers };
+    },
+  );
 
   return {
     messages: linesOf(ordered, sending.messages, going),
