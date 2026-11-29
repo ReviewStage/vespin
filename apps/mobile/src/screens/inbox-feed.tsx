@@ -11,6 +11,7 @@ import {
   feedThreadPlace,
 } from "@repo/features/inbox-feed-model";
 import {
+  ANSWER_TONE,
   holderName,
   holderTask,
   INBOX_READ_MARK,
@@ -22,10 +23,16 @@ import {
 import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  CHAT_THREAD_LINE,
+  chatAskOf,
+  chatThreadLines,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
@@ -249,6 +256,42 @@ function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
 }
 
 /**
+ * An Inbox item's messages as a card draws them, read off its row's tail:
+ * each under its writer, a press on whom opens their page; the answer a
+ * reply carries stamped at its head, as the thread stamps it ("Chose
+ * Both"); and Mark as unread in its long press, which marks the whole item,
+ * since an item keeps one read mark, as the panel's card marks it.
+ */
+function itemCardMessages(
+  item: InboxRow,
+  agent: { readonly name: string; readonly harness: ModelProvider | undefined },
+  doors: FeedDoors,
+  markUnread: () => void,
+): readonly ThreadMessage[] {
+  const { readerId, pictureOf, writerOpen } = doors;
+
+  return inboxThreadMessages({ ...item, thread: item.digest.tail }, agent.name, readerId).map(
+    (message): ThreadMessage => ({
+      ...message,
+      // Note that a card draws a message's words alone, its files standing in the thread it opens.
+      media: [],
+      stamp:
+        message.stamp === undefined
+          ? undefined
+          : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
+      writer: {
+        ...message.writer,
+        id: message.writer.agent ? undefined : message.writer.userId,
+        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+        harness: message.writer.agent ? agent.harness : undefined,
+        onOpen: writerOpen(item.agentId, message.writer),
+      },
+      menu: markUnreadMenu(markUnread),
+    }),
+  );
+}
+
+/**
  * What a card's words are drawn with: the feed's, beside the repository its
  * links are named against and what GitHub holds of each pull request and
  * issue they link to, read through its thread's own workspace
@@ -286,29 +329,13 @@ function TaskThreadCard({
   const agent = useAgentRow(item.agentId);
   const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
-  const { readerId, pictureOf, writerOpen } = doors;
+  const { readerId } = doors;
   const task = holderTask(holder);
 
   const messages = useMemo(
     () =>
-      inboxThreadMessages({ ...item, thread: item.digest.tail }, agentName, readerId).map(
-        (message): ThreadMessage => ({
-          ...message,
-          // Note that a card draws a message's words alone, its files standing in the thread it opens.
-          media: [],
-          stamp: undefined,
-          writer: {
-            ...message.writer,
-            id: message.writer.agent ? undefined : message.writer.userId,
-            picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-            harness: message.writer.agent ? harness : undefined,
-            onOpen: writerOpen(item.agentId, message.writer),
-          },
-          // Note that an item keeps one read mark, so Mark as unread from any of its messages marks the whole item, as the panel's card marks it.
-          menu: markUnreadMenu(() => inboxActs.mark(item, true)),
-        }),
-      ),
-    [item, agentName, readerId, pictureOf, harness, writerOpen, inboxActs],
+      itemCardMessages(item, { name: agentName, harness }, doors, () => inboxActs.mark(item, true)),
+    [item, agentName, harness, doors, inboxActs],
   );
 
   const words = useMemo(() => messages.map((message) => message.words), [messages]);
@@ -507,29 +534,48 @@ function ManagerThreadCard({
       { refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined), retry: true },
     );
 
-  const messages = [thread.root, ...thread.replies].map((message) => {
-    const media = (pictured.get(message.id) ?? []).map((picture) =>
-      chatPictureMedia(picture, refOf, retry),
-    );
+  // Note that each ask's Inbox replies, its answer among them, are laid among the thread's own messages by when each was written (`chatThreadLines`), read off its row's tail, each drawn as a task card draws its item's, its answer stamped at its head.
+  const lines = chatThreadLines(
+    [thread.root, ...thread.replies],
+    asks.map(({ item }) => ({ item, thread: item.digest.tail })),
+  );
 
-    const drawn = chatMessage(
-      message,
-      { name, face: thread.managerFace },
-      pictureOf,
-      writerOpen,
-      media,
-      markUnreadMenu(() => mark(READ_MARK.UNREAD, message)),
-    );
+  const inboxMessages = new Map(
+    asks.flatMap(({ item }) =>
+      itemCardMessages(item, { name, harness: undefined }, doors, () =>
+        inboxActs.mark(item, true),
+      ).map((message) => [message.id, message] as const),
+    ),
+  );
 
-    return { ...drawn, own: ownMessage(drawn, readerId) };
+  const messages = lines.flatMap((line) => {
+    const drawn =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatMessage(
+            line.message,
+            { name, face: thread.managerFace },
+            pictureOf,
+            writerOpen,
+            (pictured.get(line.message.id) ?? []).map((picture) =>
+              chatPictureMedia(picture, refOf, retry),
+            ),
+            markUnreadMenu(() => mark(READ_MARK.UNREAD, line.message)),
+          )
+        : inboxMessages.get(line.message.id);
+
+    return drawn === undefined ? [] : [{ ...drawn, own: ownMessage(drawn, readerId) }];
   });
 
-  const [root, ...replies] = messages;
+  // Note that the root stands first whatever was written before it, so a line laid ahead of it stands after it among the replies.
+  const root = messages.find((message) => message.id === thread.root.id);
+  const replies = messages.filter((message) => message !== root);
+  const laidIn = lines.length - 1 - thread.replies.length;
 
   const body = feedCardBody({
     root,
     replies,
-    replyCount: thread.replyCount,
+    // Note that the Inbox lines laid in count among the thread's replies, so the fold counts what the card leaves out of the whole log.
+    replyCount: thread.replyCount + laidIn,
     unread: entry.unread,
     readThrough: thread.readThrough,
   });
