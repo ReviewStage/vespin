@@ -1,0 +1,60 @@
+# asks-ax5.yaml -- every kind of open ask in the box under its thread, as `asks.yaml` shoots them, at the largest accessibility size (AX5), where a decide's presses never fit an iPhone's line and its rows prove themselves: a decide's yes or no as two presses where they fit one line and as rows where they don't, the recommended tag with its own option, under a title cut inside a link that reads as its names; three options with details; six long options; a pick of several; a do's steps with Mark done and Couldn't do it; an answer's fields of each type; and an answer in words. Each shot is checked for an option squeezed, a word broken a letter to a line, a tag loose from its option, or raw Markdown in a title.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Grace Hopper Agents filter.*"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-approve-request-changes
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Run the memberships migration on preview\\?"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-approve-decline
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Which wording for the digest's button\\?"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-two-long
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Who can withdraw an invite\\?"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-three-detail
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Where should the digest's unsubscribe link stand\\?"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-six-long
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Which sections go in the digest\\?"
+      SIZE: ax5
+      SHOT: asks-ax5-decide-multiple
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Verify the digest's sender domain"
+      SIZE: ax5
+      SHOT: asks-ax5-do-steps
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "Invite limits"
+      SIZE: ax5
+      SHOT: asks-ax5-answer-fields
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ROW: "The digest's subject line"
+      SIZE: ax5
+      SHOT: asks-ax5-answer-words
