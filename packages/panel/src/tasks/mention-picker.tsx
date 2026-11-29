@@ -1070,6 +1070,8 @@ export interface MentionSource {
   /** The id of the workspace whose installation the repository is read through, where no plan names it. */
   readonly workspaceId?: string | undefined;
   readonly text: () => string;
+  /** Asks for the description's words, which `text` answers once they land, as each `@` word opens the list; none where they are at hand. */
+  readonly askText?: (() => void) | undefined;
   /** The pages agents showed on the plan; none where the place offers none. */
   readonly pages?: readonly MentionablePage[] | undefined;
   /** The plan's coding agents, as its page holds them now; none where the place offers none. */
@@ -1314,6 +1316,12 @@ export function useMentionPicker({
     if (askedAt !== undefined) askSkills?.();
   }, [askedAt, askSkills]);
 
+  // The description's words are asked for as the list first opens, where the place reads them only then (`askText`), as a feed card's box does.
+  const askText = source?.askText;
+  useEffect(() => {
+    if (askedAt !== undefined) askText?.();
+  }, [askedAt, askText]);
+
   // The tasks offered are the workspace's the words stand in: the one that names it, else the plan's, else the one its slug names.
   const collections = useTaskListCollections();
   const workspaces = useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES;
@@ -1545,13 +1553,17 @@ export function useMentionPicker({
 
   const narrow = scope?.kind?.narrow;
 
+  // Note that the task's own agents, pull requests, and pages are read only while the list stands open, since a source may read them at the call (`agentsNow`).
   const own: readonly MentionableAgent[] =
-    taskId === undefined
+    taskId === undefined || !open
       ? []
       : (source?.agents ?? NO_AGENTS).map((agent) => ({ ...agent, task: { id: taskId } }));
 
-  const pullRequestsOffered = pullRequestRows(source?.pullRequests ?? NO_PULL_REQUESTS);
-  const pagesOffered = pageRows(holder, source?.pages ?? NO_PAGES, now, slug);
+  const pullRequestsOffered = open
+    ? pullRequestRows(source?.pullRequests ?? NO_PULL_REQUESTS)
+    : NO_ROWS;
+
+  const pagesOffered = open ? pageRows(holder, source?.pages ?? NO_PAGES, now, slug) : NO_ROWS;
 
   const offered =
     scope === undefined || source === undefined

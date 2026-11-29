@@ -64,9 +64,7 @@ import {
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
-  holderRepository,
   holderTask,
-  holderWorkspaceId,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -74,7 +72,6 @@ import {
 } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
 import {
-  INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
@@ -82,7 +79,12 @@ import {
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import { CHAT_ASK, chatAskOf, chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  chatAsksByMessage,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
@@ -177,26 +179,25 @@ import {
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { InboxAnswerBox } from "./inbox-answer-box.js";
-import {
-  AnsweredCard,
-  AskControls,
-  DraftQuestion,
-  HeldControls,
-  sendFromPane,
-} from "./inbox-ask-controls.js";
+import { answerKeywords } from "./inbox-answer-box.js";
+import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { REMIND_ME } from "./inbox-remind.js";
 import {
-  AskSends,
   ChatMessageAsk,
+  ItemReplyBox,
   type ManagerAsks,
   ManagerAsksProvider,
 } from "./manager-chat-ask.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
-import { AgentPlaceMentions, SharedTasklessMentionsProvider } from "./task-mentions.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
+import {
+  AgentPlaceMentions,
+  HolderPlaceMentions,
+  SharedMentionsProvider,
+} from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -765,7 +766,7 @@ export function FeedThreadsProvider({
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
-  /** The window's tasks, whose workspace's people and agents every Manager thread's `@` offers, read through one source (`SharedTasklessMentionsProvider`). */
+  /** The window's tasks, whose workspace's people and agents every card's and thread's `@` offers, read through one source (`SharedMentionsProvider`). */
   tasks: TasksControl;
   children: ReactNode;
 }): React.JSX.Element {
@@ -779,10 +780,11 @@ export function FeedThreadsProvider({
   );
 
   return (
-    <SharedTasklessMentionsProvider
+    <SharedMentionsProvider
       workspace={tasks.workspace}
       workspaces={tasks.workspaces}
       naming={naming}
+      me={readerId}
       onOpenTask={tasks.onShowMention}
     >
       <ItemInboxesContext value={inboxes}>
@@ -798,7 +800,7 @@ export function FeedThreadsProvider({
         ))}
         {children}
       </ItemInboxesContext>
-    </SharedTasklessMentionsProvider>
+    </SharedMentionsProvider>
   );
 }
 
@@ -869,22 +871,15 @@ function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
   const { holder } = props;
 
-  const thread =
-    inboxes === undefined ? (
-      <OwnTaskThread {...props} />
-    ) : (
-      <HeldTaskThread {...props} inboxes={inboxes} />
-    );
-
-  // Note that a thread of an agent on no task, a Manager's, offers at an @ what the agent's page does, through the feed's shared source; a task's would read its description per card, so it offers none here.
-  if (holderTask(holder) !== undefined) return thread;
-
+  // Note that every thread offers at an @ what its holder's page does, through the feed's shared source, so no card reads anything of its own for it as it mounts.
   return (
-    <AgentPlaceMentions
-      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
-    >
-      {thread}
-    </AgentPlaceMentions>
+    <HolderPlaceMentions holder={holder}>
+      {inboxes === undefined ? (
+        <OwnTaskThread {...props} />
+      ) : (
+        <HeldTaskThread {...props} inboxes={inboxes} />
+      )}
+    </HolderPlaceMentions>
   );
 }
 
@@ -951,7 +946,6 @@ function TaskThreadBody({
   const item = newerItem(held, whole);
   const [earlierOpen, setEarlierOpen] = useState(allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
   const thread = item?.thread ?? NO_MESSAGES;
   const [root, ...replies] = thread;
@@ -989,36 +983,6 @@ function TaskThreadBody({
       />
     );
 
-  const wordsAlone =
-    ask?.kind === CHAT_ASK.READER &&
-    ask.ask.type === INBOX_ASK.ANSWER &&
-    ask.ask.fields === undefined;
-
-  const question =
-    item === undefined ||
-    inbox === undefined ||
-    ask?.kind !== CHAT_ASK.READER ||
-    wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask.ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent: agentRow,
-              skills: agents.readSkills,
-              keywords: agents.keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft: (next) => inbox.onPicks(item, next),
-          }}
-        />
-      </DraftQuestion>
-    );
-
   const message = (each: InboxMessage) =>
     item === undefined ? null : (
       <ItemMessage
@@ -1052,22 +1016,18 @@ function TaskThreadBody({
         </div>,
         // Note that the box is a live composer, drawn only while the card stands near the screen, since a long feed cannot hold one for every card.
         !boxed || inbox === undefined ? null : (
-          <div ref={pane} className="min-w-0">
-            <AskSends inbox={inbox} item={item} />
-            <InboxAnswerBox
-              item={item}
-              readerId={readerId}
-              control={inbox}
-              agent={agentRow}
-              agents={agents}
-              thread={thread}
-              controls={question}
-              skills={agents.readSkills}
-              keywords={agents.keywords}
-              replyScope={scope}
-              onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-            />
-          </div>
+          <ItemReplyBox
+            inbox={inbox}
+            agents={agents}
+            readerId={readerId}
+            item={item}
+            ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
+            agent={agentRow}
+            keywords={answerKeywords(holder, item)}
+            replyScope={scope}
+            // Note that a Manager's ask on a message of its chat is answered in that message's thread, so its box is the thread's, as the thread's own card draws it.
+            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
+          />
         ),
       )}
     </InboxPictures>
@@ -1271,9 +1231,12 @@ function ThreadMessageLine({
       }
       edited={message.editedAt !== null}
     >
+      {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
       {message.text === "" ? null : (
         <LineClamp>
-          <TranscriptWords text={message.text} />
+          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+            <TranscriptWords text={message.text} />
+          </div>
         </LineClamp>
       )}
     </ChannelMessage>
