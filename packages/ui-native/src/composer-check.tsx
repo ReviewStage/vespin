@@ -7,6 +7,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
+  disabled,
   font,
   foregroundStyle,
   frame,
@@ -30,16 +31,20 @@ const CHECK_HEARD = { ON: "On", OFF: "Off" } as const;
  * chat: the round box, copper and ticked once chosen, as a step's and a yes
  * or no's are, and its words in the footnote style, the whole line one press
  * that ticks it or lets it go, taking the system's least target, heard by
- * VoiceOver as a toggle with its state.
+ * VoiceOver as a toggle with its state; dimmed and taking no press while
+ * `shut`, such as while the box saves a sent message's words in place, so it
+ * keeps its place under the field rather than leaving it.
  */
 export function ComposerCheck({
   label,
   checked,
   onChange,
+  shut = false,
 }: {
   readonly label: string;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
+  readonly shut?: boolean | undefined;
 }) {
   const colors = useColors();
   const markSize = useScaledSize(CHECK_MARK_SIZE);
@@ -49,6 +54,7 @@ export function ComposerCheck({
       onPress={() => onChange(!checked)}
       modifiers={[
         buttonStyle("plain"),
+        disabled(shut),
         accessibilityLabel(label),
         accessibilityValue(checked ? CHECK_HEARD.ON : CHECK_HEARD.OFF),
         accessibilityAddTraits(["isToggle"]),
