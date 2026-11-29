@@ -2598,6 +2598,15 @@ export function CommandPalette({
     agentsAsked && tasks.agentsCarried ? tasks.workspace?.id : undefined,
   );
 
+  // Note that the agents past the Managers are ordered once for what the list carries rather than on every key, since a workspace may hold hundreds.
+  const listedAgents = useMemo(
+    () =>
+      (workspaceAgents ?? [])
+        .filter((agent) => agent.kind !== AGENT_KIND.MANAGER)
+        .toSorted((a, b) => agentLastMovedAt(b) - agentLastMovedAt(a)),
+    [workspaceAgents],
+  );
+
   const drafts = useDraftWriter();
 
   // Note that a task started on what was typed opens New task with the words as its prompt, written to its draft first.
@@ -2687,10 +2696,7 @@ export function CommandPalette({
       agentsAsked
         ? [
             managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
-            (workspaceAgents ?? [])
-              .filter((agent) => agent.kind !== AGENT_KIND.MANAGER)
-              .toSorted((a, b) => agentLastMovedAt(b) - agentLastMovedAt(a))
-              .map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
+            listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
           ]
         : [],
     [PALETTE_FILTER.PEOPLE]: () => [
@@ -2773,7 +2779,9 @@ export function CommandPalette({
   const noticeOf = {
     [PALETTE_FILTER.TASKS]: () => tasksNotice(tasks),
     [PALETTE_FILTER.THIS_TASK]: () => undefined,
-    [PALETTE_FILTER.AGENTS]: () => undefined,
+    // Note that the agents are the task list's, so their filter says the list is still read, or failed, as Tasks does; under All, Tasks already says it.
+    [PALETTE_FILTER.AGENTS]: () =>
+      filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
     [PALETTE_FILTER.PEOPLE]: () =>
       peopleNotice(tasks, membersRead, () => {

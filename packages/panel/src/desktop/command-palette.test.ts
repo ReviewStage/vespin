@@ -2639,12 +2639,15 @@ test("People says the members are being read until they answer, and a refused re
   await vi.waitFor(() => assert.deepEqual(rows(), ["Charles Pan · charles@example.com"]));
 });
 
-test("Tasks says the account's tasks are being read before the list first answers", () => {
+test("Tasks, and Agents, which the task list carries, say the account's tasks are being read before the list first answers", () => {
   membersAnswer([]);
   openPalette(tasksControl({ workspace: ACME, listRead: false }));
-  chooseFilter("Tasks");
-  assert.equal(emptyLine(), "Reading your tasks");
-  assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+
+  for (const filter of ["Tasks", "Agents"]) {
+    chooseFilter(filter);
+    assert.equal(emptyLine(), "Reading your tasks", filter);
+    assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+  }
 });
 
 test("Tasks says a refused list with a Retry that reads it again", () => {
