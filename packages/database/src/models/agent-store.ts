@@ -1656,6 +1656,7 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   archivedOnly: Schema.Boolean,
   onTaskOnly: Schema.Boolean,
   startedBy: Schema.NullOr(Schema.String),
+  manager: Schema.NullOr(Schema.Boolean),
   automation: Schema.NullOr(Schema.Boolean),
   automationId: Schema.NullOr(Schema.String),
   taskStatus: Schema.NullOr(taskStatusSchema),
@@ -1721,6 +1722,12 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     eq(agentTable.organizationId, organizationId),
     request.onTaskOnly ? isNotNull(agentTable.taskId) : undefined,
     request.startedBy === null ? undefined : eq(agentTable.userId, request.startedBy),
+    // Note that a pilot stored before Pilot was removed reads as a coder, so only a Manager is matched by kind.
+    request.manager === null
+      ? undefined
+      : request.manager
+        ? eq(agentTable.kind, AGENT_KIND.MANAGER)
+        : ne(agentTable.kind, AGENT_KIND.MANAGER),
     request.includeArchived ? undefined : isNull(agentTable.archivedAt),
     request.archivedOnly ? isNotNull(agentTable.archivedAt) : undefined,
     request.automation === null
@@ -2610,6 +2617,8 @@ interface WorkspaceAgentsAsked {
   readonly onTaskOnly?: boolean;
   /** Only the agents this member started, by their account's id; every member's where unsaid. */
   readonly startedBy?: string;
+  /** Only the Managers where true, only the coding agents where false; both where unsaid. */
+  readonly manager?: boolean;
   /** Only the agents an automation's run started where true, only those started otherwise where false; both where unsaid. */
   readonly automation?: boolean;
   /** Only the agents the runs of this automation started, by its id. */
@@ -2639,6 +2648,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     archivedOnly: options.archivedOnly ?? false,
     onTaskOnly: options.onTaskOnly ?? false,
     startedBy: options.startedBy ?? null,
+    manager: options.manager ?? null,
     automation: options.automation ?? null,
     automationId: options.automationId ?? null,
     taskStatus: options.taskStatus ?? null,

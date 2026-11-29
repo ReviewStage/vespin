@@ -26,7 +26,7 @@ import { TASK_REF_INPUT } from "./task-ref.js";
  * for the lot; it is narrowed to one task by the id a listed agent's task
  * answered or the caller's own, searched by words of an agent's title
  * or its task's name, and narrowed by whether an agent is archived, who
- * started it, whether an automation (or which) started it, and where its
+ * started it, whether it is a Manager, whether an automation (or which) started it, and where its
  * task stands, each in the query so a page is never cut short. The agents the caller works beside come first,
  * the agent that started it and the agents it started, then those on its
  * task, as the store orders them (`agent-store.ts`'s `around`), and the
@@ -45,7 +45,7 @@ export const AGENT_LIST_FILTER_REFUSAL = {
   UNREADABLE:
     "Not run: narrow the list by a taskId, by words of an agent's title or its " +
     `task's name of at most ${AGENT_BOUNDS.MAX_SEARCH_CHARS} characters, by archived, ` +
-    "startedBy, automation, automationId, a task status, or a pullRequest (its repository as " +
+    "startedBy, manager, automation, automationId, a task status, or a pullRequest (its repository as " +
     "owner/name and its number), and page it by an offset of 0 or more.",
   THIS_TASK_KEY:
     "Not run: list_agents takes no thisTask; pass your own task's id, the taskId your " +
@@ -84,6 +84,12 @@ export const AGENT_LIST_INPUT = Schema.Struct({
       memberLinkWrittenSchema,
       "Only the agents this member started, by their mention link, `[@Name](…/person/<id>)`, " +
         "or its address alone; leave it out for every member's.",
+    ),
+  ),
+  manager: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "true for only the Managers, false for only the coding agents; leave it out for both.",
     ),
   ),
   automation: Schema.optionalKey(
@@ -136,12 +142,13 @@ export interface WorkspaceAgents {
   readonly nextOffset: number | null;
 }
 
-/** What a list's input narrows it to: one task where it names one, words to search by, the agents' archive, starter (by their account's id), automation, task's status, and pull request where named, and the page to read. */
+/** What a list's input narrows it to: one task where it names one, words to search by, the agents' archive, starter (by their account's id), kind (Managers or coding agents), automation, task's status, and pull request where named, and the page to read. */
 export interface AgentListFilter {
   readonly taskId: string | undefined;
   readonly words: string | undefined;
   readonly archived: boolean | undefined;
   readonly startedBy: string | undefined;
+  readonly manager: boolean | undefined;
   readonly automation: boolean | undefined;
   readonly automationId: string | undefined;
   readonly taskStatus: TaskStatus | undefined;
@@ -182,6 +189,7 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
     words: narrowed.words,
     archived: narrowed.archived,
     startedBy: starter,
+    manager: narrowed.manager,
     automation: narrowed.automation,
     automationId: narrowed.automationId,
     taskStatus: narrowed.taskStatus,
@@ -190,15 +198,17 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   });
 }
 
-/** The store's narrowing for a list's archive, starter, automation, task's status, and pull request, each left out where the filter names none. */
+/** The store's narrowing for a list's archive, starter, kind, automation, task's status, and pull request, each left out where the filter names none. */
 function storeNarrowingOf(filter: AgentListFilter) {
-  const { archived, startedBy, automation, automationId, taskStatus, pullRequest } = filter;
+  const { archived, startedBy, manager, automation, automationId, taskStatus, pullRequest } =
+    filter;
 
   return {
     // An archived agent is listed unless the filter asks for only those not archived.
     includeArchived: archived !== false,
     ...(archived === true ? { archivedOnly: true } : undefined),
     ...(startedBy === undefined ? undefined : { startedBy }),
+    ...(manager === undefined ? undefined : { manager }),
     ...(automation === undefined ? undefined : { automation }),
     ...(automationId === undefined ? undefined : { automationId }),
     ...(taskStatus === undefined ? undefined : { taskStatus }),

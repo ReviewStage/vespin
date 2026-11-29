@@ -1107,7 +1107,7 @@ export const LIST_AGENTS_TOOL = {
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
     "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
     "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
-    "and whether it is archived. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1592,6 +1592,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  /** A Manager's face, which update_agent changes; absent for a coding agent, so its presence marks a Manager. */
+  readonly face?: ManagerFace;
 }
 
 /** The agents' standings, read once for the lot: each one's newest turn and first launch's boot. The agents were read through their workspace's gate, so their conversations are read by id. */
@@ -1667,6 +1669,7 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
 
@@ -1981,7 +1984,13 @@ const startedBefore = (call: AgentCall, userId: string) =>
 
 /** An agent as the reading spells it, which the wire holds to be JSON all the way down. */
 function readingRecord(reading: AgentReading): WireRecord {
-  return { ...reading, task: reading.task === null ? null : { ...reading.task } };
+  const { face, ...rest } = reading;
+
+  return {
+    ...rest,
+    task: reading.task === null ? null : { ...reading.task },
+    ...(face === undefined ? undefined : { face: { ...face } }),
+  };
 }
 
 /** One call of `list_agents`: a page of the agents of the caller's workspace, or of one task of it, or those the words name, the calling agent left out, archived ones marked, the caller's own first and then the newest, and the next page's offset where more stand. */
