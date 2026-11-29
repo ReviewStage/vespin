@@ -85,7 +85,7 @@ import {
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SentWords } from "./skill-chip.js";
-import { agentDraftPlace } from "./use-agent-composer.js";
+import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import { pendingRepliesOn, type TaskInboxControl, undeliveredRepliesOn } from "./use-task-inbox.js";
@@ -439,8 +439,12 @@ export function ItemReplyBox({
   );
 }
 
-/** How the chat's own box sends words and files as the reader's message in the thread, as its row draws it while it goes and once sent. */
-export type ThreadSender = (text: string, attachments: readonly AgentAttachment[]) => void;
+/** How the chat's own box sends words and files as the reader's message in the thread, as its row draws it while it goes and once sent, handing any the host never heard back to `unheard`. */
+export type ThreadSender = (
+  text: string,
+  attachments: readonly AgentAttachment[],
+  unheard: (went: UnheardWords) => void,
+) => void;
 
 /**
  * The thread's box while one of its messages' asks waits on the reader: the
@@ -480,9 +484,16 @@ function AskBox({
           return;
         }
 
-        // Note that the box lets go of the words it sent at once, as the Inbox's does, keeping the picks with the ask.
-        writer.update(asked.placeOf(on), (was) => ({ ...was, text: "", attachments: [] }));
-        inThread(message.text, message.attachments);
+        // Note that the box lets go of the words it sent at once, as the Inbox's does, keeping the picks with the ask, and takes back ahead of what it then holds any the host never heard, since the chat's own box stands hidden while the ask waits.
+        const place = asked.placeOf(on);
+        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
+        inThread(message.text, message.attachments, (went) =>
+          writer.update(place, (was) => ({
+            ...was,
+            text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
+            attachments: [...went.attachments, ...was.attachments],
+          })),
+        );
         taken?.();
       },
     }),

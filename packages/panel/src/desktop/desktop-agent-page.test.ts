@@ -61,7 +61,12 @@ import {
   fakeActsAnswer,
 } from "../testing/app-bridge.js";
 import { handHostReads, handInboxItems, handState, holdPages } from "../testing/app-state.js";
-import { editorBundleLanded, installEditorLayout, typeInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  typeInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { ACME, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
@@ -834,12 +839,14 @@ const CHAT_ASKING = {
  * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
  * the reader having picked Yes, or typed `words` without picking, and
  * pressed Send in the thread's box, each message to the Inbox answered by
- * `messageInbox` and each to the chat left on its way: the thread, what was
- * sent to the Inbox, and the thread each message to the chat went in.
+ * `messageInbox` and each to the chat by `chatAnswer`, else left on its way:
+ * the thread, what was sent to the Inbox, and the thread each message to the
+ * chat went in.
  */
 async function answerChatAsk(
   messageInbox: () => Promise<AgentInboxMessagedView>,
   words?: string,
+  chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
 ): Promise<{
   thread: Element;
   messaged: readonly AgentInboxMessageParams[];
@@ -881,7 +888,7 @@ async function answerChatAsk(
       const { text, threadRoot } = request.payload;
       chatted.push({ text, threadRoot: threadRoot ?? undefined });
 
-      return Promise.withResolvers<FakeActAnswer>().promise;
+      return chatAnswer;
     },
   });
 
@@ -947,6 +954,19 @@ test("words that answer nothing, sent from a Manager's thread while its ask wait
   ]);
   assert.equal(thread.querySelector("[data-chat-ask-sends]"), null, "nothing stands over the box");
   assert.ok(thread.querySelector("form.inbox-answer"), "the ask still waits in the box");
+});
+
+test("words that answer nothing, sent from a Manager's thread while its ask waits, that the host never hears come back into the ask's box", async () => {
+  const { thread } = await answerChatAsk(
+    () => new Promise(() => undefined),
+    "Hold on, checking the changelog first.",
+    Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "The window closed." }),
+  );
+
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the ask still waits");
+  await vi.waitFor(() =>
+    assert.equal(composerEditor(box).textContent, "Hold on, checking the changelog first."),
+  );
 });
 
 test("an answer to a Manager's ask in its chat's thread that did not go stands over the box, Not delivered", async () => {
