@@ -381,7 +381,9 @@ export {
 export {
   BotTag,
   githubFace,
+  type HeadPicker,
   type HeadReviewer,
+  type HeadStack,
   MarkRow,
   MergeActRow,
   type MergeMethodChoice,
@@ -395,6 +397,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export { ReviewSheet } from "./review-sheet.js";
 
 export {
   FOOTER_TONE,

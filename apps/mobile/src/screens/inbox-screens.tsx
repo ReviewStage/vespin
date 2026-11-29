@@ -392,6 +392,7 @@ function InboxRows({
       scopes={scopes}
       empty={empty}
       onChooseStart={onChooseStart}
+      holdsRows
     >
       {runs === undefined ? (
         <InboxItemRows
