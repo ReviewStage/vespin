@@ -3735,6 +3735,11 @@ function cropFiles(crop: string | undefined): readonly AgentAttachment[] {
     : [{ name: "element.jpg", mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: crop }];
 }
 
+/** Whether the comment being started there holds files, or a dictation, which no draft keeps, so no press away lets it go. */
+export function holdsFiles(starting: RefObject<HTMLElement | null>): boolean {
+  return starting.current?.querySelector('[data-held="true"]') != null;
+}
+
 /** What a page's thread being started is kept under in its draft: the page, one for each page. */
 function pageDraftOn(pageId: string) {
   return { quote: pageId, scope: DESCRIPTION_COMMENT_SCOPE.PAGE } as const;
@@ -4450,6 +4455,7 @@ export function PageCommentLayer({
   doors,
   page,
   room,
+  starting,
   marks,
   selected,
   over,
@@ -4476,6 +4482,8 @@ export function PageCommentLayer({
   page: { readonly id: string; readonly version: number };
   /** The frame's room, which the layer fills. */
   room: RefObject<HTMLElement | null>;
+  /** Where the comment being started stands, which its owner reads too, so a press in the page lets go of no card holding files (`holdsFiles`). */
+  starting: RefObject<HTMLDivElement | null>;
   /** Where each element holding threads stands in the frame, by its path; none where the page holds it no more. */
   marks: ReadonlyMap<string, FrameBox | null>;
   /** The words selected in the page, as the frame said them. */
@@ -4511,7 +4519,6 @@ export function PageCommentLayer({
   const byElement = threadsByElement(control.threads);
   const opened = control.threads.filter((thread) => open?.includes(thread.id) === true);
   const at = opened[0]?.page?.element;
-  const starting = useRef<HTMLDivElement>(null);
   // The pins drawn, by their element's path, which a card opened from one stands under.
   const postedPins = useRef(new Map<string, HTMLElement>());
   const heldPins = useRef(new Map<string, HTMLElement>());
@@ -4697,7 +4704,7 @@ export function PageCommentLayer({
         side={POPOVER_SIDE.BELOW}
         // Note that a comment being sent, or holding files or a dictation, which no draft keeps, stands through a press away, as a description's does.
         onPressAway={() => {
-          if (starting.current?.querySelector('[data-held="true"]') === null) onCancel();
+          if (!holdsFiles(starting)) onCancel();
         }}
         holds={keepsPageCardOpen}
       >

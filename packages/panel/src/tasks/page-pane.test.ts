@@ -753,6 +753,9 @@ function holdOnElement(control: DescriptionCommentsControl, words: string) {
     false,
     "the field opens holding the element's crop",
   );
+  // A press in the page lets go of no comment holding files, as a press away does not.
+  postFrom(frame().contentWindow, { type: PAGE_PICK_TYPE, pressed: true });
+  assert.ok(field.isConnected, "the comment stands through a press in the page");
   writeInComposer(field, words);
   act(() => buttonNamed(container, "Start a review").click());
 
