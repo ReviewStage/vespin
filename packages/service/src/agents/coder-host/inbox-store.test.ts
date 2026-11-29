@@ -59,6 +59,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Result, Schema } from "effect";
@@ -304,6 +305,9 @@ const liveAnswerOf = (
         userId,
         repositoryless: ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE,
         taskless,
+        outside: "",
+        liveSince: String(readAt - TASK_LIVE_WINDOW_MILLIS),
+        outsideCarried: "",
       }),
     );
 
