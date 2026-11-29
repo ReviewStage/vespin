@@ -140,7 +140,6 @@ import {
 } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import {
-  selectAgentPinned,
   selectInboxReader,
   selectWorkspaceExperiment,
   selectWorkspaces,
@@ -246,6 +245,7 @@ import {
   useState,
 } from "react";
 import { useColorScheme } from "react-native";
+import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { useManagerSort } from "../agents/manager-sort.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
@@ -2928,8 +2928,7 @@ function useManagerPin(
   agent: ListedAgent,
   acts: ReturnType<typeof useAgentRowActs>,
 ): RowAction | undefined {
-  const select = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
-  const { data: pinned = false } = useQuery({ ...appStateQuery, select });
+  const pinned = useAgentPinned(agent.id);
 
   if (agent.kind !== AGENT_KIND.MANAGER || agent.taskId !== null || agent.archivedAt !== undefined)
     return undefined;
@@ -2938,7 +2937,7 @@ function useManagerPin(
     label: pinned ? WORDS.UNPIN : WORDS.PIN,
     symbol: pinned ? GLYPH.UNPIN : GLYPH.PIN,
     tone: ROW_ACTION_TONE.PIN,
-    onPress: () => acts.pin(agent.id, !pinned),
+    onPress: () => acts.pin(agent.id, !pinned, agent.taskId),
   };
 }
 
