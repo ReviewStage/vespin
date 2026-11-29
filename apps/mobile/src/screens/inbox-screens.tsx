@@ -927,6 +927,82 @@ type ThreadPlace =
       readonly onOpen: (id: string) => void;
     };
 
+/** The route an Inbox thread is pushed as on every tab's stack. */
+const THREAD_ROUTE = "inbox/[id]";
+
+/** The ⋯ a pushed thread's bar stands in the push's first frames, as the page's own looks, until the page hands it its menu. */
+const THREAD_MENU_STANDING: BarMenu = { ...MORE, choices: [], actions: [] };
+
+/** The ⋯ a pushed thread's bar stands while no thread is drawn, still read, refused, or missing: dimmed, since it holds nothing to do. */
+const THREAD_MENU_DIMMED: BarMenu = { ...THREAD_MENU_STANDING, disabled: true };
+
+/** A pushed thread's trailing bar items: the press to the thread before it and after it, none at the list's end, and its ⋯ menu. */
+type ThreadBarItems = {
+  readonly previous: (() => void) | undefined;
+  readonly next: (() => void) | undefined;
+  readonly menu: BarMenu;
+};
+
+/**
+ * A pushed thread's trailing bar: its arrows and its ⋯, the one shape the
+ * stack declares for the route and the thread's page fills in. Note that the
+ * arrows and ⋯ stand in one bar, since a screen's last `Stack.Toolbar` of a
+ * placement replaces the ones before it, and an arrow at the list's end
+ * stands dimmed rather than gone, so the other one never moves under the
+ * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
+ * is, because a top bar loads an `xcasset` as a React Native image, which
+ * drew our Lucide symbol sets as empty glass.
+ */
+function threadBar({ previous, next, menu }: ThreadBarItems) {
+  return (
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.Button
+        accessibilityLabel={STEP_WORDS.PREVIOUS}
+        disabled={previous === undefined}
+        icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
+        onPress={previous ?? doNothing}
+      >
+        {STEP_WORDS.PREVIOUS}
+      </Stack.Toolbar.Button>
+      <Stack.Toolbar.Button
+        accessibilityLabel={STEP_WORDS.NEXT}
+        disabled={next === undefined}
+        icon={glyphSymbol(GLYPH.NEXT_ITEM)}
+        onPress={next ?? doNothing}
+      >
+        {STEP_WORDS.NEXT}
+      </Stack.Toolbar.Button>
+      <Stack.Toolbar.View>
+        <StackBarMenu menu={menu} />
+      </Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+/**
+ * The thread route's bar as its tab's stack declares it, a child of the
+ * stack's `Stack` (`TabStack`): the back button named for the Inbox, no
+ * title yet, and its arrows and ⋯ as the page's own look, so the push's
+ * first frame stands the thread's own bar. The page fills in its name, its
+ * live arrows, and its menu (`ThreadDetail`). It is a call rather than a
+ * component, since the stack reads its children's types.
+ *
+ * Note that it is declared on the stack rather than only by the page,
+ * because a page's `Stack.Screen` and `Stack.Toolbar` apply in a layout
+ * effect after it mounts, a commit after the push, and the slide kept the
+ * Inbox's items over the thread, with no back button, until it ended.
+ * Note that the stand-ins look live rather than dimmed, because UIKit takes
+ * no press while a push slides and the page's own replace them as it
+ * mounts, so a dimmed stand-in would only light up under the reader's eye.
+ */
+export function threadRouteBar() {
+  return (
+    <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
+      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING })}
+    </Stack.Screen>
+  );
+}
+
 /**
  * A thread's page from its item: its path, its subject, each message with
  * its files as they are read, and the box at its foot that answers or
@@ -1104,6 +1180,9 @@ function ThreadDetail({
     handedOrders.set(id, place.steps.order);
     router.replace(threadRoute(id));
   };
+
+  // The press that steps to a thread beside this one, none at the list's end.
+  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
   const focused = useIsFocused();
@@ -1393,29 +1472,11 @@ function ThreadDetail({
         words={task === undefined ? holderName(holder) : task.name}
         leading={regular}
       />
-      <Stack.Toolbar placement="right">
-        {/* Note that the arrows and ⋯ stand in one bar, since a screen's last `Stack.Toolbar` of a placement replaces the ones before it, and an arrow at the list's end stands dimmed rather than gone, so the other one never moves under the thumb, as Mail's do. */}
-        {/* Note that a glyph here is named as a symbol, as ⋯'s is, because a top bar loads an `xcasset` as a React Native image, which drew our Lucide symbol sets as empty glass. */}
-        <Stack.Toolbar.Button
-          accessibilityLabel={STEP_WORDS.PREVIOUS}
-          disabled={place.steps.previous === undefined}
-          icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-          onPress={() => stepTo(place.steps.previous)}
-        >
-          {STEP_WORDS.PREVIOUS}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          accessibilityLabel={STEP_WORDS.NEXT}
-          disabled={place.steps.next === undefined}
-          icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-          onPress={() => stepTo(place.steps.next)}
-        >
-          {STEP_WORDS.NEXT}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={compactMenu} />
-        </Stack.Toolbar.View>
-      </Stack.Toolbar>
+      {threadBar({
+        previous: stepOf(place.steps.previous),
+        next: stepOf(place.steps.next),
+        menu: compactMenu,
+      })}
       <GlassDock
         bar={
           <ThreadComposer
@@ -2349,15 +2410,17 @@ export function InboxThreadScreen() {
 
   return (
     <>
-      <Stack.Screen
-        options={{ headerBackTitle: INBOX_TITLE, ...(listed === undefined && { title: "" }) }}
-      />
+      {/* Note that the back button's words and the bar's first items stand from the stack's own declaration (`threadRouteBar`); a thread drawn names itself and hands the bar its live items, and one not drawn stands no name and its items dimmed. */}
       {listed !== undefined ? (
         <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
       ) : (
-        <Screen>
-          <ThreadNotDrawn feed={feed} onRetry={retry} />
-        </Screen>
+        <>
+          <Stack.Screen options={{ title: "" }} />
+          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED })}
+          <Screen>
+            <ThreadNotDrawn feed={feed} onRetry={retry} />
+          </Screen>
+        </>
       )}
     </>
   );
