@@ -28,3 +28,54 @@ index 12f2272070030a771ca521140d99a3cfc854bf5f..a9f93619ba3eefe8ba3ef4049b1b794e
      [subview updateShadowStateInContextOfAncestorView:navigationBar];
    }
  }
+diff --git a/ios/RNSSearchBar.h b/ios/RNSSearchBar.h
+index 32efddb55b0522aee21df09351c53957680d2abf..b014b60e0aa09f3e68928f6c2560b94e26c9e0ba 100644
+--- a/ios/RNSSearchBar.h
++++ b/ios/RNSSearchBar.h
+@@ -14,9 +14,9 @@
+ 
+ @interface RNSSearchBar :
+ #if defined(__cplusplus)
+-    RCTViewComponentView <UISearchBarDelegate, RCTRNSSearchBarViewProtocol>
++    RCTViewComponentView <UISearchBarDelegate, UISearchControllerDelegate, RCTRNSSearchBarViewProtocol>
+ #else
+-    UIView <UISearchBarDelegate>
++    UIView <UISearchBarDelegate, UISearchControllerDelegate>
+ #endif
+ 
+ @property (nonatomic) BOOL hideWhenScrolling;
+diff --git a/ios/RNSSearchBar.mm b/ios/RNSSearchBar.mm
+index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c63fb83cd5 100644
+--- a/ios/RNSSearchBar.mm
++++ b/ios/RNSSearchBar.mm
+@@ -46,6 +46,7 @@ namespace react = facebook::react;
+ #endif
+ 
+   _controller.searchBar.delegate = self;
++  _controller.delegate = self;
+ 
+   _isObscureBackgroundSet = NO;
+   _isHideNavigationBarSet = NO;
+@@ -291,6 +292,22 @@ namespace react = facebook::react;
+ }
+ #endif // !TARGET_OS_TV
+ 
++#if !TARGET_OS_TV
++// iOS 26's integrated search closes from its own X button, which dismisses the
++// search controller without asking the search bar's delegate, so the field
++// went back behind its button while the screen still held the words typed.
++// A dismissal clears the words and says so as a cancel would.
++- (void)didDismissSearchController:(UISearchController *)searchController
++{
++  if (_controller.searchBar.text.length > 0) {
++    _controller.searchBar.text = @"";
++  }
++
++  [self emitOnCancelButtonPressEvent];
++  [self emitOnChangeTextEventWithText:_controller.searchBar.text];
++}
++#endif // !TARGET_OS_TV
++
+ - (void)blur
+ {
+   [_controller.searchBar resignFirstResponder];
