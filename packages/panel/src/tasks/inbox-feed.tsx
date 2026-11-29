@@ -8,7 +8,8 @@
  *
  * - A task agent's Inbox thread: a card holding its first message (six lines
  *   at most, `LineClamp`), "N earlier replies" folding the rest, a New rule
- *   before the newest reply someone else wrote while it is unread, its latest
+ *   (the chat's amber `NewMessagesRule`) before the newest reply someone else
+ *   wrote while it is unread, its latest
  *   three replies, and under them the Inbox's own box (`InboxAnswerBox`) over
  *   the item's agent, an open ask waiting on the reader standing inside it.
  * - A Manager's chat thread: its root, its latest replies as the threads read
@@ -21,7 +22,10 @@
  *   reader's agent read mark, with no Remind me.
  *
  * Each card's head names its place, the task or the Manager, which opens it
- * (`FeedCard`), with Remind me and Mark as read at its end. Each message
+ * (`FeedCard`), with Remind me and Mark as read at its end, and a card that
+ * needs the reader (an ask waiting on them, a mention of them, a reminder
+ * come due) is marked with why (`FEED_NEED_WORDS`), the very cards the
+ * sidebar's Inbox count counts (`feedNeedsYouCount`). Each message
  * offers Mark unread from here, a Manager's moving the thread's mark back to
  * it (`agents.markRead` with `thread`), a task thread's marking its whole
  * item unread, and View thread, which opens where the Inbox's row opens: the
@@ -51,7 +55,9 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
+  earlierRepliesWords,
   FEED_ENTRY,
+  FEED_NEED_WORDS,
   type FeedAgentFailed,
   type FeedEntry,
   type FeedManagerThread,
@@ -66,6 +72,7 @@ import {
   holderName,
   holderTask,
   INBOX_NOT_READ,
+  INBOX_READ_MARK,
   type InboxAnyHolder,
   type InboxGroup,
   MARK_ALL_READ,
@@ -109,12 +116,12 @@ import {
   IconButton,
   LineClamp,
   type MenuAction,
+  NewMessagesRule,
   QuietWords,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
   ThreadReplies,
-  ThreadRule,
   TIME_LOOK,
   Time,
   Tooltip,
@@ -146,7 +153,7 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { absurd } from "effect";
 import {
   createContext,
@@ -167,12 +174,10 @@ import { MessageAction } from "../ai-elements/message.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
-import { managerThreadsQuery } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
 import { centerWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
-  useManagerWorkspaces,
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
@@ -206,6 +211,7 @@ import {
 } from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useFeedThreads } from "./use-feed-threads.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import {
   type HeldTaskInboxControl,
@@ -221,25 +227,17 @@ import type { TasksControl } from "./use-tasks-tab.js";
 /** What the feed says, wherever it says it. */
 export const FEED_WORDS = {
   UNREADS: "Unreads",
-  MARK_READ: "Mark as read",
   MARK_UNREAD_FROM: "Mark unread from here",
   VIEW_THREAD: "View thread",
   AGENT_FAILED: "Agent failed",
   NOTHING: "Nothing here.",
   NOTHING_UNREAD: "Nothing unread.",
-  NEW: "New",
-  REMINDER: "Reminder",
   READING: "Reading your inbox…",
 } as const;
 
 /** Unreads, named with how many cards are unread, as a glyph alone names it. */
 function unreadsLabel(count: number): string {
   return count === 0 ? FEED_WORDS.UNREADS : `${FEED_WORDS.UNREADS}, ${count}`;
-}
-
-/** The fold over a thread's earlier replies. */
-function earlierWords(count: number): string {
-  return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
 }
 
 /** How many of a thread's latest replies its card shows, as many as the threads read carries of a Manager's. */
@@ -250,9 +248,6 @@ const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as cons
 
 /** How many cards the feed draws at first, and how many more each time the last drawn comes near the screen. */
 const FEED_PAGE = 20;
-
-/** No Manager thread, before the threads read lands. */
-const NO_THREADS: readonly ManagerThreadView[] = [];
 
 /** No message of an item's thread, for an item read without its thread. */
 const NO_MESSAGES: readonly InboxMessage[] = [];
@@ -387,10 +382,10 @@ function RemindButton({ onAt }: { onAt: (at: number) => void }): React.JSX.Eleme
 /** Mark as read at a card's head, as a check, while something of it is unread. */
 function MarkReadButton({ onPress }: { onPress: () => void }): React.JSX.Element {
   return (
-    <Tooltip label={FEED_WORDS.MARK_READ}>
+    <Tooltip label={INBOX_READ_MARK.READ}>
       <IconButton
         icon={<CheckIcon />}
-        label={FEED_WORDS.MARK_READ}
+        label={INBOX_READ_MARK.READ}
         size={BUTTON_SIZE.COMPACT}
         onClick={onPress}
       />
@@ -398,7 +393,7 @@ function MarkReadButton({ onPress }: { onPress: () => void }): React.JSX.Element
   );
 }
 
-/** A card's head's end: where its reminder stands, Remind me where it takes one, and Mark as read while it is unread. */
+/** A card's head's end: when its reminder comes due while that is ahead, Remind me where it takes one, and Mark as read while it is unread; a reminder come due is the card's need (`FEED_NEED_WORDS`). */
 function CardActions({
   entry,
   now,
@@ -411,11 +406,9 @@ function CardActions({
   onRead: () => void;
 }): React.JSX.Element {
   const reminder =
-    entry.due || entry.remindAt !== undefined ? (
-      <QuietWords>
-        {entry.due ? FEED_WORDS.REMINDER : remindWords(entry.remindAt ?? now, now)}
-      </QuietWords>
-    ) : null;
+    entry.remindAt === undefined ? null : (
+      <QuietWords>{remindWords(entry.remindAt, now)}</QuietWords>
+    );
 
   return (
     <>
@@ -476,18 +469,14 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
 
   return (
     <div className="ps-channel-text">
-      <ThreadReplies count={count} faces={[]} label={earlierWords(count)} onOpen={onOpen} />
+      <ThreadReplies count={count} faces={[]} label={earlierRepliesWords(count)} onOpen={onOpen} />
     </div>
   );
 }
 
-/** The New rule over the first reply new to the reader, lined up with the messages' words. */
+/** The New rule over the first reply new to the reader, the chat's own amber line. */
 function NewRule({ lands = false }: { lands?: boolean | undefined }): React.JSX.Element {
-  const rule = (
-    <div className="ps-channel-text">
-      <ThreadRule count={1} label={FEED_WORDS.NEW} />
-    </div>
-  );
+  const rule = <NewMessagesRule />;
 
   // Note that a thread drawn whole in its own log opens on its New rule rather than its end, so the reader starts on the first unread words.
   return lands ? <ConversationLanding>{rule}</ConversationLanding> : rule;
@@ -1159,6 +1148,7 @@ function TaskThreadCard({
       place={place}
       onOpenPlace={openPlace}
       unread={entry.unread}
+      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       actions={
         <CardActions
           entry={entry}
@@ -1533,6 +1523,7 @@ function ManagerThreadCard({
       }
       onOpenPlace={openManager}
       unread={entry.unread}
+      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       actions={
         <CardActions
           entry={entry}
@@ -1778,20 +1769,11 @@ function OpenedFeed({
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
-  const threadsRead = useQuery(managerThreadsQuery(readerId));
-  const managerWorkspaces = useManagerWorkspaces();
+  const { threads, pending: threadsPending } = useFeedThreads(readerId, workspaceId);
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
-  const allThreads = threadsRead.data?.threads ?? NO_THREADS;
 
-  // Note that the threads and failures are the account's, every workspace's, so they are kept to the one the Inbox lists, as its items are.
-  const threads = useMemo(
-    () =>
-      workspaceId === undefined
-        ? allThreads
-        : allThreads.filter((thread) => managerWorkspaces.get(thread.agentId) === workspaceId),
-    [allThreads, managerWorkspaces, workspaceId],
-  );
+  // Note that the failures are the account's, every workspace's, so they are kept to the one the Inbox lists, as its items are.
 
   const failed = useMemo(
     () =>
@@ -1808,7 +1790,7 @@ function OpenedFeed({
 
   // The order held since the feed opened, and the cards Unreads listed, each kept for the next delivery.
   // Note that the order is held only once every read the feed draws from has landed, so a read landing late is laid in by its activity rather than standing first as new.
-  const landed = !reading && !threadsRead.isPending;
+  const landed = !reading && !threadsPending;
   const held = useRef<FeedOrder | undefined>(undefined);
 
   const ordered = useMemo(

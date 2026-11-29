@@ -26,8 +26,10 @@ import {
   MessageHead,
   MessageLine,
   MessageNotSent,
+  MetaReason,
   NewMessagesRule,
   RetryIcon,
+  STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
   TEXT_TONE,
@@ -317,7 +319,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-labels"
-        title="A thread's summary and rule in words of their own, at the message's words: a fold of earlier replies, its Show fewer, and New"
+        title="A thread's summary and rule in words of their own, at the message's words: a fold of earlier replies, and its Show fewer"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -339,9 +341,40 @@ function Messages(): React.JSX.Element {
               onOpen={() => {}}
             />
           </div>
-          <div className="ps-channel-text">
-            <ThreadRule count={1} label="New" />
-          </div>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-thread-asks"
+        title="Why a thread needs the reader after its summary and its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says it beside Reply in thread"
+      >
+        <div className="catalog-frame">
+          <ThreadReplies
+            count={2}
+            faces={[]}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
+            label="Reply in thread"
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={4}
+            faces={[]}
+            mark={{ words: "Mentioned you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={1}
+            faces={[]}
+            mark={{ words: "Waiting on Grace Hopper", tone: STATUS_TONE.NEUTRAL }}
+            onOpen={() => {}}
+          />
+          <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
+          <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
     </>

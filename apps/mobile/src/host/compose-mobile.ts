@@ -71,11 +71,12 @@ import {
   Environment,
   HOST_PLATFORM_CONCERN,
   HostAssemblyTag,
+  HostOpeningTag,
   type HostTag,
   hostAssemblyLayer,
   hostCapabilities,
   hostKernelLayer,
-  hostStandingLayer,
+  hostStandingBesideOpeningLayer,
   IdSource,
   issuedTokenAccountSourceLayer,
   type KeepIssuedToken,
@@ -125,6 +126,8 @@ type MobileSender = typeof APP_SCREENS;
 /** What the app's root reads of the host once it stands: the bridge the screens read state through, and the client their acts go out on. */
 export interface MobileHost {
   readonly bridge: AppBridge;
+  /** The account's opening, which runs beside the standing host (`hostStandingBesideOpeningLayer`): over once every concern opened, dying with what ended it. */
+  readonly opened: Effect.Effect<void>;
   /** The screens' client of the act port, for the acts that ride oRPC (`@repo/host/contract`). */
   readonly acts: ActPortClient;
   /** The pool's Inbox kind, which the screens read through live queries where its items are kept on disk (`@repo/host/inbox-rows`). */
@@ -204,8 +207,8 @@ export interface MobileHostOptions {
   readonly device: DeviceSeams;
 }
 
-/** The mobile host as built, with the operator its launch starts beside it. */
-interface ComposedMobile extends MobileHost {
+/** The mobile host as built, with the operator its launch starts beside it, before its standing opens the account. */
+interface ComposedMobile extends Omit<MobileHost, "opened"> {
   readonly operator: OperatorClient;
   readonly state: AppStateStore;
 }
@@ -532,10 +535,13 @@ const composedMobile = (options: MobileHostOptions) =>
  * The host in the app, composed and started: the assembly over the device's
  * seams, an agent's terminals its one platform concern, then the composers
  * started in the launch's order, then the operator's first bootstrap read
- * into the document, so the screens' first read finds the account already
- * settled; and, in a fixture run, the profile's synthetic data laid over
- * the document, and kept over it. The scope this is built in is the app's;
- * closing it is the host's drain.
+ * into the document, so the screens' first read finds the account the
+ * Keychain holds; and, in a fixture run, the profile's synthetic data laid
+ * over the document, and kept over it. The account's concerns open after
+ * that, beside the standing host (`hostStandingBesideOpeningLayer`), so the
+ * screens draw what the phone keeps while they open, as they do while a
+ * sign-in opens them. The scope this is built in is the app's; closing it
+ * is the host's drain.
  */
 export function composeMobile(
   options: MobileHostOptions,
@@ -572,23 +578,27 @@ export function composeMobile(
           : yield* Effect.promise(() => import("./fixture-host.js"));
 
       const standing = Layer.mergeAll(
-        Layer.succeed(MobileHostTag, {
-          bridge: mobile.bridge,
-          inboxRows: mobile.inboxRows,
-          taskListRows: mobile.taskListRows,
-          acts:
-            fixture === undefined || fixtureHost === undefined
-              ? mobile.acts
-              : fixtureHost.fixtureActs(
-                  mobile.acts,
-                  fixture,
-                  mobile.state,
-                  options.fixtureRefusesWrites === true,
-                  options.fixtureMediaOrigin,
-                ),
-        }),
+        Layer.effect(
+          MobileHostTag,
+          Effect.map(HostOpeningTag, (opening) => ({
+            bridge: mobile.bridge,
+            opened: opening.opened,
+            inboxRows: mobile.inboxRows,
+            taskListRows: mobile.taskListRows,
+            acts:
+              fixture === undefined || fixtureHost === undefined
+                ? mobile.acts
+                : fixtureHost.fixtureActs(
+                    mobile.acts,
+                    fixture,
+                    mobile.state,
+                    options.fixtureRefusesWrites === true,
+                    options.fixtureMediaOrigin,
+                  ),
+          })),
+        ),
         effectServiceLayer(mobile.operator, report),
-      ).pipe(Layer.provideMerge(hostStandingLayer));
+      ).pipe(Layer.provideMerge(hostStandingBesideOpeningLayer));
 
       const staged =
         fixtureHost === undefined
@@ -604,7 +614,10 @@ export function composeMobile(
               options.fixtureInboxFeed === true,
             );
 
-      return Layer.provideMerge(staged, standing);
+      // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.
+      const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
+
+      return Layer.provideMerge(opening, Layer.provideMerge(staged, standing));
     }),
   );
 

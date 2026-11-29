@@ -569,6 +569,65 @@ test("a Manager's page on a phone stands on its chat, a message's thread summed 
   assert.equal(page.querySelector("[role='tablist']"), null, "no row of views stands");
 });
 
+test("a Manager's chat says Asked you after the summary of a thread whose ask waits on the reader, and nothing after a plain thread's", async () => {
+  const reader = { userId: "user-reader", name: "Dana Reyes" };
+
+  const asking = {
+    ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d05", "Cut it?", 10),
+    key: "c3d4e5f6",
+    waitsOn: reader,
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said(asking.key, 4, "Tagging now?", "b2c3d4e5"),
+              said("b2c3d4e5", 3, "Cut the release?", null),
+              said("reply", 2, "The web app's.", "first"),
+              said("first", 1, "On it.", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [asking] } } });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    me: reader.userId,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  // Each thread's summary, and the mark beside it where one stands.
+  const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
+    summary.textContent,
+    summary.nextElementSibling?.textContent ?? null,
+  ]);
+
+  assert.deepEqual(summaries, [
+    ["1 reply", null],
+    ["1 reply", "·Asked you"],
+  ]);
+});
+
 /** Opens the thread of the message under `container` that sums it, from that summary. */
 async function openThread(container: HTMLElement): Promise<void> {
   const summary =

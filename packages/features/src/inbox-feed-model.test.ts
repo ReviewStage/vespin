@@ -1,20 +1,31 @@
 /**
- * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, an order that holds while the reader stays, and the place each thread's links read under.
+ * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, what needs the reader, an order that holds while the reader stays, and the place each thread's links read under.
  */
 
 import { describe, expect, it } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
-import type { InboxFields } from "./inbox-digest.js";
+import { type InboxRow, inboxDigestOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
+  FEED_NEED,
   type FeedAgent,
+  feedNeedsYouCount,
   feedOrder,
   feedThreadPlace,
+  feedUnreadCount,
   feedUnreads,
   inboxFeedEntries,
+  threadAskStanding,
 } from "./inbox-feed-model.js";
 import type { InboxAgentHolder } from "./inbox-list-model.js";
-import { INBOX_STATUS, INBOX_WIRE_VERSION } from "./inbox-wire.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxMessage,
+} from "./inbox-wire.js";
 import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 
@@ -34,8 +45,9 @@ const HOLDER: InboxAgentHolder = {
   },
 };
 
-function item(id: string, fields: Partial<InboxFields> = {}): InboxFields {
+function item(id: string, fields: Partial<InboxRow> = {}): InboxRow {
   return {
+    digest: inboxDigestOf([]),
     id,
     agentId: CODER,
     key: id,
@@ -183,6 +195,161 @@ describe("inboxFeedEntries", () => {
 
     expect(entryOf(due)).toMatchObject({ activityAt: 9_000, unread: true, due: true });
     expect(entryOf(read)).toMatchObject({ unread: false, due: false });
+  });
+});
+
+describe("feedNeedsYouCount", () => {
+  const ADA_LINK = `[@Ada](https://vespin.dev/stage/person/${READER})`;
+
+  function agentPost(id: string, fields: Partial<InboxMessage> = {}): InboxMessage {
+    return { id, author: INBOX_MESSAGE_AUTHOR.AGENT, text: id, createdAt: 2_000, ...fields };
+  }
+
+  it("counts an ask waiting on the reader and an unread mention of them, each card once, and no plain unread reply", () => {
+    // A task thread whose open ask waits on the reader, read or not.
+    const asking = agentPost("asking", {
+      ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+    });
+
+    const ask = item("ask", {
+      waitsOn: { userId: READER, name: "Ada" },
+      digest: inboxDigestOf([asking]),
+    });
+
+    // A task thread with a plain unread reply, and a Manager thread whose unread reply is someone else's words, neither of which mentions the reader.
+    const reply = item("reply", { unread: true, digest: inboxDigestOf([agentPost("update")]) });
+    const quiet = thread({ unread: true, readThrough: 4_500 });
+
+    // A Manager thread whose unread reply mentions the reader, and another whose mention they already read.
+    const mentionReply = {
+      ...message("2b3c4d5e", "9f8e7d6c", 6_000),
+      text: `${ADA_LINK} can you look?`,
+    };
+
+    const mention = thread({
+      rootId: "9f8e7d6c",
+      rootSeq: 11,
+      unread: true,
+      root: message("9f8e7d6c", null, 4_000),
+      replies: [mentionReply],
+    });
+
+    const readMention = thread({
+      rootId: "8e7d6c5b",
+      rootSeq: 13,
+      root: message("8e7d6c5b", null, 4_000),
+      replies: [{ ...message("3c4d5e6f", "8e7d6c5b", 4_500), text: ADA_LINK }],
+    });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [ask, reply] }],
+      threads: [quiet, mention, readMention],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(feedUnreadCount(entries)).toBe(3);
+    expect(feedNeedsYouCount(entries)).toBe(2);
+    expect(entries.filter((entry) => entry.need !== undefined)).toEqual([
+      expect.objectContaining({ key: "ask", need: FEED_NEED.ASK }),
+      expect.objectContaining({ key: "11", need: FEED_NEED.MENTION }),
+    ]);
+  });
+
+  const reader = { userId: READER, name: "Ada" };
+
+  const openAsk = agentPost("asking", {
+    ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+  });
+
+  const memberSaid = (id: string, text: string, userId = "user-grace"): InboxMessage => ({
+    id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    member: { userId, name: userId },
+    text,
+    createdAt: 3_000,
+  });
+
+  it("counts none of a Manager thread the reader put off with Remind me, the ask folded into it included", () => {
+    const ask = item("ask", {
+      agentId: MANAGER,
+      key: ROOT,
+      waitsOn: reader,
+      digest: inboxDigestOf([openAsk]),
+    });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [ask] }],
+      threads: [thread({ remindAt: NOW + 9_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(entry?.need).toBeUndefined();
+  });
+
+  it("counts no mention a plain reply came after, which the reader may have read", () => {
+    const replied = item("replied", {
+      unread: true,
+      digest: inboxDigestOf([
+        memberSaid("mention", `${ADA_LINK} can you look?`),
+        agentPost("update"),
+      ]),
+    });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [replied] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(feedNeedsYouCount(entries)).toBe(0);
+  });
+});
+
+describe("threadAskStanding", () => {
+  it("says a thread with an ask still open is not answered, whatever an earlier ask of it was", () => {
+    const answered = item("answered", {
+      status: INBOX_STATUS.ANSWERED,
+      waitsOn: { userId: READER, name: "Ada" },
+    });
+
+    // Note that the reader wrote last on the open ask, so it is its agent's turn and waits on no one.
+    const agentsTurn = item("open", {
+      waitsOn: { userId: READER, name: "Ada" },
+      digest: inboxDigestOf([
+        {
+          id: "asking",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Approve?",
+          createdAt: 2_000,
+          ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
+        },
+        {
+          id: "asked",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          member: { userId: READER, name: "Ada" },
+          text: "Which one?",
+          createdAt: 3_000,
+        },
+      ]),
+    });
+
+    expect(threadAskStanding([answered, agentsTurn], READER, NOW)).toBeUndefined();
+  });
+});
+
+describe("a Manager thread's mention", () => {
+  it("is the service's word where it says one, whichever reply mentions the reader, past the replies the row carries", () => {
+    const entryOf = (each: ManagerThreadView) =>
+      inboxFeedEntries({ groups: [], threads: [each], agents: [], readerId: READER, now: NOW })[0];
+
+    expect(entryOf(thread({ unread: true, mentionsUnread: true }))?.need).toBe(FEED_NEED.MENTION);
+    expect(entryOf(thread({ unread: true, mentionsUnread: false }))?.need).toBeUndefined();
   });
 });
 
