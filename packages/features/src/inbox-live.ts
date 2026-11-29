@@ -2,6 +2,7 @@
  * inbox-live.ts -- the inbox reads the desktop follows over Neon Realtime, each declared once (`live-read.ts`): what waits on the developer across the account, one plan's or one agent's inbox, and every item the account reaches; and the answers the held reads give, built from their rows.
  */
 
+import { readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
@@ -295,7 +296,8 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
   text: EffectSchema.String,
-  ask: EffectSchema.NullOr(inboxReadAskSchema),
+  /** The ask the message ends with; one this build cannot read reads as null, a message that asks nothing. */
+  ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
   /** The key the reader's own message was sent under; null on every other, and absent from a service before it. */
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),

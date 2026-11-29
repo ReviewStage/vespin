@@ -1,4 +1,9 @@
-import { arrayReadingKnown, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -50,11 +55,14 @@ const commitSchema = EffectSchema.NonEmptyString;
  * refuses rather than the decode, as the read does.
  */
 const chaptersLiveRowSchema = EffectSchema.Struct({
-  status: EffectSchema.Literals([
-    PULL_REQUEST_CHAPTERS_STATE.GENERATING,
-    PULL_REQUEST_CHAPTERS_STATE.FAILED,
-    PULL_REQUEST_CHAPTERS_STATE.READY,
-  ]),
+  /** Where its generation stands; a state this build does not know is what the row is (`itemKind`), so the row is left out and the chapters read as none, as the read's do. */
+  status: itemKind(
+    EffectSchema.Literals([
+      PULL_REQUEST_CHAPTERS_STATE.GENERATING,
+      PULL_REQUEST_CHAPTERS_STATE.FAILED,
+      PULL_REQUEST_CHAPTERS_STATE.READY,
+    ]),
+  ),
   headSha: commitSchema,
   baseSha: commitSchema,
   /** A failure this build does not know reads as unexpected, as the read's does. */

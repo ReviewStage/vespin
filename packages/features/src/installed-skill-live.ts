@@ -1,7 +1,10 @@
 import { Schema } from "effect";
 import { refuses } from "./contract/base.js";
-import type { InstalledSkillSummary } from "./installed-skill-route-wire.js";
-import { installedSkillScopeSchema, installedSkillSourceSchema } from "./installed-skill-wire.js";
+import {
+  type InstalledSkillSummary,
+  installedSkillScopeReadSchema,
+  installedSkillSourceReadSchema,
+} from "./installed-skill-route-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -43,11 +46,11 @@ export const INSTALLED_SKILLS_READ = liveRead({
     skills: liveRows({
       row: Schema.Struct({
         id: wireUuidSchema,
-        scope: installedSkillScopeSchema,
+        scope: installedSkillScopeReadSchema,
         name: Schema.String,
         description: Schema.String,
         userInvocable: Schema.Boolean,
-        source: installedSkillSourceSchema,
+        source: installedSkillSourceReadSchema,
         /** Always true, since every installed skill is on. */
         enabled: Schema.Literal(true),
         workspaceId: Schema.NullOr(Schema.String),

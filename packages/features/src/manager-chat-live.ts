@@ -27,6 +27,7 @@
  * kind but 👍 and 👎.
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
@@ -227,7 +228,11 @@ export const managerChatMessageRowFields = {
   id: EffectSchema.String,
   seq: countedNumber,
   clientKey: EffectSchema.String,
-  authorKind: EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
+  /** Who wrote it; an author this build does not know reads as a person, drawn under the name the row carries and never as the Manager's own words. */
+  authorKind: literalsReadingUnknown(
+    Object.values(MANAGER_CHAT_AUTHOR),
+    MANAGER_CHAT_AUTHOR.PERSON,
+  ),
   authorUserId: EffectSchema.NullOr(EffectSchema.String),
   authorName: EffectSchema.String,
   text: EffectSchema.String,
