@@ -43,7 +43,7 @@ import { BUZZ, buzz } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
@@ -214,7 +214,7 @@ export interface AgentActions {
   readonly archive: (onArchived: () => void) => void;
   /** Brings the archived agent back, its refusal said over its bar. */
   readonly unarchive: () => void;
-  /** Whether Unarchive was pressed here and not refused, so the page stands the agent back at once, before the service's read of it says so. */
+  /** Whether Unarchive was pressed here and neither refused nor yet held back by the list, so the page stands the agent back at once, before the service's read of it says so. */
   readonly broughtBack: boolean;
   /** What Permanently delete asks first of the agent, named as its page names it `name`. */
   readonly deleteQuestion: (name: string) => StopAgentsWords;
@@ -234,6 +234,12 @@ export function useAgentActions(agentId: string, address: string | undefined): A
   const { data: pinned = false } = useQuery({ ...appStateQuery, select });
   const [note, setNote] = useState<string | undefined>(undefined);
   const [broughtBack, setBroughtBack] = useState(false);
+  const listedBack = agent !== undefined && agent.archivedAt === undefined;
+
+  // Note that the agent stood back by a press is let go once the list holds it back, so the page reads where it stands from then on, an archive from another device since among it.
+  useEffect(() => {
+    if (broughtBack && listedBack) setBroughtBack(false);
+  }, [broughtBack, listedBack]);
   const archiveAsk = useArchiveAsk(agentId);
 
   /** Sends an act, saying `failed` where the service refused it or never answered, and buzzing as it lands. */
