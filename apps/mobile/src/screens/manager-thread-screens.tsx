@@ -3,19 +3,18 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { holderRepository, holderTask, holderWorkspaceId } from "@repo/features/inbox-list-model";
-import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
-import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
   AskNote,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
+  ComposerInCard,
   EditingLine,
   GLYPH,
   GlassDock,
@@ -37,12 +36,15 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
+import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
   useAgentTranscript,
+  useCardManagerChat,
   useFollowedAgent,
+  useHeldTranscript,
   useManagerChat,
   useManagerChatRetry,
   useOlderChatPages,
@@ -56,25 +58,24 @@ import { useChatFaces } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { type InboxThreadHeld, useReadOnOpen, useThreadMedia } from "../inbox/use-inbox.js";
-import { useThreadAnswer, useUndeliveredShown } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import {
-  ThreadComposer as AskComposer,
-  type OptionMediaDoors,
-  openAskMedia,
-  undeliveredLineOf,
-} from "./inbox-ask.js";
+import { InboxItemBox } from "./inbox-item-box.js";
 
 /** No row, while the thread is not read yet, the same array every render so nothing read off the rows reads again. */
 const NO_ROWS: readonly TranscriptItem[] = [];
 
 /** How a flow finds the thread's box, apart from the chat's own, since on an iPad both stand on screen. */
 const TEST_IDS = { FIELD: "thread-composer-field", ATTACH: "thread-composer-attach" } as const;
+
+/** How a flow finds a feed card's box over a thread, apart from the thread page's own. */
+const CARD_TEST_IDS = {
+  field: "feed-card-composer-field",
+  add: "feed-card-composer-attach",
+} as const;
 
 /** What the page says while it reads the chat, and where it could not. */
 const READ_WORDS = {
@@ -97,19 +98,27 @@ const READ_WORDS = {
 function ThreadComposer({
   composer,
   note,
+  inCard = false,
+  replies,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly note: string | undefined;
+  /** The reader's replies in the thread that did not go, standing in its head over the field, where what holds the box draws none of them, as a feed card draws only the thread's messages. */
+  readonly replies?: ReactNode | undefined;
+  /** Whether it stands at an Inbox feed card's foot rather than docked over the thread. */
+  readonly inCard?: boolean | undefined;
 }) {
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
 
   const head =
+    replies === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     said === undefined ? undefined : (
       <>
+        {replies}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -132,97 +141,76 @@ function ThreadComposer({
       </>
     );
 
-  return (
-    <Composer
-      placeholder={composer.placeholder}
-      words={composer.words}
-      onWords={composer.onWords}
-      sendable={composer.sendable}
-      onSend={composer.send}
-      onAdd={composer.attach}
-      dictation={dictated.dictation}
-      onDropPictures={composer.dropPictures}
-      onLongPaste={composer.pasteText}
-      head={head}
-      testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }}
-      focusAsk={composer.focusAsk}
-      pills={composer.pills}
-    />
-  );
+  const props = {
+    placeholder: composer.placeholder,
+    words: composer.words,
+    onWords: composer.onWords,
+    sendable: composer.sendable,
+    onSend: composer.send,
+    onAdd: composer.attach,
+    dictation: dictated.dictation,
+    onDropPictures: composer.dropPictures,
+    onLongPaste: composer.pasteText,
+    head,
+    focusAsk: composer.focusAsk,
+    pills: composer.pills,
+  };
+
+  // Note that a card's box goes by names of its own, since many cards stand beside a thread's page on an iPad.
+  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
+
+  return <Composer {...props} testIds={{ field: TEST_IDS.FIELD, add: TEST_IDS.ATTACH }} />;
 }
 
 /**
- * The thread's box while the Manager's ask on one of its messages waits on
- * the reader (`useChatThreadAsk`): the Inbox's own box over that ask's
- * thread, its controls standing over the field, as the panel's thread box
- * holds a chat ask, so Send answers through the Inbox with the note beside
- * it; and the ask's thread marked read as it stands, as opening it in the
- * Inbox marks it. Once answered, the chat's own box comes back.
+ * The box that answers in the thread `root` of the Manager `agentId`'s chat
+ * at an Inbox feed card's foot (`ThreadComposer`), the same box the
+ * thread's page docks, its draft the thread's own (`keptDraft`), so it opens
+ * on what the page left typed, and the reader's replies in the thread the
+ * service refused over its field with Retry, Edit, and Delete; it reads the
+ * Manager's transcript only as the host already holds it, since a card is
+ * no transcript, and follows its chat for those replies.
+ * Note that a card stands it only while the thread's page stands nowhere
+ * (`useThreadBoxClaimed`), so one box at a time writes the thread's words.
  */
-function ChatAskBox({
-  listed,
-  readerId,
-  agentName,
+export function ChatThreadBox({
+  agentId,
+  root,
 }: {
-  readonly listed: InboxThreadHeld;
-  readonly readerId: string | undefined;
-  readonly agentName: string;
+  readonly agentId: string;
+  readonly root: string;
 }) {
-  const { holder, item } = listed;
-  const answer = useThreadAnswer(listed, readerId);
-  // Note that an answer that did not go stands over the ask with Retry, Edit, and Delete, since the chat's thread draws no Inbox reply of its own, as the Inbox's thread draws it at its foot.
-  const undelivered = useUndeliveredShown(item);
-  const workspaceId = holderWorkspaceId(holder);
-  const openLink = useOpenLink(workspaceId);
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
-  const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
-  useReadOnOpen(listed);
+  const agent = useFollowedAgent(agentId);
+  const transcript = useHeldTranscript(agentId)?.rows;
+  const status = agent?.status ?? transcript?.word?.status;
+  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
+  // Note that the card's body draws only the thread's messages, so a reply of the reader's the service refused stands in the box's head with Retry, Edit, and Delete, by the key it went under, as the thread's page marks it.
+  const sending = useCardManagerChat(agentId)?.rows?.sending;
 
-  // Note that only the ask's option files are read here, since the chat draws the thread's own messages.
-  const media = useMemo(() => openAskMedia(item), [item]);
-
-  const { sources, retry } = useThreadMedia(item.id, media);
-  const task = holderTask(holder);
-
-  const doors: OptionMediaDoors = {
-    source: (attachmentId) => sources.get(attachmentId),
-    retry,
-    openPage: (page) =>
-      openLink(
-        linkOf(
-          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
-          workspaceStep,
-        ),
-      ),
-    openLink,
-    openVideoElsewhere: () =>
-      openInSafari(
-        linkOf(
-          { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
-          workspaceStep,
-        ),
-      ),
-    repository: holderRepository(holder),
-  };
+  const refused = (sending ?? []).flatMap((sent) =>
+    sent.threadRoot !== root || sent.refused === undefined
+      ? []
+      : [
+          <UndeliveredReply
+            key={sent.clientKey}
+            words={sent.text}
+            line={{
+              why: messageFailureWords(sent.refused.failure),
+              newThread: false,
+              onRetry: () => composer.undelivered.retry(sent.clientKey),
+              onEdit: () => composer.undelivered.edit(sent.clientKey),
+              onDelete: () => composer.undelivered.drop(sent.clientKey),
+            }}
+          />,
+        ],
+  );
 
   return (
-    <AskComposer
-      item={item}
-      answer={answer}
-      agentName={agentName}
-      place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-      doors={doors}
-      replies={
-        undelivered.lines.length === 0
-          ? undefined
-          : undelivered.lines.map((line) => (
-              <UndeliveredReply
-                key={line.key}
-                words={line.text}
-                line={undeliveredLineOf(line, answer)}
-              />
-            ))
-      }
+    <ThreadComposer
+      composer={composer}
+      note={undefined}
+      inCard
+      replies={refused.length === 0 ? undefined : refused}
     />
   );
 }
@@ -260,6 +248,8 @@ export function ManagerThread({
   const chatPage = chatHeld?.rows;
   // Note that a reply named as the root opens the thread it stands in, landed on it.
   const root = chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
+  // Note that the thread's page holds its one box while it stands, so its feed card stands its press meanwhile.
+  useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
   const transcript = held?.rows;
   const messages = transcript?.messages;
@@ -405,7 +395,7 @@ export function ManagerThread({
         ask === undefined ? (
           <ThreadComposer composer={composer} note={undefined} />
         ) : (
-          <ChatAskBox
+          <InboxItemBox
             listed={ask.listed}
             readerId={ask.readerId}
             agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}

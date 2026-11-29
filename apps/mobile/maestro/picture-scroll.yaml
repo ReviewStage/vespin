@@ -26,7 +26,9 @@ env:
     visible: "Recorded the invite flow"
     timeout: 30000
 - tapOn: "Recorded the invite flow"
-- assertVisible: ".*walked the invite flow.*"
+# Note that a thread opens at its end, its newest message in sight, so the
+# picture is reached by scrolling up to it, which waits for it, rather than
+# read from the top.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -34,9 +36,11 @@ env:
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 # Short swipes up and back down, each round from the picture scrolled to
-# again, each swipe begun and ended inside the picture:
-# an iPhone's about 46% across and between 36% and 44% down, an iPad's 60%
-# across, in the detail column, and between 28% and 35% down.
+# again, each swipe begun and ended inside the picture: an iPhone's about
+# 46% across, up from 44% to 36% and, from the picture scrolled to again,
+# down from 38% to 46%, since a swipe up carried the picture past the point
+# the swipe down began at; an iPad's 60% across, in the detail column, and
+# between 28% and 35% down.
 - repeat:
     times: 3
     commands:
@@ -63,12 +67,17 @@ env:
                 id: "picture-viewer-close"
             - assertVisible: "Recorded the invite flow"
             - runFlow:
+                file: subflows/scroll-to.yaml
+                env:
+                  ELEMENT: "The invite page"
+                  DIRECTION: UP
+            - runFlow:
                 file: subflows/picture-at.yaml
                 env:
-                  POINT: "46%, 36%"
+                  POINT: "46%, 38%"
             - swipe:
-                start: "46%, 36%"
-                end: "46%, 44%"
+                start: "46%, 38%"
+                end: "46%, 46%"
                 duration: 250
             - waitForAnimationToEnd
             - assertNotVisible:

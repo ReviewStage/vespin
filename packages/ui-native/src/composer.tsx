@@ -20,7 +20,6 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityValue,
   buttonStyle,
   clipped,
   fixedSize,
@@ -128,11 +127,34 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-/** How faded a held Send stands, as Messages' gray Send before a recipient is named. */
-const HELD_OPACITY = 0.3;
+/**
+ * Send with nothing it can send: the same round, in its place, under the
+ * system's own disabled state, as the desktop's send stands unpressable
+ * while its box is empty, so nothing beside it moves as the first word is
+ * typed and VoiceOver hears it dimmed. Note that its mark takes the
+ * system's disabled ink rather than the ground, since the ground's white on
+ * the system's disabled fill all but vanished on the composer's light glass.
+ */
+function DisabledSend() {
+  const colors = useColors();
+  const round = useScaledSize(SEND_SIZE);
+  const sendSize = useScaledSize(MARK_SIZE.GLYPH);
 
-/** What VoiceOver hears a held Send as, beside its name. */
-const HELD_HEARD = "Dimmed";
+  return (
+    <Button
+      modifiers={[
+        buttonStyle("borderedProminent"),
+        SwiftModifiers.buttonBorderShape("circle"),
+        tint(colors.TEXT),
+        ...roundFrame(round),
+        SwiftModifiers.disabled(true),
+        accessibilityLabel("Send"),
+      ]}
+    >
+      <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
+    </Button>
+  );
+}
 
 /** What VoiceOver hears the round's spinner as: a Stop out, or words waiting on their holder. */
 const SPINNER_WORDS = { STOPPING: "Stopping", WAITING: "Waiting" } as const;
@@ -183,9 +205,9 @@ export const ADD_LABEL = "Add";
 
 /**
  * What the + offers where it opens a menu rather than one act, in the
- * menu's order from the +: its acts, such as Photos and Options, then the
- * choices within it, such as Permissions, each a menu of its own with the
- * one on checked, then its switches, such as Fast.
+ * menu's order from the +: its acts, such as Photos, then the menus within
+ * it, such as an agent's Machine and MCP servers, then its switches, such as
+ * an Inbox reply's Send as new.
  */
 export type ComposerMenu = {
   readonly actions: readonly {
@@ -247,15 +269,15 @@ type ComposerProps = {
   readonly onWords?: ((words: string) => void) | undefined;
   /** Whether Send stands lit with no words typed, as it does once an ask's answer is picked. */
   readonly sendable?: boolean | undefined;
-  /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and nothing while the field is empty. */
+  /** Called with the words Send took out of the field; where none is given, the system's spinner stands in Send's place under words, as while a start is out, and Send disabled while the field is empty. */
   readonly onSend?: ComposerSend | undefined;
-  /** Whether Send stands faded under words and does nothing, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
+  /** Whether Send stands disabled under words, as Messages holds Send until a recipient is named, such as the share page's before a place is ticked; `onSend` is not asked while it is. */
   readonly sendHeld?: boolean | undefined;
   /** What Send stands for while the field is empty and `sendable`, where that is an act of its own rather than a message, such as a notice's Got it: its glyph on the same round and its name; Send's own once a word is typed. */
   readonly sendAs?: ComposerSendAs | undefined;
   /** Opens what the + adds, such as a picture; the + is not drawn where neither this nor `addMenu` is given. */
   readonly onAdd?: (() => void) | undefined;
-  /** What the + opens as a menu in place of `onAdd`'s one act, such as an agent's Photos, Permissions, and Fast. */
+  /** What the + opens as a menu in place of `onAdd`'s one act, such as an agent's Photos, Machine, and MCP servers. */
   readonly addMenu?: ComposerMenu | undefined;
   /** What the composer offers of a voice call into its agent: Talk in Send's place while the field holds nothing to send and no Stop stands, or the call's presses before Send while the call stands; none where it calls no one. */
   readonly call?: ComposerCall | undefined;
@@ -602,12 +624,12 @@ function SaveButton({
  * while nothing is typed, Stop while a turn runs, and the system's spinner
  * once it is pressed, and else Talk where the composer calls its agent, the
  * waveform on the same circle, as ChatGPT's composer offers voice, so the
- * first word turns it into Send; and nothing at all while the field is empty
- * and none of those stands, as Messages draws no Send before a word is typed.
+ * first word turns it into Send; and Send disabled while the field is empty
+ * and none of those stands, or while its words have nowhere to go yet, as
+ * the desktop's send stands unpressable in its place (`DisabledSend`).
  * Words its holder cannot send yet, as a start's while what it starts in is
  * still being read or while a start is out, stand the system's spinner in
- * Send's place, as the desktop's start box shows one while a start is out,
- * rather than a dimmed round that reads as a broken button.
+ * Send's place, as the desktop's start box shows one while a start is out.
  * Where the empty field's Send stands for an act of its own (`sendAs`), such
  * as a notice's Got it, the round wears that act's glyph and name until a
  * word is typed.
@@ -664,24 +686,8 @@ function SendButton({
     );
   }
 
-  // Note that an empty field with nothing for Send to stand for draws no Send, as Messages draws none before a word is typed, rather than a dimmed round that reads as a broken button; Dictate, where the composer offers it, then ends the row.
-  if (empty) return null;
-
-  // Note that a held Send stands as the same round faded, as Messages' gray Send stands before a recipient, with no act and heard as dimmed; the system's disabled style was used first and drew the round all but invisible on the composer's light glass.
-  if (held) {
-    return (
-      <Button
-        modifiers={[
-          ...roundModifiers(colors, round),
-          SwiftModifiers.opacity(HELD_OPACITY),
-          accessibilityLabel("Send"),
-          accessibilityValue(HELD_HEARD),
-        ]}
-      >
-        <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
-      </Button>
-    );
-  }
+  // Note that an empty field with nothing for Send to stand for, and words whose holder has nowhere to send them yet, stand Send disabled in its place (Dean, Nov 29, 2026, as the desktop's), so the row never shifts as the first word is typed.
+  if (empty || held) return <DisabledSend />;
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
@@ -799,9 +805,8 @@ export function AddPress({
   );
 }
 
-/** The composer's pieces: the field, a call's presses, and Send or Stop, laid out on the pill's line (`PillEnd`) or in the row under a box's field (`ComposerRow`), and whether the field holds nothing to send. */
+/** The composer's pieces: the field, a call's presses, and Send or Stop, laid out on the pill's line (`PillEnd`) or in the row under a box's field (`ComposerRow`). */
 interface ComposerParts {
-  readonly empty: boolean;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
@@ -919,7 +924,6 @@ function useComposerParts(props: ComposerProps): ComposerParts {
   );
 
   return {
-    empty,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -995,7 +999,6 @@ function CapsuleScroll({
 }) {
   const [overflow, setOverflow] = useState<CapsuleOverflow>({ before: false, after: false });
 
-  // Note that an end's state is set only when it turns, so a scroll's frames that change neither redraw nothing.
   const geometry = useScrollGeometryChange((at) => {
     const before = at.contentOffsetX > SCROLL_END_SLACK;
     const after = at.contentOffsetX + at.containerWidth < at.contentWidth - SCROLL_END_SLACK;
@@ -1207,7 +1210,7 @@ function ComposerRow({
 /**
  * The pill's end, after its field, on the field's last line, as Messages'
  * field stands its presses: what is picked for the message (an agent's model
- * chip), Dictate while nothing is typed, and the round button, Send, or Stop
+ * chip), Dictate, and the round button, Send, or Stop
  * while the agent works; a dictation under way stands its strip in Dictate's
  * and the round's place. While a call into the agent stands, its three
  * presses take the model chip's and Dictate's place, since the call holds the
@@ -1235,7 +1238,8 @@ function PillEnd({
       {trailing === undefined || calling ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
-      {dictation === undefined || !parts.empty || calling ? null : (
+      {/* Note that Dictate stands whether or not words are typed, as the desktop's stands, so the field never widens under the first word (Dean, Nov 29, 2026). */}
+      {dictation === undefined || calling ? null : (
         <DictationPress
           glyph={GLYPH.DICTATE}
           label={DICTATION_WORDS.DICTATE}
@@ -1320,6 +1324,26 @@ export function Composer(props: ComposerProps) {
  * (`BAR_GLASS`), taking pictures dropped on it as the bar does.
  */
 export function ComposerFoot(props: ComposerProps) {
+  return <GlassComposer props={props} margin />;
+}
+
+/**
+ * The same composer standing inside a block of a SwiftUI list, such as an
+ * Inbox feed card's foot: the column's glass pill, at the width its block
+ * gives it, with no margin of its own, since the block sets it in.
+ */
+export function ComposerInCard(props: ComposerProps) {
+  return <GlassComposer props={props} margin={false} />;
+}
+
+/** The composer in the system's own glass, inside SwiftUI: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
+function GlassComposer({
+  props,
+  margin,
+}: {
+  readonly props: ComposerProps;
+  readonly margin: boolean;
+}) {
   const { onDropPictures } = props;
   const parts = useComposerParts(props);
   const box = props.look === COMPOSER_LOOK.BOX;
@@ -1327,7 +1351,7 @@ export function ComposerFoot(props: ComposerProps) {
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW }),
+    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 

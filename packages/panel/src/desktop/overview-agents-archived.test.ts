@@ -22,8 +22,9 @@ import { OverviewAgents } from "./overview-agents.js";
 
 const roots: Root[] = [];
 
-// Note that the fold is kept on the account, so each test starts with it folded.
+// Note that the fold is kept on this device, so each test starts with it folded on a device that keeps none.
 beforeEach(() => {
+  window.localStorage.clear();
   keepViewChoices();
 });
 
@@ -193,7 +194,10 @@ function archivedCardNotes(me: string | undefined, archivedBy: AgentArchivedBy):
   };
 
   const container = drawPhoneAgents(agents);
-  act(() => archivedFold(container)?.click());
+  const fold = archivedFold(container);
+
+  // Note that Archived stands as this device last left it, so it is opened only where it stands folded.
+  if (fold?.getAttribute("aria-expanded") === "false") act(() => fold.click());
   restOn(archivedRow(container));
 
   return [

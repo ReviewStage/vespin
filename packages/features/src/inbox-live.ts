@@ -23,8 +23,10 @@ import {
   type InboxMessage,
   inboxAnswerFileSchema,
   inboxAnswersSchema,
+  inboxFileOfRow,
   inboxItemSchema,
   inboxMessageSchema,
+  inboxPictureSideSchema,
   inboxReadAskSchema,
   inboxThreadOrder,
   standingAsk,
@@ -268,6 +270,9 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
 /** One file as its row carries it: the message that carried it, and where it stands among its files. */
 const inboxLiveFileSchema = EffectSchema.Struct({
   ...inboxAnswerFileSchema.fields,
+  /** A picture's size in pixels as its header states it; null for any other file and a picture kept before its size was, and absent from a service before it. */
+  width: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
+  height: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   messageId: EffectSchema.NullOr(EffectSchema.String),
   position: EffectSchema.NullOr(countedNumber),
 });
@@ -388,7 +393,7 @@ function groupedBy<Row>(
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])
     .toSorted((one, other) => (one.position ?? Infinity) - (other.position ?? Infinity))
-    .map(({ attachmentId, name, mediaType }) => ({ attachmentId, name, mediaType }));
+    .map((file) => inboxFileOfRow(file));
 }
 
 /** A message as the wire carries it, the member named where their account stands, no files where it carried none, and its ask as it stands on the item, as the held read writes it. */

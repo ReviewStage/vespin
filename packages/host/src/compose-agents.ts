@@ -153,7 +153,6 @@ import {
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
-import type { FileDownloadSeam } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -227,9 +226,6 @@ import {
   withOlderPage,
 } from "./transcript-follow.js";
 import type { WindowFocus } from "./window-focus.js";
-
-/** What a picture asked into a file answers where the platform downloads none into a file, so the window reads it as bytes instead. */
-const UNANSWERED_PICTURE_FILE = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 /**
  * The names the agents' waiting writes are kept under. Note that each is
@@ -337,7 +333,6 @@ export type AgentClient = Pick<
   | "markInboxRead"
   | "inboxAttachment"
   | "agentPicture"
-  | "agentPictureFile"
 >;
 
 /** The service's side of a pull request named by its repository and number, as a Pull request tab asks it with no agent. */
@@ -355,6 +350,18 @@ export type PullRequestClient = Pick<
   | "githubImage"
 >;
 
+/**
+ * The models the service last answered the account signed in, kept where
+ * the host keeps that account's settings, so a launch draws the model and
+ * Runs on pickers as they last stood while the service is asked again.
+ */
+export interface KeptModels {
+  /** The models kept for `userId`, where that is who is signed in; none otherwise, or where none could be read. */
+  readonly read: (userId: string) => Effect.Effect<Option.Option<ModelsAnswer>>;
+  /** Keeps what the service answered `userId` in place of what was kept. */
+  readonly keep: (userId: string, answer: ModelsAnswer) => Effect.Effect<void>;
+}
+
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
@@ -364,12 +371,12 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ports: Pick<HostedAgentPortsClient, "list" | "shared" | "share" | "unshare">;
   /** The account signed in now, by its id, which every live read names; none where nobody is. */
   accountId: () => string | undefined;
-  /** How the platform downloads a picture straight into a file (`PlatformFileDownload`); none where it draws one from its bytes, so `AGENTS_PICTURE_FILE` answers unanswered. */
-  fileDownload?: FileDownloadSeam | undefined;
   /** The content this host keeps under keys it never changes under, which a picture's, an attachment's, and an image's reads answer from (`kept-content.ts`). */
   kept: KeptContent;
   /** The windows coming forward, on which every fetched read a window holds is asked again. */
   focus: WindowFocus;
+  /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
+  keptModels?: KeptModels;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -920,17 +927,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
     });
 
+    const { keptModels } = dependencies;
+
+    /** The models the service answered `userId`, kept where the account that asked is still the one signed in. */
+    const modelsAsked = (userId: string) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(client.models());
+
+        if ("failure" in answer) return Option.none();
+
+        if (keptModels !== undefined && accountId() === userId) {
+          yield* keptModels.keep(userId, answer);
+        }
+
+        return Option.some(answer);
+      });
+
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
       fetch: (userId) =>
-        userId === accountId()
-          ? Effect.map(asked(client.models()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some(answer),
-            )
-          : Effect.succeed(Option.none()),
+        userId === accountId() ? modelsAsked(userId) : Effect.succeed(Option.none()),
+      kept: keptModels?.read,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
@@ -1880,27 +1900,6 @@ function composed(
         client.agentPicture(agentId, pictureId, callId, playable),
         (picture) => ("base64" in picture ? picture : undefined),
       ),
-    // Note that the picture is asked behind the gate as every read is, but carried by the platform's download, which writes its bytes to the file named rather than handing them here; nothing is kept, since the file is the copy.
-    AGENTS_PICTURE_FILE: ({
-      agentId,
-      pictureId,
-      callId,
-      playable = PLAYABLE_VIDEO_TYPE.WEBM,
-      path,
-    }) => {
-      const download = dependencies.fileDownload;
-
-      if (download === undefined) return Effect.succeed(UNANSWERED_PICTURE_FILE);
-
-      // Note that the download is provided inside the gate's ask, since the ask provides the host's own client and the nearer one is the one a request takes.
-      return asked(
-        Effect.provideService(
-          client.agentPictureFile(agentId, pictureId, callId, playable),
-          HttpClient.HttpClient,
-          download.into(path),
-        ),
-      );
-    },
     // A Manager's chat is held for a window while its page shows it.
     AGENTS_MANAGER_CHAT_FOLLOW: {
       hold: ({ agentId }) => managerChats.hold(agentId),
@@ -2035,6 +2034,10 @@ function composed(
     yield* origins.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
+    // Note that the models last kept are laid before any window holds them, so a launch's first picker draws them while they are asked again.
+    const userId = dependencies.accountId();
+
+    if (userId !== undefined) yield* models.seed(userId);
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;

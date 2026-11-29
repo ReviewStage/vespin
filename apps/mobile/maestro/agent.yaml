@@ -515,6 +515,10 @@ env:
 - extendedWaitUntil:
     visible: "Keep the old link working until the new one is sent."
     timeout: 30000
+# Note that the page settles before the long press, because a press the
+# moment the line first shows, just after launch, can land before its long
+# press menu's host stands, and opened no menu on the iPhone now and then.
+- waitForAnimationToEnd
 - longPressOn: "Keep the old link working until the new one is sent."
 - assertVisible: "Copy message"
 - assertVisible: "Edit"

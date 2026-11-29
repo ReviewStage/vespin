@@ -38,6 +38,7 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
@@ -64,24 +65,18 @@ import {
   transcriptItems,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  cachedFile,
-  cachedPicture,
-  cachedPlayed,
-  downloadedMedia,
-  KEPT_MEDIA,
-  keptMedia,
-} from "../cached-media.js";
+import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
+import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { sendAgentPin } from "./agent-pins-drawn.js";
 
-/** What an agent's recordings are named under among the app's caches. */
+/** What a worker's pictures and recordings are named under among the app's caches. */
 const AGENT_MEDIA_PREFIX = "agent";
 
 /** No media read yet, held as one value so a page that holds none reads the same each time. */
@@ -234,7 +229,8 @@ export function useAgentRowActs(): {
   readonly archive: (agentId: string) => void;
   readonly unarchive: (agentId: string) => void;
   readonly remove: (agentId: string) => void;
-  readonly pin: (agentId: string, pinned: boolean) => void;
+  /** Pins or unpins the agent on `taskId`, none for a Manager on none. */
+  readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
 } {
   const acts = useHostActs();
   const write = useWrite();
@@ -298,9 +294,10 @@ export function useAgentRowActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      pin: (agentId, pinned) => {
+      pin: (agentId, pinned, taskId) => {
         const failed = pinned ? PIN_FAILED.PIN : PIN_FAILED.UNPIN;
-        write(() => acts[ACT_KIND.AGENTS_PIN]({ agentId, pinned }), {
+        // Note that the pin stands in the press's own frame, laid over the document's until the service answers (`agent-pins-drawn.ts`).
+        write(() => sendAgentPin(acts, agentId, taskId, pinned), {
           refused: (answer) => ("failure" in answer ? failed : undefined),
           unanswered: failed,
           // Note that the pin is its agent's subject, so a later Pin or Unpin holds off a stale Try again.
@@ -392,6 +389,30 @@ export function useManagerChat(
   return manager ? held : undefined;
 }
 
+/**
+ * A Manager's chat as the host holds it, followed while its caller stands
+ * rather than while a screen of its own is in front, for a box drawn inside
+ * a list, such as an Inbox feed card's, which reads off it the reader's
+ * replies on their way and refused, as the thread's page reads them.
+ */
+export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+
+  useEffect(
+    () =>
+      follow(
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
+        () => undefined,
+      ),
+    [acts, follow, agentId],
+  );
+
+  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  return useQuery({ ...appStateQuery, select }).data;
+}
+
 /** Reads a Manager's chat again after its read failed, as Try again asks it. */
 export function useManagerChatRetry(agentId: string): () => void {
   const acts = useHostActs();
@@ -426,7 +447,7 @@ function mediaReadFailed(agentId: string, pictureId: string, cause: unknown, aga
   );
 }
 
-/** One picture, recording, or sound clip the agent showed, or a worker of it where `callId` names the delegation that started it, read through the host into what it is drawn from. */
+/** One sound clip the agent showed, or one picture, recording, or clip a worker of it showed, where `callId` names the delegation that started it, into the file it is drawn or played from. */
 async function agentMediaSource(
   acts: ReturnType<typeof useHostActs>,
   agentId: string,
@@ -434,6 +455,13 @@ async function agentMediaSource(
   shown: PictureShown,
   callId: string | undefined,
 ): Promise<string> {
+  // Note that an agent's own clip is downloaded once under the app's caches with the header its read carries (`serviceFile`); a worker's media, which the service's source read names no call for, is read through the host as before.
+  if (callId === undefined) {
+    const file = await serviceFile(acts, { owner: PICTURE_OWNER.AGENT, agentId, pictureId });
+
+    return file.uri;
+  }
+
   const picture = callId === undefined ? { agentId, pictureId } : { agentId, pictureId, callId };
   const askedAt = performance.now();
   // Note that one shown before draws from the file its first read wrote, asking the host nothing.
@@ -443,20 +471,6 @@ async function agentMediaSource(
     if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
 
     return kept.uri;
-  }
-
-  // Note that one read the first time is downloaded by the phone straight into its file, its bytes never crossing into JavaScript; a host that downloads none, or a download that read nothing, reads it as bytes below.
-  const downloaded = await downloadedMedia(AGENT_MEDIA_PREFIX, pictureId, randomUUID(), (path) =>
-    acts[ACT_KIND.AGENTS_PICTURE_FILE]({ ...picture, playable: MP4_TYPE, path }).then((answer) =>
-      "contentType" in answer ? answer.contentType : undefined,
-    ),
-  );
-
-  if (downloaded !== undefined) {
-    if (downloaded.kind === KEPT_MEDIA.PICTURE)
-      shown(PRODUCT_PICTURE_FROM.DOWNLOADED, askedAt, downloaded.bytes);
-
-    return downloaded.uri;
   }
 
   // Note that a recording, or an Ogg clip, is asked for as its MP4 copy, which the system's player plays, where the service kept one; anything else is answered as it is.
@@ -476,24 +490,24 @@ async function agentMediaSource(
   return written ?? `data:${read.contentType};base64,${read.base64}`;
 }
 
-/** What an agent's pictures and recordings are drawn from, by id, and what reads one that failed again. */
+/** What an agent's sound clips are played from, by id, and what reads one that failed again. */
 export interface AgentMedia {
   readonly sources: ReadonlyMap<string, string | null>;
   readonly retry: (pictureId: string) => void;
 }
 
 /**
- * What each picture, recording, and sound clip the agent showed is drawn
- * from, by its id: the file an earlier read wrote under the app's caches,
- * this launch's or one before it (`keptMedia`), or else read once through
- * the host as the panel reads one (`ACT_KIND.AGENTS_PICTURE`), a worker's
- * under its agent where `callId` names the delegation that started it: a picture
- * written to a file of the caches, or a `data:` address where its type names
- * none, and a
- * recording or a clip, its MP4 copy where the service kept one, as a file of
- * the app's caches, written whole before it is drawn, since the system's
- * player reads a file; one on its way is absent, and one whose every try
- * failed is `null`, which its Try again (`retry`) reads again. Note
+ * What each sound clip the agent showed is played from, by its id: the file
+ * it stands in under the app's caches, downloaded once with the header its
+ * read carries (`serviceFile`), its M4A copy where the service keeps one,
+ * since the system's audio strip reads a file; a picture and a recording
+ * draw and play from the service's address instead (`use-pictures.tsx`).
+ * A worker's pictures, recordings, and clips, where `callId` names the
+ * delegation that started it, are read once through the host as the panel
+ * reads one (`ACT_KIND.AGENTS_PICTURE`) into files of the app's caches,
+ * since the service's source read names no call. One on its way is
+ * absent, and one whose every try failed is `null`, which its Try again
+ * (`retry`) reads again. Note
  * that each is asked for once while the agent's page stands, however often
  * the transcript moves; that one whose read failed is tried again on its
  * own a few times after a pause (`mediaReads`), since a transcript that

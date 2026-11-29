@@ -74,6 +74,8 @@ export { CHAPTERS_ACTS, CHAPTERS_FOLLOWS } from "./chapters.js";
 
 export { CLI_INSTALL_OUTCOME, type CliInstallAnswer } from "./cli.js";
 
+export { CLIENT_GAP, type ClientGap, iosExperimentGap } from "./client-parity.js";
+
 export {
   type ActInput,
   type ActOutput,

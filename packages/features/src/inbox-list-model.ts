@@ -843,6 +843,32 @@ export function inboxSearchWordsOf(
   };
 }
 
+/** No word a client kept for a row. */
+const NO_KEPT_WORDS: readonly string[] = [];
+
+/**
+ * Every line of words a row says, as a search reads it on a client that
+ * keeps its items on disk as rows, their messages apart: an item past the
+ * feed, which the client never keeps (All's older items, a search's found
+ * ones), read from its whole copy (`beyondItemOf`, `inboxItemWords`), and
+ * every other row its title beside the words `keptWords` found its kept
+ * messages say. Note that an item past the feed is read whole however few
+ * rows it lists, because none of its messages is kept, so its title alone
+ * would let a thread the service found by its words drop out of the list.
+ */
+export function inboxKeptSearchWordsOf(
+  keptWords: ReadonlyMap<string, readonly string[]>,
+  beyondItemOf: (itemId: string) => InboxItem | undefined,
+): (row: InboxRow) => readonly string[] {
+  return (row) => {
+    const beyond = beyondItemOf(row.id);
+
+    return beyond === undefined
+      ? [row.title, ...(keptWords.get(row.id) ?? NO_KEPT_WORDS)]
+      : inboxItemWords(beyond);
+  };
+}
+
 /** Whether an item answers a list's search: every word of it somewhere in the row's words (`InboxSearch`'s `wordsOf`) or its task's name; any item answers none. */
 function searchedItem(
   holder: InboxAnyHolder,
@@ -1894,8 +1920,14 @@ export const INBOX_MEDIA = {
 
 type InboxMediaKind = (typeof INBOX_MEDIA)[keyof typeof INBOX_MEDIA];
 
+/** A picture's size in pixels as its file's row carries it, which it stands at before its bytes arrive; absent where the row carries none. */
+interface CarriedSize {
+  readonly width?: number;
+  readonly height?: number;
+}
+
 /** One file drawn after a message's words, by the attachment its bytes are read by. */
-export interface InboxMessageMedia {
+export interface InboxMessageMedia extends CarriedSize {
   readonly kind: InboxMediaKind;
   readonly attachmentId: string;
   readonly name: string;
@@ -1931,9 +1963,16 @@ export interface InboxAnswerValue {
 }
 
 /** One of the item's own files a message's words draw in place, and how: a picture, or a video or sound clip it carried, played where the words name it. */
-export interface InboxDrawnMedia {
+export interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
+}
+
+/** A file's size as its row carries it, both sides or neither. */
+function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
+  return file?.width === undefined || file.height === undefined
+    ? {}
+    : { width: file.width, height: file.height };
 }
 
 /** A file's kind as a thread draws it after its words: a picture, a video, a sound clip, or a file of any other kind, such as a PDF, as its chip. */
@@ -1976,7 +2015,11 @@ export function inboxThreadMessages(
 
       const kind = file === undefined ? INBOX_MEDIA.PICTURE : mediaKindOf(file);
 
-      return { kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind, attachmentId };
+      return {
+        kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind,
+        attachmentId,
+        ...carriedSize(file),
+      };
     });
 
     // Note that a picture, video, or sound clip the words draw stands where they draw it alone, an MP4 among them, which the panel's file split keeps after the words.
@@ -1994,7 +2037,15 @@ export function inboxThreadMessages(
 
       return drawnInPlace || onCard.has(file.attachmentId)
         ? []
-        : [{ kind, attachmentId: file.attachmentId, name: file.name, mediaType: file.mediaType }];
+        : [
+            {
+              kind,
+              attachmentId: file.attachmentId,
+              name: file.name,
+              mediaType: file.mediaType,
+              ...carriedSize(file),
+            },
+          ];
     });
 
     const { answers } = message;

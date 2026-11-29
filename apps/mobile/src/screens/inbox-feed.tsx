@@ -19,6 +19,7 @@ import {
 import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -26,11 +27,13 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type BarAction,
+  FEED_FOOT,
   FeedCard,
   FeedList,
   FeedNotice,
   FeedReplyPress,
   feedCardBody,
+  feedFootOf,
   GLYPH,
   type Glyph,
   ROW_ACTION_TONE,
@@ -38,16 +41,19 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
+import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useInboxActs } from "../inbox/use-inbox.js";
+import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
+import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
+import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
@@ -77,24 +83,85 @@ const ASK_GLYPH = {
 /** What a card's foot stands for: the thread's open ask waiting on the reader, or a reply. */
 type FootAsk = InboxAsk | undefined;
 
-/**
- * The one slot a card ends in, chosen here alone: the reply press, which
- * opens the thread with its box, saying the open ask that waits on the
- * reader where one does. Note that the thread's own box, its ask's controls
- * in its head, could stand here instead (`ThreadComposer`); a phone's feed
- * stands the press, so no card holds a live box of its own.
- */
-function feedCardFoot(ask: FootAsk, onOpen: () => void): ReactNode {
+/** A card's reply press: "Reply…", or the open ask that waits on the reader, led by its glyph. */
+function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
   return ask === undefined ? (
-    <FeedReplyPress words={REPLY_WORDS} onPress={onOpen} />
+    <FeedReplyPress words={REPLY_WORDS} onPress={onPress} />
   ) : (
     <FeedReplyPress
       words={askHeadWords(ask, undefined)}
       glyph={ASK_GLYPH[ask.type]}
       asks
-      onPress={onOpen}
+      onPress={onPress}
     />
   );
+}
+
+/**
+ * The one slot a card ends in: the thread's own box, live on every card on
+ * screen, as the panel's feed card holds it (`feedFootOf`), an open ask
+ * waiting on the reader standing inside it with its controls; and off
+ * screen, or while the thread's box stands elsewhere, as on its own page,
+ * its reply press, which draws no field and opens the thread. `box` draws
+ * the box, with `press` standing in while the thread is still read.
+ */
+function FeedFootSlot({
+  onScreen,
+  ask,
+  elsewhere = false,
+  onOpenThread,
+  box,
+}: {
+  readonly onScreen: boolean;
+  readonly ask: FootAsk;
+  readonly elsewhere?: boolean | undefined;
+  readonly onOpenThread: () => void;
+  readonly box: (press: ReactNode) => ReactNode;
+}) {
+  const press = feedCardPress(ask, onOpenThread);
+
+  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
+}
+
+/** A task thread's box at its card's foot: the Inbox's own, over the thread read whole as its page reads it; `press` while it is still read. */
+function TaskCardBox({
+  itemId,
+  agentName,
+  press,
+}: {
+  readonly itemId: string;
+  readonly agentName: string;
+  readonly press: ReactNode;
+}) {
+  const { listed, readerId } = useInboxThread(itemId);
+
+  if (listed === undefined) return press;
+
+  return <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} inCard />;
+}
+
+/** A Manager thread's box at its card's foot while its ask `askItemId` waits on the reader: the Inbox's own over the ask's thread, as the thread's page holds it, or the chat's own once the ask, read whole, no longer waits; `press` while it is still read. */
+function ManagerAskCardBox({
+  askItemId,
+  agentId,
+  root,
+  managerName,
+  press,
+}: {
+  readonly askItemId: string;
+  readonly agentId: string;
+  readonly root: string;
+  readonly managerName: string;
+  readonly press: ReactNode;
+}) {
+  const { listed, readerId } = useInboxThread(askItemId);
+
+  if (listed === undefined) return press;
+
+  if (chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
+    return <ChatThreadBox agentId={agentId} root={root} />;
+
+  return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
 
 /** The open ask of a row's thread that waits on the reader; none otherwise. */
@@ -107,16 +174,24 @@ function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
   return asking.ask;
 }
 
-/** Clears each item's reminder that came due, as reading its entry does, since an item keeps no mark that would read it past the reminder. */
-export function clearDue(
-  items: readonly InboxRow[],
-  remind: (itemId: string, until: number | null) => void,
-): void {
-  const now = Date.now();
+/** The Inbox items whose reminder came due, which reading `entry` lets go of, as the feed model weighs them: a thread's own item where its reminder came due (`due`), a Manager thread's asks whose reminder did (`dueAsks`), and none for a failed agent. */
+export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) return entry.due ? [entry.item.id] : [];
 
-  for (const item of items) {
-    if (item.remindAt !== undefined && item.remindAt <= now) remind(item.id, null);
-  }
+  return entry.kind === FEED_ENTRY.MANAGER_THREAD ? entry.dueAsks : [];
+}
+
+/** Clears the reminders `itemIds` name as one write, as reading their entries does, since an item keeps no mark that would read it past its reminder; nothing where none came due. */
+export function clearDue(
+  itemIds: readonly string[],
+  remindMany: (itemIds: readonly string[], until: number | null) => void,
+): void {
+  if (itemIds.length > 0) remindMany(itemIds, null);
+}
+
+/** An entry's key in the feed. */
+function entryKey(entry: PhoneFeedEntry): string {
+  return entry.key;
 }
 
 /** Whether a message is the reader's own. */
@@ -192,7 +267,7 @@ function TaskThreadCard({
         symbol: GLYPH.MARK_READ,
         onPress: () => {
           inboxActs.mark(item, false);
-          clearDue([item], inboxActs.remind);
+          clearDue(dueItemIds(entry), inboxActs.remindMany);
         },
       }
     : undefined;
@@ -215,7 +290,14 @@ function TaskThreadCard({
       markRead={markRead}
       thread={body}
       onOpenThread={open}
-      foot={feedCardFoot(rowAsk(item, readerId), open)}
+      foot={(onScreen) => (
+        <FeedFootSlot
+          onScreen={onScreen}
+          ask={rowAsk(item, readerId)}
+          onOpenThread={open}
+          box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
+        />
+      )}
       drawing={doors.drawing}
     />
   );
@@ -255,7 +337,9 @@ function chatMessage(
  * the reader's mark on it; Mark as read and Remind me on the thread alone
  * (`thread`), each message's long press offering Mark as unread from it, the
  * mark moved to just before it on that thread, as the chat's own act does;
- * and its foot the thread's open ask waiting on the reader, or a reply.
+ * and at its foot the thread's box, the Inbox's over its newest ask waiting
+ * on the reader, as the thread's page holds one, or the chat's own
+ * (`FeedFootSlot`).
  */
 function ManagerThreadCard({
   entry,
@@ -323,7 +407,7 @@ function ManagerThreadCard({
       params: { id: agentId, root: rootId },
     });
 
-  // Note that reading the thread reads its asks too, and clears a reminder of theirs come due, as the panel's feed does.
+  // Note that reading the thread reads its asks too, and clears the reminders of theirs the model says came due (`dueAsks`), those still ahead kept, as the panel's feed does.
   const markRead: BarAction | undefined = entry.unread
     ? {
         label: INBOX_READ_MARK.READ,
@@ -331,15 +415,15 @@ function ManagerThreadCard({
         onPress: () => {
           mark(READ_MARK.READ);
           inboxActs.markAll(asks.map(({ item }) => item));
-          clearDue(
-            asks.map(({ item }) => item),
-            inboxActs.remind,
-          );
+          clearDue(dueItemIds(entry), inboxActs.remindMany);
         },
       }
     : undefined;
 
-  const ask = asks.map(({ item }) => rowAsk(item, readerId)).findLast((each) => each !== undefined);
+  // The newest of the thread's asks that waits on the reader, which its box holds.
+  const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined)?.item;
+  const ask = asking === undefined ? undefined : rowAsk(asking, readerId);
+  const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
   return (
     <FeedCard
@@ -355,7 +439,27 @@ function ManagerThreadCard({
       markRead={markRead}
       thread={body}
       onOpenThread={open}
-      foot={feedCardFoot(ask, open)}
+      foot={(onScreen) => (
+        <FeedFootSlot
+          onScreen={onScreen}
+          ask={ask}
+          elsewhere={elsewhere}
+          onOpenThread={open}
+          box={(press) =>
+            asking === undefined ? (
+              <ChatThreadBox agentId={agentId} root={rootId} />
+            ) : (
+              <ManagerAskCardBox
+                askItemId={asking.id}
+                agentId={agentId}
+                root={rootId}
+                managerName={name}
+                press={press}
+              />
+            )
+          }
+        />
+      )}
       drawing={doors.drawing}
     />
   );
@@ -433,13 +537,19 @@ export function InboxFeedList({
   const pictureOf = useMemberPictures();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
-  const doors: FeedDoors = { readerId, pictureOf, remind, onOpenItem, drawing };
+
+  const card = useCallback(
+    (entry: PhoneFeedEntry) => (
+      <FeedEntryCard
+        key={entry.key}
+        entry={entry}
+        doors={{ readerId, pictureOf, remind, onOpenItem, drawing }}
+      />
+    ),
+    [readerId, pictureOf, remind, onOpenItem, drawing],
+  );
 
   return (
-    <FeedList onRefresh={onRefresh} empty={empty}>
-      {entries.map((entry) => (
-        <FeedEntryCard key={entry.key} entry={entry} doors={doors} />
-      ))}
-    </FeedList>
+    <FeedList entries={entries} keyOf={entryKey} card={card} onRefresh={onRefresh} empty={empty} />
   );
 }

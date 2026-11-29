@@ -39,7 +39,7 @@ import {
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
@@ -316,7 +316,7 @@ type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: str
 
 /**
  * One node of a preview's tree, each holding what the native module needs to
- * draw it as the React Native marks drew it, its inks resolved and its sizes
+ * draw it, its inks resolved and its sizes
  * scaled: a column, leading, or a row, centered, of nodes `spacing` apart;
  * words at a text style, cut to `lines`; a glyph at a text style or a size;
  * the working mark's grid; an agent's tile; a person's face, their photo or
@@ -548,7 +548,7 @@ function face(
 
 /** A preview's path over its heading: a mark and small muted words, as a pushed page's bar names its path. */
 function path(mark: PreviewNode | undefined, words: string, look: PreviewLook): PreviewNode {
-  return row(SPACE.TIGHT + 2, [
+  return row(GLYPH_GAP.REGULAR, [
     mark,
     {
       kind: PREVIEW_NODE.TEXT,
@@ -613,7 +613,7 @@ function body(words: string, lines: number | undefined, look: PreviewLook): Prev
 /** One message of a thread's preview: its writer's tile or face and name, its time, and its words under them. */
 function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
   return column(SPACE.TIGHT, [
-    row(SPACE.TIGHT + 2, [
+    row(GLYPH_GAP.REGULAR, [
       message.agent
         ? agentTile(message.harness, MARK_SIZE.WRITER, look)
         : face(message.writer, message.picture, MARK_SIZE.WRITER, look),
@@ -642,7 +642,7 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
 function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
   const words = agentStateWords(agent.status);
 
-  return row(SPACE.TIGHT + 2, [
+  return row(GLYPH_GAP.REGULAR, [
     agentTile(agent.harness, MARK_SIZE.WRITER, look),
     body(agent.name, 1, look),
     agentStateMark(agent.status, look),
@@ -715,14 +715,14 @@ function agentNodes(
       agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
-    row(SPACE.TIGHT + 2, [
+    row(GLYPH_GAP.COMPACT, [
       agentStateMark(facts.status, look),
       line(lineOf([agentStateWords(facts.status), facts.model, facts.runsOn]), look),
     ]),
     ...(facts.step === undefined ? [] : [rule(look), body(facts.step, PREVIEW_LINES.STEP, look)]),
     facts.pullRequest === undefined || pull === undefined
       ? undefined
-      : row(SPACE.TIGHT, [
+      : row(GLYPH_GAP.COMPACT, [
           toneGlyph(pull.symbol, pull.tone, TYPE_ROLE.ROW_LINE, look),
           line(`#${facts.pullRequest.number}`, look),
         ]),
@@ -822,8 +822,8 @@ function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode 
 }
 
 /**
- * A preview as the native module draws it when the menu opens, as the React
- * Native previews drew it: on the brand's ground, padded to the screen's
+ * A preview as the native module draws it when the menu opens: on the
+ * brand's ground, padded to the screen's
  * edge, at a phone's width, its nodes in a column, each with its inks
  * resolved and its marks' sizes scaled by the reader's text size.
  */

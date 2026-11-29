@@ -21,6 +21,36 @@ import type { ReactNode } from "react";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { INLINE_REF_LOOK, INLINE_REF_TONE, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { Skeleton } from "../skeleton/skeleton.js";
+
+/** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in. */
+function FeedCardFrame({
+  head,
+  inert,
+  children,
+}: {
+  head: ReactNode;
+  inert?: boolean | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <Card
+      as={CARD_ELEMENT.ARTICLE}
+      look={CARD_LOOK.SURFACE}
+      padding={CARD_PADDING.FLUSH}
+      inert={inert}
+    >
+      <div className="ui-feed-card isolate">
+        <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
+          {head}
+        </div>
+        <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
+          {children}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
@@ -46,9 +76,9 @@ export function FeedCard({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <Card as={CARD_ELEMENT.ARTICLE} look={CARD_LOOK.SURFACE} padding={CARD_PADDING.FLUSH}>
-      <div className="ui-feed-card isolate">
-        <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
+    <FeedCardFrame
+      head={
+        <>
           <span className="ui-feed-card-place flex min-w-0 flex-1 items-center text-caption">
             <InlineRef
               look={INLINE_REF_LOOK.PILL}
@@ -64,11 +94,30 @@ export function FeedCard({
               {actions}
             </span>
           )}
-        </div>
-        <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
-          {children}
-        </div>
-      </div>
-    </Card>
+        </>
+      }
+    >
+      {children}
+    </FeedCardFrame>
+  );
+}
+
+/**
+ * A card of a feed while its entries are read, drawn in the card's own
+ * frame: its head's place as a block of `place`'s width, and under it what
+ * the entry will hold (`children`), its messages' own skeletons.
+ */
+export function FeedCardSkeleton({
+  place,
+  children,
+}: {
+  /** How wide the place's name stands, as a share of the head or a length. */
+  place: string;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <FeedCardFrame head={<Skeleton width={place} />} inert>
+      {children}
+    </FeedCardFrame>
   );
 }

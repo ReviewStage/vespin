@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, React Native's presses inside a SwiftUI host canceled as the scroll views around it start to scroll, a list's rows set in from its sides while it keeps its width, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -19,7 +19,6 @@ private enum ModifierName {
   static let columnSubtitle = "vespinColumnSubtitle"
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
-  static let scrollCancelsPresses = "vespinScrollCancelsPresses"
   static let sideMargins = "vespinSideMargins"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
@@ -29,7 +28,7 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, scrollCancelsPresses, sideMargins, dragLink,
+    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, dragLink,
     dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
@@ -54,9 +53,6 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.stackScrollEdge) { params, appContext, _ in
         return try StackScrollEdgeModifier(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register(ModifierName.scrollCancelsPresses) { params, appContext, _ in
-        return try ScrollCancelsPressesModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.sideMargins) { params, appContext, _ in
         return try SideMarginsModifier(from: params, appContext: appContext)
@@ -89,6 +85,9 @@ public final class NativeInteractionsModule: Module {
     }
 
     // A view of React Native views that a long press opens UIKit's own menu on, from a menu's tree (`ContextMenuView.swift`).
+    // A zero-size view inside React Native views hosted in SwiftUI, through which a scroll around them cancels their presses (`ScrollCancelsPressesView`).
+    View(ScrollCancelsPressesView.self) {}
+
     View(ContextMenuView.self) {
       Events("onPressPlace")
 
@@ -202,15 +201,17 @@ internal struct ColumnSubtitleModifier: ViewModifier, Record {
 /// Where it names a `titleMark`, a picture of the asset catalog such as a
 /// Manager's face, it leads `title` with it as the item's attributed title
 /// (iOS 26), the picture standing as tall as the title's line, drawn for the
-/// screen's appearance and again as it changes; it clears that title as it
-/// clears its subtitle. Where it names a `titleEmoji`, such as a Manager's
-/// emoji face, that emoji on its disc stands in the picture's place, drawn
-/// into the attachment's image as a row's face draws it.
+/// screen's appearance and again as it changes, `titleGap` points clear of
+/// the words; it clears that title as it clears its subtitle. Where it names
+/// a `titleEmoji`, such as a Manager's emoji face, that emoji on its disc
+/// stands in the picture's place, drawn into the attachment's image as a
+/// row's face draws it.
 internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var subtitle: String = ""
   @Field var leading: Bool = false
   @Field var title: String = ""
   @Field var titleMark: String = ""
+  @Field var titleGap: Double = 0
   @Field var titleEmoji: String = ""
   @Field var titleEmojiFill: String = ""
   @Field var titleEmojiFillDark: String = ""
@@ -223,6 +224,7 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
         leading: leading,
         title: title,
         titleMark: titleMark,
+        titleGap: titleGap,
         emojiFace: titleEmoji.isEmpty
           ? nil
           : EmojiTitleFace(emoji: titleEmoji, fill: titleEmojiFill, fillDark: titleEmojiFillDark, edge: titleEmojiEdge)
@@ -272,6 +274,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   let leading: Bool
   let title: String
   let titleMark: String
+  let titleGap: Double
   let emojiFace: EmojiTitleFace?
 
   func makeUIView(context: Context) -> StackSubtitleView {
@@ -281,7 +284,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
   func updateUIView(_ view: StackSubtitleView, context: Context) {
     view.leading = leading
     view.emojiFace = emojiFace
-    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark)
+    view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
     view.subtitle = subtitle
   }
 
@@ -306,10 +309,10 @@ private final class StackSubtitleView: UIView {
     didSet { write() }
   }
 
-  /// The title to lead with a picture, and the picture's name in the asset catalog; none for a plain title.
-  var marked: (title: String, mark: String)? {
+  /// The title to lead with a picture, the picture's name in the asset catalog, and the points between them; none for a plain title.
+  var marked: (title: String, mark: String, gap: Double)? {
     didSet {
-      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark { write() }
+      if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark || marked?.gap != oldValue?.gap { write() }
     }
   }
 
@@ -382,11 +385,15 @@ private final class StackSubtitleView: UIView {
       writtenTitle = nil
       return
     }
-    let attachment = NSTextAttachment(image: picture)
+    // Note that the bar's title drops kerning, so the gap is blank canvas on the picture's trailing side.
+    let gap = CGFloat(marked.gap)
+    let spaced = UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
+      picture.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    let attachment = NSTextAttachment(image: spaced.withRenderingMode(picture.renderingMode))
     // Note that a bound's origin is measured up from the baseline, so the picture's middle stands on the middle of the title's capitals.
-    attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side, height: side)
+    attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + gap, height: side)
     let built = NSMutableAttributedString(attachment: attachment)
-    built.addAttribute(.kern, value: font.pointSize / 3, range: NSRange(location: 0, length: built.length))
     built.append(NSAttributedString(string: marked.title))
     // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
     guard let title = try? AttributedString(built, including: \.uiKit) else { return }
@@ -529,35 +536,20 @@ private final class StackScrollEdgeView: UIView {
 /// give way on. So a press begun on hosted views was never canceled by the
 /// list scrolling around them, and fired as the finger lifted over them, which
 /// a drag always does, since the content moves with the finger: a swipe up a
-/// task's page opened its description's editor. The views carry a probe that
-/// watches the pan of every scroll view they stand in and, as one begins,
-/// cancels the touches of the touch handlers above it, as React Native
-/// cancels its own (`_cancelTouches`: disabled, then enabled again), so the
-/// presses get a touch cancel and run nothing, whichever press they are.
-internal struct ScrollCancelsPressesModifier: ViewModifier, Record {
-  func body(content: Content) -> some View {
-    content.background(ScrollCancelsPressesProbe())
-  }
-}
-
-/// The probe hosted views carry: an empty view behind them that watches the scroll views it stands in each time it's placed, since a list reuses its cells.
-private struct ScrollCancelsPressesProbe: UIViewRepresentable {
-  func makeUIView(context: Context) -> ScrollCancelsPressesView {
-    ScrollCancelsPressesView()
-  }
-
-  func updateUIView(_ view: ScrollCancelsPressesView, context: Context) {}
-}
-
-private final class ScrollCancelsPressesView: UIView {
-  override init(frame: CGRect) {
-    super.init(frame: frame)
+/// task's page opened its description's editor. The views hold this view,
+/// zero-size and inert, which watches the pan of every scroll view it stands
+/// in and, as one begins, cancels the touches of the touch handlers above it,
+/// as React Native cancels its own (`_cancelTouches`: disabled, then enabled
+/// again), so the presses get a touch cancel and run nothing, whichever press
+/// they are. Note too that it stands among the hosted React Native views
+/// rather than as a SwiftUI modifier on their host, so the SwiftUI around
+/// them, a held message's context menu among it, stands as it would without
+/// it.
+final class ScrollCancelsPressesView: ExpoView {
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
     isUserInteractionEnabled = false
     isAccessibilityElement = false
-  }
-
-  required init?(coder: NSCoder) {
-    nil
   }
 
   override func didMoveToWindow() {

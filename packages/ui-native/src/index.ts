@@ -104,6 +104,7 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
+  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -175,10 +176,13 @@ export {
 
 export {
   earlierRepliesWords,
+  FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
+  type FeedFoot,
   type FeedThread,
   feedCardBody,
+  feedFootOf,
 } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
@@ -386,6 +390,8 @@ export {
   WriteNoteRow,
 } from "./pull-request-page.js";
 
+export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
+
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
@@ -446,6 +452,14 @@ export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./s
 export { ScreenFailure } from "./screen-failure.js";
 
 export { SealedPage } from "./sealed-page.js";
+
+export {
+  type HeldSearchField,
+  heldSearchField,
+  SEARCH_FIELD_STANDS,
+  type SearchFieldCommands,
+  type SearchFieldStands,
+} from "./search-field-model.js";
 
 export { SectionIconSheet } from "./section-icon-picker.js";
 

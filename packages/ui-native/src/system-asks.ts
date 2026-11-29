@@ -2,7 +2,6 @@
 
 import { Alert, Share } from "react-native";
 
-/** What the name alert offers beside its act, and the role the system draws it in. */
 const CANCEL = { LABEL: "Cancel", STYLE: "cancel" } as const;
 
 /** What the name alert asks: its question, the act that keeps the name, and the name it opens on. */

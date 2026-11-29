@@ -105,7 +105,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { selectExperiment, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -1247,6 +1247,9 @@ export function useTasksTab(input: {
   // A fixture run's staged Terminal tab is held under the account signed in, as a real open holds it, so it stands.
   useHeldTerminalTabs(stagedPanel?.terminals);
 
+  // Note that the Inbox drawn as one feed opens its cards' threads in the panel beside it (`desktop-inbox.tsx`).
+  const inboxFeed = useAppStateSlice(selectExperiment(EXPERIMENT.INBOX_FEED)) === true;
+
   // Note that the panel beside an agent on no task's page reads what its words open where each names it (`desktop-agent-page.tsx`).
   const sidePanel = useSidePanel(
     stagedPanel,
@@ -1263,6 +1266,7 @@ export function useTasksTab(input: {
             stop: inboxChosen?.itemId,
             // An item of a task stands beside the strip of the agent that posted it, as that agent's column draws it.
             agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
+            threads: inboxFeed ? true : undefined,
           }
         : {
             id: viewed.activeTaskId,

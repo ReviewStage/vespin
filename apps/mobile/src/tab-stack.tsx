@@ -3,6 +3,7 @@
 import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
+import { threadRouteBar } from "./screens/inbox-screens.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -59,12 +60,14 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
  * rows already read, where the Inbox's mounts behind the launch's wait.
  *
  * A pushed page whose bar is drawn from what the stack already holds is
- * declared here too, as its screen module builds it (`agentRouteBar`), so
- * its bar stands from the push's first frame. Note that a page's own
- * `Stack.Screen` and `Stack.Toolbar` land a commit after the push mounts,
- * and react-native-screens applies a bar that moves mid-push only as the
- * slide ends, so a Manager's chat slid in under the Tasks list's bar items
- * and swapped to its own as it stood.
+ * declared here too, as its screen module builds it, so its bar stands
+ * from the push's first frame: an agent's or a Manager's (`agentRouteBar`)
+ * and an Inbox thread's (`threadRouteBar`), each page filling in what it
+ * reads after it mounts. Note that a page's own `Stack.Screen` and
+ * `Stack.Toolbar` land a commit after the push mounts, and
+ * react-native-screens applies a bar that moves mid-push only as the slide
+ * ends, so a Manager's chat slid in under the Tasks list's bar items, and a
+ * thread under the Inbox's, and each swapped to its own as it stood.
  */
 export function TabStack() {
   const colors = useColors();
@@ -90,6 +93,7 @@ export function TabStack() {
       })}
     >
       {agentRouteBar(agentBarReads)}
+      {threadRouteBar()}
     </Stack>
   );
 }

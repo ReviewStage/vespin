@@ -1,15 +1,7 @@
+import { glyphKey, recentIcons } from "@repo/features/section-icon-model";
 import {
-  findGlyphs,
-  glyphChoices,
-  glyphKey,
-  isSuggestedGlyph,
-  recentIcons,
-} from "@repo/features/section-icon-model";
-import {
-  TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
   TASK_SECTION_ICON_KIND,
-  type TaskSectionGlyph,
   type TaskSectionIcon,
   type TaskSectionIconColor,
   taskSectionIconSchema,
@@ -21,7 +13,7 @@ import {
   textInkWords,
 } from "@repo/features/task-sections-model";
 import { VIEW_CHOICE_KEY, VIEW_CHOICE_LIST_BOUNDS } from "@repo/features/view-choice-wire";
-import { noMatchWords, readingWords } from "@repo/features/words";
+import { noMatchWords } from "@repo/features/words";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -36,34 +28,20 @@ import {
   IconPickerColors,
   IconPickerEmoji,
   IconPickerEmojiChoice,
+  type IconPickerGlyphColors,
+  IconPickerGlyphs,
   IconPickerGroup,
-  NOTE_LINE_LOOK,
-  NoteLine,
+  type IconPickerOpenedGlyph,
+  NamedGlyph,
   PopoverIconButton,
   useEmojiGroups,
+  useGlyphsFound,
 } from "@repo/ui";
 import { drawnDark } from "@repo/ui/appearance";
 import { SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { queryOptions, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import {
-  BookmarkIcon,
-  BriefcaseIcon,
-  BugIcon,
-  CircleIcon,
-  FlagIcon,
-  FlaskConicalIcon,
-  FolderIcon,
-  HeartIcon,
-  LayersIcon,
-  type LucideIcon,
-  RocketIcon,
-  StarIcon,
-  ZapIcon,
-} from "lucide-react";
 import { memo, type RefObject, useCallback, useId, useMemo, useRef, useState } from "react";
-import { QUERY_ROOT } from "../query-keys.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";
@@ -71,15 +49,14 @@ import { useAccountChoice } from "../view-choices.js";
 /**
  * section-icon-picker.tsx -- how a sidebar section's icon is drawn, and the icon well that changes it: a button wearing the icon, hanging a picker of every Lucide glyph, each asked its color once pressed, and every emoji, the icons the account picked last and the suggested ones first, under one search.
  *
- * A glyph travels by its Lucide name (`task-section-wire.ts`). The few the
- * picker suggests are drawn from the bundle every window parses, so a
- * section wearing one draws it at once; any other is drawn from the whole
- * of Lucide, a chunk of its own loaded the first time a section or the
- * picker needs it, and a name this Mac's Lucide does not know draws an
- * empty cell rather than failing. The emoji, `@repo/features/emoji-data`'s, load
- * the first time the picker's Emoji tab is shown or a search is typed;
- * `@repo/ui`'s `IconPickerEmoji` draws them and the emoji a search finds,
- * and its `IconPickerColors` draws a glyph's colors.
+ * A glyph travels by its Lucide name (`task-section-wire.ts`) and is drawn,
+ * and offered in the picker's grid, by `@repo/ui`'s glyphs
+ * (`icon-picker-glyphs.tsx`), which load Lucide whole the first time a
+ * section or the picker needs a glyph outside the suggested ones. The emoji,
+ * `@repo/features/emoji-data`'s, load the first time the picker's Emoji tab
+ * is shown or a search is typed; `@repo/ui`'s `IconPickerEmoji` draws them
+ * and the emoji a search finds, and its `IconPickerColors` draws a glyph's
+ * colors.
  *
  * The well is the section's icon, or a quiet add-icon glyph where it has
  * none, and hangs the picker in a popover of its own, so neither a sidebar's
@@ -108,42 +85,6 @@ import { useAccountChoice } from "../view-choices.js";
  * Remove icon stands only while the section wears one.
  */
 
-/** The glyphs drawn without loading Lucide whole, by their name on the wire. */
-const SUGGESTED_ICONS = {
-  [TASK_SECTION_GLYPH.FOLDER]: FolderIcon,
-  [TASK_SECTION_GLYPH.STAR]: StarIcon,
-  [TASK_SECTION_GLYPH.BOOKMARK]: BookmarkIcon,
-  [TASK_SECTION_GLYPH.FLAG]: FlagIcon,
-  [TASK_SECTION_GLYPH.ROCKET]: RocketIcon,
-  [TASK_SECTION_GLYPH.ZAP]: ZapIcon,
-  [TASK_SECTION_GLYPH.BUG]: BugIcon,
-  [TASK_SECTION_GLYPH.FLASK]: FlaskConicalIcon,
-  [TASK_SECTION_GLYPH.BRIEFCASE]: BriefcaseIcon,
-  [TASK_SECTION_GLYPH.LAYERS]: LayersIcon,
-  [TASK_SECTION_GLYPH.HEART]: HeartIcon,
-  [TASK_SECTION_GLYPH.CIRCLE]: CircleIcon,
-} as const satisfies Record<TaskSectionGlyph, LucideIcon>;
-
-/** The suggested glyphs, looked up by any name a section may wear. */
-const SUGGESTED_BY_NAME = new Map<string, LucideIcon>(Object.entries(SUGGESTED_ICONS));
-
-/** The ink each color of the palette draws a glyph in, from the file tree's palette, which already answers light and dark. */
-const COLOR_INK = {
-  [TASK_SECTION_ICON_COLOR.RED]: "text-file-icon-red",
-  [TASK_SECTION_ICON_COLOR.ORANGE]: "text-file-icon-orange",
-  [TASK_SECTION_ICON_COLOR.YELLOW]: "text-file-icon-yellow",
-  [TASK_SECTION_ICON_COLOR.GREEN]: "text-file-icon-green",
-  [TASK_SECTION_ICON_COLOR.TEAL]: "text-file-icon-teal",
-  [TASK_SECTION_ICON_COLOR.BLUE]: "text-file-icon-blue",
-  [TASK_SECTION_ICON_COLOR.PURPLE]: "text-file-icon-purple",
-  [TASK_SECTION_ICON_COLOR.PINK]: "text-file-icon-pink",
-} as const satisfies Record<TaskSectionIconColor, string>;
-
-/** The ink a section's glyph is drawn in: its color's, or, where it has none, the text's full ink, white over a dark ground and black over a light one, rather than the quieter ink of whatever holds it. */
-function inkOf(color: TaskSectionIconColor | undefined): string {
-  return color === undefined ? "text-foreground" : COLOR_INK[color];
-}
-
 /** The picker's two tabs. */
 const ICON_TAB = {
   ICONS: "icons",
@@ -155,88 +96,8 @@ type IconTab = (typeof ICON_TAB)[keyof typeof ICON_TAB];
 /** What the recent icons are offered under. */
 const RECENT = "Recent";
 
-/** What the suggested glyphs are offered under. */
-const SUGGESTED = "Suggested";
-
-/** What every other glyph is offered under. */
-const ALL_ICONS = "All icons";
-
-/** What the glyphs a search found are offered under. */
-const FOUND_ICONS = "Icons";
-
-/** What the picker says where Lucide could not be loaded. */
-const ICONS_FAILED = "The icons could not be loaded.";
-
-/** What the picker says while Lucide loads. */
-const ICONS_READING = readingWords("icons");
-
-/** What the picker says where the search found no glyph. */
-const NO_ICON_MATCH = noMatchWords({ one: "icon", many: "icons" });
-
 /** What the picker says where a search found neither a glyph nor an emoji. */
 const NO_MATCH_EITHER = noMatchWords({ one: "icon or emoji", many: "icons or emoji" });
-
-/** The wholes the picker loads on demand, each next in its query's key. */
-const SECTION_ICONS = {
-  LUCIDE: "lucide",
-} as const;
-
-/** Lucide's every glyph, by its PascalCase name. */
-type LucideIcons = Readonly<Record<string, LucideIcon>>;
-
-/**
- * The whole of Lucide's `icons`, loaded once per window the first time a
- * glyph outside the suggested ones is drawn or picked. Note that the build
- * answers this `import()` with Lucide's CommonJS build, not the ES build
- * the window's own glyphs come from (`scripts/build.mjs`'s
- * `lucideWholeOnDemand`), so the whole stays out of the bundle every
- * window parses.
- */
-const lucideQuery = queryOptions({
-  queryKey: [QUERY_ROOT.SECTION_ICONS, SECTION_ICONS.LUCIDE],
-  queryFn: (): Promise<LucideIcons> =>
-    import("lucide-react").then(
-      (module) => module.icons,
-      () => Promise.reject(new Error(ICONS_FAILED)),
-    ),
-  staleTime: Number.POSITIVE_INFINITY,
-  gcTime: Number.POSITIVE_INFINITY,
-  retry: false,
-});
-
-/** A glyph found in Lucide's own map, or nothing for a name it does not know. */
-function lucideGlyph(icons: LucideIcons, glyph: string): LucideIcon | undefined {
-  const key = glyphKey(glyph);
-
-  return Object.hasOwn(icons, key) ? icons[key] : undefined;
-}
-
-/** A glyph outside the suggested ones, drawn once Lucide has loaded, and an empty cell until then or where Lucide knows no such glyph. */
-function LoadedGlyph({
-  glyph,
-  color,
-}: {
-  glyph: string;
-  color: TaskSectionIconColor | undefined;
-}): React.JSX.Element {
-  const loaded = useQuery(lucideQuery);
-  const Glyph = loaded.data === undefined ? undefined : lucideGlyph(loaded.data, glyph);
-
-  if (Glyph === undefined)
-    return <span className="section-glyph-blank block size-control-icon" aria-hidden="true" />;
-
-  return <Glyph data-icon-color={color} className={inkOf(color)} />;
-}
-
-/** A glyph in its color: one of the suggested at once, any other once Lucide has loaded. */
-function drawnGlyph(glyph: string, color: TaskSectionIconColor | undefined): React.JSX.Element {
-  const Suggested = SUGGESTED_BY_NAME.get(glyph);
-
-  if (Suggested !== undefined)
-    return <Suggested data-icon-color={color} className={inkOf(color)} />;
-
-  return <LoadedGlyph glyph={glyph} color={color} />;
-}
 
 /** A section's icon: its emoji, its glyph in its color, or nothing for a section without one, which wears none. */
 export function sectionGlyph(icon: TaskSectionIcon | undefined): React.JSX.Element | undefined {
@@ -253,7 +114,7 @@ export function sectionGlyph(icon: TaskSectionIcon | undefined): React.JSX.Eleme
     );
   }
 
-  return drawnGlyph(icon.glyph, icon.color);
+  return <NamedGlyph glyph={icon.glyph} color={icon.color} />;
 }
 
 /** Where an earlier build kept the icons this Mac chose last, newest first, moved up to the account once. */
@@ -325,11 +186,9 @@ function iconLabel(icon: TaskSectionIcon): string {
   return icon.kind === TASK_SECTION_ICON_KIND.EMOJI ? icon.emoji : sectionGlyphWords(icon.glyph);
 }
 
-/** A glyph whose colors stand open over the grid: the group it was pressed in, and the color they start on. */
-interface OpenedGlyph {
-  readonly group: string;
-  readonly glyph: string;
-  readonly color: TaskSectionIconColor | undefined;
+/** The glyph chosen, none where the icon chosen is no glyph. */
+function chosenGlyphOf(icon: TaskSectionIcon | undefined): string | undefined {
+  return icon?.kind === TASK_SECTION_ICON_KIND.GLYPH ? icon.glyph : undefined;
 }
 
 /** The colors a glyph is asked in: the text's own first, then each of the palette's, two rows of five. */
@@ -351,7 +210,7 @@ function textInkLabel(): string {
  * chooses the glyph in that color.
  */
 function glyphColors(
-  Glyph: LucideIcon | undefined,
+  glyph: string,
   starts: TaskSectionIconColor | undefined,
   onColor: (color: TaskSectionIconColor | undefined) => void,
 ): React.JSX.Element {
@@ -366,29 +225,19 @@ function glyphColors(
     <IconPickerColors
       colors={colors}
       starts={starts}
-      face={(value) =>
-        Glyph === undefined ? null : <Glyph data-icon-color={value} className={inkOf(value)} />
-      }
+      face={(value) => <NamedGlyph glyph={glyph} color={value} />}
       onColor={onColor}
     />
   );
 }
 
-/** What the Icons tab says in its grid's place while Lucide loads or failed to; that nothing matched once it has. */
-function iconsNote(loaded: UseQueryResult<unknown>): string {
-  if (loaded.isError) return ICONS_FAILED;
-
-  return loaded.isSuccess ? NO_ICON_MATCH : ICONS_READING;
-}
-
 /** What the grids are handed: the icon chosen, the glyph whose colors stand open, and where an emoji, a glyph's press, a color, and its colors put away go. */
 interface GridProps {
   readonly icon: TaskSectionIcon | undefined;
-  readonly opened: OpenedGlyph | undefined;
+  readonly opened: IconPickerOpenedGlyph | undefined;
   readonly onEmoji: (emoji: string) => void;
-  readonly onOpen: (opened: OpenedGlyph) => void;
   readonly onColor: (color: TaskSectionIconColor | undefined) => void;
-  readonly onCloseColors: () => void;
+  readonly glyphs: IconPickerGlyphColors;
 }
 
 /** The color a glyph's strip starts on: the icon's own where the glyph is the icon chosen, else `kept`, the color it was chosen in last. */
@@ -402,145 +251,8 @@ function startingColor(
     : kept;
 }
 
-/**
- * One glyph's cell in `group`, in `color`, whose press floats its colors
- * from it, starting on `starts`, while `open`. Note that it is drawn again
- * only where what it shows changed, so opening a glyph's colors draws that
- * one cell and not some two thousand around it.
- */
-const GlyphCell = memo(function GlyphCell({
-  Glyph,
-  group,
-  glyph,
-  label,
-  pressed,
-  inked,
-  color,
-  starts,
-  stop,
-  open,
-  onOpen,
-  onColor,
-  onClose,
-}: {
-  Glyph: LucideIcon | undefined;
-  group: string;
-  glyph: string;
-  label: string;
-  pressed: boolean;
-  /** Whether it is drawn in `color`, as the icon chosen and a recent one are, rather than in the grid's quiet ink. */
-  inked: boolean;
-  color: TaskSectionIconColor | undefined;
-  starts: TaskSectionIconColor | undefined;
-  stop: boolean;
-  open: boolean;
-  onOpen: (opened: OpenedGlyph) => void;
-  onColor: (color: TaskSectionIconColor | undefined) => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  return (
-    <IconPickerChoice
-      label={label}
-      pressed={pressed}
-      stop={stop}
-      face={
-        Glyph === undefined ? null : (
-          <Glyph data-icon-color={color} className={inked ? inkOf(color) : undefined} />
-        )
-      }
-      popup
-      flyout={
-        open
-          ? { label: `${label} color`, content: glyphColors(Glyph, starts, onColor), onClose }
-          : undefined
-      }
-      onPress={() => onOpen({ group, glyph, color: starts })}
-    />
-  );
-});
-
-/**
- * A group of glyphs, each in the chosen icon's color where it is that icon
- * and the text's own otherwise, `opened` floating its colors and `stop` the
- * grid's tab stop. Note that it is drawn again only where what it holds
- * changed, so opening a glyph's colors walks the group it stands in and
- * not the other groups' some two thousand cells.
- */
-const GlyphGroup = memo(function GlyphGroup({
-  name,
-  icons,
-  choices,
-  icon,
-  opened,
-  stop,
-  onOpen,
-  onColor,
-  onClose,
-}: {
-  name: string;
-  icons: LucideIcons;
-  choices: readonly { glyph: string; label: string }[];
-  icon: TaskSectionIcon | undefined;
-  /** The glyph whose colors stand open in this group; none where they stand in another, or nowhere. */
-  opened: string | undefined;
-  /** The glyph that is the grid's tab stop in this group; none where it stands in another. */
-  stop: string | undefined;
-  onOpen: (opened: OpenedGlyph) => void;
-  onColor: (color: TaskSectionIconColor | undefined) => void;
-  onClose: () => void;
-}): React.JSX.Element {
-  return (
-    <IconPickerGroup name={name}>
-      {choices.map((choice) => {
-        const pressed = chosenGlyph(icon, choice.glyph);
-
-        return (
-          <GlyphCell
-            key={choice.glyph}
-            Glyph={lucideGlyph(icons, choice.glyph)}
-            group={name}
-            glyph={choice.glyph}
-            label={choice.label}
-            pressed={pressed}
-            inked={pressed}
-            color={pressed && icon?.kind === TASK_SECTION_ICON_KIND.GLYPH ? icon.color : undefined}
-            starts={startingColor(icon, choice.glyph, undefined)}
-            stop={stop === choice.glyph}
-            open={opened === choice.glyph}
-            onOpen={onOpen}
-            onColor={onColor}
-            onClose={onClose}
-          />
-        );
-      })}
-    </IconPickerGroup>
-  );
-});
-
-/** The glyph of `choices` the grid's tab stop stands on: the one chosen where the chosen icon is shown anywhere, else `first` where it is among them. */
-function stopIn(
-  choices: readonly { glyph: string }[],
-  icon: TaskSectionIcon | undefined,
-  chosenShown: boolean,
-  first: string | undefined,
-): string | undefined {
-  if (!chosenShown) return choices.some((choice) => choice.glyph === first) ? first : undefined;
-
-  return choices.find((choice) => chosenGlyph(icon, choice.glyph))?.glyph;
-}
-
-/** The glyph whose colors stand open in `group`, none where they stand elsewhere. */
-function openedIn(group: string, opened: OpenedGlyph | undefined): string | undefined {
-  return opened?.group === group ? opened.glyph : undefined;
-}
-
 /** A recent icon's choice: an emoji chosen at once, a glyph in the color it was chosen in, whose press opens its colors starting there. */
-function recentChoice(
-  icons: LucideIcons,
-  one: TaskSectionIcon,
-  props: GridProps,
-  stop: boolean,
-): React.JSX.Element {
+function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): React.JSX.Element {
   if (one.kind === TASK_SECTION_ICON_KIND.EMOJI) {
     return (
       <IconPickerEmojiChoice
@@ -554,99 +266,72 @@ function recentChoice(
     );
   }
 
+  const label = iconLabel(one);
+  const open = props.opened?.group === RECENT && props.opened.glyph === one.glyph;
+
   return (
-    <GlyphCell
+    <IconPickerChoice
       key={one.glyph}
-      Glyph={lucideGlyph(icons, one.glyph)}
-      group={RECENT}
-      glyph={one.glyph}
-      label={iconLabel(one)}
+      label={label}
       pressed={chosenIcon(props.icon, one)}
-      inked
-      color={one.color}
-      starts={startingColor(props.icon, one.glyph, one.color)}
       stop={stop}
-      open={props.opened?.group === RECENT && props.opened.glyph === one.glyph}
-      onOpen={props.onOpen}
-      onColor={props.onColor}
-      onClose={props.onCloseColors}
+      face={<NamedGlyph glyph={one.glyph} color={one.color} />}
+      popup
+      flyout={
+        open
+          ? {
+              label: `${label} color`,
+              content: glyphColors(
+                one.glyph,
+                startingColor(props.icon, one.glyph, one.color),
+                props.onColor,
+              ),
+              onClose: props.glyphs.onClose,
+            }
+          : undefined
+      }
+      onPress={() => props.glyphs.onOpen(RECENT, one.glyph)}
     />
   );
 }
 
 /**
  * The Icons tab with nothing searched: Recent, each glyph in the color it
- * was chosen in, then Suggested, then every other glyph by name, in the
- * text's own ink; the one chosen, or the first, is the grid's tab stop.
+ * was chosen in, then `@repo/ui`'s Suggested and every other glyph by name,
+ * in the text's own ink; the one chosen, or the first, is the grid's tab
+ * stop.
  */
-const GlyphPanel = memo(function GlyphPanel(
-  props: GridProps & { recent: readonly TaskSectionIcon[] },
-): React.JSX.Element {
-  const loaded = useQuery(lucideQuery);
-  const icons = loaded.data;
-  const choices = useMemo(() => glyphChoices(Object.keys(icons ?? {})), [icons]);
-
-  const suggested = useMemo(
-    () => choices.filter((choice) => isSuggestedGlyph(choice.glyph)),
-    [choices],
-  );
-
-  const rest = useMemo(
-    () => choices.filter((choice) => !isSuggestedGlyph(choice.glyph)),
-    [choices],
-  );
-
-  if (icons === undefined)
-    return <NoteLine look={NOTE_LINE_LOOK.LIST}>{iconsNote(loaded)}</NoteLine>;
-  const first = props.recent[0] ?? suggested[0];
-
-  // Note that a glyph this Mac's Lucide does not know is chosen but shown nowhere, so the first choice keeps the stop.
-  const chosenShown =
-    props.recent.some((one) => chosenIcon(props.icon, one)) ||
-    choices.some((choice) => chosenGlyph(props.icon, choice.glyph));
-
-  const stopAt = (pressed: boolean, isFirst: boolean) => (chosenShown ? pressed : isFirst);
-  const firstGlyph = first !== undefined && "glyph" in first ? first.glyph : undefined;
+function GlyphPanel(props: GridProps & { recent: readonly TaskSectionIcon[] }): React.JSX.Element {
+  const { icon, recent } = props;
+  const holdsChosen = recent.some((one) => chosenIcon(icon, one));
 
   return (
-    <>
-      {props.recent.length === 0 ? null : (
-        <IconPickerGroup name={RECENT}>
-          {props.recent.map((one) =>
-            recentChoice(icons, one, props, stopAt(chosenIcon(props.icon, one), one === first)),
-          )}
-        </IconPickerGroup>
-      )}
-      <GlyphGroup
-        name={SUGGESTED}
-        icons={icons}
-        choices={suggested}
-        icon={props.icon}
-        opened={openedIn(SUGGESTED, props.opened)}
-        stop={stopIn(
-          suggested,
-          props.icon,
-          chosenShown,
-          props.recent.length === 0 ? firstGlyph : undefined,
-        )}
-        onOpen={props.onOpen}
-        onColor={props.onColor}
-        onClose={props.onCloseColors}
-      />
-      <GlyphGroup
-        name={ALL_ICONS}
-        icons={icons}
-        choices={rest}
-        icon={props.icon}
-        opened={openedIn(ALL_ICONS, props.opened)}
-        stop={stopIn(rest, props.icon, chosenShown, undefined)}
-        onOpen={props.onOpen}
-        onColor={props.onColor}
-        onClose={props.onCloseColors}
-      />
-    </>
+    <IconPickerGlyphs
+      chosen={chosenGlyphOf(icon)}
+      opened={props.opened}
+      colors={props.glyphs}
+      before={
+        recent.length === 0
+          ? undefined
+          : {
+              holdsChosen,
+              holdsAny: true,
+              draw: (stop) => (
+                <IconPickerGroup name={RECENT}>
+                  {recent.map((one, at) =>
+                    recentChoice(
+                      one,
+                      props,
+                      stop && (holdsChosen ? chosenIcon(icon, one) : at === 0),
+                    ),
+                  )}
+                </IconPickerGroup>
+              ),
+            }
+      }
+    />
   );
-});
+}
 
 /** The Emoji tab with nothing searched: every emoji under its category's name, read the first time the tab is shown. */
 const EmojiPanel = memo(function EmojiPanel({
@@ -675,35 +360,15 @@ const EmojiPanel = memo(function EmojiPanel({
  * name it matches (`IconPickerEmoji`, the glyphs beside its own). The first
  * found is the grid's tab stop.
  */
-const FoundPanel = memo(function FoundPanel(
-  props: GridProps & { query: string },
-): React.JSX.Element {
-  const lucide = useQuery(lucideQuery);
+function FoundPanel(props: GridProps & { query: string }): React.JSX.Element {
   const emoji = useEmojiGroups();
-  const icons = lucide.data;
-  const choices = useMemo(() => glyphChoices(Object.keys(icons ?? {})), [icons]);
 
-  const glyphs = useMemo(
-    () => (icons === undefined ? [] : findGlyphs(choices, props.query)),
-    [icons, choices, props.query],
-  );
-
-  const found =
-    icons === undefined || glyphs.length === 0
-      ? undefined
-      : (stop: boolean) => (
-          <GlyphGroup
-            name={FOUND_ICONS}
-            icons={icons}
-            choices={glyphs}
-            icon={props.icon}
-            opened={openedIn(FOUND_ICONS, props.opened)}
-            stop={stop ? glyphs[0]?.glyph : undefined}
-            onOpen={props.onOpen}
-            onColor={props.onColor}
-            onClose={props.onCloseColors}
-          />
-        );
+  const glyphs = useGlyphsFound({
+    query: props.query,
+    chosen: chosenGlyphOf(props.icon),
+    opened: props.opened,
+    colors: props.glyphs,
+  });
 
   return (
     <IconPickerEmoji
@@ -712,14 +377,10 @@ const FoundPanel = memo(function FoundPanel(
       query={props.query}
       chosen={chosenEmojiOf(props.icon)}
       onEmoji={props.onEmoji}
-      beside={{
-        found,
-        unloaded: lucide.isSuccess ? undefined : iconsNote(lucide),
-        noMatch: NO_MATCH_EITHER,
-      }}
+      beside={{ found: glyphs.found, unloaded: glyphs.unloaded, noMatch: NO_MATCH_EITHER }}
     />
   );
-});
+}
 
 /**
  * The picker a section's icon well hangs: its search, which `search` names
@@ -747,7 +408,7 @@ function SectionIconPicker({
 
   const [query, setQuery] = useState("");
   const [recent] = useState(kept.recent);
-  const [opened, setOpened] = useState<OpenedGlyph | undefined>(undefined);
+  const [opened, setOpened] = useState<IconPickerOpenedGlyph | undefined>(undefined);
   const panelId = useId();
 
   const tabIds = {
@@ -765,8 +426,10 @@ function SectionIconPicker({
   }, []);
 
   // A glyph pressed again closes the colors it opened, as a disclosure does.
-  const open = useCallback((next: OpenedGlyph) => {
-    setOpened((was) => (was?.group === next.group && was.glyph === next.glyph ? undefined : next));
+  const open = useCallback((group: string, glyph: string) => {
+    setOpened((was) =>
+      was?.group === group && was.glyph === glyph ? undefined : { group, glyph },
+    );
   }, []);
 
   const color = useCallback(
@@ -787,14 +450,17 @@ function SectionIconPicker({
 
   const searching = query.trim() !== "";
 
-  const props: GridProps = {
-    icon,
-    opened,
-    onEmoji: emoji,
-    onOpen: open,
-    onColor: color,
-    onCloseColors: closeColors,
-  };
+  const glyphs = useMemo<IconPickerGlyphColors>(
+    () => ({
+      chosen: (glyph) => <NamedGlyph glyph={glyph} color={startingColor(icon, glyph, undefined)} />,
+      colors: (glyph) => glyphColors(glyph, startingColor(icon, glyph, undefined), color),
+      onOpen: open,
+      onClose: closeColors,
+    }),
+    [icon, color, open, closeColors],
+  );
+
+  const props: GridProps = { icon, opened, onEmoji: emoji, onColor: color, glyphs };
 
   return (
     <ReplayUnmask>
