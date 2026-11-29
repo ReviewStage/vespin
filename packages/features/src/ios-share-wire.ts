@@ -170,6 +170,24 @@ type ShareDraft = typeof shareDraftSchema.Type;
 
 const decodeDraft = EffectSchema.decodeUnknownOption(EffectSchema.fromJsonString(shareDraftSchema));
 
+/** Who a snapshot the app wrote was read for: its account, and the workspace the phone worked in. */
+const shareSnapshotForSchema = EffectSchema.Struct({
+  accountId: EffectSchema.String,
+  chosenWorkspaceId: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+/** Who a snapshot the app wrote was read for (`shareSnapshotFor`). */
+export type ShareSnapshotFor = typeof shareSnapshotForSchema.Type;
+
+const decodeSnapshotFor = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(shareSnapshotForSchema),
+);
+
+/** Who the snapshot the app wrote, from its file's text, was read for; none where none was written or it does not read. */
+export function shareSnapshotFor(json: string | undefined): ShareSnapshotFor | undefined {
+  return json === undefined ? undefined : Option.getOrUndefined(decodeSnapshotFor(json));
+}
+
 /** The draft the share sheet kept, from its file's text, or none where it does not read or was kept under another account than `accountId`. */
 export function shareDraftOf(json: string, accountId: string): ShareDraft | undefined {
   const read = decodeDraft(json);
