@@ -4,6 +4,8 @@
 # opens its own, so a compact window's pushed thread and a regular window's
 # split view are reached the same way, with no back button between them.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Note that the text size is chosen by a branch with its own launch, as
 # `to-row.yaml` chooses its way, because Maestro hands a launch argument's
@@ -31,6 +33,18 @@ appId: dev.vespin.ios
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+# Note that an iPhone's list is first scrolled to the row with a longer
+# wait than `to-row.yaml`'s, because at AX5 each row stands a screen tall
+# and a row ten down took longer than its 20 s; an iPad's column is drawn
+# up by `to-row.yaml` itself.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "${ROW}"
+          direction: DOWN
+          timeout: 120000
 - runFlow:
     file: open-row.yaml
 - extendedWaitUntil:
