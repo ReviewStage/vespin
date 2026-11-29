@@ -61,7 +61,7 @@ import { REVIEW_LOOK } from "./pull-request-look.js";
 import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What joins a pull request's branches, the one it merges from after the one it merges into, as GitHub writes it. */
@@ -162,7 +162,7 @@ function Branch({ name, wraps }: { readonly name: string; readonly wraps: boolea
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       <ToneGlyph
         glyph={GLYPH.BRANCH}
         tone={STATUS_TONE.NEUTRAL}
@@ -204,7 +204,7 @@ function OpenedLine({ opened, wraps }: { readonly opened: Opened; readonly wraps
       : `${verb} · merged ${agoText(opened.mergedAt, now)}`;
 
   return (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {by === undefined ? null : (
         <Avatar name={by.name} picture={by.picture} kind={by.kind} size={face} />
       )}
@@ -325,7 +325,7 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
   const heard = reviewers.map(({ by, state }) => `${by.name}, ${REVIEW_WORDS[state]}`).join("; ");
 
   const faces = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {drawn.map((reviewer) => (
         <ReviewerFace key={reviewer.by.name} reviewer={reviewer} size={size} />
       ))}
@@ -543,7 +543,7 @@ function CountWords({ count }: { readonly count: RowCount }) {
   const ink = toneColor(colors, count.tone);
 
   return (
-    <HStack spacing={SPACE.TIGHT}>
+    <HStack spacing={GLYPH_GAP.COMPACT}>
       {count.glyph === undefined ? null : (
         <ToneGlyph glyph={count.glyph} tone={count.tone} textStyle={TYPE_ROLE.TIME} hidden />
       )}
