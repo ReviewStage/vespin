@@ -19,7 +19,13 @@
  */
 
 import type { AgentSummary } from "@repo/features/agent-wire";
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
+import {
+  filesLost,
+  UNDELIVERED_FILES_LOST,
+  UNDELIVERED_WORDS,
+} from "@repo/features/inbox-undelivered";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -28,8 +34,18 @@ import {
   chatAskOf,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import { QuietWords } from "@repo/ui";
+import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import {
+  MessageFailedMark,
+  QuietWords,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, type RefObject, useContext, useRef } from "react";
+import { failureShown } from "../failure-report.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -39,9 +55,12 @@ import {
   HeldControls,
   sendFromPane,
 } from "./inbox-ask-controls.js";
+import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
+import { SentWords } from "./skill-chip.js";
 import type { AgentsControl } from "./use-agents.js";
-import type { TaskInboxControl } from "./use-task-inbox.js";
+import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import { pendingRepliesOn, type TaskInboxControl, undeliveredRepliesOn } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 /** What a Manager's page hands its chat of its asks: its items by the message each stands on, and the Inbox's doors that answer them. */
@@ -54,6 +73,8 @@ export interface ManagerAsks {
   readonly agents: AgentsControl;
   /** The account reading the chat; none before it is known. */
   readonly readerId: string | undefined;
+  /** The Manager's workspace, whose read marks an ask opened moves. */
+  readonly workspaceId: string;
 }
 
 const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
@@ -81,6 +102,14 @@ function readerAskOf(
   return undefined;
 }
 
+/** The item the latest of `messages` carrying an ask stands for; none where none carries one. */
+function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {
+  return messages
+    .toReversed()
+    .map((id) => asks.byMessage.get(id))
+    .find((item) => item !== undefined);
+}
+
 /** The ask the chat message `messageId` carries, where it stands for the reader; none for a message that asks nothing. */
 function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | undefined {
   const asks = useContext(ManagerAsksContext);
@@ -99,22 +128,28 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found === undefined) return null;
-  const { ask } = found;
+  if (found === undefined || found.ask.kind === CHAT_ASK.READER) return null;
+  const { asks, ask } = found;
 
-  switch (ask.kind) {
-    case CHAT_ASK.READER:
-      return null;
-    case CHAT_ASK.ANSWERED:
-      return <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />;
-    case CHAT_ASK.OTHER:
-      return (
-        <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
-          <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-          <QuietWords>{waitingOnWords(ask.waitsOn.name)}</QuietWords>
-        </div>
-      );
-  }
+  // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.
+  return (
+    <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
+      <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
+        {ask.kind === CHAT_ASK.ANSWERED ? (
+          <>
+            <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
+            {/* Note that the answer's note and files stand under its card, since an answer in the Inbox writes no message of the chat's. */}
+            <MessageWords itemId={ask.item.id} message={ask.reply} images={asks.inbox.images} />
+          </>
+        ) : (
+          <>
+            <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
+            <QuietWords>{waitingOnWords(ask.waitsOn.name)}</QuietWords>
+          </>
+        )}
+      </div>
+    </InboxPictures>
+  );
 }
 
 /**
@@ -140,6 +175,88 @@ export function useOpenManagerAsk(
 
     return true;
   };
+}
+
+/** What a reply on its way says at its head's end. */
+const SENDING = "Sending";
+
+/**
+ * The reader's answers to the ask on their way, and those that did not go,
+ * over the box, since the box lets go of an answer as it is sent and the
+ * thread above is the chat's: each its words, "Sending" while it goes, or
+ * "Not delivered" and the mark whose menu says why and offers Retry, Edit,
+ * and Delete, as the Inbox's thread keeps one (`inbox-pane.tsx`).
+ */
+function AskSends({ inbox, item }: { inbox: TaskInboxControl; item: InboxItem }): ReactNode {
+  const pending = pendingRepliesOn(inbox.pendingReplies, item);
+  const undelivered = undeliveredRepliesOn(inbox, item);
+
+  if (pending.length === 0 && undelivered.length === 0) return null;
+
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-tight-gap px-list-inset pb-tight-gap"
+      data-chat-ask-sends=""
+    >
+      {pending.map((reply) => (
+        <div key={reply.key} className="flex min-w-0 items-start gap-tight-gap">
+          <div className="min-w-0 flex-1">
+            <SentWords text={reply.text} />
+          </div>
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {SENDING}
+          </Text>
+        </div>
+      ))}
+      {undelivered.map((reply) => (
+        <div key={reply.key} className="flex min-w-0 items-start gap-tight-gap">
+          <div className="min-w-0 flex-1">
+            <SentWords text={reply.text} />
+          </div>
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.DANGER}>
+            {UNDELIVERED_WORDS.NOT_DELIVERED}
+          </Text>
+          <MessageFailedMark
+            label={UNDELIVERED_WORDS.NOT_DELIVERED}
+            reason={filesLost(reply) ? UNDELIVERED_FILES_LOST : reply.why}
+            replayUnmasked
+            groups={[
+              [
+                // Note that one a relaunch took the files from never goes without them; Edit attaches them again.
+                ...(filesLost(reply)
+                  ? []
+                  : [
+                      {
+                        label: UNDELIVERED_WORDS.RETRY,
+                        icon: <GLYPH.RETRY />,
+                        onSelect: () => inbox.onRetryUndelivered(item, reply.key),
+                      },
+                    ]),
+                {
+                  label: UNDELIVERED_WORDS.EDIT,
+                  icon: <GLYPH.RENAME />,
+                  onSelect: () => inbox.onEditUndelivered(item, reply.key),
+                },
+              ],
+              [
+                {
+                  label: UNDELIVERED_WORDS.DELETE,
+                  icon: <GLYPH.DELETE />,
+                  danger: true,
+                  onSelect: () => inbox.onDropUndelivered(reply.key),
+                },
+              ],
+            ]}
+            failure={failureShown({
+              surface: FAILURE_SURFACE.INBOX_ANSWER,
+              cause: FAILURE_CONDITION.NOT_KEPT,
+              about: { inboxItemId: item.id },
+            })}
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** The thread's box while one of its messages' asks waits on the reader: the Inbox's own box, its controls over the field. */
@@ -187,6 +304,7 @@ function AskBox({
 
   return (
     <div ref={pane} className="min-w-0">
+      <AskSends inbox={inbox} item={item} />
       <InboxPictures itemId={item.id} control={inbox.images}>
         <InboxAnswerBox
           item={item}
@@ -227,6 +345,20 @@ export function ChatThreadBox({
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
+  // Note that the thread opened is the ask's own place, so its latest item is read as an Inbox item opened is.
+  const shown = asks === undefined ? undefined : latestItemOf(asks, messages);
+
+  const marks = useInboxReadMarks({
+    workspaceId: asks?.workspaceId,
+    readerId: asks?.readerId,
+  });
+
+  useReadOnOpen({
+    shown,
+    chosen: shown === undefined ? undefined : inboxRowOf(shown),
+    active: false,
+    marks,
+  });
 
   if (asks === undefined || asking === undefined) return chatBox;
 

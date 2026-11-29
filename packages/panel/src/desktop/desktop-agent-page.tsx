@@ -633,8 +633,9 @@ function OwnAgentPage({
       inbox,
       agents,
       readerId: tasks.me,
+      workspaceId: agent.workspaceId,
     }),
-    [openItems, settledItems, agent.id, inbox, agents, tasks.me],
+    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId],
   );
 
   const views = useTabViews();

@@ -8,6 +8,7 @@ import {
   INBOX_STATUS,
   type InboxAnswers,
   type InboxItem,
+  type InboxMessage,
   type InboxPerson,
   inboxWaitsOn,
   openAskOf,
@@ -44,6 +45,8 @@ export type ChatAsk =
       readonly item: InboxItem;
       readonly ask: InboxKnownAsk;
       readonly answers: InboxAnswers;
+      /** The member's message that answered it, its note and files with it. */
+      readonly reply: InboxMessage;
     };
 
 /** The chat message an item's ask stands on, a thread's root or a reply in it: its key, where the key is a chat message's id; none for a key of any other shape. */
@@ -79,11 +82,14 @@ export function chatAsksByMessage(
 function answeredAsk(item: InboxItem): ChatAsk | undefined {
   const thread = item.thread ?? [];
   const asked = thread.findLast((message) => message.ask?.status === INBOX_ASK_STATUS.ANSWERED);
-  const answers = asked === undefined ? undefined : answerOf(thread, asked.id)?.answers;
+  const reply = asked === undefined ? undefined : answerOf(thread, asked.id);
+  const answers = reply?.answers;
 
-  if (asked?.ask === undefined || answers === undefined || !knownAsk(asked.ask)) return undefined;
+  if (asked?.ask === undefined || reply === undefined || answers === undefined) return undefined;
 
-  return { kind: CHAT_ASK.ANSWERED, item, ask: asked.ask, answers };
+  return knownAsk(asked.ask)
+    ? { kind: CHAT_ASK.ANSWERED, item, ask: asked.ask, answers, reply }
+    : undefined;
 }
 
 /**
