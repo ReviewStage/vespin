@@ -282,12 +282,18 @@ patchedDependencies:
 # stacked over an iPad's page column; the patch hides that bar while the
 # supplementary column stands beside or over it in a three-column split, where
 # the system never places its display mode button in the secondary, and stands
-# it again whenever the secondary stands alone or the split collapses. Delete
-# the first when a react-native-screens release carries #4851, the second when
-# one reads a bar item's symbol from the catalog, the third when one says a
-# dismissal, and the fourth once expo-router adopts react-native-screens'
-# Stack v5, whose `Stack.Host` owns its Split column's navigation controller
-# (react-native-screens#5215).
+# it again whenever the secondary stands alone or the split collapses. And a
+# screen offers no way to say UIKit's own `hidesBottomBarWhenPushed`, only the
+# tab host's whole `tabBarHidden`, set from JavaScript once a pop has
+# committed, so the tab bar came back about half a second after Back; the
+# patch adds the screen's `hidesBottomBarWhenPushed` prop, which UIKit
+# animates with the push and the pop (`apps/mobile/src/tab-stack.tsx`).
+# Delete the first when a react-native-screens release carries #4851, the
+# second when one reads a bar item's symbol from the catalog, the third when
+# one says a dismissal, the fourth once expo-router adopts
+# react-native-screens' Stack v5, whose `Stack.Host` owns its Split column's
+# navigation controller (react-native-screens#5215), and the fifth when one
+# exposes `hidesBottomBarWhenPushed`.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`

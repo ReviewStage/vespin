@@ -1,6 +1,13 @@
-// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
+// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground, and the tab bar stepping aside for a conversation pushed in a compact window.
 
-import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
+import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
+import {
+  BAR_TITLE,
+  useBarScheme,
+  useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
+} from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -33,6 +40,18 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+/** A route's own `index`, which its name in the stack holds and its address leaves off. */
+const INDEX_SEGMENT = /(^|\/)index$/u;
+
+/**
+ * Whether a screen of the stack, by its route in it, is a conversation the
+ * tab bar steps aside for (`iosRouteHidesTabs`), read as its address:
+ * `tasks/agent/[id]/index` as `/tasks/agent/[id]`.
+ */
+function hidesTabs(routeName: string): boolean {
+  return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
+}
+
 /**
  * Every tab's stack: the system's own headers with no ground of their own
  * and no rule under them, and the back button the system's round glass
@@ -51,6 +70,17 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
  * react-native-screens' `freezeOnBlur`): it stays drawn, so a back swipe
  * shows it as it was, but it renders after the screen in front, and its
  * effects stand down until it is in front again (`COVERED_SCREENS_REST`).
+ *
+ * In a compact window a conversation stands with no tab bar under it, as
+ * Messages stands a chat, so its reply field holds the foot alone. Note
+ * that the screen says so itself, as UIKit's `hidesBottomBarWhenPushed`
+ * (patched into react-native-screens, which offers only the tab host's whole
+ * `tabBarHidden`), rather than the tabs hiding their bar by the route,
+ * because UIKit then moves the bar with the push and the pop, a back swipe
+ * included, where a route read in JavaScript changes only once the pop has
+ * committed, and the bar came back half a second after Back. Note too that
+ * UIKit keeps the bar aside for every page pushed over a conversation until
+ * the conversation itself is popped.
  *
  * The Inbox's and Tasks' roots stand no header of the stack's from their
  * first frame. Note that this is said here rather than only by the root's
@@ -73,6 +103,7 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 
   return (
     <Stack
@@ -90,6 +121,8 @@ export function TabStack() {
           headerLargeTitleShadowVisible: false,
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(compact &&
+          hidesTabs(route.name) && { unstable_nativeProps: { hidesBottomBarWhenPushed: true } }),
       })}
     >
       {agentRouteBar(agentBarReads)}

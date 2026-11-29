@@ -11,6 +11,21 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d679
      return;
    }
  
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..1e6d218f72fce7819a5a88d732e4102ff4578931 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1307,6 +1307,10 @@ RNS_IGNORE_SUPER_CALL_END
+ 
+   [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
+ 
++  // Vespin: UIKit reads this as the screen is pushed, and the props land before the stack pushes it, so the tab bar
++  // steps aside with the push and comes back with the pop. Drop this once a react-native-screens release exposes it.
++  _controller.hidesBottomBarWhenPushed = newScreenProps.hidesBottomBarWhenPushed;
++
+ #if !TARGET_OS_TV
+   if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
+     [self setStatusBarHidden:newScreenProps.statusBarHidden];
 diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
 index 12f2272070030a771ca521140d99a3cfc854bf5f..a9f93619ba3eefe8ba3ef4049b1b794e59c73f37 100644
 --- a/ios/RNSScreenStackHeaderConfig.mm
@@ -160,3 +175,69 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..cb12337686fd0739d66ef3d3d30c8d3c
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
+index e0d252421edab7a289efc8b7287343b509c721a5..6ada838c8deb851e3bd7d1b6c1b12c91a0096b63 100644
+--- a/lib/typescript/types.d.ts
++++ b/lib/typescript/types.d.ts
+@@ -153,6 +153,16 @@ export interface ScreenProps extends ViewProps {
+      * @platform ios
+      */
+     homeIndicatorHidden?: boolean | undefined;
++    /**
++     * Whether the tab bar of the tab bar controller holding the stack steps
++     * aside while this screen stands, as UIKit's own
++     * `UIViewController.hidesBottomBarWhenPushed`, which animates the bar with
++     * the push and the pop, an interactive back swipe included. Read by UIKit
++     * as the screen is pushed. Defaults to `false`.
++     *
++     * @platform ios
++     */
++    hidesBottomBarWhenPushed?: boolean | undefined;
+     /**
+      * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
+      *
+diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
+index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d755a3a00 100644
+--- a/src/fabric/ModalScreenNativeComponent.ts
++++ b/src/fabric/ModalScreenNativeComponent.ts
+@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+   fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
+   fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
+   homeIndicatorHidden?: boolean | undefined;
++  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
+   preventNativeDismiss?: boolean | undefined;
+   gestureEnabled?: CT.WithDefault<boolean, true>;
+   statusBarColor?: ColorValue | undefined;
+diff --git a/src/fabric/ScreenNativeComponent.ts b/src/fabric/ScreenNativeComponent.ts
+index 0d0085c7faa6d53c8b5cc8ab868f7f58419d84a4..bad1241d26b630b91e45fe8ae1989315a47fbf52 100644
+--- a/src/fabric/ScreenNativeComponent.ts
++++ b/src/fabric/ScreenNativeComponent.ts
+@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+   fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
+   fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
+   homeIndicatorHidden?: boolean | undefined;
++  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
+   preventNativeDismiss?: boolean | undefined;
+   gestureEnabled?: CT.WithDefault<boolean, true>;
+   statusBarColor?: ColorValue | undefined;
+diff --git a/src/types.tsx b/src/types.tsx
+index 3ec38fa0c19fc3aa444394e22737d23d4220e978..e7f2f949563348d83387bd6bd59ca7ecc5d70f35 100644
+--- a/src/types.tsx
++++ b/src/types.tsx
+@@ -231,6 +231,16 @@ export interface ScreenProps extends ViewProps {
+    * @platform ios
+    */
+   homeIndicatorHidden?: boolean | undefined;
++  /**
++   * Whether the tab bar of the tab bar controller holding the stack steps
++   * aside while this screen stands, as UIKit's own
++   * `UIViewController.hidesBottomBarWhenPushed`, which animates the bar with
++   * the push and the pop, an interactive back swipe included. Read by UIKit
++   * as the screen is pushed. Defaults to `false`.
++   *
++   * @platform ios
++   */
++  hidesBottomBarWhenPushed?: boolean | undefined;
+   /**
+    * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
+    *
