@@ -8,6 +8,7 @@ function box(held: CarriedDraft | undefined): DraftEnd & { readonly holds: () =>
   let now = held;
 
   return {
+    room: () => now === undefined,
     take: () => {
       const taken = now;
       now = undefined;
@@ -15,10 +16,7 @@ function box(held: CarriedDraft | undefined): DraftEnd & { readonly holds: () =>
       return taken;
     },
     lay: (draft) => {
-      if (now !== undefined) return false;
       now = draft;
-
-      return true;
     },
     holds: () => now?.words ?? "",
   };
@@ -35,7 +33,8 @@ describe("carryDraft", () => {
   });
 
   it("keeps them in the box they were typed in where the other holds words of its own", () => {
-    const chat = box({ words: "Ship it", files: [] });
+    // Note that this box lays nothing back once emptied, as a composer reading what it held before a take would, so nothing may lean on laying words back.
+    const chat = { ...box({ words: "Ship it", files: [] }), lay: () => undefined };
     const inbox = box({ words: "Hold on", files: [] });
 
     carryDraft(chat, inbox);

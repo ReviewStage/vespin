@@ -328,12 +328,13 @@ function hold(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
 /**
  * The thread `itemId`'s box as a swap carries a draft in and out of it
  * (`carryDraft`): its words and files taken off its draft, an ask's picks
- * staying, and carried ones laid on it while it holds none of its own.
+ * staying, and room for carried ones while it holds none of its own.
  */
 export function threadDraftEnd(itemId: string): DraftEnd {
   const draftOf = () => heldNow(itemId).draft;
 
   return {
+    room: () => inboxDraftCarried(draftOf()) === undefined,
     take: () => {
       const carried = inboxDraftCarried(draftOf());
 
@@ -343,16 +344,11 @@ export function threadDraftEnd(itemId: string): DraftEnd {
 
       return carried;
     },
-    lay: (carried) => {
-      if (inboxDraftCarried(draftOf()) !== undefined) return false;
-
+    lay: (carried) =>
       hold(itemId, (was) => ({
         ...was,
         draft: { ...was.draft, note: carried.words, attachments: carried.files },
-      }));
-
-      return true;
-    },
+      })),
   };
 }
 

@@ -22,26 +22,26 @@ const lastStood = new Map<string, Map<string, ThreadBoxStands>>();
 
 /** The words and pictures kept for a thread's chat box while no composer holds them, as its card's box keeps them between draws. */
 function keptReplyEnd(agentId: string, root: string): DraftEnd {
+  const room = () =>
+    (keptDraft(agentId, root)?.words ?? "") === "" &&
+    keptThreadPictures(agentId, root).length === 0;
+
   const take = (): CarriedDraft | undefined => {
+    if (room()) return undefined;
     const words = keptDraft(agentId, root)?.words ?? "";
     const pictures = keptThreadPictures(agentId, root);
-
-    if (words === "" && pictures.length === 0) return undefined;
     keepDraft(agentId, root, undefined);
     keepThreadPictures(agentId, root, []);
 
     return { words, files: pictures.map((picture) => picture.file) };
   };
 
-  const lay = (draft: CarriedDraft): boolean => {
-    if (take() !== undefined) return false;
+  const lay = (draft: CarriedDraft) => {
     keepDraft(agentId, root, { words: draft.words, laidFor: undefined });
     keepThreadPictures(agentId, root, draft.files.map(heldPictureOf));
-
-    return true;
   };
 
-  return { take, lay };
+  return { room, take, lay };
 }
 
 /** Whether two boxes are the same box over the same thread. */

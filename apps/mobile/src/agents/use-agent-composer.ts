@@ -997,6 +997,7 @@ export function useAgentComposer(
   const holdsOwn = words !== "" || pictures.files !== undefined;
 
   const carry: DraftEnd = {
+    room: () => own && !holdsOwn,
     take: () => {
       if (!own || !holdsOwn) return undefined;
       const held = pictures.take();
@@ -1005,11 +1006,8 @@ export function useAgentComposer(
       return { words, files: held.map((picture) => picture.file) };
     },
     lay: (draft) => {
-      if (!own || holdsOwn) return false;
       setWords(draft.words);
       pictures.putBack(draft.files.map(heldPictureOf));
-
-      return true;
     },
   };
 

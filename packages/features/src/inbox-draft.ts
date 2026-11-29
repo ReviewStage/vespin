@@ -602,22 +602,25 @@ export interface CarriedDraft {
   readonly files: readonly AgentAttachment[];
 }
 
-/** One box of a swap: what takes the words and files it holds out of it, none where it holds none, and what lays carried ones in where it holds none of its own, answering whether it did. */
+/** One box of a swap: whether it has room for carried words (it holds none of its own), what takes the words and files it holds out of it, none where it holds none, and what lays carried ones in. */
 export interface DraftEnd {
+  readonly room: () => boolean;
   readonly take: () => CarriedDraft | undefined;
-  readonly lay: (draft: CarriedDraft) => boolean;
+  readonly lay: (draft: CarriedDraft) => void;
 }
 
 /**
  * Carries what the box `from` holds to the box `to` as one gives way to the
- * other, and lays it back in `from` where `to` already holds words of its
- * own, so a swap never drops what was typed nor writes over it.
+ * other, only where `to` holds no words of its own; otherwise both keep
+ * theirs. Note that `to` is asked before anything is taken out of `from`,
+ * so a swap never drops what was typed nor writes over it, and nothing
+ * leans on a box laying its own words back in.
  */
 export function carryDraft(from: DraftEnd, to: DraftEnd): void {
+  if (!to.room()) return;
   const carried = from.take();
 
-  if (carried === undefined || to.lay(carried)) return;
-  from.lay(carried);
+  if (carried !== undefined) to.lay(carried);
 }
 
 /** What a draft carries to the other box: its words and files, none where it holds neither; an ask's picks stay with its thread. */
