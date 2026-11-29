@@ -42,6 +42,9 @@
   /* How far every control fades while it cannot be used: one look, so a
      switched-off button, field, switch and menu row read as the same state. */
   --ui-disabled-opacity: 0.5;
+  /* How far a message that did not go fades, its words still read beside
+     the line that says so (`ChannelMessage`'s `faded`). */
+  --ui-unsent-opacity: 0.6;
   /* The one cursor rule (docs/DESIGN.md): a control gives the Mac's arrow,
      as Finder, Mail and Notes do, and only a real link the pointing hand.
      A control reads `--ui-cursor-press` (`cursor-press`), a link
@@ -371,6 +374,9 @@
   /* How far every control fades while it cannot be used: one look, so a
      switched-off button, field, switch and menu row read as the same state. */
   --ui-disabled-opacity: 0.5;
+  /* How far a message that did not go fades, its words still read beside
+     the line that says so (`ChannelMessage`'s `faded`). */
+  --ui-unsent-opacity: 0.6;
   /* The one cursor rule: on the web every control gives the pointing hand,
      as a link does. */
   --ui-cursor-press: pointer;

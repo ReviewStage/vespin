@@ -264,6 +264,8 @@ export * from "./components/message/message-head.js";
 
 export * from "./components/message/message-line.js";
 
+export * from "./components/message/message-not-sent.js";
+
 export * from "./components/more-button/more-button.js";
 
 export * from "./components/name-value-rows/name-value-rows.js";
