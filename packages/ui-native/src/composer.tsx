@@ -886,16 +886,20 @@ function useComposerParts(props: ComposerProps): ComposerParts {
     void pressSend(taking, words, act);
   };
 
-  // Note that a send says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands.
+  // Note that a send the composer's holder took says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands; one it refused, as an answer that does not read, moves nothing.
   const saySent = useSaySent();
 
   const send =
     onSend === undefined
       ? undefined
-      : () => {
-          saySent?.();
-          takeFor(onSend);
-        };
+      : () =>
+          takeFor((words) => {
+            const went = onSend(words);
+
+            if (went) saySent?.();
+
+            return went;
+          });
 
   const { onSave, onSteer } = props.saving ?? {};
 
