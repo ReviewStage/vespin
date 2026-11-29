@@ -315,6 +315,11 @@ export function useAppReadyCount(shown: boolean): void {
           screens_ms: screens,
           inbox_ms: inbox,
           active_ms: activeAt,
+          kept_ms: phase(LAUNCH_PHASE.KEPT),
+          kept_told_ms: phase(LAUNCH_PHASE.KEPT_TOLD),
+          kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
+          inbox_sent_ms: phase(LAUNCH_PHASE.INBOX_SENT),
+          inbox_answered_ms: phase(LAUNCH_PHASE.INBOX_ANSWERED),
           first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
         }),
       );
