@@ -1,0 +1,88 @@
+11331 pinned to 321e401179
+built main 5a8835c78b + #11331 321e401179 as 5057aa0167
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 06:49:19 24817 MB
+curve 06:49:49 24809 MB
+curve 06:50:20 24475 MB
+curve 06:50:50 22620 MB
+curve 06:51:20 22333 MB
+curve 06:51:50 22319 MB
+curve 06:52:20 22229 MB
+curve 06:52:50 22230 MB
+curve 06:53:21 22150 MB
+curve 06:53:51 21718 MB
+curve 06:54:21 22297 MB
+curve 06:54:51 22253 MB
+curve 06:55:21 22224 MB
+curve 06:55:52 22160 MB
+curve 06:56:22 22043 MB
+curve 06:56:52 21911 MB
+curve 06:57:22 21885 MB
+curve 06:57:52 21863 MB
+curve 06:58:22 21830 MB
+curve 06:58:53 21818 MB
+curve 06:59:23 21810 MB
+curve 06:59:53 21785 MB
+curve 07:00:23 21770 MB
+curve 07:00:53 21761 MB
+curve 07:01:24 21737 MB
+curve 07:01:54 21730 MB
+curve 07:02:24 21720 MB
+curve 07:02:54 21703 MB
+curve 07:03:24 21693 MB
+curve 07:03:55 21667 MB
+curve 07:04:25 21658 MB
+curve 07:04:55 21616 MB
+curve 07:05:25 21565 MB
+curve 07:05:55 21453 MB
+curve 07:06:26 21441 MB
+curve 07:06:56 21426 MB
+curve 07:07:26 21403 MB
+curve 07:07:56 21388 MB
+curve 07:08:27 21365 MB
+curve 07:08:57 21334 MB
+curve 07:09:27 21320 MB
+curve 07:09:57 21297 MB
+curve 07:10:27 21269 MB
+curve 07:10:58 21237 MB
+curve 07:11:28 21175 MB
+curve 07:11:58 21091 MB
+curve 07:12:28 20958 MB
+curve 07:12:59 20534 MB
+curve 07:13:29 20437 MB
+curve 07:13:59 20390 MB
+curve 07:14:29 27945 MB
+curve 07:14:59 29005 MB
+curve 07:15:30 28966 MB
+curve 07:16:00 28904 MB
+curve 07:16:30 28810 MB
+curve 07:17:00 28770 MB
+curve 07:17:31 28752 MB
+curve 07:18:01 28681 MB
+curve 07:18:31 28656 MB
+curve 07:19:01 28596 MB
+curve 07:19:31 28809 MB
+curve 07:20:02 28777 MB
+curve 07:20:32 28783 MB
+curve 07:21:02 28764 MB
+curve 07:21:32 28983 MB
+curve 07:22:03 28962 MB
+curve 07:22:33 28964 MB
+curve 07:23:03 28948 MB
+curve 07:23:33 28924 MB
+curve 07:24:04 28818 MB
+curve 07:24:34 28818 MB
+curve 07:25:04 28818 MB
+curve 07:25:34 28818 MB
+curve 07:26:04 28781 MB
+BUILD EXIT 0 07:26:35
+sizes: Assets.car 25460712 bytes (main Vmain22.app 25461304), .app 129212 KB (main 128408 KB), zipped .app 48835513 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat11331c.app: replacing existing signature
+p11331-after nav: fails 0 shots 3 
+p11331-after gest: fails 0 shots 15 
+p11331-after recording 13843084 bytes, log     4889 lines
