@@ -50,10 +50,6 @@
     ]
   },
   "agentPullRequests": {
-    "action": [
-      ".outcome",
-      ".reason"
-    ],
     "overviewChecks": [
       ".pullRequest.checks[].state",
       ".pullRequest.deployments[].state"
@@ -82,10 +78,6 @@
     "pullRequest": [
       ".pullRequest.checks",
       ".pullRequest.state"
-    ],
-    "viewed": [
-      ".files[].state",
-      ".outcome"
     ]
   },
   "agents": {
@@ -569,21 +561,9 @@
       ".rows.agents[].source.kind"
     ],
     "pullRequestChapters": [
-      ".runsOn.provider",
-      ".runsOnChoices[].provider",
-      ".rows.chapters[].chapters[].keyChanges[].lineRefs[].side",
-      ".rows.chapters[].chapters[].kind",
-      ".rows.chapters[].chapters[].risk",
-      ".rows.chapters[].failureKind",
       ".rows.chapters[].status"
     ],
     "repositoryPullRequestChapters": [
-      ".runsOn.provider",
-      ".runsOnChoices[].provider",
-      ".rows.chapters[].chapters[].keyChanges[].lineRefs[].side",
-      ".rows.chapters[].chapters[].kind",
-      ".rows.chapters[].chapters[].risk",
-      ".rows.chapters[].failureKind",
       ".rows.chapters[].status"
     ],
     "sidebar": [
@@ -772,49 +752,7 @@
       ".models[].provider"
     ]
   },
-  "pullRequestChapters": {
-    "generate": [
-      ".pullRequest.chapters.chapters[].keyChanges[].lineRefs[].side",
-      ".pullRequest.chapters.chapters[].kind",
-      ".pullRequest.chapters.chapters[].risk",
-      ".pullRequest.chapters.failureKind",
-      ".pullRequest.chapters.status",
-      ".pullRequest.runsOn.provider",
-      ".pullRequest.runsOnChoices[].provider"
-    ],
-    "read": [
-      ".pullRequest.chapters.chapters[].keyChanges[].lineRefs[].side",
-      ".pullRequest.chapters.chapters[].kind",
-      ".pullRequest.chapters.chapters[].risk",
-      ".pullRequest.chapters.failureKind",
-      ".pullRequest.chapters.status",
-      ".pullRequest.runsOn.provider",
-      ".pullRequest.runsOnChoices[].provider"
-    ],
-    "repositoryGenerate": [
-      ".pullRequest.chapters.chapters[].keyChanges[].lineRefs[].side",
-      ".pullRequest.chapters.chapters[].kind",
-      ".pullRequest.chapters.chapters[].risk",
-      ".pullRequest.chapters.failureKind",
-      ".pullRequest.chapters.status",
-      ".pullRequest.runsOn.provider",
-      ".pullRequest.runsOnChoices[].provider"
-    ],
-    "repositoryRead": [
-      ".pullRequest.chapters.chapters[].keyChanges[].lineRefs[].side",
-      ".pullRequest.chapters.chapters[].kind",
-      ".pullRequest.chapters.chapters[].risk",
-      ".pullRequest.chapters.failureKind",
-      ".pullRequest.chapters.status",
-      ".pullRequest.runsOn.provider",
-      ".pullRequest.runsOnChoices[].provider"
-    ]
-  },
   "pullRequests": {
-    "action": [
-      ".outcome",
-      ".reason"
-    ],
     "changes": [
       ".pullRequest.comments[].state",
       ".pullRequest.files[].omitted",
@@ -850,10 +788,6 @@
     "pullRequest": [
       ".pullRequest.checks",
       ".pullRequest.state"
-    ],
-    "viewed": [
-      ".files[].state",
-      ".outcome"
     ]
   },
   "taskFiles": {
