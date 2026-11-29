@@ -1391,6 +1391,36 @@ function ManagerThreadCard({
     />
   );
 
+  const body = (
+    <ManagerAsksProvider value={asks}>
+      {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
+      <AgentPicturesProvider value={pictures}>
+        <div ref={scope} className="contents">
+          {line(thread.root)}
+          <EarlierFold count={earlier} onOpen={viewThread} />
+          {thread.replies.map((reply, at) => (
+            <div key={reply.id} className="contents">
+              {at === newAt ? <NewRule /> : null}
+              {line(reply)}
+            </div>
+          ))}
+        </div>
+      </AgentPicturesProvider>
+      {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
+      {manager === undefined || !near ? null : (
+        <ManagerThreadBox
+          agent={manager}
+          control={agents}
+          shown={false}
+          root={thread.rootId}
+          messages={messages}
+          replyScope={scope}
+        />
+      )}
+    </ManagerAsksProvider>
+  );
+
+  // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
       place={
@@ -1407,34 +1437,11 @@ function ManagerThreadCard({
         />
       }
     >
-      <ManagerAsksProvider value={asks}>
-        {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
-        <AgentPicturesProvider value={pictures}>
-          <div ref={scope} className="contents">
-            {line(thread.root)}
-            <EarlierFold count={earlier} onOpen={viewThread} />
-            {thread.replies.map((reply, at) => (
-              <div key={reply.id} className="contents">
-                {at === newAt ? <NewRule /> : null}
-                {line(reply)}
-              </div>
-            ))}
-          </div>
-        </AgentPicturesProvider>
-        {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
-        {manager === undefined || !near ? null : (
-          <AgentPlaceMentions agent={manager}>
-            <ManagerThreadBox
-              agent={manager}
-              control={agents}
-              shown={false}
-              root={thread.rootId}
-              messages={messages}
-              replyScope={scope}
-            />
-          </AgentPlaceMentions>
-        )}
-      </ManagerAsksProvider>
+      {manager === undefined ? (
+        body
+      ) : (
+        <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
+      )}
     </FeedCard>
   );
 }
