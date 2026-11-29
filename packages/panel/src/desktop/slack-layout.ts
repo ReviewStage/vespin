@@ -38,3 +38,8 @@ export function prototypeLayout(): PrototypeLayout | undefined {
 export function slackLayoutOn(): boolean {
   return ASKED === PROTOTYPE_LAYOUT.SLACK;
 }
+
+/** Whether the work's header is drawn as the chat app's conversation header: today's sidebar kept, and the rest following the chat app (round 2 on). */
+export function slackHeaderOn(): boolean {
+  return ASKED === PROTOTYPE_LAYOUT.SLACK_SIDEBAR_KEPT;
+}

@@ -21,6 +21,7 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
+  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -74,6 +75,7 @@ import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js"
 import { type AgentTerminalDoors, type ShownShell, useAgentActions } from "./agent-actions.js";
 import { AgentHistory } from "./agent-history.js";
 import type { TaskCards } from "./side-panel.js";
+import { slackHeaderOn } from "./slack-layout.js";
 import {
   type AddEntry,
   CHOSEN_TAB_KEYS,
@@ -883,6 +885,8 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
+            // The prototype's chat-app header marks the chosen agent by a bar under it, as the chat app's tabs are marked (`slack-layout.ts`).
+            mark={slackHeaderOn() ? TABS_MARK.UNDERLINE : undefined}
             onMove={(from, to) => {
               const entry = strip[from];
 

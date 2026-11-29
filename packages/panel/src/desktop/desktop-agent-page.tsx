@@ -69,8 +69,10 @@ import {
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
+  type ChoiceBarLook,
   type ChoiceItem,
   type CountPart,
+  cssCustomProperties,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -152,6 +154,7 @@ import {
   useColumnFocus,
   useSidePanelDrawing,
 } from "./side-panel.js";
+import { slackHeaderOn } from "./slack-layout.js";
 import { useTabViews } from "./strip-tabs.js";
 
 /** What the page says where the agent could not be read. */
@@ -188,12 +191,32 @@ type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
 /** A Manager's page's tabs, in their row's order, its Inbox counting the threads that stand open, none at nothing, as the sidebar's counts leave theirs out. */
 function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
+  // The prototype's chat-app header draws each view's glyph before its name, as the chat app's tabs do (`slack-layout.ts`).
+  const glyphs = slackHeaderOn();
 
   return [
-    { value: MANAGER_VIEW.MESSAGES, label: "Messages" },
-    { value: MANAGER_VIEW.INBOX, label: TAB_WORDS.INBOX, count },
-    { value: MANAGER_VIEW.OVERVIEW, label: "Overview" },
+    {
+      value: MANAGER_VIEW.MESSAGES,
+      label: "Messages",
+      icon: glyphs ? <GLYPH.COMMENT /> : undefined,
+    },
+    {
+      value: MANAGER_VIEW.INBOX,
+      label: TAB_WORDS.INBOX,
+      count,
+      icon: glyphs ? <GLYPH.INBOX /> : undefined,
+    },
+    {
+      value: MANAGER_VIEW.OVERVIEW,
+      label: "Overview",
+      icon: glyphs ? <GLYPH.STATUS /> : undefined,
+    },
   ];
+}
+
+/** How the Manager's views mark the one shown: the chat app's underline in the prototype's header, the fill elsewhere. */
+function managerViewsLook(): ChoiceBarLook {
+  return slackHeaderOn() ? CHOICE_BAR_LOOK.UNDERLINE : CHOICE_BAR_LOOK.FILL;
 }
 
 /**
@@ -732,6 +755,7 @@ function OwnAgentPage({
     onResize: setThreadWidth,
   });
 
+  const threadBeside = slackHeaderOn() && split.open && !split.alone;
   const closeThread = () => setBesideThread(undefined);
   // Whether the thread stands alone over the chat, as last drawn, which a link's ask reads without waiting on it.
   const threadAlone = useRef(false);
@@ -823,6 +847,13 @@ function OwnAgentPage({
             ref={onArea}
             className="desktop-task relative flex min-h-0 flex-1"
             data-panel-open={String(sidePanel.open)}
+            // The prototype's chat-app layout stands a thread beside the chat as a column of the page's whole height, the head's presses stopping at its edge (`slack-layout.ts`).
+            data-thread-beside={threadBeside ? "" : undefined}
+            style={
+              threadBeside
+                ? cssCustomProperties({ "--slack-thread-width": `${split.drawn}px` })
+                : undefined
+            }
           >
             <Fill
               as={FILL_ELEMENT.SECTION}
@@ -840,7 +871,7 @@ function OwnAgentPage({
                       label={MANAGER_VIEWS_LABEL}
                       items={managerViews(openThreads)}
                       value={view}
-                      look={CHOICE_BAR_LOOK.FILL}
+                      look={managerViewsLook()}
                       panels={panels}
                       onChange={setView}
                     />
@@ -998,7 +1029,7 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
                 label={MANAGER_VIEWS_LABEL}
                 items={managerViews(0)}
                 value={MANAGER_VIEW.MESSAGES}
-                look={CHOICE_BAR_LOOK.FILL}
+                look={managerViewsLook()}
                 disabled
                 onChange={holdView}
               />

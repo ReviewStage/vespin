@@ -1300,3 +1300,120 @@
     2
   ) !important;
 }
+
+/* Round 4, the chat app's conversation header, restyled from what the work's
+   head already holds: its face and a larger title on the top row, its own
+   presses as quiet glyphs at the row's end, its views or agents as tabs whose
+   chosen one is underlined on the head's one hairline, which the thread's
+   head shares. The title is a step over the bar's (`--ui-type-toolbar-title`
+   and `--ui-tight-gap`), on a `--ui-space-24` line; a Manager's face stands
+   on that line too. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main h1.ui-toolbar-title {
+  font-size: calc(var(--ui-type-toolbar-title-size) + var(--ui-tight-gap));
+  line-height: var(--ui-space-24);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .ui-toolbar-lead .ui-manager-face {
+  width: var(--ui-space-24);
+  height: var(--ui-space-24);
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .ui-toolbar-lead {
+  min-width: var(--ui-space-24);
+}
+
+/* The views' underline stands on the head's hairline: the bar keeps no room
+   under its views, which stretch down to it. */
+/* With no pill, a view's glyph and name are words, so they start on the
+   words' edge, under the face. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .agent-page > .ui-pane-bar {
+  padding-inline-start: var(--content-inset);
+  padding-bottom: 0;
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .agent-page
+  > .ui-pane-bar
+  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar) {
+  align-self: stretch;
+}
+
+/* A Manager's head is one block on one hairline, its views' bar's: the sheet
+   under the title draws none of its own. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .desktop-task > .agent-page::before {
+  box-shadow: none !important;
+}
+
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .task-tabs {
+  --ui-tabs-underline-drop: var(--ui-tight-gap);
+}
+
+/* A task's agents' tabs, unlifted, put their glyphs on the words' edge
+   under the title's: the strip's ring room, which it gives back as a margin,
+   is added to the row's inset. */
+.desktop-shell[data-layout="slack-sidebar"] > .desktop-main .task-tabs > .ui-toolbar {
+  padding-inline-start: calc(var(--column-inset) + var(--ui-focus-ring-reach));
+}
+
+/* Round 4, as Charles asked after: a thread beside a Manager's chat is a column
+   of the page's whole height, as the chat app's is and the side panel is
+   today, its head the top row's and the tabs' together, its title on the
+   conversation title's middle and its hairline the head's. The head's
+   presses stop at the thread's edge (`--slack-thread-width`, which the page
+   sets while a thread stands beside the chat). */
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .ui-side-split-pane {
+  margin-top: calc(-1 * (var(--slack-top-row) + var(--slack-tabs-row)));
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .ui-side-split-pane
+  > .ui-fill
+  > .ui-pane-bar:first-child,
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .manager-thread-pane
+  > .ui-pane-bar {
+  height: calc(var(--slack-top-row) + var(--slack-tabs-row));
+  min-height: calc(var(--slack-top-row) + var(--slack-tabs-row));
+  align-items: flex-start;
+  padding-top: calc((var(--slack-top-row) - var(--ui-control-height)) / 2);
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .agent-page
+  > .ui-toolbar {
+  /* Note that the pane stands a hairline narrower than its drawn width, the split's edge taking it. */
+  padding-inline-end: calc(var(--slack-thread-width) - 1px + var(--column-inset));
+}
+
+/* The thread's title and close stand on the conversation title's middle,
+   the title in the bar's own title type, as the chat app heads its thread. */
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .manager-thread-pane
+  > .ui-pane-bar
+  > :is(.ui-pane-bar-lead, .ui-pane-bar-actions) {
+  min-height: var(--ui-control-height);
+  align-items: center;
+}
+
+.desktop-shell[data-layout="slack-sidebar"]
+  > .desktop-main
+  .desktop-task[data-thread-beside]
+  .manager-thread-pane
+  .ui-pane-bar-title {
+  color: var(--ui-color-text);
+  font-size: var(--ui-type-toolbar-title-size);
+  font-weight: var(--ui-type-toolbar-title-weight);
+  line-height: var(--ui-type-toolbar-title-leading);
+}

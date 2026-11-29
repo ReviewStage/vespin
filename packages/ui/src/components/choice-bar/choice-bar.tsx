@@ -103,10 +103,11 @@ const CHOICE_ROLE = {
 
 type ChoiceRole = (typeof CHOICE_ROLE)[keyof typeof CHOICE_ROLE];
 
-/** How the bar draws its chosen option: a fill under it, or a thumb raised in a trough. */
+/** How the bar draws its chosen option: a fill under it, a thumb raised in a trough, or a bar under its words, standing on the bar's foot, as a chat app marks the tab a conversation shows. */
 export const CHOICE_BAR_LOOK = {
   FILL: "fill",
   SEGMENTED: "segmented",
+  UNDERLINE: "underline",
 } as const;
 
 export type ChoiceBarLook = (typeof CHOICE_BAR_LOOK)[keyof typeof CHOICE_BAR_LOOK];
@@ -244,6 +245,8 @@ const WORDS_MORE =
  */
 const BAR_LOOK = {
   fill: "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch @container/ui-choice-bar",
+  underline:
+    "flex flex-none [.ui-pane-bar-middle>&]:flex-1 self-stretch items-stretch @container/ui-choice-bar",
   segmented: "inline-flex gap-0.5 p-0 rounded-control bg-muted bg-clip-content",
 } as const satisfies Record<ChoiceBarLook, string>;
 
@@ -259,6 +262,12 @@ const SEGMENTED_REACH = {
 const FILL_GAP = {
   regular: "gap-0.5",
   compact: "gap-0",
+} as const satisfies Record<ChoiceBarSize, string>;
+
+/** An underlined bar's room between its options: a section's gap, since no fill parts them. */
+const UNDERLINE_GAP = {
+  regular: "gap-section-gap",
+  compact: "gap-ui-12",
 } as const satisfies Record<ChoiceBarSize, string>;
 
 /** A segmented bar's width: hugging its options, or filling its row. */
@@ -312,12 +321,18 @@ const OPTION_LOOK = {
     regular: "h-choice-segment py-0 px-3 gap-icon-gap-regular text-label",
     compact: "h-choice-segment-compact py-0 px-2 gap-icon-gap-compact text-caption",
   },
+  underline: {
+    regular: "h-auto min-h-control self-stretch py-0 px-0 gap-icon-gap-regular text-label",
+    compact:
+      "h-auto min-h-choice-fill-compact self-stretch py-0 px-0 gap-icon-gap-compact text-caption",
+  },
 } as const satisfies Record<ChoiceBarLook, Record<ChoiceBarSize, string>>;
 
 const OPTION_LOOK_STATE = {
   fill: "rounded-control hover:not-disabled:not-aria-selected:not-aria-checked:bg-muted",
   segmented:
     "my-0.5 first-of-type:ms-0.5 last-of-type:me-0.5 rounded-choice-segment [[data-ui-profile=web]_&]:text-foreground",
+  underline: "rounded-none",
 } as const satisfies Record<ChoiceBarLook, string>;
 
 /** A stretched segment shares its row alike with the others; any other option keeps its own width. */
@@ -337,6 +352,8 @@ const THUMB_BOX =
 
 const THUMB_LOOK = {
   fill: "rounded-control bg-fill-strong",
+  underline:
+    "after:absolute after:inset-x-0 after:bottom-0 after:h-ui-2 after:rounded-ui-full after:bg-foreground after:content-['']",
   segmented:
     "rounded-choice-segment bg-choice-thumb [box-shadow:0_0_0_0.5px_var(--ui-color-border-strong),0_1px_2px_var(--ui-color-shadow-soft)]",
 } as const satisfies Record<ChoiceBarLook, string>;
@@ -933,7 +950,10 @@ export function ChoiceBar<Value extends string>(props: ChoiceBarProps<Value>): R
         BAR_LOOK[look],
         segmented
           ? [SEGMENTED_WIDTH[stretch ? "stretch" : "hug"], SEGMENTED_REACH[size]]
-          : [FILL_GAP[size], tight && FILL_TIGHT_BAR],
+          : [
+              look === CHOICE_BAR_LOOK.UNDERLINE ? UNDERLINE_GAP[size] : FILL_GAP[size],
+              tight && FILL_TIGHT_BAR,
+            ],
         words && WORDS_BAR,
       )}
       data-look={look}
