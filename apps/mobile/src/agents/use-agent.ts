@@ -392,6 +392,30 @@ export function useManagerChat(
   return manager ? held : undefined;
 }
 
+/**
+ * A Manager's chat as the host holds it, followed while its caller stands
+ * rather than while a screen of its own is in front, for a box drawn inside
+ * a list, such as an Inbox feed card's, which reads off it the reader's
+ * replies on their way and refused, as the thread's page reads them.
+ */
+export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+
+  useEffect(
+    () =>
+      follow(
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
+        () => undefined,
+      ),
+    [acts, follow, agentId],
+  );
+
+  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  return useQuery({ ...appStateQuery, select }).data;
+}
+
 /** Reads a Manager's chat again after its read failed, as Try again asks it. */
 export function useManagerChatRetry(agentId: string): () => void {
   const acts = useHostActs();

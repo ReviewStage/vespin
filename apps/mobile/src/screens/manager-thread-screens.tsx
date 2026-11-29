@@ -31,16 +31,18 @@ import {
   type TranscriptToggles,
   toggledAt,
   type UndeliveredLine,
+  UndeliveredReply,
   useColors,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
   useAgentTranscript,
+  useCardManagerChat,
   useFollowedAgent,
   useHeldTranscript,
   useManagerChat,
@@ -97,9 +99,12 @@ function ThreadComposer({
   composer,
   note,
   inCard = false,
+  replies,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
   readonly note: string | undefined;
+  /** The reader's replies in the thread that did not go, standing in its head over the field, where what holds the box draws none of them, as a feed card draws only the thread's messages. */
+  readonly replies?: ReactNode | undefined;
   /** Whether it stands at an Inbox feed card's foot rather than docked over the thread. */
   readonly inCard?: boolean | undefined;
 }) {
@@ -107,11 +112,13 @@ function ThreadComposer({
   const said = useNewestNote([composer.note, dictated.note, note]);
 
   const head =
+    replies === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     said === undefined ? undefined : (
       <>
+        {replies}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -159,8 +166,10 @@ function ThreadComposer({
  * The box that answers in the thread `root` of the Manager `agentId`'s chat
  * at an Inbox feed card's foot (`ThreadComposer`), the same box the
  * thread's page docks, its draft the thread's own (`keptDraft`), so it opens
- * on what the page left typed; it reads the Manager's transcript only as the
- * host already holds it, following nothing, since a card is no transcript.
+ * on what the page left typed, and the reader's replies in the thread the
+ * service refused over its field with Retry, Edit, and Delete; it reads the
+ * Manager's transcript only as the host already holds it, since a card is
+ * no transcript, and follows its chat for those replies.
  * Note that a card stands it only while the thread's page stands nowhere
  * (`useThreadBoxClaimed`), so one box at a time writes the thread's words.
  */
@@ -175,8 +184,35 @@ export function ChatThreadBox({
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
+  // Note that the card's body draws only the thread's messages, so a reply of the reader's the service refused stands in the box's head with Retry, Edit, and Delete, by the key it went under, as the thread's page marks it.
+  const sending = useCardManagerChat(agentId)?.rows?.sending;
 
-  return <ThreadComposer composer={composer} note={undefined} inCard />;
+  const refused = (sending ?? []).flatMap((sent) =>
+    sent.threadRoot !== root || sent.refused === undefined
+      ? []
+      : [
+          <UndeliveredReply
+            key={sent.clientKey}
+            words={sent.text}
+            line={{
+              why: messageFailureWords(sent.refused.failure),
+              newThread: false,
+              onRetry: () => composer.undelivered.retry(sent.clientKey),
+              onEdit: () => composer.undelivered.edit(sent.clientKey),
+              onDelete: () => composer.undelivered.drop(sent.clientKey),
+            }}
+          />,
+        ],
+  );
+
+  return (
+    <ThreadComposer
+      composer={composer}
+      note={undefined}
+      inCard
+      replies={refused.length === 0 ? undefined : refused}
+    />
+  );
 }
 
 /**
