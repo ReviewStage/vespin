@@ -67,7 +67,7 @@ udid=$1
 output=$2
 mkdir -p "$output"
 # Note that an earlier run's count and trace are let go first, so a run that writes none never leaves an older one standing as its own, and xctrace, which refuses to record over a trace, records afresh.
-rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json"
+rm -f "$output/launch-load.json" "$output/app-ready.json" "$output/xctrace.log" "$output/stub-cpu-ms" "$output/hermes-profile.json" "$output/launch-stages.json"
 rm -rf "$output/launch.trace"
 seed=$(mktemp -d)
 server=
@@ -172,16 +172,26 @@ if [[ -f "$host/busy-account/app-ready.json" ]]; then
     echo "app:ready $(cat "$output/app-ready.json")"
 fi
 if ((hermes_profile)); then
-    # Note that the profile is written once the window passes, on a queue of its own, so it is waited for a little.
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [[ -f "$host/busy-account/hermes-profile.json" ]] && break
+    # Note that the profile is written once the window passes, on a queue of its own, and streamed into a file that stands before it's whole, so a copy is kept only once it parses as JSON.
+    profiled=0
+    for _ in $(seq 20); do
+        if [[ -f "$host/busy-account/hermes-profile.json" ]]; then
+            cp "$host/busy-account/hermes-profile.json" "$output/hermes-profile.json"
+            if node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$output/hermes-profile.json" 2>/dev/null; then
+                profiled=1
+                break
+            fi
+        fi
         sleep 3
     done
-    if [[ -f "$host/busy-account/hermes-profile.json" ]]; then
-        cp "$host/busy-account/hermes-profile.json" "$output/hermes-profile.json"
-    else
-        echo "warning: the launch wrote no Hermes profile; was the build made with modules/rig-hermes-profile?" >&2
+    if ((!profiled)); then
+        rm -f "$output/hermes-profile.json"
+        echo "warning: the launch wrote no whole Hermes profile in 60 s; was the build made with modules/rig-hermes-profile?" >&2
     fi
+fi
+if [[ -f "$host/busy-account/launch-stages.json" ]]; then
+    cp "$host/busy-account/launch-stages.json" "$output/launch-stages.json"
+    echo "launch stages $(cat "$output/launch-stages.json")"
 fi
 if [[ -f "$host/busy-account/launch-load.json" ]]; then
     cp "$host/busy-account/launch-load.json" "$output/launch-load.json"

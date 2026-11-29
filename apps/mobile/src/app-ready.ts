@@ -26,10 +26,12 @@ import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
   type LaunchPhase,
   launchDelivered,
   launchPhaseMs,
+  launchPhasesReached,
   launchStood,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -67,6 +69,16 @@ let stopWatching: () => void = () => undefined;
 
 /** Where a busy-account launch also writes its `app:ready` rungs, beside the answers it was served, for the rig to read. */
 const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
+
+/** Where a busy-account launch writes each phase as it reaches it, in milliseconds since its start, for the rig to read (`scripts/busy-account.sh`): the Inbox's catch-up stages among them, which come after `app:ready` counts where the kept rows drew first. */
+const RIG_STAGES_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/launch-stages.json`;
+
+// Note that the phases are written again as each is reached rather than once, so a stage reached after the launch counted still reaches the rig.
+if (launchBusyAccount()) {
+  hearLaunchPhases(() => {
+    new File(RIG_STAGES_FILE).writeSync(JSON.stringify(launchPhasesReached()));
+  });
+}
 
 /**
  * When React Native's own start was, in epoch milliseconds, from one reading
@@ -315,11 +327,6 @@ export function useAppReadyCount(shown: boolean): void {
           screens_ms: screens,
           inbox_ms: inbox,
           active_ms: activeAt,
-          kept_ms: phase(LAUNCH_PHASE.KEPT),
-          kept_told_ms: phase(LAUNCH_PHASE.KEPT_TOLD),
-          kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
-          inbox_sent_ms: phase(LAUNCH_PHASE.INBOX_SENT),
-          inbox_answered_ms: phase(LAUNCH_PHASE.INBOX_ANSWERED),
           first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
         }),
       );
