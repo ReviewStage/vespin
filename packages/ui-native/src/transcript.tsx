@@ -12,7 +12,17 @@ import { CALL_KIND, CALL_WORDS, type CallKind } from "@repo/features/turn-rows";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type AccessibilityActionEvent,
   AccessibilityInfo,
@@ -1827,7 +1837,13 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
 }
 
 /** One of the transcript's rows, as its kind draws it. */
-function TranscriptRow({
+/**
+ * One row of the transcript, drawn again only as its item or the list's
+ * drawing moves (`useRowDrawing`), so a page that draws again, as its read
+ * mark or a live tick moves it, draws again none of the rows whose items
+ * its derivation kept.
+ */
+const TranscriptRow = memo(function TranscriptRow({
   item,
   drawing,
 }: {
@@ -2232,7 +2248,7 @@ function TranscriptRow({
       throw new Error(`A transcript item of no kind the list draws: ${JSON.stringify(unknown)}`);
     }
   }
-}
+});
 
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
 export type OlderPages = {
@@ -2376,6 +2392,138 @@ const OPEN_AT_REVEAL = { viewOffset: 0 } as const;
 /** Where a revealed row stands in the screen, from its top: a little above the middle, clear of the composer docked over the foot. */
 const REVEAL_POSITION = 0.35;
 
+/** How finely the rows' times are told apart, in milliseconds: a minute, the finest a row's time says. */
+const ROW_TIME_STEP = 60 * 1000;
+
+/** The drawing a page hands its transcript's rows: all of `RowDrawing` but what the list measures itself. */
+type GivenDrawing = Omit<RowDrawing, "now" | "column" | "placeCall">;
+
+/**
+ * The drawing the list hands every row, the same object while what it
+ * reads stands, so a memoized row (`TranscriptRow`) draws again only as its
+ * own item moves: each of its readings and values as the page handed it,
+ * a change of any drawing every row again, so a reading the page makes anew
+ * costs a redraw and never shows a stale value; the time told to the
+ * minute; and each press, an act a row runs as it is pressed rather than
+ * anything it draws, running the newest one the page handed. Note that a
+ * press the page offers or takes away is a change of its own, since a row
+ * draws differently where it has none.
+ */
+function useRowDrawing(
+  given: GivenDrawing,
+  now: number,
+  column: number,
+  placeCall: RowDrawing["placeCall"],
+  onToggled: () => void,
+): RowDrawing {
+  const newest = useRef(given);
+
+  useLayoutEffect(() => {
+    newest.current = given;
+  });
+
+  const {
+    repository,
+    mediaSource,
+    fileSource,
+    messageLink,
+    messageMore,
+    pullRequestActs,
+    heldCall,
+    suggestion,
+    undelivered,
+    channel,
+    usageLimitReset,
+  } = given;
+
+  const worker = given.onOpenWorker !== undefined;
+  const retryMedia = given.onRetryMedia !== undefined;
+  const retryFile = given.onRetryFile !== undefined;
+  const elsewhere = given.onOpenElsewhere !== undefined;
+  const thread = given.onOpenThread !== undefined;
+  const endPress = given.onEndPress !== undefined;
+  const pullRequest = given.onOpenPullRequest !== undefined;
+  const chatThread = given.onOpenChatThread !== undefined;
+  const minute = Math.floor(now / ROW_TIME_STEP) * ROW_TIME_STEP;
+
+  const presses = useMemo(
+    () => ({
+      onOpenLink: (address: string) => newest.current.onOpenLink(address),
+      onToggle: (item: TranscriptItem) => {
+        onToggled();
+        newest.current.onToggle(item);
+      },
+      onOpenPage: (item: Parameters<RowDrawing["onOpenPage"]>[0]) =>
+        newest.current.onOpenPage(item),
+      onOpenAddress: (address: string) => newest.current.onOpenAddress(address),
+      onOpenWorker: worker ? (item: WorkerItem) => newest.current.onOpenWorker?.(item) : undefined,
+      onRetryMedia: retryMedia ? (id: string) => newest.current.onRetryMedia?.(id) : undefined,
+      onRetryFile: retryFile
+        ? (message: string, key: string) => newest.current.onRetryFile?.(message, key)
+        : undefined,
+      onOpenElsewhere: elsewhere ? () => newest.current.onOpenElsewhere?.() : undefined,
+      onOpenThread: thread
+        ? (threadId: string) => newest.current.onOpenThread?.(threadId)
+        : undefined,
+      onEndPress: endPress ? (press: EndPress) => newest.current.onEndPress?.(press) : undefined,
+      onOpenPullRequest: pullRequest
+        ? (item: PullRequestItem) => newest.current.onOpenPullRequest?.(item)
+        : undefined,
+      onOpenChatThread: chatThread
+        ? (root: string) => newest.current.onOpenChatThread?.(root)
+        : undefined,
+    }),
+    [
+      onToggled,
+      worker,
+      retryMedia,
+      retryFile,
+      elsewhere,
+      thread,
+      endPress,
+      pullRequest,
+      chatThread,
+    ],
+  );
+
+  return useMemo(
+    () => ({
+      ...presses,
+      repository,
+      now: minute,
+      column,
+      placeCall,
+      mediaSource,
+      fileSource,
+      messageLink,
+      messageMore,
+      pullRequestActs,
+      heldCall,
+      suggestion,
+      undelivered,
+      channel,
+      usageLimitReset,
+    }),
+    [
+      presses,
+      repository,
+      minute,
+      column,
+      placeCall,
+      mediaSource,
+      fileSource,
+      messageLink,
+      messageMore,
+      pullRequestActs,
+      heldCall,
+      suggestion,
+      undelivered,
+      channel,
+      usageLimitReset,
+    ],
+  );
+}
+
 /**
  * An agent's transcript as one lazy list, the app's one React Native list,
  * since SwiftUI has no piece for its rows: FlashList's own chat list, which
@@ -2463,17 +2611,12 @@ export function AgentTranscript({
   );
 
   // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
-  const rowDrawing: RowDrawing = {
-    ...drawing,
-    now: now ?? Date.now(),
-    column,
-    placeCall,
-    onToggle: (item) => {
-      anchored.current = false;
-      setFollowsEnd(false);
-      drawing.onToggle(item);
-    },
-  };
+  const letEndGo = useCallback(() => {
+    anchored.current = false;
+    setFollowsEnd(false);
+  }, []);
+
+  const rowDrawing = useRowDrawing(drawing, now ?? Date.now(), column, placeCall, letEndGo);
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.

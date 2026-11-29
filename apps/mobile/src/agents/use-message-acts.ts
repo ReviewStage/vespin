@@ -111,12 +111,6 @@ export function useMessageActs(input: {
   const taskId = agent?.taskId;
   const forks = standing && taskId !== undefined;
 
-  const fork = (messageId: string, words: string) =>
-    router.push({
-      pathname: "/start-agent",
-      params: { task: taskId, forkOf: agentId, at: messageId, opening: messageOpening(words) },
-    });
-
   const revert = (line: string) => {
     write(() => acts[ACT_KIND.AGENTS_REWIND]({ agentId, messageId: line }), {
       refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
@@ -124,78 +118,122 @@ export function useMessageActs(input: {
     });
   };
 
-  /** A message of a Manager's chat's Edit, on the reader's own with words while the Manager stands unarchived, which lays its words in the field to save in place. */
-  const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] =>
-    standing && !item.received && held.has(item.place.row) && item.words.trim() !== ""
-      ? [
-          {
-            label: REWIND_WORDS.EDIT,
-            symbol: GLYPH.EDIT_MESSAGE,
-            onPress: () =>
-              composer.editMessage({
-                messageId: item.place.row,
-                words: item.words,
-                cuts: false,
-                takes: undefined,
-              }),
-          },
-        ]
-      : [];
+  // Note that a message's acts are read by its row as it draws, which draws again as they move, so they move only as what they offer does.
+  const more = useMemo(() => {
+    const fork = (messageId: string, words: string) =>
+      router.push({
+        pathname: "/start-agent",
+        params: { task: taskId, forkOf: agentId, at: messageId, opening: messageOpening(words) },
+      });
 
-  /** A line's Edit, where it opened a turn a person wrote, carried words alone, and the agent takes messages. */
-  const lineActs = (item: SaidItem): readonly HeldAct[] => {
-    if (chatMessages !== undefined) return chatActs(item, chatMessages);
-    const id = item.place.row;
-    const line = byId.get(id);
-    const { words } = item;
-
-    const offered =
-      rewinds &&
-      line !== undefined &&
-      points.editable.has(id) &&
-      editsInPlace(line, words.trim()) &&
-      (item.pictures ?? []).length + (item.wordPictures?.size ?? 0) + (item.files ?? []).length ===
-        0;
-
-    return offered
-      ? [
-          {
-            label: REWIND_WORDS.EDIT,
-            symbol: GLYPH.EDIT_MESSAGE,
-            onPress: () =>
-              composer.editMessage({
-                messageId: id,
-                words,
-                cuts: points.followed.has(id),
-                takes: points.editTakes.get(id),
-              }),
-          },
-        ]
-      : [];
-  };
-
-  /** A finished turn's Fork to new agent and Rewind conversation to here, in the panel's order, each where it is offered. */
-  const turnActs = (id: string, words: string): readonly HeldAct[] => {
-    // Note that a Manager's chat offers no rewind, as a channel takes nothing back; its messages are edited in place instead.
-    const line = rewinds && chatMessages === undefined ? points.revertsAt.get(id) : undefined;
-
-    return [
-      ...(forks
-        ? [{ label: FORK_WORDS.ACTION, symbol: GLYPH.FORK, onPress: () => fork(id, words) }]
-        : []),
-      // Note that a turn of no words offers no rewind, as the panel's foot draws only where it copies or forks.
-      ...(line === undefined || (words.trim() === "" && !forks)
-        ? []
-        : [
+    /** A message of a Manager's chat's Edit, on the reader's own with words while the Manager stands unarchived, which lays its words in the field to save in place. */
+    const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] =>
+      standing && !item.received && held.has(item.place.row) && item.words.trim() !== ""
+        ? [
             {
-              label: REWIND_WORDS.REVERT,
-              symbol: GLYPH.REWIND,
-              destructive: true,
-              onPress: () => setAsked({ reply: id, line }),
+              label: REWIND_WORDS.EDIT,
+              symbol: GLYPH.EDIT_MESSAGE,
+              onPress: () =>
+                composer.editMessage({
+                  messageId: item.place.row,
+                  words: item.words,
+                  cuts: false,
+                  takes: undefined,
+                }),
             },
-          ]),
-    ];
-  };
+          ]
+        : [];
+
+    /** A line's Edit, where it opened a turn a person wrote, carried words alone, and the agent takes messages. */
+    const lineActs = (item: SaidItem): readonly HeldAct[] => {
+      if (chatMessages !== undefined) return chatActs(item, chatMessages);
+      const id = item.place.row;
+      const line = byId.get(id);
+      const { words } = item;
+
+      const offered =
+        rewinds &&
+        line !== undefined &&
+        points.editable.has(id) &&
+        editsInPlace(line, words.trim()) &&
+        (item.pictures ?? []).length +
+          (item.wordPictures?.size ?? 0) +
+          (item.files ?? []).length ===
+          0;
+
+      return offered
+        ? [
+            {
+              label: REWIND_WORDS.EDIT,
+              symbol: GLYPH.EDIT_MESSAGE,
+              onPress: () =>
+                composer.editMessage({
+                  messageId: id,
+                  words,
+                  cuts: points.followed.has(id),
+                  takes: points.editTakes.get(id),
+                }),
+            },
+          ]
+        : [];
+    };
+
+    /** A finished turn's Fork to new agent and Rewind conversation to here, in the panel's order, each where it is offered. */
+    const turnActs = (id: string, words: string): readonly HeldAct[] => {
+      // Note that a Manager's chat offers no rewind, as a channel takes nothing back; its messages are edited in place instead.
+      const line = rewinds && chatMessages === undefined ? points.revertsAt.get(id) : undefined;
+
+      return [
+        ...(forks
+          ? [{ label: FORK_WORDS.ACTION, symbol: GLYPH.FORK, onPress: () => fork(id, words) }]
+          : []),
+        // Note that a turn of no words offers no rewind, as the panel's foot draws only where it copies or forks.
+        ...(line === undefined || (words.trim() === "" && !forks)
+          ? []
+          : [
+              {
+                label: REWIND_WORDS.REVERT,
+                symbol: GLYPH.REWIND,
+                destructive: true,
+                onPress: () => setAsked({ reply: id, line }),
+              },
+            ]),
+      ];
+    };
+
+    /** Mark as unread on a message of a Manager's chat, anyone's, where the page offers it; never on the greeting or a line still on its way, which the chat holds no row of. */
+    const readActs = (item: SaidItem): readonly HeldAct[] => {
+      const sentAt = item.at;
+      const kept = chatMessages?.has(item.place.row) === true;
+
+      if (markUnread === undefined || !kept || sentAt === undefined) return [];
+
+      return [
+        {
+          label: INBOX_READ_MARK.UNREAD,
+          symbol: GLYPH.MARK_UNREAD,
+          onPress: () => markUnread(item.place.row, sentAt),
+        },
+      ];
+    };
+
+    return (item: MessageItem): readonly HeldAct[] =>
+      item.kind === TRANSCRIPT_ITEM.FOOT
+        ? turnActs(item.place.message, item.copy)
+        : [...lineActs(item), ...readActs(item)];
+  }, [
+    agentId,
+    byId,
+    chatMessages,
+    composer,
+    forks,
+    markUnread,
+    points,
+    rewinds,
+    router,
+    standing,
+    taskId,
+  ]);
 
   const ask = revertAsk(
     asked === undefined ? undefined : points.revertTakes.get(asked.reply),
@@ -205,27 +243,8 @@ export function useMessageActs(input: {
   // Note that a question whose line is no longer where it was, dropped or rewound elsewhere, asks nothing.
   const stands = asked !== undefined && points.revertsAt.get(asked.reply) === asked.line;
 
-  /** Mark as unread on a message of a Manager's chat, anyone's, where the page offers it; never on the greeting or a line still on its way, which the chat holds no row of. */
-  const readActs = (item: SaidItem): readonly HeldAct[] => {
-    const sentAt = item.at;
-    const kept = chatMessages?.has(item.place.row) === true;
-
-    if (markUnread === undefined || !kept || sentAt === undefined) return [];
-
-    return [
-      {
-        label: INBOX_READ_MARK.UNREAD,
-        symbol: GLYPH.MARK_UNREAD,
-        onPress: () => markUnread(item.place.row, sentAt),
-      },
-    ];
-  };
-
   return {
-    more: (item) =>
-      item.kind === TRANSCRIPT_ITEM.FOOT
-        ? turnActs(item.place.message, item.copy)
-        : [...lineActs(item), ...readActs(item)],
+    more,
     reverting: {
       title: ask.title,
       message: ask.body,

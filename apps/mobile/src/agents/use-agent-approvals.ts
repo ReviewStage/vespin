@@ -141,9 +141,12 @@ export function useAgentApprovals(
   }>(() => ({ agentId, held: new Map() }));
 
   const fresh = state.agentId === agentId ? state : { agentId, held: new Map<string, Held>() };
-  const held = heldWith(fresh.held, pending, running);
+  const read = heldWith(fresh.held, pending, running);
+  const same = fresh === state && sameHeld(read, state.held);
 
-  if (fresh !== state || !sameHeld(held, state.held)) setState({ agentId, held });
+  if (!same) setState({ agentId, held: read });
+  // Note that the asks are the ones held while they read the same, so what is read of them moves only as they do.
+  const held = same ? state.held : read;
   // What the agent's row says now, which a message's mark reads as it goes.
   const latest = useRef({ pending, running });
   useEffect(() => {
@@ -229,6 +232,23 @@ export function useAgentApprovals(
     [agentId],
   );
 
+  // Note that a call's answer is read by the rows, which draw again as it moves, so it moves with the asks held alone, never with the rows drawn, which move as the transcript does.
+  const heldCall = useMemo(() => {
+    const byCall = new Map(
+      [...held.values()].flatMap((ask) =>
+        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
+      ),
+    );
+
+    return (callId: string) => {
+      const ask = byCall.get(callId);
+
+      return ask === undefined
+        ? undefined
+        : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
+    };
+  }, [held, answer]);
+
   return useMemo(() => {
     const asks = [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt);
     const waiting = asks.filter((ask) => ask.settled === undefined);
@@ -241,20 +261,8 @@ export function useAgentApprovals(
     const oldestDrawn = waiting.find(onRow);
     const oldest = waiting.find((ask) => !onRow(ask));
 
-    const byCall = new Map(
-      asks.flatMap((ask) =>
-        ask.approval.subagentId === undefined ? [[ask.approval.toolUseId, ask] as const] : [],
-      ),
-    );
-
     return {
-      heldCall: (callId) => {
-        const ask = byCall.get(callId);
-
-        return ask === undefined
-          ? undefined
-          : heldCallOf(ask, (press, why) => answer(ask.approval.id, press, why));
-      },
+      heldCall,
       waiting:
         newest === undefined
           ? undefined
@@ -277,5 +285,5 @@ export function useAgentApprovals(
             },
       messageSent,
     };
-  }, [held, drawn, answer, messageSent]);
+  }, [held, drawn, answer, messageSent, heldCall]);
 }

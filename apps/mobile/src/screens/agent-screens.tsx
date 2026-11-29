@@ -118,6 +118,7 @@ import {
   useAnnounced,
   useChipMarkOf,
   useColors,
+  useSameIds,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -1179,10 +1180,12 @@ const AgentConversation = memo(function AgentConversation({
   const dockIds = useMemo(() => appsDockMediaIds(inUse), [inUse]);
 
   // Note that every picture and recording of the transcript is handed to its row by its id, which it reads where it is drawn, so one landing draws that piece alone and never this page, whose rows may hold an open long-press menu; a sound clip alone is read here, as the file it plays from.
-  const addressed = useMemo(
-    () => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
-    [items],
+  // Note that the set stands the same while it names the same pieces, since the rows read their pictures through it and draw again as it moves.
+  const addressedIds = useSameIds(
+    useMemo(() => [...shownPictureIds(items), ...shownRecordingIds(items)], [items]),
   );
+
+  const addressed = useMemo(() => new Set(addressedIds), [addressedIds]);
 
   const mediaIds = useMemo(
     () => shownMediaIds(near).filter((each) => !addressed.has(each)),
@@ -1417,6 +1420,26 @@ const AgentConversation = memo(function AgentConversation({
     });
   };
 
+  // Note that what the rows read is made anew only as what it reads moves, since every row on screen draws again as it does.
+  const refOf = pictures.refOf;
+  const sounds = media.sources;
+
+  const mediaSource = useCallback(
+    (mediaId: string) => (addressed.has(mediaId) ? refOf(mediaId) : sounds.get(mediaId)),
+    [addressed, refOf, sounds],
+  );
+
+  const pullRequestActs = useCallback(
+    (item: { readonly url: string }) => {
+      const key = keyOf(item.url);
+
+      return key === undefined || cardMergeOf(offers(key)) === undefined
+        ? []
+        : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+    },
+    [keyOf, offers],
+  );
+
   const openPage = (item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.PAGE }>) => {
     router.push({
       pathname: onOwnTab("/tasks/agent/[id]/page"),
@@ -1576,9 +1599,7 @@ const AgentConversation = memo(function AgentConversation({
           onOpenLink={openLink}
           onToggle={(item) => setToggles((held) => toggledAt(held, item))}
           onOpenPage={openPage}
-          mediaSource={(mediaId) =>
-            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-          }
+          mediaSource={mediaSource}
           fileSource={sentFiles.source}
           onRetryFile={sentFiles.retry}
           onRetryMedia={(mediaId) =>
@@ -1596,13 +1617,7 @@ const AgentConversation = memo(function AgentConversation({
           onEndPress={endLine.onPress}
           undelivered={undelivered}
           onOpenPullRequest={(item) => openPullRequest(item.url)}
-          pullRequestActs={(item) => {
-            const key = keyOf(item.url);
-
-            return key === undefined || cardMergeOf(offers(key)) === undefined
-              ? []
-              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-          }}
+          pullRequestActs={pullRequestActs}
           usageLimitReset={resetCredit.reset}
         />
       </ChipMarkProvider>

@@ -445,6 +445,8 @@ export {
   threadPreview,
 } from "./row-preview-model.js";
 
+export { useSameIds } from "./same-ids.js";
+
 export { NO_GROUND, SCREEN_GROUND, Screen, type ScreenGround, Spacer } from "./screen.js";
 
 export { ScreenFailure } from "./screen-failure.js";

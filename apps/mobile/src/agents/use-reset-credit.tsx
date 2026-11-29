@@ -10,7 +10,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { BUZZ, ConfirmAsk, type UsageLimitReset } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useMemo, useState } from "react";
 import { useAgentKeys } from "../agent-keys/agent-keys.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
@@ -88,22 +88,26 @@ export function useResetCredit(planId: string | undefined, wanted: boolean): Res
       />
     );
 
-  if (!wanted || !offersResetCredit(plan)) return { reset: undefined, ask };
-  const words = resetCreditPressWords(plan.resetCredits ?? 0);
+  const offered = wanted && offersResetCredit(plan) ? plan : undefined;
 
-  return {
-    reset: {
+  // Note that the offer stands the same while the plan and the press stand, since the usage limit's row reads it and draws again as it moves.
+  const reset = useMemo(() => {
+    if (offered === undefined) return undefined;
+    const words = resetCreditPressWords(offered.resetCredits ?? 0);
+
+    return {
       words,
       running: RESET_CREDIT_WORDS.RUNNING,
       busy,
       use: () =>
         setAsked({
-          subscriptionId: plan.id,
+          subscriptionId: offered.id,
           words,
-          body: resetCreditQuestionBody(plan),
+          body: resetCreditQuestionBody(offered),
           idempotencyKey: randomUUID(),
         }),
-    },
-    ask,
-  };
+    };
+  }, [offered, busy]);
+
+  return { reset, ask };
 }

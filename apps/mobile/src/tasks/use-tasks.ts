@@ -105,6 +105,7 @@ import {
   type RowQuestion,
   useFailureNotices,
   useHeldValue,
+  useSameIds,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -738,16 +739,6 @@ function reached(
   }
 
   return [...seen].toSorted();
-}
-
-/** `ids` held as the same array while they name the same ids, in state set while rendering, so a window over them is asked again only where they moved. */
-function useSameIds(ids: readonly string[]): readonly string[] {
-  const [held, hold] = useState<readonly string[]>(NO_TASK_IDS);
-  const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
-
-  if (!same) hold(ids);
-
-  return same ? held : ids;
 }
 
 /**
