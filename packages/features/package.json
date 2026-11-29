@@ -281,6 +281,7 @@
     "./task-section-wire": "./src/task-section-wire.js",
     "./task-section-writes": "./src/task-section-writes.js",
     "./task-wire": "./src/task-wire.js",
+    "./task-writes-drawn": "./src/task-writes-drawn.js",
     "./tasks-view": "./src/tasks-view.js",
     "./merge-queue-model": "./src/merge-queue-model.js",
     "./merge-queue-wire": "./src/merge-queue-wire.js",
