@@ -11,12 +11,14 @@ import {
   type MentionSources,
   machineCandidates,
   type OfferedMachine,
+  offeredAgents,
 } from "@repo/features/mention-offer";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
 
-/** An agent the workspace offers, and the task it works on, whose own `@` suggests it. */
+/** An agent the workspace offers, the task it works on, whose own `@` suggests it, and whether it is archived, which an `@` offers only once a word is typed. */
 export interface SharedAgentMention extends MentionCandidate {
   readonly taskId: string | undefined;
+  readonly archived: boolean;
 }
 
 /** A thread the workspace offers, and the task that holds it, whose own `@` suggests it first. */
@@ -50,12 +52,15 @@ export interface WorkspaceMentions {
  * which its `@` never offers, whether it edits its task's description (so
  * the task stands as its description rather than among the tasks), its
  * task's followers, whose machines come after the reader's, its task's
- * pages and pull requests, its repository's paths, and its kinds still
- * being read.
+ * pages and pull requests, its repository's paths, its kinds still
+ * being read, whether a word is typed after the `@`, and the workspace's
+ * agents the service found for that word, archived ones among them.
  */
 export interface MentionPlaceRows {
   readonly taskId: string | undefined;
   readonly agentId: string | undefined;
+  readonly typed: boolean;
+  readonly found: readonly SharedAgentMention[];
   readonly describing: boolean;
   readonly followerIds: ReadonlySet<string>;
   readonly pages: readonly MentionCandidate[];
@@ -82,7 +87,10 @@ export function offeredRowId(row: MentionOfferRow): string {
 /**
  * What an `@` in the box at `place` offers from the workspace's one source:
  * the place's own agents, threads, pull requests and pages suggested first,
- * every agent but the box's own, every task but the one whose description
+ * every agent but the box's own, the place's own first and an archived one
+ * only once a word is typed, those the service found for it ahead of the
+ * rest, as the panel lists them (`offeredAgents`),
+ * every task but the one whose description
  * it edits, the task's own threads before the rest, and the machines of
  * the reader, then of the task's followers, then the rest. The
  * description's sections and the dates, which the words typed shape, are
@@ -92,20 +100,23 @@ export function placeMentionSources(
   shared: WorkspaceMentions,
   place: MentionPlaceRows,
 ): Omit<MentionSources, "description" | "dates"> {
-  const { taskId } = place;
-  const agents = shared.agents.filter((agent) => agent.id !== place.agentId);
+  const { taskId, agentId } = place;
+
+  const ownAgents =
+    taskId === undefined ? [] : shared.agents.filter((agent) => agent.taskId === taskId);
+
   const own = shared.threads.filter((thread) => thread.holderTaskId === taskId);
   const rest = shared.threads.filter((thread) => thread.holderTaskId !== taskId);
   const describing = place.describing ? taskId : undefined;
 
   return {
     suggested: [
-      ...(taskId === undefined ? [] : agents.filter((agent) => agent.taskId === taskId)),
+      ...offeredAgents(ownAgents, [], agentId, false),
       ...(taskId === undefined ? [] : own),
       ...place.pullRequests,
       ...place.pages,
     ],
-    agents,
+    agents: offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
     tasks: shared.tasks.filter((task) => task.id !== describing),
     people: shared.people,
     pages: place.pages,

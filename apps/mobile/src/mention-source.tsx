@@ -142,6 +142,7 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
     (agent): SharedAgentMention => ({
       ...agentCandidate({ id: agent.id, name: agentNames.get(agent.id) ?? "" }, step),
       taskId: agent.taskId ?? undefined,
+      archived: false,
     }),
   );
 

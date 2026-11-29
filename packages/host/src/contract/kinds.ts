@@ -272,7 +272,7 @@ export const AGENT_ACT_KIND = {
   HOSTS_PAIRING_APPROVE: "hosts.pairingApprove",
   HOSTS_PAIRING_DENY: "hosts.pairingDeny",
   AGENTS_LIST: "agents.list",
-  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from. */
+  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from, and what an `@` list finds for its words, archived ones among them. */
   AGENTS_WORKSPACE_LIST: "agents.workspaceList",
   AGENTS_START: "agents.start",
   /** A Manager made in a workspace: an agent of kind `manager` on no task, which the New Manager dialog makes. */

@@ -1,6 +1,6 @@
-// mention-source-model.test.ts -- an `@` typed in a reply box offers the people of the workspace's one shared source, and a pick writes the mention's link.
+// mention-source-model.test.ts -- an `@` typed in a reply box offers the people of the workspace's one shared source, a pick writing the mention's link, and an agent's box lists agents as the panel does.
 
-import { mentionOffer, personCandidate } from "@repo/features/mention-offer";
+import { agentCandidate, mentionOffer, personCandidate } from "@repo/features/mention-offer";
 import { describe, expect, it } from "vitest";
 import {
   MENTION_PICK,
@@ -34,6 +34,8 @@ const shared: WorkspaceMentions = {
 const replyBox = {
   taskId: undefined,
   agentId: "manager-1",
+  typed: false,
+  found: [],
   describing: false,
   followerIds: new Set<string>(),
   pages: [],
@@ -63,5 +65,31 @@ describe("placeMentionSources", () => {
         markdown: "[@Charles Pan](https://vespin.dev/acme/person/user-1)",
       }),
     });
+  });
+
+  it("lists the place's own agents first, leaves out the box's own, and offers an archived one only once a word is typed", () => {
+    const agent = (id: string, taskId: string, archived = false) => ({
+      ...agentCandidate({ id, name: id }, "acme"),
+      taskId,
+      archived,
+    });
+
+    const withAgents = {
+      ...shared,
+      agents: [agent("other", "task-2"), agent("mine", "task-1"), agent("self", "task-1")],
+    };
+
+    const box = {
+      ...replyBox,
+      taskId: "task-1",
+      agentId: "self",
+      found: [agent("gone", "task-3", true)],
+    };
+
+    const ids = (typed: boolean) =>
+      placeMentionSources(withAgents, { ...box, typed }).agents.map((row) => row.id);
+
+    expect(ids(false)).toEqual(["mine", "other"]);
+    expect(ids(true)).toEqual(["mine", "gone", "other"]);
   });
 });
