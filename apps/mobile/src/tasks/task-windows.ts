@@ -45,7 +45,6 @@ import {
   type AgentWindow,
   agentRowWindowWhere,
   agentWindowWhere,
-  coldPlanWindowWhere,
   continuingWhere,
   planWindowWhere,
   TASK_WINDOW,
@@ -363,7 +362,6 @@ export function useTaskWindowRead(window: TaskWindow | undefined): ReadWindow<Ta
 
   const kept = useKeptTasks(
     stored && window !== undefined ? (plan) => planWindowWhere(plan, window) : undefined,
-    stored && window !== undefined ? (plan) => coldPlanWindowWhere(plan, window) : undefined,
   );
 
   return stored ? kept : copied;
@@ -533,16 +531,14 @@ export function useRecentTaskFacts(): readonly TaskFacts[] {
 
 /**
  * The tasks of `workspaceId` a search, a picker, or the `@` offer finds
- * among, newest started first (`TASK_WINDOW.FOUND`): its live list as of the
- * live list's window (`TASK_LIVE_WINDOW_MILLIS`) before the reader first
- * drew, and every task read outside it, as the service's search draws the
- * older ones it finds; none while no workspace is named.
+ * among, newest started first (`TASK_WINDOW.FOUND`): every task the list
+ * holds there, its live list where it is kept on disk, and every task read
+ * outside it, as the service's search draws the older ones it finds; none
+ * while no workspace is named.
  */
 export function useFoundTasks(workspaceId: string | undefined): readonly TaskSummary[] {
-  const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
-
   return useTaskWindow(
-    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.FOUND, workspaceId, since },
+    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.FOUND, workspaceId },
   );
 }
 
