@@ -14,7 +14,10 @@
  * A thread's mark is the member's own (`thread_read`), else their mark of
  * the whole chat (`agent_read`), as `readThreadMarks` reads it. It is
  * unread where they marked it so, or where a message of it someone else
- * wrote stands past that mark, every message where they made neither. A
+ * wrote stands past that mark, every message where they made neither; and
+ * it mentions them unread where such a message mentions them by their
+ * person link (`threadMentionsUnreadFor`), which the Inbox counts as
+ * needing them. A
  * thread was last active at its newest reply, whose `seq` orders the threads
  * of every chat at once. Nothing here reads the clock, so the live read
  * (`live/reads/manager-threads.ts`) holds the same rule.
@@ -88,6 +91,23 @@ export function threadUnreadFor(userId: string): SQL<boolean> {
     coalesce(${threadRead.markedUnread}, false)
     or (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId})
     or bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId})
+  )`;
+}
+
+/**
+ * Whether the thread mentions the member unread: a message of it someone
+ * else wrote, past their mark, mentions them by their person link, matched
+ * as the words stand, as the thread's membership reads a mention. A
+ * thread they marked unread by hand mentions them only where such a message
+ * does.
+ */
+export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
+  const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
+  const mention = `/person/${userId})`;
+
+  return sql<boolean>`(
+    (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId} and strpos(${THREAD_ROOT.text}, ${mention}) > 0)
+    or bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0)
   )`;
 }
 
