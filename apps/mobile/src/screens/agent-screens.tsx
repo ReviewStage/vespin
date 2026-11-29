@@ -1044,6 +1044,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatPage, messages, running],
   );
 
+  // Note that the chat reads the Manager's name alone of its row, never the row whole, so the read mark its own page moves on the row as it opens, and again as the service answers, derives nothing again.
+  const greetedAs = shown?.title;
+
   // Note that a Manager's chat is its rows alone, with the work of each turn a press away, read from the transcript held beside it.
   const chatItems = useMemo(
     () =>
@@ -1064,8 +1067,8 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
-              shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title)
+              greetedAs !== undefined && chatPage.before === undefined
+                ? managerGreeting(greetedAs)
                 : undefined,
           })
         : undefined,
@@ -1080,7 +1083,7 @@ const AgentConversation = memo(function AgentConversation({
       whole.read,
       placeAddress,
       waitingCalls,
-      shown,
+      greetedAs,
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
