@@ -452,6 +452,11 @@ test("a title cut inside a link says the link by its name, never its half as Mar
     "Mira Ortiz ⌘K filter, #418…",
   );
   assert.equal(cardTitle("Ask [@Mira Or…"), "Ask Mira Or…");
+  // A route's brackets inside the link's address leave the link it is in as the one cut.
+  assert.equal(
+    cardTitle("Review [@page.tsx](https://github.com/acme/app/blob/HEAD/app/[slug]/pa…"),
+    "Review page.tsx…",
+  );
 });
 
 test("words cut to a title's bound are never cut inside a link", () => {
