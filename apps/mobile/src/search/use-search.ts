@@ -107,7 +107,8 @@ export interface SearchFound {
  */
 export function useSearchFound(typed: string): SearchFound {
   const query = useDeferredValue(typed);
-  const listing = useTasksListing(query);
+  // Note that Search draws no tree, so its listing reads none of the tree's windows.
+  const listing = useTasksListing(query, { drawsTree: false });
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -259,11 +260,9 @@ export interface SearchRecent {
  */
 export function useSearchRecent(): SearchRecent {
   const kept = useRecentOpened();
-  const listing = useTasksListing("");
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
   const inboxShown = useInboxShown();
   const reading = useWholeListRead();
-  const workspace = listing.workspace;
 
   // Note that only the tasks and agents last opened are read, by their ids.
   const recentIds = useMemo(() => {
@@ -293,6 +292,10 @@ export function useSearchRecent(): SearchRecent {
   const listedTasks = useTaskWindow(
     reading && taskIds.length > 0 ? { kind: TASK_WINDOW.IDS, ids: taskIds } : undefined,
   );
+
+  // Note that Recent draws no tree, so its listing reads none of the tree's windows, only the agents and pull requests of the tasks it lists.
+  const listing = useTasksListing("", { drawsTree: false, shown: listedTasks });
+  const workspace = listing.workspace;
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
   const waiting = useWaiting(workspace?.id);

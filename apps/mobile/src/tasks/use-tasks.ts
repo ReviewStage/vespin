@@ -701,6 +701,18 @@ function selectListingParts(state: AppStateSnapshot) {
 /** No repository kept at top, the same array every render. */
 const NO_PINS: readonly RepositoryPin[] = [];
 
+/** No task shown beyond the tree and the search, the same array every render. */
+const NO_TASKS: readonly TaskSummary[] = [];
+
+/** No tree: what a listing that draws none holds in its place, as Search's, which draws the rows it finds and those last opened alone. */
+const NO_TREE: TaskTree = {
+  pinned: undefined,
+  following: undefined,
+  sections: [],
+  tasksHead: "",
+  tasks: [],
+};
+
 /** The repositories the account keeps at the top of its list, as the document holds them. */
 function selectRepositoryPins(state: AppStateSnapshot): readonly RepositoryPin[] {
   return state.tasks.repositoryPins ?? NO_PINS;
@@ -859,6 +871,12 @@ export function useTaskRowWrites(): TaskRowWrites {
   }, [acts, write]);
 }
 
+/** What a caller of the task listing draws of it: whether it draws the tree, and the tasks it draws beside what its search finds. */
+export interface TasksListingScope {
+  readonly drawsTree?: boolean | undefined;
+  readonly shown?: readonly TaskSummary[] | undefined;
+}
+
 /**
  * The chosen workspace's tasks as the panel's phone Tasks lists them, under
  * `search` where one is typed, with each status a press set drawn at once;
@@ -867,9 +885,16 @@ export function useTaskRowWrites(): TaskRowWrites {
  * workspace only while a search is typed, which a search finds among
  * whatever their status, and the agents not archived and the pull requests
  * of the tasks either holds, so a delivery moving none of those draws it
- * nothing again, and the tree is built over the work it shows.
+ * nothing again, and the tree is built over the work it shows. A caller
+ * that draws no tree, as Search, says so (`drawsTree` false), so the tree's
+ * windows are never read nor the tree built, and names the rows it draws
+ * beside what the search finds (`shown`), whose agents and pull requests
+ * are read for them as the tree's are.
  */
-export function useTasksListing(search: string): ReadListing {
+export function useTasksListing(
+  search: string,
+  { drawsTree = true, shown = NO_TASKS }: TasksListingScope = {},
+): ReadListing {
   const acts = useHostActs();
   const write = useWrite();
   const workspace = useTasksWorkspace();
@@ -880,7 +905,7 @@ export function useTasksListing(search: string): ReadListing {
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const waiting = useWaiting(workspace?.id);
   const reading = useWholeListRead();
-  const listed = useTreeRows(reading, workspace?.id);
+  const listed = useTreeRows(reading && drawsTree, workspace?.id);
   const tokens = useMemo(() => searchTokens(search), [search]);
 
   const searched = useTaskWindow(
@@ -932,7 +957,7 @@ export function useTasksListing(search: string): ReadListing {
   );
 
   // Note that the agents and pull requests are read for the rows the tree and the search draw alone.
-  const shownIds = useIdsOf(useMemo(() => uniqueTasks(tasks, found), [tasks, found]));
+  const shownIds = useIdsOf(useMemo(() => uniqueTasks(tasks, found, shown), [tasks, found, shown]));
 
   const listedAgents = useAgentWindow(
     shownIds.length === 0
@@ -946,16 +971,18 @@ export function useTasksListing(search: string): ReadListing {
     const shared = (workspace?.memberCount ?? 1) > 1;
     const personName = (userId: string) => nameOf(userId, members, tasks);
 
-    const tree = keepTree(
-      taskTree({
-        view: { tasks, taskSections, repositoryPins },
-        workspaceId: workspace?.id,
-        readerId,
-        noRepository: NO_REPOSITORY,
-        tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
-        treeView,
-      }),
-    );
+    const tree = !drawsTree
+      ? NO_TREE
+      : keepTree(
+          taskTree({
+            view: { tasks, taskSections, repositoryPins },
+            workspaceId: workspace?.id,
+            readerId,
+            noRepository: NO_REPOSITORY,
+            tasksHead: tasksHeadOf(treeView.assignedTo, shared, readerId, personName),
+            treeView,
+          }),
+        );
 
     const lookOf = (task: TaskSummary) =>
       taskRowLook(task, waiting.byTask.get(task.id) ?? 0, taskPullRequests);
@@ -972,12 +999,14 @@ export function useTasksListing(search: string): ReadListing {
         },
       );
 
-    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, tasks);
+    // Note that until the agents are listed, a row's working agents come from its own summary, the found and shown rows' among them, since a listing that draws no tree holds no tree's tasks.
+    const drawn = uniqueTasks(tasks, found, shown);
+    const workingAgents = workingAgentsIn(view?.agentsListed ? listedAgents : undefined, drawn);
     // Note that the agents are grouped by task once, since every row's preview reads its own.
     const byTask = agentsByTask(listedAgents);
 
     // Note that each parent's count is read once for the list, from every task it holds and the service's count on the parent, as the sidebar's is, a task the search found outside the tree among them.
-    const counts = childTaskCounts(uniqueTasks(tasks, found));
+    const counts = childTaskCounts(drawn);
     const soleMember = workspace?.memberCount === 1;
 
     const glanceOf = (taskId: string): TaskGlance => ({
@@ -1015,10 +1044,12 @@ export function useTasksListing(search: string): ReadListing {
     };
   }, [
     keepTree,
+    drawsTree,
     acts,
     write,
     tasks,
     found,
+    shown,
     listedAgents,
     taskPullRequests,
     view,
