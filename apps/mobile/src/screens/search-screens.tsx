@@ -750,7 +750,7 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
  */
 function useSearchTabBegun(): boolean {
   const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
-  const [begun, begin] = useState(shown);
+  const [begun, begin] = useState(false);
 
   useEffect(() => {
     if (shown) startTransition(() => begin(true));
