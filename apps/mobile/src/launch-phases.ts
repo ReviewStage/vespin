@@ -33,7 +33,7 @@ export const LAUNCH_PHASE = {
   GATE_TASKS: "gateTasks",
   /** The account gate opened the workspaces (`GATE_STEP.WORKSPACES`). */
   GATE_WORKSPACES: "gateWorkspaces",
-  /** The account gate opened the agents, the Inbox's follow begun (`GATE_STEP.AGENTS`). */
+  /** The account gate opened the agents (`GATE_STEP.AGENTS`); the Inbox's own first read is `INBOX_SENT`. */
   GATE_AGENTS: "gateAgents",
   /** The account gate opened every concern (`GATE_STEP.OPEN`). */
   GATE_OPEN: "gateOpen",

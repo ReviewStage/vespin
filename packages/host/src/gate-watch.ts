@@ -10,7 +10,7 @@ export const GATE_STEP = {
   TASKS: "tasks",
   /** The workspaces opened. */
   WORKSPACES: "workspaces",
-  /** The agents opened, the Inbox's follow begun among them. */
+  /** The agents opened: their reads begun, the Manager threads and the preferences among them. Note that the iPhone begins the Inbox's follow earlier (`inbox_sent` stamps it), so this step names it only where a host begins it here. */
   AGENTS: "agents",
   /** Every concern opened. */
   OPEN: "open",
