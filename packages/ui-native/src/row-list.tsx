@@ -91,6 +91,7 @@ import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
+  GLYPH_GAP,
   type LeadColumn,
   MARK_SIZE,
   PRESS_SIZE,
@@ -759,7 +760,7 @@ function GroupHeader({
   // Note that the header is heard as one heading, its title and count together, so VoiceOver's Headings rotor moves from section to section.
   return (
     <HStack
-      spacing={SPACE.TIGHT + 2}
+      spacing={GLYPH_GAP.REGULAR}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         accessibilityElement("combine"),
@@ -767,7 +768,7 @@ function GroupHeader({
       ]}
     >
       {/* Note that over rows on a lead column, what leads the title stands centered in that column and the title past it where a row's title starts, so a header's icon and words line up with its rows' marks and titles at every text size; a header with no mark, such as My tasks, keeps the column empty, so its title still starts where its rows' do. */}
-      <HStack spacing={leadColumn === undefined ? SPACE.TIGHT + 2 : SPACE.ROW}>
+      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
         {leadColumn === undefined ? (
           lead
         ) : (

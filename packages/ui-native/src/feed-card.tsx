@@ -36,7 +36,7 @@ import {
   type ThreadMessage,
 } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The panel's word for the rule over what is new to the reader. */
@@ -360,7 +360,7 @@ export function FeedReplyPress({
         accessibilityLabel(words),
       ]}
     >
-      <HStack spacing={SPACE.TIGHT * 2} modifiers={[padding({ horizontal: SPACE.ROW + 2 })]}>
+      <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[padding({ horizontal: SPACE.ROW + 2 })]}>
         <GlyphImage
           glyph={glyph}
           textStyle={TYPE_ROLE.ROW_LINE}
@@ -418,7 +418,7 @@ export function FeedNotice({
         ]}
       >
         <HStack
-          spacing={SPACE.TIGHT * 2}
+          spacing={GLYPH_GAP.COMPACT}
           modifiers={[padding({ horizontal: SPACE.EDGE }), frame({ minHeight: MARK_SIZE.WRITER })]}
         >
           <FailedMark />
