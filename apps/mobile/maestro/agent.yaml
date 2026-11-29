@@ -541,7 +541,15 @@ env:
 # menu standing over them, the line's own menu gone. Note that the edit menu
 # is found by its Look Up and the held menu's absence by its Select text,
 # since Copy and Copy message are the turn row's glyphs too. The tap on More
-# below, outside the words, lets the selection go as it presses.
+# below, outside the words, lets the selection go as it presses. Note that
+# the page is first brought back to its newest row, since the drag that
+# lowered the keyboard left the line under the composer's dock, where the
+# press opened the turn above it instead.
+- tapOn:
+    text: "Jump to latest"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
 - longPressOn: "Keep the old link working until the new one is sent."
 - tapOn: "Select text"
 - extendedWaitUntil:
