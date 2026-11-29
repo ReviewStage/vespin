@@ -1,5 +1,3 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AgentAttachment } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { askHeadWords, NEWER_APP_ASK } from "@repo/features/inbox-ask-words";
 import {
@@ -88,14 +86,7 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  type Actor,
-  accountActor,
-  actorName,
-  memberActor,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
+import { actorName } from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -126,11 +117,8 @@ import { type Directory, useMemberDirectory, usePerson } from "../member-directo
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
-import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
-import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import {
   type AnswerNewThread,
   answerKeywords,
@@ -166,7 +154,9 @@ import {
   type ItemAgent,
   ItemWords,
   MessageWords,
+  SendingReplyWords,
   useMessageWriter,
+  useReader,
 } from "./inbox-message.js";
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
@@ -359,7 +349,6 @@ function useOptionNumbers(
   }, [numbered, pane]);
 }
 
-/** What the draft reply's head names the reader by, where nothing else names them. */
 /** Where the pane stands the item's pager and ⋯: in a bar over the thread, or at its title's end where a tab row over the pane is its bar. */
 export const INBOX_PANE_ACTIONS = {
   BAR: "bar",
@@ -367,28 +356,6 @@ export const INBOX_PANE_ACTIONS = {
 } as const;
 
 export type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
-
-const DRAFT_HEAD = {
-  YOU: "You",
-} as const;
-
-/** The reader as the window draws them: as the workspace's members list them, else as their account signs in, else by their id alone. */
-function useReader(readerId: string | undefined): Actor {
-  const account = useAppStateSlice(selectAccount);
-  const { members } = useMemberDirectory();
-  const member = members?.find((each) => each.userId === readerId);
-
-  if (member !== undefined) return memberActor(member, readerId);
-
-  if (account?.status === ACCOUNT_STATUS.SIGNED_IN) return accountActor(account);
-
-  // Note that a reader known by their id alone is still drawn as a person, by the words the head names them with.
-  if (readerId !== undefined) {
-    return { kind: ACTOR_KIND.PERSON, userId: readerId, name: DRAFT_HEAD.YOU, you: true };
-  }
-
-  return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
-}
 
 /**
  * The reader's reply not yet sent, as the thread's last comment, drawn as
@@ -422,36 +389,6 @@ function DraftReply({
 
 /** What a reply on its way says at its head's end. */
 const SENDING = "Sending";
-
-/** A reply of the reader's not yet on the thread, on its way or not delivered: each file its words name drawn in them as its chip, and the rest over them under the upload's cover while it goes. */
-function SendingReplyWords({
-  text,
-  attachments,
-  uploading = true,
-}: {
-  text: string;
-  attachments: readonly AgentAttachment[];
-  uploading?: boolean;
-}): React.JSX.Element {
-  const shown = useWordFiles(attachmentChips(attachments), text, uploading);
-
-  return (
-    <WordFilesContext value={shown.named}>
-      {shown.beside.length === 0 ? null : (
-        <AttachedFileChips files={shown.beside} uploading={uploading} />
-      )}
-      {text === "" ? null : (
-        <div
-          className="inbox-message-words m-0 leading-reading select-text"
-          data-inbox-message-text=""
-        >
-          <SentWords text={text} asDocument />
-        </div>
-      )}
-      {shown.viewer}
-    </WordFilesContext>
-  );
-}
 
 /**
  * One of the reader's plain replies on their way, which stand as the
