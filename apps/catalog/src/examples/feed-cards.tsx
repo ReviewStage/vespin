@@ -1,5 +1,5 @@
 /**
- * feed-cards.tsx -- an Inbox feed's cards, read and unread: a quiet head naming where each entry stands, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies and New at the words' column.
+ * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies and New at the words' column.
  */
 
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -64,7 +64,7 @@ function FeedCards(): React.JSX.Element {
     <>
       <CatalogSection
         id="feed-card-unread"
-        title="An unread card: its place's name in the emphasis weight, Remind me and Mark as read at the head's end, the earlier replies folded and New at the words' column"
+        title="An unread card: its place's name as a pill in the emphasis weight, Remind me and Mark as read at the head's end, the earlier replies folded and New at the words' column"
       >
         <div className="catalog-frame">
           <FeedCard
@@ -103,7 +103,7 @@ function FeedCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="feed-card-read"
-        title="A read card: its place's name small and muted, Remind me alone at the head's end"
+        title="A read card: its place's name as a pill in the muted ink, Remind me alone at the head's end"
       >
         <div className="catalog-frame">
           <FeedCard
