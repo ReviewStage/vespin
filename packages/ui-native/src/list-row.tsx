@@ -664,6 +664,8 @@ export function RowFrame({
   /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
   readonly now?: number | undefined;
 }) {
+  // Rig-only probe, never merged: the time this frame takes to build its trees and modifiers, its children aside.
+  const probeStart = performance.now();
   const colors = useColors();
   const inset = useRowInset();
   const fills = useSystemColors();
@@ -778,6 +780,10 @@ export function RowFrame({
     // Note that a row of a list that opens its rows draws no keyboard focus ring around its cell, as iPadOS's own sidebars draw none, since its selection already stands on the `SELECTED` fill; it's set by whether the row opens at all, not by whether it's selected now, so the modifiers don't change as the selection does.
     ...(open === undefined ? [] : [cellFocusRingOff()]),
   ];
+
+  (
+    globalThis as { __vespinStageProbe?: (stage: string, ms: number, size: number) => void }
+  ).__vespinStageProbe?.("RowFrame", performance.now() - probeStart, 1);
 
   if (plain) {
     return <HStack modifiers={frameModifiers}>{asking(shown, question)}</HStack>;

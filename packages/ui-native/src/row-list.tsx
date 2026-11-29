@@ -550,13 +550,26 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
   const reduceMotion = useReduceMotion();
   const last = data.at(-1);
   const lastKey = last === undefined ? undefined : keyOf(last);
+  // Rig-only probe, never merged: the whole-data walks each draw takes, `orderOf` and a copy of the recycler's own key walk (`useItemKeys`), timed apart.
+  const probeT0 = performance.now();
+  const probeOrder = orderOf(data, keyOf);
+  const probeT1 = performance.now();
+  const probeKeys = data.map(keyOf);
+  void new Set(probeKeys).size;
+  const probeT2 = performance.now();
+  (
+    globalThis as { __vespinStageProbe?: (stage: string, ms: number, size: number) => void }
+  ).__vespinStageProbe?.("orderOf", probeT1 - probeT0, data.length);
+  (
+    globalThis as { __vespinStageProbe?: (stage: string, ms: number, size: number) => void }
+  ).__vespinStageProbe?.("itemKeys", probeT2 - probeT1, data.length);
 
   // Note that a row that comes, goes, or moves slides the rows around it into place, as Mail's list does when a message is archived, rather than the list redrawing in its new order at once; with Reduce Motion on the rows stand in their new places at once, as the system's own lists do.
   return (
     <List.ForEach
       data={data}
       keyExtractor={keyOf}
-      modifiers={reduceMotion ? [] : [animation(Animation.default, orderOf(data, keyOf))]}
+      modifiers={reduceMotion ? [] : [animation(Animation.default, probeOrder)]}
     >
       {({ item }) =>
         onAtEnd !== undefined && keyOf(item) === lastKey ? (
