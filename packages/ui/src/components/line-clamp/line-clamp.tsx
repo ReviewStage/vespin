@@ -25,6 +25,11 @@ const CLAMP_CLASS: Record<LineClampLines, string> = {
   [LINE_CLAMP_LINES.SIX]: "line-clamp-6",
 };
 
+/** Whether a clamped box's words run past its lines. */
+function runsPast(element: HTMLElement): boolean {
+  return element.scrollHeight > element.clientHeight + 1;
+}
+
 /** Words stopped at `lines` with Show more where they run longer; whole once it is pressed, with Show less. */
 export function LineClamp({
   lines = LINE_CLAMP_LINES.SIX,
@@ -43,13 +48,19 @@ export function LineClamp({
     const element = box.current;
 
     if (element === null || whole) return undefined;
-    const measure = () => setRunsOver(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const watching = new ResizeObserver(measure);
+    const watching = new ResizeObserver(() => setRunsOver(runsPast(element)));
     watching.observe(element);
 
     return () => watching.disconnect();
   }, [whole]);
+
+  // Note that we measure again after every draw too, because new words under the same clamped box resize nothing the observer sees.
+  useLayoutEffect(() => {
+    const element = box.current;
+
+    if (element === null || whole) return;
+    setRunsOver(runsPast(element));
+  });
 
   return (
     <div className="ui-line-clamp flex min-w-0 flex-col items-start">
@@ -57,7 +68,11 @@ export function LineClamp({
         {children}
       </div>
       {runsOver || whole ? (
-        <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => setWhole((was) => !was)}>
+        <TextButton
+          tone={TEXT_BUTTON_TONE.ACCENT}
+          aria-expanded={whole}
+          onClick={() => setWhole((was) => !was)}
+        >
           <ReplayUnmask>{whole ? SHOW_LESS_WORDS : SHOW_MORE_WORDS}</ReplayUnmask>
         </TextButton>
       ) : null}
