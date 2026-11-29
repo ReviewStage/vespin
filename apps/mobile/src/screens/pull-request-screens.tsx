@@ -497,11 +497,12 @@ const REVIEW_ASKS = {
 /** A review the bottom bar's menu asks words of. */
 type WordedReview = keyof typeof REVIEW_ASKS;
 
-/** A review whose sheet stands: the pull request it was asked on, what it says, and which opening it is, which keys the sheet so each opens on an empty field. */
+/** A review whose sheet stands: the pull request it was asked on, what it says, which opening it is, which keys the sheet so each opens on an empty field, and the page's note as it stood when it opened, so the sheet says only a refusal of its own send. */
 interface ReviewWriting {
   readonly on: PullRequestKey;
   readonly event: WordedReview;
   readonly opening: number;
+  readonly noteBefore: PullRequestWrites["note"];
 }
 
 /**
@@ -952,7 +953,14 @@ function PullRequestPage({
               body: "",
             })
           }
-          onWords={(event) => setWriting({ on: key, event, opening: (writing?.opening ?? 0) + 1 })}
+          onWords={(event) =>
+            setWriting({
+              on: key,
+              event,
+              opening: (writing?.opening ?? 0) + 1,
+              noteBefore: writes.note,
+            })
+          }
         />
       )}
     </>
@@ -1314,7 +1322,8 @@ function PullRequestPage({
           send={REVIEW_EVENT_WORDS[writing.event]}
           busy={writes.pending !== undefined}
           note={
-            writes.note === undefined
+            // Note that a note left by an earlier change, a merge's or an approval's, stays on the page alone; a send from the sheet clears it first, so one standing new is the sheet's own.
+            writes.note === undefined || writes.note === writing.noteBefore
               ? undefined
               : [writes.note.words, writes.note.said].filter((part) => part !== undefined).join(" ")
           }
