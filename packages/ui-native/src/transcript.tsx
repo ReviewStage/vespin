@@ -46,7 +46,7 @@ import { useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
-import { useDockKeyboard, useDockRoom } from "./glass-bar.js";
+import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
@@ -129,6 +129,9 @@ const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
 
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
+
+/** Which list stands: the one of rows, or the one holding the empty state alone, each mounted afresh, so a list whose rows land after it first stood, as a transcript's do once read, mounts with them and opens at its newest from its first frame (`initialScrollIndex`, which FlashList reads only as it mounts). */
+const LIST_HOLDS = { ROWS: "rows", EMPTY: "empty" } as const;
 
 /** How far the list stands from its newest row before Jump to latest is offered, in points. */
 const LATEST_REACH = 240;
@@ -2474,7 +2477,9 @@ export function AgentTranscript({
   };
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
-  const measured = width > 0;
+  // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
+  const roomKnown = useDockRoomKnown();
+  const measured = width > 0 && roomKnown;
   const hasRows = items.length > 0;
   // The row a reveal already asked for as the list first stands with rows, which it opens at rather than its newest, so the list's own first scroll, which it may apply again as it settles, never takes the reader back off it; -1 where none was asked.
   // Note that it is chosen as the render that first measures the list, before the list mounts, so the list is first drawn with it.
@@ -2601,9 +2606,14 @@ export function AgentTranscript({
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });
   }, [keyboard, reduceMotion]);
 
-  // Note that the dock's room growing under a reader at the newest row, as it does once the dock is first measured or a queued line or a held call joins the composer's head, keeps the row clear of it, as the keyboard's rise does, since the list holds the row the reader reads where it stood rather than its end.
+  // Note that the dock's room changing under a reader at the newest row, as a queued line or a held call joins the composer's head, keeps the row clear of it, as the keyboard's rise does, since the list holds the row the reader reads where it stood rather than its end. The room the list opened against is no change, since the list opened at its end clear of it.
+  const dockWas = useRef(dock);
+
   useEffect(() => {
-    if (dock > 0 && anchored.current) list.current?.scrollToEnd({ animated: false });
+    if (dock === dockWas.current) return;
+    dockWas.current = dock;
+
+    if (anchored.current) list.current?.scrollToEnd({ animated: false });
   }, [dock]);
 
   return (
@@ -2618,6 +2628,7 @@ export function AgentTranscript({
     >
       {measured ? (
         <FlashList
+          key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
           ref={list}
           data={items}
           keyExtractor={itemKey}
