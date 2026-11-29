@@ -25,6 +25,7 @@ import {
   MessageFrame,
   MessageHead,
   MessageLine,
+  MessageNotSent,
   NewMessagesRule,
   RetryIcon,
   SUBJECT_FIT,
@@ -264,6 +265,32 @@ function Messages(): React.JSX.Element {
               <Text>{words}</Text>
             </ChannelMessage>
           ))}
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="channel-message-not-sent"
+        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            faded
+            under={
+              <MessageNotSent
+                label="Not sent"
+                reason="No answer came back."
+                acts={[
+                  { label: "Retry", onPress: () => {} },
+                  { label: "Delete", onPress: () => {} },
+                ]}
+                failure={CATALOG_FAILURE}
+              />
+            }
+          >
+            <Text>Let's put the Inbox feed on a card like the rest of our pages.</Text>
+          </ChannelMessage>
         </div>
       </CatalogSection>
       <CatalogSection

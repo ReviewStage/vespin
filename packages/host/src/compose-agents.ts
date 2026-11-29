@@ -225,6 +225,7 @@ import {
   windowsPage,
   withOlderPage,
 } from "./transcript-follow.js";
+import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /**
@@ -461,7 +462,7 @@ export interface AgentsComposer extends Composer {
   readonly reset: Effect.Effect<void>;
   /** The row writes this composer declares that may wait for the service, which a queue kept on disk is laid back by. */
   readonly queueable: readonly AnyWrite[];
-  /** The messages the service refused, as the account's local database keeps them (`local-copy.ts`). */
+  /** The messages the service refused, and those on their way to a Manager's chat, as the account's local database keeps them (`local-copy.ts`). */
   readonly refused: {
     /** The signed-in account's, as the database keeps them. */
     readonly kept: () => readonly unknown[];
@@ -1338,10 +1339,20 @@ function composed(
   /** A rewind, sent after every write of the agent's asked before it. */
   const rewound = queues.rewind(outboxSends);
 
-  /** A person's message to a Manager's chat, after every write of the agent's asked before it, so the Manager takes the lines in the order they were sent. */
-  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
-    asked(client.chatSend(agentId, request)),
-  );
+  /**
+   * A person's message to a Manager's chat, after every write of the agent's
+   * asked before it, so the Manager takes the lines in the order they were
+   * sent; one the service did not answer is sent again under its key while
+   * its sender stays signed in (`sentUntilAnswered`), holding the writes
+   * asked after it.
+   */
+  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) => {
+    const sender = dependencies.accountId();
+
+    return sentUntilAnswered(asked(client.chatSend(agentId, request)), {
+      still: () => sender !== undefined && dependencies.accountId() === sender,
+    });
+  });
 
   /** A member's reaction to a message of a Manager's chat, after every write of the agent's asked before it, so a reaction given and taken back lands in the order it was pressed. */
   const chatReacted = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatReactParams) =>
@@ -1793,11 +1804,14 @@ function composed(
     // Note that a send answers as the service does, while the line stands drawn on its way until its row lands.
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
-        Effect.map(Clock.currentTimeMillis, (sentAt) => ({
-          ...read,
-          sentAt,
-          sentBy: dependencies.accountId(),
-        })),
+        Effect.tap(
+          Effect.map(Clock.currentTimeMillis, (sentAt) => ({
+            ...read,
+            sentAt,
+            sentBy: dependencies.accountId(),
+          })),
+          queues.messageAsked,
+        ),
     }),
     // Note that a message to a Manager's chat stands drawn on the chat on its way, until its row lands there.
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
@@ -2051,10 +2065,15 @@ function composed(
     lifetime: Effect.void,
     open,
     reset,
+    // Note that the messages on their way to a Manager's chat are kept beside the refused agent messages, each under a shape the other never reads, so one table keeps both.
     refused: {
-      kept: queues.refusedKept,
-      moves: queues.refusedMoves,
-      restored: queues.refusedRestored,
+      kept: () => [...queues.refusedKept(), ...managerChats.keptSends()],
+      moves: Stream.merge(queues.refusedMoves, managerChats.sendsMoved),
+      restored: (account, kept) =>
+        Effect.andThen(
+          queues.refusedRestored(account, kept),
+          managerChats.sendsRestored(account, kept),
+        ),
       forgotten: queues.refusedForgotten,
     },
     queueable: [anyWrite(started), anyWrite(renamed), anyWrite(pinned), ...inboxWrites.queueable],

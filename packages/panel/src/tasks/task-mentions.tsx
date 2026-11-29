@@ -260,6 +260,105 @@ export function useTasklessMentions(
   );
 }
 
+/**
+ * What every agent on no task drawn among many places shares for its `@`,
+ * as the Inbox feed's Manager thread cards and its thread tab do: the
+ * reader of one workspace's agents, read once for them all, the slug each
+ * workspace's links are written under, and what opening a task or a
+ * section does. Note that a card reads no list of its own, so a feed of
+ * many cards costs one reader, and each list reads only while it stands open.
+ */
+export interface SharedTasklessMentions {
+  /** The workspace whose agents `readAgents` reads. */
+  readonly workspaceId: string | undefined;
+  readonly readAgents: MentionAgentsReader | undefined;
+  /** The slug a workspace's links are written under, by its id; its id until the workspaces are read. */
+  readonly slugOf: (workspaceId: string) => string;
+  readonly onOpenTask: MentionDoors["onOpenTask"];
+}
+
+/** A workspace as a link is written under it: its slug, or its id until it is read. */
+interface WorkspaceSlug {
+  readonly id: string;
+  readonly slug?: string | undefined;
+}
+
+const SharedTasklessMentionsContext = createContext<SharedTasklessMentions | undefined>(undefined);
+
+/** Hands the places under it one shared source of an agent on no task's mentions (`AgentPlaceMentions`). */
+export function SharedTasklessMentionsProvider({
+  workspace,
+  workspaces,
+  naming,
+  onOpenTask,
+  children,
+}: {
+  /** The workspace the places list, whose agents are read. */
+  workspace: WorkspaceSlug | undefined;
+  /** The account's other workspaces, whose slugs a place of one of them is written under. */
+  workspaces: readonly WorkspaceSlug[];
+  naming: MentionNaming;
+  onOpenTask: MentionDoors["onOpenTask"];
+  children: ReactNode;
+}): React.JSX.Element {
+  const workspaceId = workspace?.id;
+  const listedSlug = workspace?.slug;
+  const readAgents = useMentionAgentsReader(workspaceId, naming.tasks, naming.models);
+
+  const value = useMemo<SharedTasklessMentions>(
+    () => ({
+      workspaceId,
+      readAgents,
+      slugOf: (id) =>
+        (id === workspaceId ? listedSlug : undefined) ??
+        workspaces.find((each) => each.id === id)?.slug ??
+        id,
+      onOpenTask,
+    }),
+    [workspaceId, listedSlug, readAgents, workspaces, onOpenTask],
+  );
+
+  return <SharedTasklessMentionsContext value={value}>{children}</SharedTasklessMentionsContext>;
+}
+
+/**
+ * Hands the places under it what an agent on no task's own page offers an
+ * `@` (`tasklessMentions`), its repository's files, its skills, the
+ * servers, its workspace's people, and its agents, read through the shared
+ * source above it, so a box of a Manager's thread off the Manager's page
+ * offers what the page's own box does. Its files open on GitHub, since no
+ * File tab stands beside it. Under no shared source it hands what stands
+ * above it, as a Manager's own page does.
+ */
+export function AgentPlaceMentions({
+  agent,
+  children,
+}: {
+  agent: { readonly workspaceId: string; readonly repository: string | null };
+  children: ReactNode;
+}): React.JSX.Element {
+  const shared = useContext(SharedTasklessMentionsContext);
+  const { workspaceId, repository } = agent;
+
+  const value = useMemo(
+    () =>
+      shared === undefined
+        ? undefined
+        : tasklessMentions(
+            { workspace: shared.slugOf(workspaceId), workspaceId, repository },
+            shared.onOpenTask,
+            // Note that the shared reader reads one workspace's agents, so an agent of another offers none rather than the wrong ones.
+            shared.workspaceId === workspaceId ? shared.readAgents : undefined,
+          ),
+    [shared, workspaceId, repository],
+  );
+
+  // Note that under no shared source the page's own mentions stand as they are, its box's place on the page among them.
+  if (value === undefined) return <>{children}</>;
+
+  return <TaskMentions value={value}>{children}</TaskMentions>;
+}
+
 /** The agents of no read. */
 const NO_AGENTS: readonly MentionableAgent[] = [];
 

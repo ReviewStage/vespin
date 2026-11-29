@@ -28,7 +28,9 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestAction,
   REACTION,
+  REVIEW_EVENT,
   type Reaction,
+  type ReviewEvent,
 } from "./pull-request-write-wire.js";
 import { andList } from "./words.js";
 
@@ -97,6 +99,25 @@ export function pullRequestMarkLabel(pullRequest: {
 export function queuedLabel(position: number | undefined): string {
   return position === undefined ? QUEUED_LABEL : `${QUEUED_LABEL} #${position}`;
 }
+
+/* ----- The reviewer and label pickers ----- */
+
+/** What the reviewer and label pickers say, the panel's and the iPhone's alike. */
+export const REVIEW_PICKER_WORDS = {
+  /** What each adds, in a word, beside its plus. */
+  REVIEWER: "Reviewer",
+  LABEL: "Label",
+  /** Each menu's name. */
+  REVIEWERS_MENU: "Request a review",
+  LABELS_MENU: "Labels",
+  /** Under a team among the people who may be asked. */
+  TEAM: "Team",
+  READING: "Reading the repository…",
+  FAILED: "The repository could not be read.",
+  RETRY: "Retry",
+  NO_REVIEWERS: "Nobody else may be asked.",
+  NO_LABELS: "This repository has no labels.",
+} as const;
 
 /* ----- The stack ----- */
 
@@ -597,6 +618,22 @@ export function checksCountOf(checks: readonly PullRequestCheck[], summary: Chec
 }
 
 /* ----- The reviews ----- */
+
+/** What a review says of the pull request, each as GitHub's own review box names it, the panel's and the iPhone's alike. */
+export const REVIEW_EVENT_WORDS = {
+  [REVIEW_EVENT.COMMENT]: "Comment",
+  [REVIEW_EVENT.APPROVE]: "Approve",
+  [REVIEW_EVENT.REQUEST_CHANGES]: "Request changes",
+} as const satisfies Record<ReviewEvent, string>;
+
+/** What a review's press and its words say, the panel's and the iPhone's alike. */
+export const REVIEW_SUBMIT_WORDS = {
+  REVIEW: "Review",
+  /** Where the review goes, under what it says. */
+  LEAD: "Submitted on GitHub as you.",
+  /** The field's prompt where changes are asked for, which want their summary. */
+  CHANGES_PLACEHOLDER: "Summarize the requested changes",
+} as const;
 
 /**
  * Who the pull request names as its reviewers, as stage-cli's header names

@@ -24,8 +24,9 @@
  * foot, its answers under it, since the work it stands in is a press away. A
  * message the reader sends goes to the chat (`agents.chat.send`) and stands
  * drawn at its end from the moment it is sent, as the host draws it on its
- * way, until its row lands; one refused stands marked, with Retry, Edit, and
- * Delete, as any of the agent box's lines does. Each message may be given
+ * way, until its row lands; one refused stands faded, "Not sent" under it
+ * with Retry and Delete in words, as a team channel marks one
+ * (`NotSentLine`). Each message may be given
  * the reader's 👍 or 👎 from its actions, and wears the reactions it was
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
@@ -175,7 +176,7 @@ import { SentMessage } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { UndeliveredLines, UndeliveredMark, useSentLineMarks } from "./undelivered-mark.js";
+import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
 import {
   fileUrl,
   type MessageSender,
@@ -568,7 +569,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   );
 }
 
-/** One of the reader's messages on its way to the chat, or refused: their row in the run it will stand in once sent, under their name where it opens one, its files over its words, or with its mark where it did not go. */
+/** One of the reader's messages on its way to the chat, or refused: their row in the run it will stand in once sent, under their name where it opens one, its files over its words, or faded over the line saying it was not sent. */
 function SendingLine({
   line,
   place,
@@ -596,7 +597,8 @@ function SendingLine({
             name={name}
             at={refused ? sentTime(line.sentAt) : undefined}
             continues={!place.opens}
-            under={refused ? <UndeliveredMark messageId={line.id} /> : undefined}
+            faded={refused}
+            under={refused ? <NotSentLine messageId={line.id} /> : undefined}
           >
             {body.files}
             {body.words}
@@ -1613,7 +1615,7 @@ export function ManagerThreadTab({
  * Inbox's box while an ask of the thread waits on the reader
  * (`ChatThreadBox`), so a reply or an answer there is the thread tab's. Its
  * replies on their way and refused stand over it as the tab stands them,
- * with Retry, Edit, and Delete (`SendingLine`). It reads
+ * faded over "Not sent" with Retry and Delete (`SendingLine`). It reads
  * no transcript while `shown` is off, since a card draws no turn's work.
  */
 export function ManagerThreadBox({
@@ -1646,7 +1648,7 @@ export function ManagerThreadBox({
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
-        {/* Note that the reader's replies on their way and refused stand over the box, with Retry, Edit, and Delete, as the thread's tab stands them after its replies. */}
+        {/* Note that the reader's replies on their way and refused stand over the box, a refused one with Retry and Delete, as the thread's tab stands them after its replies. */}
         {chatBox.composer.sent.map((line) => (
           <SendingLine
             key={line.clientKey}

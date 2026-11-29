@@ -100,3 +100,19 @@ export function ArchivedBar({
     </GlassBar>
   );
 }
+
+/**
+ * The line over a thread's box while its agent is archived, in the box's
+ * head over its field, as the panel's thread box says it: that the agent
+ * is archived, and Unarchive. Note that a thread's box keeps its field,
+ * since a reply there goes on the thread, where an agent's own page stands
+ * `ArchivedBar` in its composer's place.
+ */
+export function ArchivedNote({ onUnarchive }: { readonly onUnarchive: () => void }) {
+  return (
+    <WordsWithPress
+      words={ARCHIVED_WORDS.SAYS}
+      press={{ label: ARCHIVED_WORDS.UNARCHIVE, symbol: GLYPH.UNARCHIVE, onPress: onUnarchive }}
+    />
+  );
+}

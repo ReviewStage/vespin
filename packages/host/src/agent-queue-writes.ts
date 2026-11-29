@@ -40,6 +40,7 @@ import {
 import type { AppTranscript } from "./app-state.js";
 import { type CarriedWaits, carriedWaits, type HeldAnswers } from "./live-collection.js";
 import type { HeldTranscript } from "./transcript-follow.js";
+import { sentUntilAnswered } from "./unanswered-resend.js";
 
 /**
  * agent-queue-writes.ts -- each agent's messages on their way as the sync engine's pool holds them: its queue, fed from its own transcript's pages, and the messages sent and not yet written, every change to either drawn the moment it is asked.
@@ -72,6 +73,12 @@ import type { HeldTranscript } from "./transcript-follow.js";
  * still, until it is sent again under its key, which draws it on its way in
  * the same draw, or let go (`agents.unsend`). The refusal is kept before the
  * write is taken back, so the line never leaves the transcript between.
+ * A message is kept refused beneath its line on its way from the moment it
+ * is asked (`messageAsked`), before it waits its turn behind the agent's
+ * writes asked before it, and one the service left unanswered is sent again
+ * under its key before the write answers (`unanswered-resend.ts`), so a quit
+ * while it waits, for its turn or to go again, leaves it refused where it
+ * went rather than lost.
  * A message the member sends while the agent's first launch boots its
  * machine is drawn in the queue from the moment it is sent, never in the
  * transcript, because that is where the service puts it (`bootHolds`, the
@@ -402,11 +409,14 @@ function laid(
   const landed = landedLines(page.messages);
   // Note that a message on its way is drawn for the account that sent it alone, as a sign-out may leave one standing.
   const going = (outbox?.sending ?? []).filter((message) => message.sentBy === reader);
-  // Note that a refused message sent again is drawn on its way alone, under the same id.
+  // Note that a refused message sent again is drawn on its way alone, under the same id, as is one waiting to go again in the queue a booting machine holds it in, under its send key.
+  const queued = new Set((outbox?.queue.messages ?? []).flatMap(({ sendKey }) => sendKey ?? []));
 
   const sending = [
     ...going,
-    ...refused.filter((message) => !going.some((each) => each.id === message.id)),
+    ...refused.filter(
+      (message) => !going.some((each) => each.id === message.id) && !queued.has(message.clientKey),
+    ),
   ].filter((message) => !landed.has(message.id));
 
   return {
@@ -465,6 +475,8 @@ export interface AgentQueues {
   readonly message: (
     sends: OutboxSends,
   ) => WriteDeclaration<OutboxRow, OutboxChange, MessageWrite, AgentAgentAnswer>;
+  /** A message as it is asked, kept refused beneath its line on its way before it waits its turn behind the agent's writes asked before it, so a quit while it waits leaves it refused where it went. */
+  readonly messageAsked: (input: MessageWrite) => Effect.Effect<void>;
   /** A message the service refused let go, its line drawn no more. */
   readonly unsend: (params: AgentUnsendParams) => Effect.Effect<void>;
   /** The messages the service refused that the account signed in now sent, as the local database keeps them (`local-copy.ts`). */
@@ -616,6 +628,7 @@ export function agentQueues(
         account: string | undefined,
         agentId: string,
         change: (was: readonly SendingMessage[]) => readonly SendingMessage[],
+        drawn = true,
       ) =>
         Effect.suspend(() => {
           if (account === undefined) return Effect.void;
@@ -633,7 +646,7 @@ export function agentQueues(
             PubSub.publish(moves, undefined),
             Option.match(MutableHashMap.get(standing, agentId), {
               onNone: () => Effect.void,
-              onSome: (waits) => waits.redraw,
+              onSome: (waits) => (drawn ? waits.redraw : Effect.void),
             }),
           );
         });
@@ -889,6 +902,12 @@ export function agentQueues(
 
                 return { refused: rewound } satisfies Refused<AgentAgentAnswer>;
               }
+
+              // Note that the refusal kept beneath the line is marked rewound at once, so a quit before the send answers leaves a Retry that only sends.
+              yield* refusedChanged(sender, agentId, (was) => [
+                ...without(line.id)(was),
+                { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED, rewound: true } },
+              ]);
             }
 
             // The account signed in may have changed while the rewind went, so the sender is asked again.
@@ -903,7 +922,19 @@ export function agentQueues(
               } satisfies Refused<AgentAgentAnswer>;
             }
 
-            const answer = yield* sends.message(agentId, request);
+            // Note that a message waiting to go again is kept refused beneath its line on its way, which hides it, so one the host quits on stands Not sent after a relaunch rather than lost.
+            const answer = yield* sentUntilAnswered(sends.message(agentId, request), {
+              still: () => sender === accountId(),
+              // Note that one sent in a line's place is kept marked rewound, as its refusal below is, so its Retry only sends.
+              waiting: (unanswered) =>
+                refusedChanged(sender, agentId, (was) => [
+                  ...without(line.id)(was),
+                  {
+                    ...line,
+                    refused: rewinds === undefined ? unanswered : { ...unanswered, rewound: true },
+                  },
+                ]),
+            });
 
             if ("failure" in answer) {
               const said: AgentMessageRefusal =
@@ -993,6 +1024,21 @@ export function agentQueues(
             };
       };
 
+      // Note that the refusal is kept without drawing the transcript again, since the pool draws the line on its way over it in the same step, which hides it.
+      const messageAsked = (input: MessageWrite) => {
+        const line = sendingOf(input);
+
+        return refusedChanged(
+          input.sentBy,
+          input.agentId,
+          (was) => [
+            ...without(line.id)(was),
+            { ...line, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } },
+          ],
+          false,
+        );
+      };
+
       const unsend = ({ agentId, lineId }: AgentUnsendParams) =>
         refusedChanged(accountId(), agentId, without(lineId));
 
@@ -1061,6 +1107,7 @@ export function agentQueues(
         message,
         inTurn,
         rewind,
+        messageAsked,
         unsend,
         refusedKept,
         refusedMoves: Stream.fromPubSub(moves),

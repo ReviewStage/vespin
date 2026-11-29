@@ -64,7 +64,9 @@ import {
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  holderRepository,
   holderTask,
+  holderWorkspaceId,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -170,6 +172,7 @@ import {
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
+  useTaskNames,
 } from "../task-list-collections.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -193,6 +196,7 @@ import {
 } from "./manager-chat-ask.js";
 import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { AgentPlaceMentions, SharedTasklessMentionsProvider } from "./task-mentions.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -756,29 +760,45 @@ const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
 export function FeedThreadsProvider({
   readerId,
   agents,
+  tasks,
   children,
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
+  /** The window's tasks, whose workspace's people and agents every Manager thread's `@` offers, read through one source (`SharedTasklessMentionsProvider`). */
+  tasks: TasksControl;
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
   const [inboxes] = useState(() => itemInboxes(setClaimed));
+  const taskNames = useTaskNames(tasks.typedNames);
+
+  const naming = useMemo(
+    () => ({ tasks: taskNames, models: agents.models }),
+    [taskNames, agents.models],
+  );
 
   return (
-    <ItemInboxesContext value={inboxes}>
-      {[...claimed].map(([itemId, held]) => (
-        <ItemInboxHost
-          key={itemId}
-          inboxes={inboxes}
-          itemId={itemId}
-          held={held}
-          readerId={readerId}
-          agents={agents}
-        />
-      ))}
-      {children}
-    </ItemInboxesContext>
+    <SharedTasklessMentionsProvider
+      workspace={tasks.workspace}
+      workspaces={tasks.workspaces}
+      naming={naming}
+      onOpenTask={tasks.onShowMention}
+    >
+      <ItemInboxesContext value={inboxes}>
+        {[...claimed].map(([itemId, held]) => (
+          <ItemInboxHost
+            key={itemId}
+            inboxes={inboxes}
+            itemId={itemId}
+            held={held}
+            readerId={readerId}
+            agents={agents}
+          />
+        ))}
+        {children}
+      </ItemInboxesContext>
+    </SharedTasklessMentionsProvider>
   );
 }
 
@@ -847,11 +867,24 @@ function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
 /** A task agent's Inbox thread, through its item's controller where the window's Inbox holds one, else its own (`TaskThreadBody`). */
 function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
+  const { holder } = props;
 
-  return inboxes === undefined ? (
-    <OwnTaskThread {...props} />
-  ) : (
-    <HeldTaskThread {...props} inboxes={inboxes} />
+  const thread =
+    inboxes === undefined ? (
+      <OwnTaskThread {...props} />
+    ) : (
+      <HeldTaskThread {...props} inboxes={inboxes} />
+    );
+
+  // Note that a thread of an agent on no task, a Manager's, offers at an @ what the agent's page does, through the feed's shared source; a task's would read its description per card, so it offers none here.
+  if (holderTask(holder) !== undefined) return thread;
+
+  return (
+    <AgentPlaceMentions
+      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
+    >
+      {thread}
+    </AgentPlaceMentions>
   );
 }
 
@@ -1315,13 +1348,15 @@ export function FeedManagerThreadTab({
 
   return (
     <ManagerAsksProvider value={asks}>
-      <ManagerThreadTab
-        key={tab.thread}
-        agent={manager}
-        control={agents}
-        shown={tasks.shown}
-        root={tab.thread}
-      />
+      <AgentPlaceMentions agent={manager}>
+        <ManagerThreadTab
+          key={tab.thread}
+          agent={manager}
+          control={agents}
+          shown={tasks.shown}
+          root={tab.thread}
+        />
+      </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
 }
@@ -1425,14 +1460,16 @@ function ManagerThreadCard({
         </AgentPicturesProvider>
         {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
         {manager === undefined || !near ? null : (
-          <ManagerThreadBox
-            agent={manager}
-            control={agents}
-            shown={false}
-            root={thread.rootId}
-            messages={messages}
-            replyScope={scope}
-          />
+          <AgentPlaceMentions agent={manager}>
+            <ManagerThreadBox
+              agent={manager}
+              control={agents}
+              shown={false}
+              root={thread.rootId}
+              messages={messages}
+              replyScope={scope}
+            />
+          </AgentPlaceMentions>
         )}
       </ManagerAsksProvider>
     </FeedCard>
@@ -1561,9 +1598,9 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
-/** The feed's cards, one under another. */
+/** The feed's cards, one under another, a block's gap apart as every list of cards stands its cards (`SuggestionCards`, a Manager's overview). */
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-tight-gap">{children}</div>;
+  return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
 /** The feed while it is read, drawn as its cards are: each card's frame, its place, and its messages' lines (`FEED_SKELETON_CARDS`). */
@@ -1859,7 +1896,10 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset">
+        {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
+        <div
+          className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
+        >
           {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
           {readFailed ? (
             <ReplayUnmask>

@@ -67,6 +67,7 @@ import {
   type AgentStatus,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import type { DraftEnd } from "@repo/features/inbox-draft";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -101,7 +102,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { type HeldPicture, useAttachedPictures } from "../use-attached-pictures.js";
+import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerMentions } from "../use-mention-offer.js";
 import { useMentionPills } from "../use-mention-pills.js";
 import { usePillField } from "../use-pill-field.js";
@@ -143,15 +144,6 @@ export function useHeldSendsSignOut(signedIn: boolean): void {
 
     wasSignedIn.current = signedIn;
   }, [signedIn]);
-}
-
-/** A file a chat message went with as the field holds it again: its picture drawn from its own bytes, a text file with no thumbnail. */
-function heldPictureOf(file: AgentAttachment): HeldPicture {
-  const address = file.mediaType.startsWith("image/")
-    ? `data:${file.mediaType};base64,${file.data}`
-    : undefined;
-
-  return { id: randomUUID(), file, address };
 }
 
 /** The files this phone holds of a line it sent, by the id its line is drawn under, which the line draws as its row will; none for a line it holds nothing of, such as one sent from another device. */
@@ -239,6 +231,8 @@ export interface AgentComposer {
   readonly focusAsk: number;
   /** Retry, Edit, and Delete on a line of the member's the service refused. */
   readonly undelivered: UndeliveredActs;
+  /** The field's own words and pictures as a swap with the Inbox's box carries them out and back in (`useThreadBoxCarry`); nothing moves while it holds a queued or sent line's words. */
+  readonly carry: DraftEnd;
 }
 
 /** One of the member's sent lines opened to write again in its place: its id, its words, and what its send drops. */
@@ -1000,6 +994,25 @@ export function useAgentComposer(
   // Note that an edit of a Manager chat message saves its words alone, so the field takes no file while it holds them.
   const takesFiles = !(chat && rewriting !== undefined);
 
+  // Note that only the field's own words and pictures move with a swap, never a queued or sent line's it holds to write again.
+  const own = editing === undefined && rewriting === undefined;
+  const holdsOwn = words !== "" || pictures.files !== undefined;
+
+  const carry: DraftEnd = {
+    room: () => own && !holdsOwn,
+    take: () => {
+      if (!own || !holdsOwn) return undefined;
+      const held = pictures.take();
+      setWords("");
+
+      return { words, files: held.map((picture) => picture.file) };
+    },
+    lay: (draft) => {
+      setWords(draft.words);
+      pictures.putBack(draft.files.map(heldPictureOf));
+    },
+  };
+
   return {
     placeholder: thread === undefined ? PLACEHOLDER : CHAT_THREAD_WORDS.BOX,
     sendQueues,
@@ -1078,6 +1091,7 @@ export function useAgentComposer(
       onDismiss: () => setAskingEdit(false),
     },
     focusAsk,
+    carry,
     undelivered: { retry: retryLine, edit: editLine, drop: dropLine },
   };
 }

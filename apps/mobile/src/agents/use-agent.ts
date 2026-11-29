@@ -221,6 +221,21 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
   }, [messages, status]);
 }
 
+/**
+ * The Unarchive a thread's box offers while its agent, `agent` as the page
+ * reads it, is archived; none otherwise. Note that the note goes once the
+ * agent stands back in the list, and a refusal is said in the app's notice
+ * (`useAgentRowActs`).
+ */
+export function useUnarchive(
+  agentId: string,
+  agent: FollowedAgent | undefined,
+): (() => void) | undefined {
+  const { unarchive } = useAgentRowActs();
+
+  return agent?.archivedAt === undefined ? undefined : () => unarchive(agentId);
+}
+
 /** An agent row's acts, as the panel's row menu offers them: Stop while it works, Rename, a Manager's Change face, Archive and Permanently delete, each once asked, and Pin or Unpin, each buzzing as it lands or is refused. */
 export function useAgentRowActs(): {
   readonly stop: (agentId: string) => void;
@@ -387,6 +402,55 @@ export function useManagerChat(
   const held = useQuery({ ...appStateQuery, select }).data;
 
   return manager ? held : undefined;
+}
+
+/** What an agent's page held of its body as it first rendered (`useAgentBodyHeldAtFirst`). */
+export interface AgentBodyAtFirst {
+  /** Whether it held what it draws as its body, a Manager's chat or a coding agent's transcript. */
+  readonly held: boolean;
+  /** How many of a Manager's chat messages it held; none where it held no chat. */
+  readonly chatMessages: number | undefined;
+  /** How many messages of the agent's own transcript it held; none where it held none. */
+  readonly transcriptMessages: number | undefined;
+}
+
+/**
+ * Whether the agent's page already held what it draws as its body when it
+ * first rendered: a Manager's chat, a coding agent's transcript, or either
+ * where `manager` is none because nothing yet says which the agent is; and
+ * how many of the chat's messages and of the transcript's it held, which a
+ * Manager's page derives its rows from. Read once from the document, with
+ * nothing heard, so the page draws again for none of it; `open:drawn`
+ * counts whether the open waited on the service for its body, and how much
+ * it held, each count on a rung and never what any message says.
+ */
+export function useAgentBodyHeldAtFirst(
+  agentId: string,
+  manager: boolean | undefined,
+): AgentBodyAtFirst {
+  const queryClient = useQueryClient();
+
+  const [body] = useState((): AgentBodyAtFirst => {
+    const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+    if (state === undefined)
+      return { held: false, chatMessages: undefined, transcriptMessages: undefined };
+
+    const chatRows = selectManagerChat(agentId)(state)?.rows;
+    const transcriptRows = selectTranscript(transcriptKey(agentId, undefined))(state)?.rows;
+    const chat = chatRows !== undefined;
+
+    // Note that a transcript is held once a page of it was read, which its word says, since a first read that failed leaves rows with no word and the next open still asks the service.
+    const transcript = transcriptRows?.word !== undefined;
+
+    return {
+      held: manager === undefined ? chat || transcript : manager ? chat : transcript,
+      chatMessages: chatRows?.messages.length,
+      transcriptMessages: transcript ? transcriptRows?.messages.length : undefined,
+    };
+  });
+
+  return body;
 }
 
 /**

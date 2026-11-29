@@ -305,7 +305,7 @@ function FeedInbox({
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
-        <FeedThreadsProvider readerId={tasks.me} agents={named}>
+        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
           <div
             ref={onArea}
             className="desktop-task relative flex min-h-0 flex-1"
@@ -313,7 +313,12 @@ function FeedInbox({
             data-page="inbox"
           >
             {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts. */}
-            <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE} hidden={sidePanel.fullScreen}>
+            <Fill
+              as={FILL_ELEMENT.SECTION}
+              className="inbox-feed-page"
+              aria-label={INBOX_TITLE}
+              hidden={sidePanel.fullScreen}
+            >
               <InboxFeed
                 tasks={tasks}
                 agents={named}

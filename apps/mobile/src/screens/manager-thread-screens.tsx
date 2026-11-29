@@ -10,6 +10,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
+  ArchivedNote,
   AskNote,
   BAR_TITLE,
   BUTTON_LOOK,
@@ -37,6 +38,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
+import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
@@ -49,6 +51,7 @@ import {
   useOlderChatPages,
   useSentFiles,
   useShownAgent,
+  useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
@@ -76,6 +79,9 @@ const CARD_TEST_IDS = {
   add: "feed-card-composer-attach",
 } as const;
 
+/** The thread's own chat box standing at its foot. */
+const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
+
 /** What the page says while it reads the chat, and where it could not. */
 const READ_WORDS = {
   READING: "Reading the thread",
@@ -99,8 +105,11 @@ function ThreadComposer({
   note,
   inCard = false,
   replies,
+  onUnarchive,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
+  /** Brings the Manager back while it is archived, which the box's head offers over its field; none while it is not. */
+  readonly onUnarchive?: (() => void) | undefined;
   readonly note: string | undefined;
   /** The reader's replies in the thread that did not go, standing in its head over the field, where what holds the box draws none of them, as a feed card draws only the thread's messages. */
   readonly replies?: ReactNode | undefined;
@@ -112,11 +121,13 @@ function ThreadComposer({
 
   const head =
     replies === undefined &&
+    onUnarchive === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     said === undefined ? undefined : (
       <>
         {replies}
+        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -171,9 +182,12 @@ export function ChatThreadBox({
   readonly root: string;
 }) {
   const agent = useFollowedAgent(agentId);
+  const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
+  // Note that what the reader typed in the Inbox's box while the thread's ask waited comes into this one as it takes its place, as on the thread's page.
+  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
   // Note that the card's body draws only the thread's messages, so a reply of the reader's the service refused stands in the box's head with Retry, Edit, and Delete, by the key it went under, as the thread's page marks it.
   const sending = useCardManagerChat(agentId)?.rows?.sending;
 
@@ -201,6 +215,7 @@ export function ChatThreadBox({
       note={undefined}
       inCard
       replies={refused.length === 0 ? undefined : refused}
+      onUnarchive={onUnarchive}
     />
   );
 }
@@ -233,6 +248,7 @@ export function ManagerThread({
   const onOwnTab = useOnOwnTab();
   const agent = useFollowedAgent(id);
   const shown = useShownAgent(id);
+  const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const chatHeld = useManagerChat(id, shown?.kind === AGENT_KIND.MANAGER);
   const chatPage = chatHeld?.rows;
@@ -364,6 +380,14 @@ export function ManagerThread({
   // Note that while an ask on one of the thread's messages waits on the reader the box is the Inbox's, which answers it, as the panel's thread box holds it.
   const ask = useChatThreadAsk(id, threadMessages);
 
+  // Note that what the reader typed goes with the box as one takes the other's place, both ways, so a swap drops nothing typed.
+  useThreadBoxCarry(
+    id,
+    root,
+    ask === undefined ? CHAT_STANDS : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
+    composer.carry,
+  );
+
   const failed = chatHeld?.failed === true;
   const gone = chatPage !== undefined && items === undefined && older === undefined;
 
@@ -383,7 +407,7 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ThreadComposer composer={composer} note={undefined} />
+          <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
           <InboxItemBox
             listed={ask.listed}

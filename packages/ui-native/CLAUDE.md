@@ -565,7 +565,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   repository merges more than one way, its chevron choosing the way as the
   panel's merge box does; its title edited from a tap on it and where it
   stands changed from its state chip, as the panel's title and pill change
-  them, an act that asks first asking in `ConfirmAsk`; and in the bar's ⋯
+  them, an act that asks first asking in `ConfirmAsk`; its review in the
+  bottom bar's Review menu, as the panel's Review press (the developer's
+  pick, Nov 29, 2026): Approve sends at once, and Request changes… and
+  Comment… ask their words in `ReviewSheet`, a sheet from the foot at half
+  height laid from its top, its press named for what it sends; and in the bar's ⋯
   only Copy GitHub link and Open on GitHub, as the panel's toolbar ⋯. The bar holds no press of words,
   which pushed the page's path out of a compact bar.
 - **The tab bar** is `NativeTabs`: each tab labeled in every window, since a

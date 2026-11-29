@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -231,7 +231,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -279,9 +279,9 @@ export {
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
-export { managerFaceMenu } from "./manager-face-menu.js";
-
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
+
+export { recentFaces } from "./manager-face-picker-model.js";
 
 export {
   DiffExcerpt,
@@ -311,6 +311,18 @@ export {
 } from "./marks.js";
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
+
+export {
+  MENTION_PICK,
+  type MentionPick,
+  type MentionPlaceRows,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type SharedAgentMention,
+  type SharedThreadMention,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
 
 export { MergeQueueRow } from "./merge-queue-row.js";
 
@@ -389,6 +401,7 @@ export {
 export {
   BotTag,
   githubFace,
+  type HeadPicker,
   type HeadReviewer,
   type HeadStack,
   MarkRow,
@@ -404,6 +417,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export { ReviewSheet } from "./review-sheet.js";
 
 export {
   FOOTER_TONE,

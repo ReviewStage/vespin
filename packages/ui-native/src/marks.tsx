@@ -15,6 +15,7 @@ import {
   opacity,
   resizable,
   scaleEffect,
+  strokeBorder,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
@@ -37,7 +38,13 @@ import { useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import {
+  MANAGER_FACE_EDGE_WIDTH,
+  MANAGER_FACE_EMOJI_SCALE,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+} from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
@@ -459,9 +466,12 @@ const FACE_DISC_OUT = 2;
 
 /**
  * A Manager's face, as the panel's `ManagerFace` draws it
- * (`@repo/features/manager-face`'s character and color): one vector picture
- * of the asset catalog (`managerFaceAsset`), drawn and cached by the system,
- * so a long list of them costs no more than its glyphs. At rest it smiles;
+ * (`@repo/features/manager-face`'s character, emoji, and color). A
+ * character is one vector picture of the asset catalog (`managerFaceAsset`),
+ * drawn and cached by the system, so a long list of them costs no more than
+ * its glyphs; an emoji is SwiftUI's own text, centered on a disc of the
+ * face's fill in the theme's shade (`managerFaceFill`), inside a hairline in
+ * the light (`managerFaceEdge`). At rest a character smiles;
  * while the Manager works the same character turns excited and, as a mark
  * of its own, wears the working mark on a disc of the ground at its end
  * corner (`MANAGER_FACE_SEAT`), so working changes how the face looks and
@@ -483,17 +493,44 @@ export const ManagerFace = memo(function ManagerFace({
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const edge = managerFaceEdge(dark);
 
   return (
     <ZStack
       alignment="bottomTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
-      <Image
-        assetName={managerFaceAsset(face, working)}
-        modifiers={[resizable(), frame({ width: size, height: size })]}
-      />
+      {face.emoji === undefined ? (
+        <Image
+          assetName={managerFaceAsset(face, working)}
+          modifiers={[resizable(), frame({ width: size, height: size })]}
+        />
+      ) : (
+        <ZStack
+          modifiers={[
+            frame({ width: size, height: size }),
+            ...(edge === undefined
+              ? []
+              : [
+                  strokeBorder({
+                    content: edge,
+                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+                    shape: "circle",
+                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
+                  }),
+                ]),
+          ]}
+        >
+          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
+          <Text
+            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
+          >
+            {face.emoji}
+          </Text>
+        </ZStack>
+      )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack
           modifiers={[
