@@ -1,8 +1,9 @@
 /**
  * manager-chat-reactions.tsx -- a Manager chat message's 👍 and 👎: the presses among its actions, and the chips under it of each reaction it was given, each a press that gives the reader's own or takes it back.
  *
- * Every message of the chat with an id, in the channel or in a thread, may
- * be given a 👍 or a 👎: two presses first among the actions over its
+ * Every message of the chat with an id, in the channel, in a thread, or in
+ * the Inbox feed's card of its thread, may be given a 👍 or a 👎: two
+ * presses first among the actions over its
  * corner, before Reply in thread, each pressed where the reader gave it,
  * and under its words a chip to each reaction it was given, of any kind
  * (`@repo/ui`'s `ReactionChip`), its emoji and how many gave it, lit where
@@ -12,7 +13,8 @@
  * A press is drawn at once (`useChatReact`): over the window's document
  * until its ask settles (`drawAhead`), by when the host has written it into
  * the chat it holds where the service took it (`manager-chat-follow.ts`),
- * and where it did not, the press goes and a toast says so.
+ * and where it did not, the press goes and a toast says so. The feed's
+ * threads take it from the service's next answer of them.
  */
 
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -29,6 +31,7 @@ import {
   chatReactionWords,
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -67,6 +70,47 @@ function withChatPress(
   };
 }
 
+/** `thread` with `press` drawn on its root or the reply it names, where they are `agentId`'s; the very thread where neither is. */
+function threadWithPress(
+  thread: ManagerThreadView,
+  agentId: string,
+  press: ManagerChatReactionPress,
+): ManagerThreadView {
+  if (thread.agentId !== agentId) return thread;
+  const [root] = withReactionPress([thread.root], press);
+  const replies = withReactionPress(thread.replies, press);
+
+  return root === thread.root && replies === thread.replies
+    ? thread
+    : { ...thread, root: root ?? thread.root, replies };
+}
+
+/** `state` with `press` drawn on `agentId`'s threads as the Inbox's feed holds them, for every account it holds them for; the very document where none holds that message. */
+function withThreadsPress(
+  state: AppStateSnapshot,
+  agentId: string,
+  press: ManagerChatReactionPress,
+): AppStateSnapshot {
+  const held = state[LIVE_READ.MANAGER_THREADS];
+  let changed = false;
+
+  const drawn = Object.fromEntries(
+    Object.entries(held).map(([account, read]) => {
+      const page = read.rows;
+
+      if (page === undefined) return [account, read];
+      const threads = page.threads.map((thread) => threadWithPress(thread, agentId, press));
+
+      if (threads.every((thread, at) => thread === page.threads[at])) return [account, read];
+      changed = true;
+
+      return [account, { ...read, rows: { ...page, threads } }];
+    }),
+  );
+
+  return changed ? { ...state, [LIVE_READ.MANAGER_THREADS]: drawn } : state;
+}
+
 /** Whether the reader gave `message` the reaction `kind`. */
 function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
   return message.reactions?.some((each) => each.kind === kind && each.reacted) ?? false;
@@ -81,7 +125,12 @@ export function useChatReact(agentId: string): ChatReact {
     (press: ManagerChatReactionPress) => {
       // Note that the press is drawn before it is asked, so a fixture run's answer, which stages the document again as it is asked, lands over it.
       const { promise: settled, resolve } = Promise.withResolvers<void>();
-      drawAhead(client, (state) => withChatPress(state, agentId, press), settled);
+      // Note that the press is drawn on the Inbox feed's threads too, so a reaction given from a card stands there at once as it does in the chat.
+      drawAhead(
+        client,
+        (state) => withThreadsPress(withChatPress(state, agentId, press), agentId, press),
+        settled,
+      );
       // Note that the host's refusal is said by the mutation's toast, and the service's, which answers rather than fails, here.
       // Note that the emoji is the window's own to draw by, so the host is asked the reaction alone.
       react({ agentId, messageId: press.messageId, kind: press.kind, reacted: press.reacted }).then(

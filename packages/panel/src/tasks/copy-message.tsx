@@ -51,7 +51,7 @@ function carriedFiles(
  * which the panel starts as it first paints, so the clipboard is written in
  * the press's own task, as Safari asks.
  */
-function useMessageCopy(): (words: string) => Promise<void> {
+export function useMessageCopy(): (words: string) => Promise<void> {
   const files = useContext(WordFilesContext);
   const client = useQueryClient();
   const { descriptionEditor } = useSideBundles();

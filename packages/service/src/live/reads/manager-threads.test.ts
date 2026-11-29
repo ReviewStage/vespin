@@ -24,6 +24,7 @@ import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manag
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { inboxWaitingCount } from "../../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
 import { managerThreadsRead } from "./manager-threads.js";
 
@@ -101,13 +102,14 @@ const say = (
     return outcome.message.id;
   });
 
-/** An open Inbox notice of the Manager's, keyed by a message of its chat, addressed to `addresseeId`, as a Manager's ask in its chat is kept. */
+/** An Inbox notice of the Manager's, keyed by a message of its chat, addressed to `addresseeId`, as a Manager's ask in its chat is kept: open, else as `answered` stands it. */
 const askKeyedBy = (
   starterId: string,
   workspaceId: string,
   agentId: string,
   messageId: string,
   addresseeId: string,
+  answered?: { readonly by: string },
 ) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -122,7 +124,8 @@ const askKeyedBy = (
       version: INBOX_WIRE_VERSION,
       title: "Ship it?",
       needsReply: false,
-      status: INBOX_STATUS.OPEN,
+      status: answered === undefined ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
+      answeredBy: answered?.by ?? null,
       postedAt: at(30),
       updatedAt: at(30),
     });
@@ -145,6 +148,21 @@ const threadsOf = (reader: string) =>
     });
 
     return managerThreadsPageOf(rows).threads;
+  });
+
+/** The ids of the messages the live read carries for the reader's newest page, as delivered, before a reader keeps the latest replies alone. */
+const messageIdsOf = (reader: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerThreadsRead.statements({ userId: reader, before: "" }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      messages: yield* runLive(statements.messages),
+    });
+
+    return rows.messages.map((row) => row.id);
   });
 
 /** Whether each of the reader's threads is unread, by its root's words, the latest active first. */
@@ -206,6 +224,61 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const agentTopics = topics.flatMap(([kind, id]) => (kind === TOPIC.AGENT ? [id] : []));
 
         assert.deepEqual(agentTopics.toSorted(), [first, second].toSorted());
+      }),
+  );
+
+  it.effect(
+    "keeps the reader in the thread of an ask they answered or a root that asks them before any reply, carrying its older asking reply, waiting on them for none, and shows another member none of it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const teammate = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        yield* joinWorkspace(workspace, teammate);
+        const agentId = yield* openManager(owner, workspace);
+
+        // A root asking the reader, answered by them, with no reply in the chat.
+        const picked = yield* say(owner, agentId, "Pick one", 0);
+        yield* askKeyedBy(owner, workspace, agentId, picked, reader, { by: reader });
+
+        // A reply asking the owner, which the reader answered, pushed out of the latest three.
+        const release = yield* say(owner, agentId, "Release", 1);
+        const asking = yield* say(owner, agentId, "Approve?", 2, release);
+        yield* askKeyedBy(owner, workspace, agentId, asking, owner, { by: reader });
+
+        for (const minutes of [3, 4, 5])
+          yield* say(owner, agentId, `Later ${minutes}`, minutes, release);
+
+        // A root asking the reader, still open, before any reply.
+        const open = yield* say(owner, agentId, "Ship it?", 6);
+        yield* askKeyedBy(owner, workspace, agentId, open, reader);
+
+        const threads = yield* threadsOf(reader);
+
+        assert.deepEqual(
+          threads.map((one) => [one.root.text, one.replyCount, one.mentionsUnread]),
+          [
+            ["Ship it?", 0, false],
+            ["Release", 4, false],
+            ["Pick one", 0, false],
+          ],
+        );
+        assert.ok((yield* messageIdsOf(reader)).includes(asking));
+
+        // Note that an answered ask lists its thread and nothing more: only the open one waits on the reader.
+        assert.equal(yield* inboxWaitingCount(reader, at(60).getTime()), 1);
+
+        assert.deepEqual(yield* threadsOf(teammate), []);
+        assert.deepEqual(yield* messageIdsOf(teammate), []);
+
+        // Note that Mark all as read reads a thread of no reply through its root.
+        yield* markInboxAndThreadsRead(reader, workspace);
+        assert.deepEqual(
+          (yield* threadsOf(reader)).map((one) => one.unread),
+          [false, false, false],
+        );
       }),
   );
 

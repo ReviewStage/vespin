@@ -13,7 +13,8 @@
  * and its name, words, and what stands under them stand a step apart. Its
  * actions (`actions`) float over its top end corner while the pointer or
  * the keyboard is on it, as a channel's do, so they add nothing to its
- * height.
+ * height; and while its menu stands open (`held`), the row stays lit and
+ * its actions stay up, as a channel's do, wherever the pointer goes.
  *
  * A message whose words were edited since it was sent says so right after
  * its last word (`edited`), in the muted ink, as a channel's do. One that
@@ -63,6 +64,7 @@ export function ChannelMessage({
   open = false,
   actions,
   contextMenu,
+  held = false,
   under,
   messageId,
   edited = false,
@@ -80,6 +82,8 @@ export function ChannelMessage({
   actions?: ReactNode;
   /** The menu a right-click or a long press on it opens; none where it has none. */
   contextMenu?: ContextMenuProps | undefined;
+  /** Whether its menu stands open, which holds the row lit and its actions up. */
+  held?: boolean | undefined;
   under?: ReactNode;
   /** The message's id, which a reader finds its row by. */
   messageId?: string | undefined;
@@ -92,8 +96,9 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open"
       data-continues={continues ? "" : undefined}
+      data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
       data-message-id={messageId}
     >
@@ -128,7 +133,7 @@ export function ChannelMessage({
       </div>
       {actions === undefined || actions === null ? null : (
         <div className="ui-channel-message-actions absolute -top-ui-12 end-ui-8 z-1">
-          <MessageActions>
+          <MessageActions held={held}>
             <span className="flex items-center gap-ui-2 rounded-ui-6 border border-border bg-popover p-ui-2 shadow-menu">
               {actions}
             </span>

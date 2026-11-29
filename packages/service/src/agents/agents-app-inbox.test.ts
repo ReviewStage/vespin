@@ -78,6 +78,7 @@ import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  ACTION_RESULT_STATUS,
   RUN_EVENT,
   RUN_STATUS,
   RUN_TURN_ORIGIN,
@@ -435,6 +436,53 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(agentSessions.sent.length, before + 1, "the Manager hears the answer");
         const handed = JSON.stringify(agentSessions.sent.at(-1)?.message.message);
         assert.ok(handed.includes(`chat_send in thread_ts ${messageId}`), handed);
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat_send with no ask carries each picture its words draw that reads as its own file, and leaves one that does not read in its words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, blobs } = yield* openInbox(agentSessions);
+        // The agent stands as a Manager on no task, as every Manager does.
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const sessions = agentSessions.agentSessions("deployment");
+        const missing = "![After, dark](shots/missing.png)";
+
+        const sent = yield* runSendToUser(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            agentSessions: sessions,
+            agentSessionsAs: () => sessions,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            text: `Fixed in 108.\n\n![Before, light](shots/invite.png)\n\n${missing}`,
+          }),
+          sandboxHolding({ "shots/invite.png": SIZED_PNG }),
+        ).pipe(Effect.provide(blobs.layer));
+
+        assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+        const messageId = String(sent.message_id);
+        const row = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, messageId));
+        // The picture kept is cut out of the words, and the one that did not read stands as written.
+        assert.deepEqual(row.text.split(/\n+/u), ["Fixed in 108.", missing]);
+        const [shown, ...more] = row.attachments;
+        assert.ok(shown !== undefined && "id" in shown && more.length === 0, JSON.stringify(row));
+        assert.deepEqual(
+          [shown.mediaType, shown.width, shown.height, shown.caption],
+          [INBOX_IMAGE_TYPE.PNG, 2, 1, "Before, light"],
+        );
+        const kept = yield* readConversationPicture(manager.conversationId, shown.id);
+        assert.ok(Option.isSome(kept), "the chat's picture stands beside the Manager's transcript");
       }),
   );
 
