@@ -73,7 +73,7 @@ import {
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
-import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
+import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 /** The most characters one message may spell. */
@@ -461,7 +461,9 @@ export function runSendToUser(
  * names a message of its chat, a chat ask's own key among them, a reply in
  * that message's thread; where it names a thread the Manager posted before
  * it asked in its chat, a post on that thread as every post on it was
- * (`postToInbox`); and otherwise a message at the chat's root. A message
+ * (`postToInbox`); and otherwise a reply in the thread the turn answers
+ * where every person's message it took stands in one (`turnThreadOf`), else
+ * a message at the chat's root. A message
  * lands as `chat_send` with its ask does (`runSendToUser`), its ask one
  * Inbox thread keyed by the message's id, never a thread under its own key
  * as well. Note that a call made again under the key lands as the message
@@ -497,7 +499,8 @@ export function runManagerPost(
 
     if (Option.isSome(standing)) return yield* postToInbox(poster, input, sandbox);
 
-    return yield* runSendToUser(call, chatSendOf(input, undefined), sandbox);
+    // Note that a post under a fresh key lands in the thread the turn answers, as the Manager's chat_send in that turn would, since inbox_post names no thread of its own.
+    return yield* runSendToUser(call, chatSendOf(input, yield* turnThreadOf(manager)), sandbox);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),

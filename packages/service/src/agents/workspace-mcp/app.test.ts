@@ -9,7 +9,10 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listAgentBrowserTabs } from "@repo/database/models/agent-browser-tabs";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatPage,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -33,6 +36,7 @@ import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER, type AgentKind } from "@repo/fe
 import { BROWSER_AGENT_ACTION } from "@repo/features/browser-agent-actions";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PICTURE_MEDIA_TYPE, PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
@@ -1139,6 +1143,95 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.deepEqual(
           followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
           ["It came back: two events today.", "No new events since Friday."],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager's inbox_post under a fresh key, on a turn a person's reply in a thread opened, lands in that thread",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        const [turn] = yield* Database.use((db) =>
+          db
+            .insert(turns)
+            .values({
+              userId: agent.userId,
+              conversationId: agent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.RUNNING,
+            })
+            .returning({ id: turns.id }),
+        );
+
+        const said = (
+          id: string,
+          text: string,
+          rest: { inReplyTo: string | null; turnId: string | null; person: boolean },
+        ) =>
+          writeManagerChatMessage(agent.userId, {
+            agentId: agent.agentId,
+            id,
+            clientKey: randomUUID(),
+            authorKind: rest.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+            authorUserId: rest.person ? agent.userId : null,
+            authorName: rest.person ? "Test User" : "Manager",
+            text,
+            attachments: [],
+            inReplyTo: rest.inReplyTo,
+            broadcast: false,
+            turnId: rest.turnId,
+            lineId: null,
+            now: new Date(),
+          });
+
+        // The Manager's update, and a person's reply in its thread that the running turn took.
+        yield* said("aaaa0001", "The invite page is up for review.", {
+          inReplyTo: null,
+          turnId: null,
+          person: false,
+        });
+        yield* said("aaaa0002", "Which base should it ship from?", {
+          inReplyTo: "aaaa0001",
+          turnId: turn?.id ?? null,
+          person: true,
+        });
+
+        const client = yield* connected(fetch, agent.bearer);
+
+        const posted = firstJson(
+          yield* Effect.promise(() =>
+            client.callTool({
+              name: "inbox_post",
+              arguments: {
+                key: "invite-base",
+                title: "Invite page base",
+                body: "Main or release?",
+                ask: { type: "decide", options: [{ label: "main" }, { label: "release" }] },
+              },
+            }),
+          ),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(posted.thread_ts, "aaaa0001", JSON.stringify(posted));
+        const chat = yield* readManagerChatPage(agent.userId, agent.agentId, { limit: 10 });
+        assert.deepEqual(
+          chat.map((message) => [message.text, message.threadRoot]),
+          [
+            ["Main or release?", "aaaa0001"],
+            ["Which base should it ship from?", "aaaa0001"],
+            ["The invite page is up for review.", null],
+          ],
         );
       }),
   );
