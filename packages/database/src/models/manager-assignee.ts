@@ -10,10 +10,11 @@
  * assignee no longer a member of the agent's workspace, so taking someone
  * out of the workspace stops their account being used at once.
  *
- * Note that a Manager's start is already the asker's account (`turnAsker`),
- * so this reads something only for an agent of the Manager's owner: one
- * started in a turn the owner asked for or no member asked for, such as a
- * wakeup's, or one started before Managers acted for whoever asked.
+ * Note that this is read only where no member stands behind the agent
+ * (`actingMember`, `turn-asker.ts`): an agent acts for the member whose ask
+ * reached it, relayed down its chain of agents, ahead of its task's
+ * assignee, so the assignee is read for an agent whose chain no member
+ * asked for, or one started before agents relayed who asked.
  */
 
 import { AGENT_KIND } from "@repo/features/agent-wire";

@@ -41,10 +41,11 @@ import { openPullRequest } from "./pull-request.js";
  * writes as, on their own token, in one call on the agent's repository; as
  * the App where it writes as the App; and as the App in the developer's
  * place where GitHub refuses their token, the agent's row recording why;
- * and on its starter's own token alone where that is its credential. A
- * Manager's agent opens as its task's assignee, and a Manager's own pull
- * request as the member who asked for its turn, each as the App naming them
- * where GitHub refuses their token.
+ * and on its starter's own token alone where that is its credential. An
+ * agent opens as the member it acts for, relayed down a chain of agents, a
+ * Manager's agent with no member behind it as its task's assignee, and a
+ * Manager's own pull request as the member who asked for its turn, each as
+ * the App naming them where GitHub refuses their token.
  * A refusal of the pull request itself opens nothing and moves nothing.
  * GitHub is a script and the store PGlite; synthetic accounts and tokens
  * throughout.
@@ -321,6 +322,8 @@ const openManagersAgent = (installationId: number) =>
       installation,
       agent,
       target: { userId: owner, conversationId: agent.conversationId },
+      owner,
+      taskId: task.id,
       teammate: assignee,
       manager: {
         installation,
@@ -413,6 +416,26 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
       }),
   );
 
+  it.effect(
+    "an agent a Manager's orchestrator started, in a turn the Manager's asker relayed, opens on that member's own token though the task is the owner's",
+    () =>
+      Effect.gen(function* () {
+        const managers = yield* openManagersAgent(57);
+        yield* updateTask(managers.owner, managers.taskId, { assigneeId: managers.owner });
+        yield* openRunningTurn(managers.target, [
+          { agent: managers.manager.agent.id, asker: managers.teammate },
+        ]);
+
+        const { result, openings } = yield* open(managers, managers.target, opened);
+
+        assert.ok(result.status === ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(result.openedAs, "asker");
+        assert.deepEqual(
+          openings.map((sent) => sent.headers.get("authorization")),
+          [`Bearer ${ASSIGNEE_TOKEN}`],
+        );
+      }),
+  );
   it.effect(
     "an agent in several repositories names the one to open in, refused with their names where it names none or another, and its pull request in an extra one opens there against the base it names, its head written on that repository's row alone",
     () =>

@@ -23,6 +23,7 @@ import {
 import { sentLineStands } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { readTaskDescription } from "@repo/database/models/task-store";
+import { actingMember } from "@repo/database/models/turn-asker";
 import { releaseWaitedTurns, type WaitedTurn } from "@repo/database/models/turn-state";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
@@ -199,6 +200,22 @@ export function agentLineSender(agent: Agent): LineSender {
     model: agent.model,
   };
 }
+
+/**
+ * Another coding agent as the row of a line it relays keeps it: as
+ * `agentLineSender` does, with the member it acts for now (`actingMember`),
+ * so the turn the line opens acts for that member in turn. A message, a
+ * start's brief, and a report relay; a wakeup, the agent's line to itself,
+ * relays no one.
+ */
+export const relayedLineSender = (agent: Agent) =>
+  Effect.map(
+    actingMember({ userId: agent.userId, conversationId: agent.conversationId }),
+    (member): LineSender => ({
+      ...agentLineSender(agent),
+      ...(Option.isSome(member) ? { askerUserId: member.value } : undefined),
+    }),
+  );
 
 /** What a steer came to: the line sent and written, found already sent under its key, or queued while the agent's machine boots its first launch. */
 export const STEER_OUTCOME = {

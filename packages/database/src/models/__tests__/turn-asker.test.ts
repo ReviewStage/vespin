@@ -20,15 +20,18 @@ import {
 } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
 import { createAutomation } from "../automation-store.js";
-import { turnAsker } from "../turn-asker.js";
+import { actingMember, turnAsker } from "../turn-asker.js";
 
 /**
  * Who asked for an agent's turn under way, read through `turnAsker` over a
  * real dialect: the member whose line opened the newest turn, never one who
  * steered it after; the creator of the automation whose run opened it, and
- * the starter of the agent whose report did; the starter where an automation
- * no longer standing opened it or its opener has since left the workspace;
- * and nothing of the conversation for another account.
+ * the starter of the agent whose report did, or the member that agent
+ * relayed; the starter where an automation no longer standing opened it or
+ * its opener has since left the workspace; and nothing of the conversation
+ * for another account. Who an agent acts for (`actingMember`) carries a
+ * member's ask down a chain of agents, and yields to another member who
+ * writes to an agent of the chain.
  *
  * Synthetic accounts, workspaces, and agents throughout.
  */
@@ -67,9 +70,10 @@ const openManager = Effect.gen(function* () {
   const workspace = yield* openWorkspace(charles);
   yield* joinWorkspace(workspace, dean);
 
-  const { conversationId } = yield* openAgent(charles, workspace, AGENT_KIND.MANAGER);
+  const manager = yield* openAgent(charles, workspace, AGENT_KIND.MANAGER);
+  const target = { userId: charles, conversationId: manager.conversationId };
 
-  return { charles, dean, mallory, workspace, target: { userId: charles, conversationId } };
+  return { charles, dean, mallory, workspace, manager, target };
 });
 
 it.layer(getTestDB())("who asked for an agent's turn", (it) => {
@@ -118,6 +122,47 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
 
       assert.equal(yield* turnAsker(target), dean);
     }),
+  );
+
+  it.effect(
+    "a member's ask relayed from a Manager through an orchestrator to its worker is the worker's, until another member writes to the worker",
+    () =>
+      Effect.gen(function* () {
+        const { charles, dean, workspace, manager, target } = yield* openManager;
+        const erin = yield* openAccount;
+        yield* joinWorkspace(workspace, erin);
+        const orchestrator = yield* openAgent(charles, workspace, AGENT_KIND.CODER);
+        const worker = yield* openAgent(charles, workspace, AGENT_KIND.CODER);
+        const orchestrating = { userId: charles, conversationId: orchestrator.conversationId };
+        const working = { userId: charles, conversationId: worker.conversationId };
+
+        // Each line an agent sends keeps the member it acts for, as `relayedLineSender` writes it.
+        const relayed = (agentId: string, from: typeof target) =>
+          Effect.map(actingMember(from), (asker) => ({
+            agent: agentId,
+            ...(Option.isSome(asker) ? { asker: asker.value } : undefined),
+          }));
+
+        yield* openRunningTurn(target, [{ member: dean }]);
+        yield* openRunningTurn(orchestrating, [yield* relayed(manager.id, target)]);
+        yield* openRunningTurn(working, [yield* relayed(orchestrator.id, orchestrating)]);
+        const started = yield* actingMember(working);
+
+        // A wakeup's line, the worker's own to itself, relays no one, so the member it was started for stands.
+        yield* openRunningTurn(working, [{ agent: worker.id }]);
+        const woken = yield* actingMember(working);
+
+        yield* openRunningTurn(working, [{ member: erin }]);
+        const asked = yield* actingMember(working);
+
+        // The worker's report back relays Erin, so the orchestrator's next turn asks for her, not its starter.
+        yield* openRunningTurn(orchestrating, [yield* relayed(worker.id, working)]);
+
+        assert.deepEqual(started, Option.some(dean));
+        assert.deepEqual(woken, Option.some(dean));
+        assert.deepEqual(asked, Option.some(erin));
+        assert.equal(yield* turnAsker(orchestrating), erin);
+      }),
   );
 
   it.effect(

@@ -135,7 +135,7 @@ import type { NativeRuntime } from "./native-runtime.js";
 import { startingPermissionMode } from "./permission-mode.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { failedCallRefusal } from "./runtime-sessions.js";
-import { agentLineSender } from "./steer.js";
+import { relayedLineSender } from "./steer.js";
 import { summaryOf } from "./stop.js";
 import {
   type Inherited,
@@ -787,15 +787,14 @@ type Opening = { readonly sender: LineSender; readonly metadata: AwaitingLineMet
  */
 function openingOf(
   agent: Agent,
-  ask: Pick<
-    StartAsk,
-    "automationId" | "automationOrigin" | "startedBy" | "carried" | "suggestedBy"
-  >,
+  ask: Pick<StartAsk, "automationId" | "automationOrigin" | "carried" | "suggestedBy">,
   brief: { readonly prompt: string | null },
   /** What the line says of the agent it takes over from, continued or forked; none for a fresh Start. */
   taken: TakeoverRules["startLine"],
+  /** The agent whose `start_agent` asked, as the line keeps it (`relayedLineSender`); none for any other Start. */
+  relayed: LineSender | undefined,
 ): Opening {
-  const { automationId, automationOrigin, startedBy, carried, suggestedBy } = ask;
+  const { automationId, automationOrigin, carried, suggestedBy } = ask;
 
   if (automationOrigin !== undefined) {
     return {
@@ -808,10 +807,7 @@ function openingOf(
     return { sender: { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId }, metadata: carried };
   }
 
-  const sender: LineSender =
-    startedBy === undefined
-      ? { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId }
-      : agentLineSender(startedBy);
+  const sender: LineSender = relayed ?? { kind: MESSAGE_SENDER.MEMBER, userId: agent.userId };
 
   const metadata: AwaitingLineMetadata =
     taken === undefined
@@ -1188,13 +1184,17 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
       asked = true;
 
+      // Note that the agent whose start_agent asked relays the member it acts for, so the started agent acts for them too.
+      const relayed =
+        ask.startedBy === undefined ? undefined : yield* relayedLineSender(ask.startedBy);
+
       return yield* startBoot(sessions, agent, {
         id: randomUUID(),
         sendKey: randomUUID(),
         text: handed,
         attachments,
         line: {
-          ...openingOf(agent, ask, brief, rules.startLine),
+          ...openingOf(agent, ask, brief, rules.startLine, relayed),
           ...(serverWords === undefined ? undefined : { serverWords }),
           // Note that a Start's mentions are read from its own words alone, none for the description, as the Start reads them.
           mentionWords: words ?? "",

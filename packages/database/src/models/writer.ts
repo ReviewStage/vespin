@@ -433,6 +433,8 @@ export type LineSender =
       readonly agentId: string;
       readonly name: string;
       readonly model: string;
+      /** The member the sending agent was acting for as it sent the line, where one was (`actingMember`). */
+      readonly askerUserId?: string | undefined;
     };
 
 /** The name a line's row keeps beside its sender's kind: an automation's or an agent's, or the GitHub login; none for any other. */
@@ -884,6 +886,7 @@ const MessageInsertSchema = Schema.Struct({
   senderName: Schema.NullOr(Schema.String),
   senderModel: Schema.NullOr(Schema.String),
   senderAgentId: Schema.NullOr(Schema.String),
+  senderAskerUserId: Schema.NullOr(Schema.String),
   senderAutomationId: Schema.NullOr(Schema.String),
   awaitsTurnId: Schema.NullOr(Schema.String),
 });
@@ -997,6 +1000,7 @@ const insertMessageRow = SqlSchema.findOneOption({
           senderName: row.senderName,
           senderModel: row.senderModel,
           senderAgentId: row.senderAgentId,
+          senderAskerUserId: row.senderAskerUserId,
           senderAutomationId: row.senderAutomationId,
           awaitsTurnId: row.awaitsTurnId,
         })
@@ -1529,6 +1533,8 @@ const insertMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
     senderName: senderNameOf(row.sender),
     senderModel: row.sender?.kind === MESSAGE_SENDER.AGENT ? row.sender.model : null,
     senderAgentId: row.sender?.kind === MESSAGE_SENDER.AGENT ? row.sender.agentId : null,
+    senderAskerUserId:
+      row.sender?.kind === MESSAGE_SENDER.AGENT ? nullable(row.sender.askerUserId) : null,
     senderAutomationId:
       row.sender?.kind === MESSAGE_SENDER.AUTOMATION ? nullable(row.sender.automationId) : null,
     awaitsTurnId: nullable(row.awaitsTurnId),

@@ -13,11 +13,11 @@ import { MESSAGE_SENDER } from "../storage-vocabulary.js";
  * developer's lines it took, in the order given, each from the sender given.
  */
 
-/** What sent one of the developer's lines: a member by their account, an automation's run by its name and, where it names one, its id, or another agent by its id. */
+/** What sent one of the developer's lines: a member by their account, an automation's run by its name and, where it names one, its id, or another agent by its id and, where it relayed one, the member it acted for. */
 export type TestLineSender =
   | { readonly member: string }
   | { readonly automation: string; readonly automationId?: string }
-  | { readonly agent: string };
+  | { readonly agent: string; readonly asker?: string };
 
 /** How many turns and lines were written so far, so each starts and sits after the last. */
 let written = 0;
@@ -27,7 +27,12 @@ function senderColumns(sender: TestLineSender) {
   if ("member" in sender) return { sender: MESSAGE_SENDER.MEMBER, senderUserId: sender.member };
 
   if ("agent" in sender) {
-    return { sender: MESSAGE_SENDER.AGENT, senderName: "Reporter", senderAgentId: sender.agent };
+    return {
+      sender: MESSAGE_SENDER.AGENT,
+      senderName: "Reporter",
+      senderAgentId: sender.agent,
+      senderAskerUserId: sender.asker ?? null,
+    };
   }
 
   return {

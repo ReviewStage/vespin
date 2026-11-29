@@ -38,7 +38,7 @@ import { MESSAGE_CHANNEL, TURN_FAILURE } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
-import { agentLineSender, steerAgent } from "./steer.js";
+import { relayedLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /** The room the head takes of a message's words, which the final words leave free. */
@@ -148,7 +148,7 @@ export function reportToStarter(
       {
         text: reportLine(mention, turn, words),
         clientKey: turn.turnId,
-        sender: agentLineSender(agent.value),
+        sender: yield* relayedLineSender(agent.value),
         metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
       },
     );

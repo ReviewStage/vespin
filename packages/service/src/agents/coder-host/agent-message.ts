@@ -34,7 +34,7 @@ import {
 } from "../agent-tools.js";
 import { workspaceAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
-import { agentLineSender, steerAgent } from "./steer.js";
+import { relayedLineSender, steerAgent } from "./steer.js";
 
 /**
  * agent-message.ts -- `message_agent`: one coding agent's message to another of its workspace, shown in the two agents' transcripts alone.
@@ -220,7 +220,7 @@ export const steerAgentMessage = (
     return yield* steerAgent(call.agentSessionsAs(target.userId), call.writer, userId, target, {
       text: messageLine(sender, mention, text),
       clientKey: call.clientKey,
-      sender: agentLineSender(sender),
+      sender: yield* relayedLineSender(sender),
       metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
     }).pipe(Effect.result);
   });

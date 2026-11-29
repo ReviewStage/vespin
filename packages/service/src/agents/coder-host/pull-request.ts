@@ -11,7 +11,7 @@ import {
   type WithRepository,
 } from "@repo/database/models/agent-store";
 import { type ManagerAssignee, managerAssigneeOf } from "@repo/database/models/manager-assignee";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { actingMember, turnAsker } from "@repo/database/models/turn-asker";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -82,17 +82,23 @@ import { agentPublished } from "./published.js";
  * repository's row rather than the agent's (`recordAgentRepositoryHead`),
  * so GitHub's deliveries about it find the agent as they find its own.
  *
- * An agent a Manager started, directly or through agents it started in
- * turn, on a task assigned to another member of its workspace than the
- * Manager's owner (`managerAssigneeOf`), opens its pull
- * request as that assignee, on their own sign-in's token, read in the
- * service as the developer's is above and never handed to the sandbox. So
- * whoever may assign a task a Manager's agent works on may have a pull
- * request opened under the assignee's GitHub account, on the agent's one
- * repository. Where their sign-in yields nothing GitHub takes, the App opens
- * it, its description ending on "Requested by" them, and nothing is
- * recorded on the agent's row, whose author stays the owner's. Commits, the
- * agent's account, and who pays are unchanged.
+ * A coding agent opens its pull request as the member it acts for
+ * (`actingMember`), where that is another member of its workspace than its
+ * owner: the member who asked for the turn that opens it, whether they
+ * wrote to the agent themselves or their ask was relayed down a chain of
+ * agents (a Manager's start, an orchestrator's worker, a `message_agent`),
+ * each line an agent sends keeping the member its sender acted for; else,
+ * in a turn no member opened, such as a wakeup's or GitHub's, the member it
+ * was started for. So two members working one task through the same agents
+ * each have their own pull requests opened as them. Where no member stands
+ * behind the agent at all, an agent a Manager started, directly or through
+ * agents it started in turn, on a task assigned to another member
+ * (`managerAssigneeOf`), opens as that assignee. Either way it opens on the
+ * member's own sign-in's token, read in the service as the developer's is
+ * above and never handed to the sandbox. Where their sign-in yields nothing
+ * GitHub takes, the App opens it, its description ending on "Requested by"
+ * them, and nothing is recorded on the agent's row, whose author stays the
+ * owner's. Commits, the agent's account, and who pays are unchanged.
  *
  * A Manager's own pull request, in a turn another member than its owner
  * asked for (`turnAsker`), opens the same way as that asker: on their own
@@ -423,29 +429,41 @@ interface OpenedFor {
   readonly openedAs: typeof OPENED_AS.ASSIGNEE | typeof OPENED_AS.ASKER;
 }
 
+/** A pull request opened for the member who asked, in its owner's place; nothing where the owner asked. An asker whose name is not read fails, so the call opens nothing rather than falling to the owner's token. */
+const openedForAsker = /* @__PURE__ */ Effect.fn("web/pullRequestOpenedForAsker")(function* (
+  target: ConversationTarget,
+  asker: string,
+) {
+  if (asker === target.userId) return Option.none<OpenedFor>();
+  const name = yield* Effect.fromNullishOr((yield* readAccountNames([asker])).get(asker));
+
+  return Option.some<OpenedFor>({ member: { userId: asker, name }, openedAs: OPENED_AS.ASKER });
+});
+
 /**
- * Who a pull request opens for in its owner's place: the assignee of a
- * Manager's agent's task, or the member who asked for a Manager's own turn,
- * where that is another than its owner; nothing where the owner's own
- * standing opens it. An asker whose name is not read fails, so the call
- * opens nothing rather than falling to the owner's token.
+ * Who a pull request opens for in its owner's place, where that is another
+ * than its owner: for a coding agent, the member it acts for
+ * (`actingMember`), the one who asked for its turn under way, directly or
+ * relayed down a chain of agents, else the one it was started for, and
+ * where no member stands behind it, the assignee of its task where a
+ * Manager stands among its starters (`managerAssigneeOf`); for a Manager,
+ * the member who asked for its own turn (`turnAsker`). Nothing where the
+ * owner's own standing opens it.
  */
 const openedFor = /* @__PURE__ */ Effect.fn("web/pullRequestOpenedFor")(function* (
   target: ConversationTarget,
   agent: Agent,
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER) {
+    const acting = yield* actingMember(target);
+
+    if (Option.isSome(acting)) return yield* openedForAsker(target, acting.value);
     const assignee = yield* managerAssigneeOf(target.userId, agent.id);
 
     return Option.map(assignee, (member): OpenedFor => ({ member, openedAs: OPENED_AS.ASSIGNEE }));
   }
 
-  const asker = yield* turnAsker(target);
-
-  if (asker === target.userId) return Option.none<OpenedFor>();
-  const name = yield* Effect.fromNullishOr((yield* readAccountNames([asker])).get(asker));
-
-  return Option.some<OpenedFor>({ member: { userId: asker, name }, openedAs: OPENED_AS.ASKER });
+  return yield* openedForAsker(target, yield* turnAsker(target));
 });
 
 /** The pull request GitHub is asked to open: the agent's branch against the base it named, its description as the agent wrote it. */

@@ -248,6 +248,16 @@ export const messages = pgTable(
      */
     senderAgentId: uuid("sender_agent_id"),
     /**
+     * The member the coding agent that sent the line was acting for as it
+     * sent it (`actingMember`, `models/turn-asker.ts`), so a turn the line
+     * opens acts for that member in their place; null on every other row,
+     * where no member stood behind the sending agent, and on a line sent
+     * before it was kept. Set null with their account.
+     */
+    senderAskerUserId: text("sender_asker_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    /**
      * The automation whose run sent the line, by its id, which a reader opens
      * its page and reads its card by; null on every other row, and on an
      * automation's line sent before it was kept. Note that it is no
