@@ -3678,17 +3678,56 @@ function OverviewComments({
   );
 }
 
+/** How much of its Description and Comments a task's page draws yet. */
+const DESCRIPTION_DRAWN = {
+  /** Neither, as a split view's detail draws its first render. */
+  NONE: "none",
+  /** The Description section's reading row alone, as a pushed page draws one the phone doesn't hold until its push ends. */
+  READING: "reading",
+  /** The description as held, or its reading row while it is read, and the comments under it. */
+  WHOLE: "whole",
+} as const;
+
+type DescriptionDrawn = (typeof DESCRIPTION_DRAWN)[keyof typeof DESCRIPTION_DRAWN];
+
 /**
- * Whether a task's page draws its description and comments yet: not on the
- * render that opens it, and on the next, which React renders after the
- * first is committed and drops if another task opens first. Note that the
- * first render is the head and the sections the phone already holds, its
- * relations, agents, and pages, so a push or a column's swap starts with
- * them, and the description, which costs most of the page, follows behind.
+ * How much a split view's detail draws of its task's description yet:
+ * nothing on the render that opens it, and all of it on the next, which
+ * React renders after the first is committed and drops if another task
+ * opens first. Note that the first render is the head and the sections the
+ * phone already holds, its relations, agents, and pages, so a column's swap
+ * starts with them, and the description, which costs most of the page,
+ * follows behind.
  */
-function useDescriptionShown(taskId: string): boolean {
+function useDetailDescriptionDrawn(taskId: string | undefined): DescriptionDrawn {
   // Note that the first value is null, since React reads an undefined one as none given and defers nothing.
-  return useDeferredValue<string | null>(taskId, null) === taskId;
+  return useDeferredValue<string | null | undefined>(taskId, null) === taskId
+    ? DESCRIPTION_DRAWN.WHOLE
+    : DESCRIPTION_DRAWN.NONE;
+}
+
+/**
+ * How much a pushed task's page draws of its description: all of it from
+ * the push's first frame where the phone held the description as the page
+ * opened, so it slides in with the page; otherwise its reading row, until
+ * the push ends, and all of it then. Note that nothing of it mounts while
+ * the push slides, since a description's mount mid-slide dropped the push's
+ * frames; the reading row stands from the first frame so the section is in
+ * place before its words are.
+ */
+function usePushedDescriptionDrawn(held: boolean, stood: boolean): DescriptionDrawn {
+  const [heldAtOpen] = useState(held);
+
+  return heldAtOpen || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
+}
+
+/** The Description section while its words are read, or wait for its page's push to end. */
+function DescriptionReading() {
+  return (
+    <ListSection title={WORDS.DESCRIPTION}>
+      <EmptyState title={WORDS.DESCRIPTION_READING} symbol={GLYPH.FILE_TEXT} loading />
+    </ListSection>
+  );
 }
 
 /**
@@ -3866,7 +3905,7 @@ function OverviewPage({
   overview,
   onRefresh,
   asking,
-  entered,
+  drawn,
   chrome,
 }: {
   /** What the page holds of its description edited in place, its section editing it where a tap on its words starts; none edits it in the sheet. */
@@ -3876,13 +3915,13 @@ function OverviewPage({
   /** Archive and Permanently delete on its agents' rows, each asked first by the row pressed (`useAgentRowAsk`). */
   readonly asking: AgentAsking;
   /**
-   * Whether the page has come in: a pushed page once its push has ended
-   * (`usePushStood`), and a split view's detail, which slides in nothing,
-   * at once. Note that a pushed page's description waits for it, since its
-   * mount during the push dropped the push's frames; the sections above it
-   * are drawn with the push's first frame instead, so none mounts mid-slide.
+   * How much of its description and comments the page draws yet: a pushed
+   * page's by its push (`usePushedDescriptionDrawn`), and a split view's
+   * detail's one render after its head (`useDetailDescriptionDrawn`). Note
+   * that the sections above them are drawn with the push's first frame, so
+   * none mounts mid-slide.
    */
-  readonly entered: boolean;
+  readonly drawn: DescriptionDrawn;
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -3890,7 +3929,7 @@ function OverviewPage({
   const { task, document } = overview;
   useScreenActivity((workspaces) => taskActivity(task, workspaces));
   useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
-  const described = useDescriptionShown(task.id) && entered;
+  const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
   const { data: descriptions = false } = useQuery({
     ...appStateQuery,
@@ -3928,14 +3967,14 @@ function OverviewPage({
       <OverviewAgents overview={overview} asking={asking} />
       <OverviewArchived overview={overview} asking={asking} />
       <OverviewPages overview={overview} />
-      {!described || !descriptions ? null : overview.documentRetry !== undefined ? (
+      {drawn === DESCRIPTION_DRAWN.NONE || !descriptions ? null : !described ? (
+        <DescriptionReading />
+      ) : overview.documentRetry !== undefined ? (
         <ListSection title={WORDS.DESCRIPTION}>
           <ReadFailedRow words={WORDS.DESCRIPTION_UNREAD} onRetry={overview.documentRetry} />
         </ListSection>
       ) : document === undefined ? (
-        <ListSection title={WORDS.DESCRIPTION}>
-          <EmptyState title={WORDS.DESCRIPTION_READING} symbol={GLYPH.FILE_TEXT} loading />
-        </ListSection>
+        <DescriptionReading />
       ) : chrome !== undefined && inPlace && inSheet !== undefined ? (
         <InlineDescriptionSection
           overview={overview}
@@ -4130,6 +4169,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const descriptions = useDescriptionsOn(overview?.task.workspaceId);
   const { refreshTasks } = useInboxActs();
+  const drawn = useDetailDescriptionDrawn(overview?.task.id);
   useTaskReadOnOpen(overview?.task.id);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
@@ -4141,7 +4181,7 @@ function useTaskDetail(
           overview={overview}
           onRefresh={refreshTasks}
           asking={asking}
-          entered
+          drawn={drawn}
           chrome={chrome}
         />
       </InlineFoot>
@@ -4458,6 +4498,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   // Note that the read waits for the push to end, since the list it redraws under a push still running left the page unpushed (`usePushStood`).
   const stood = usePushStood();
+  const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
   useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
 
   return (
@@ -4497,7 +4538,7 @@ export function TaskScreen() {
               overview={overview}
               onRefresh={refreshTasks}
               asking={asking}
-              entered={stood}
+              drawn={drawn}
               chrome={chrome}
             />
           ) : read && !found.seeking ? (
