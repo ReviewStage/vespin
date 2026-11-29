@@ -2037,7 +2037,7 @@ function TranscriptRow({
           {item.look === RULE_LOOK.NEW ? (
             <NewRule words={item.words} />
           ) : (
-            <ThreadRule words={item.words} />
+            <ThreadRule words={item.words} reason={item.reason} />
           )}
         </View>
       );

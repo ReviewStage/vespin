@@ -2,6 +2,7 @@
 //
 // Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
 
+import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
@@ -9,6 +10,7 @@ import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
+import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
@@ -48,7 +50,13 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1, fontWeight: "600" },
   // Note that a name's press gives way as its words do, so a long name is cut rather than pushing its time out.
   sender: { flexShrink: 1 },
-  summary: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6 },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    gap: 6,
+  },
   repliedTo: { alignSelf: "flex-start", maxWidth: "100%" },
   faces: { flexDirection: "row", gap: 2 },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
@@ -208,7 +216,10 @@ export function ChannelMessage({
 /**
  * A thread's summary under the message it hangs on: up to three of its
  * repliers' faces and how many replies it holds, in the ink a link stands
- * in, which opens the thread (`onOpen`); none where no one answered it.
+ * in, which opens the thread (`onOpen`), then why it needs the reader or
+ * where its asks stand (`MetaReason`), as the panel's summary says it; Reply
+ * in thread beside the reason where no one answered yet, and none where no
+ * one answered and it says nothing.
  */
 export function ThreadReplies({
   thread,
@@ -222,12 +233,14 @@ export function ThreadReplies({
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
 
-  if (thread.replies === 0) return null;
+  if (thread.replies === 0 && thread.reason === undefined) return null;
 
   return (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={thread.words}
+      accessibilityLabel={
+        thread.reason === undefined ? thread.words : `${thread.words}, ${thread.reason.words}`
+      }
       hitSlop={SUMMARY_REACH}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
@@ -242,8 +255,12 @@ export function ThreadReplies({
           />
         ))}
       </View>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}>
+      {/* Note that the count and the reason are one text that shrinks beside the faces, so a long reason wraps inside the row at the largest sizes rather than running off its edge. */}
+      <Text
+        style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.TEXT }}
+      >
         {thread.words}
+        {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
   );
@@ -306,13 +323,22 @@ export function NewRule({ words }: { readonly words: string }) {
   );
 }
 
-/** The rule under a thread's message on its own page, counting the replies after it, as the panel's thread tab draws it. */
-export function ThreadRule({ words }: { readonly words: string }) {
+/** The rule under a thread's message on its own page, counting the replies after it, then why the thread needs the reader or where its asks stand (`reason`), as the panel's thread tab draws it. */
+export function ThreadRule({
+  words,
+  reason,
+}: {
+  readonly words: string;
+  readonly reason?: ThreadReason | undefined;
+}) {
   const colors = useColors();
 
   return (
     <View style={styles.rule}>
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{words}</Text>
+      <Text style={{ flexShrink: 1, fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+        {words}
+        {reason === undefined ? null : <MetaReason reason={reason} />}
+      </Text>
       <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
     </View>
   );

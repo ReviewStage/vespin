@@ -103,7 +103,7 @@ export const FEED_NEED_WORDS = {
 } as const satisfies Record<FeedNeed, string>;
 
 /** Where the asks of one thread stand for the reader, as a Manager's chat marks the thread under its root (`threadAskStanding`). */
-export const THREAD_ASK = {
+const THREAD_ASK = {
   /** An ask of it waits on the reader: the feed's needs-you ask (`FEED_NEED.ASK`). */
   NEEDS_YOU: "needs-you",
   /** An ask of it stands open and waits on another member. */
@@ -118,7 +118,7 @@ export type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.ANSWERED };
 
 /** What a thread's mark says of where its asks stand, on every client. */
-export const THREAD_ASK_WORDS = {
+const THREAD_ASK_WORDS = {
   ANSWERED: "Answered",
 } as const;
 
@@ -422,13 +422,48 @@ function managerThreadNeeds(
  * feed agree. `thread` is the thread's row as the threads read holds it,
  * none where it holds none of it, which leaves its asks alone to read.
  */
-export function managerThreadNeed(
+function managerThreadNeed(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
 ): FeedNeed | undefined {
   return needFields(managerThreadNeeds(thread, asks, readerId, now)).need;
+}
+
+/** What a Manager thread's mark says, after its summary or its rule: why it needs the reader, or where its asks stand, and whether the words need the reader, which every client draws in its attention ink, the rest muted. */
+export interface ThreadReason {
+  readonly words: string;
+  readonly needsReader: boolean;
+}
+
+/**
+ * A Manager thread's mark at `now`, as every client's chat draws it under its
+ * root and over its replies: why it needs the reader by the feed's own rule
+ * (`managerThreadNeed`), so the chat marks a thread exactly where the Inbox
+ * counts it; else where its asks stand (`threadAskStanding`), muted; none
+ * where it needs nothing and asks nothing.
+ */
+export function managerThreadReason(
+  thread: ManagerThreadView | undefined,
+  asks: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): ThreadReason | undefined {
+  const need = managerThreadNeed(thread, asks, readerId, now);
+
+  if (need !== undefined) return { words: FEED_NEED_WORDS[need], needsReader: true };
+
+  const standing = asks.length === 0 ? undefined : threadAskStanding(asks, readerId, now);
+
+  switch (standing?.kind) {
+    case THREAD_ASK.WAITING_ON:
+      return { words: waitingOnWords(standing.waitsOn.name), needsReader: false };
+    case THREAD_ASK.ANSWERED:
+      return { words: THREAD_ASK_WORDS.ANSWERED, needsReader: false };
+    default:
+      return undefined;
+  }
 }
 
 /** A Manager thread's entry, its asks folded in: active and unread as the thread or any of its asks is. */

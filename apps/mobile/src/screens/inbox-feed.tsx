@@ -5,6 +5,7 @@ import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
+  FEED_NEED_WORDS,
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
@@ -356,6 +357,7 @@ function TaskThreadCard({
       place={holderName(holder)}
       onOpenPlace={openPlace}
       unread={entry.unread}
+      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       remind={doors.remind.itemMenu(item)}
       markRead={markRead}
       thread={body}
@@ -571,6 +573,7 @@ function ManagerThreadCard({
         place={name}
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
+        need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
         remind={doors.remind.threadMenu({
           agentId,
           rootId,
