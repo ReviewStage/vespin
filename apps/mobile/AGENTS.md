@@ -229,7 +229,10 @@ attached. A list hands its scroll view to the native stack's bar
 controller, so a tab root's large title collapses as the list scrolls. A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
-none of their views. A view handed a modifier the build does not register draws as it
+none of their views. A row's time ("5m") is said and moved on by
+SwiftUI's own minute timeline (`RowTime.swift`), in `@repo/features/time-format`'s
+words, as are the times in its preview, so no row draws again in JavaScript as
+the minute turns. A view handed a modifier the build does not register draws as it
 would without it. A pointer's hover is the system's own on each button, with
 none added, since an added highlight drew a second platter of glass over a
 button's own on iPadOS 26. No Maestro flow can drag or hover, so these are

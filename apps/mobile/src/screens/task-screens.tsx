@@ -3583,14 +3583,11 @@ function repliesWords(count: number): string | undefined {
  */
 function CommentRow({
   thread,
-  now,
   agents,
   pictureOf,
   onSettle,
 }: {
   readonly thread: DescriptionCommentThread;
-  /** The minute the row's time is said against (`useMinute`). */
-  readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
   readonly onSettle: (thread: DescriptionCommentThread) => void;
@@ -3610,7 +3607,6 @@ function CommentRow({
         .join(LINE_PART)}
       done={!open}
       at={thread.updatedAt}
-      now={now}
       trailingActions={[
         {
           label: open ? RESOLVE : REOPEN,
@@ -3638,7 +3634,6 @@ function OverviewComments({
   readonly threads: readonly DescriptionCommentThread[];
 }) {
   const taskId = overview.task.id;
-  const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
   const settle = useCommentSettle(taskId);
@@ -3650,7 +3645,7 @@ function OverviewComments({
     [overview.agents, overview.archived],
   );
 
-  // Note that the threads are split only as they or the resolved toggle move, so the minute's tick hands `RowForEach` the same rows rather than resetting them, a swipe left open among them.
+  // Note that the threads are split only as they or the resolved toggle move, so a draw that moves neither hands `RowForEach` the same rows rather than resetting them, a swipe left open among them.
   const { open, resolved, listed } = useMemo(() => {
     const openThreads = threads.filter(threadOpen);
     const resolvedThreads = threads.filter((thread) => !threadOpen(thread));
@@ -3679,13 +3674,7 @@ function OverviewComments({
     <ListSection title={WORDS.COMMENTS} count={listed.length}>
       <RowForEach data={listed} keyOf={(thread) => thread.id}>
         {(thread) => (
-          <CommentRow
-            thread={thread}
-            now={now}
-            agents={agents}
-            pictureOf={pictureOf}
-            onSettle={settle}
-          />
+          <CommentRow thread={thread} agents={agents} pictureOf={pictureOf} onSettle={settle} />
         )}
       </RowForEach>
       {resolved.length === 0 ? null : (

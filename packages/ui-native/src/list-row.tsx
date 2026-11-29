@@ -64,7 +64,14 @@ import { RowAsking, type RowQuestion } from "./asks.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import { cellFocusRingOff, dragLink, rowHeard, rowMenu, rowSwipes } from "./interactions.js";
+import {
+  cellFocusRingOff,
+  dragLink,
+  rowHeard,
+  rowMenu,
+  rowSwipes,
+  rowTime,
+} from "./interactions.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
   AgentTile,
@@ -81,7 +88,7 @@ import {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
-import { useMinute } from "./minute.js";
+import { useMinuteWhile, useToday } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import {
   choiceLook,
@@ -304,10 +311,8 @@ type ListRowProps = RowActs & {
   readonly done?: boolean | undefined;
   /** The teammate a thread of someone else's waits on, whose face stands before the time. */
   readonly face?: Face | undefined;
-  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h". */
+  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h", moved on natively as the minute turns (`RowTime`). */
   readonly at?: number | undefined;
-  /** What `at` counts from; the minute, moved on as it turns (`useMinute`), where none is given. */
-  readonly now?: number | undefined;
   /** When a reminder the reader set on the thread comes back, in epoch milliseconds, said in the time's place as the panel's row says it: "3:04 PM", "Mon 9:00 AM". */
   readonly due?: number | undefined;
 };
@@ -431,28 +436,43 @@ export function choiceContent(
   };
 }
 
-/** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
-export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
+/**
+ * A row's time, in the time's style, in the muted ink and tabular figures, as
+ * the panel's rows end. Note that it keeps its whole width, so a long title is
+ * what cuts short, as Mail's date stands whole beside a sender. Note that its
+ * words are said and moved on natively from `at` (`rowTime`), so the minute's
+ * turn draws no row again in JavaScript; the words given here stand only in a
+ * build without the native module.
+ */
+export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
 
   return (
     <Text
       modifiers={[
+        rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
-      {sinceText(at, now ?? Date.now())}
+      {sinceText(at, Date.now())}
     </Text>
   );
 }
 
-/** When a reminder comes back, in the time's place: the clock in the accent ink and its time as a row says a moment to come, heard as a reminder. */
-function RowDue({ due, now }: { readonly due: number; readonly now: number | undefined }) {
+/**
+ * When a reminder comes back, in the time's place: the clock in the accent
+ * ink and its time as a row says a moment to come, heard as a reminder. Note
+ * that it reads the day alone, since its words change only from one day to
+ * the next ("3:04 PM" today, "Mon 9:00 AM" after), so the minute's turn draws
+ * it no more than once a day.
+ */
+function RowDue({ due }: { readonly due: number }) {
   const colors = useColors();
-  const words = dueText(due, now ?? Date.now());
+  useToday();
+  const words = dueText(due, Date.now());
   const clock = useScaledSize(MARK_SIZE.GLYPH - 4);
 
   return (
@@ -641,7 +661,6 @@ export function RowFrame({
   vertical,
   indent,
   dot,
-  now,
   testId,
 }: RowActs & {
   readonly id: string;
@@ -654,8 +673,6 @@ export function RowFrame({
   readonly indent?: number | undefined;
   /** Whether the row draws the unread dot's column, as it does where none is said; a task's row draws none, its lead standing where a dotted row's does. */
   readonly dot?: boolean | undefined;
-  /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
-  readonly now?: number | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -723,7 +740,6 @@ export function RowFrame({
                 scale,
                 dark,
                 pixelRatio: PixelRatio.get(),
-                now: now ?? Date.now(),
               }),
       });
 
@@ -1156,20 +1172,15 @@ export function ListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
-  // Note that the row reads the minute itself, so its time and what VoiceOver hears of it move on with no draw of the list that holds it.
-  const minute = useMinute();
-  const now = props.now ?? minute;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads the minute only while VoiceOver reads what it is heard as, its age among it, and otherwise never draws again as the minute turns.
+  const now = useMinuteWhile(useVoiceOver());
 
   const end = (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? (
-        <RowDue due={due} now={now} />
-      ) : at === undefined ? null : (
-        <RowTime at={at} now={now} />
-      )}
+      {due !== undefined ? <RowDue due={due} /> : at === undefined ? null : <RowTime at={at} />}
     </HStack>
   );
 
@@ -1226,7 +1237,6 @@ export function ListRow(props: ListRowProps) {
       row={row}
       heard={props.heard ?? threadHeard(props, now)}
       vertical={ROW_INSET.THREAD_VERTICAL}
-      now={now}
     />
   );
 }
@@ -1644,7 +1654,8 @@ export function TaskRow(props: TaskRowProps) {
 
   const colors = useColors();
   const inset = useRowInset();
-  const minute = useMinute();
+  // Note that the row reads the minute only while VoiceOver hears it, as `ListRow` does, its drawn time moving on natively.
+  const minute = useMinuteWhile(useVoiceOver());
   const lead = useScaledSize(MARK_SIZE.LEAD);
   const column = useNestColumn();
   // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by however much the lead has grown.
@@ -1707,7 +1718,7 @@ export function TaskRow(props: TaskRowProps) {
               />
             )}
             {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-            {props.at === undefined ? null : <RowTime at={props.at} now={minute} />}
+            {props.at === undefined ? null : <RowTime at={props.at} />}
             {taskKey === undefined ? null : (
               <Text
                 modifiers={[
@@ -1736,7 +1747,6 @@ export function TaskRow(props: TaskRowProps) {
       dot={false}
       menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
       heard={props.heard ?? taskHeard(props, minute)}
-      now={minute}
     />
   );
 }

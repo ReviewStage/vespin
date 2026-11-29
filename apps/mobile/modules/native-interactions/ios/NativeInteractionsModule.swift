@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a row's time said and moved on natively (`RowTime.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -28,9 +28,10 @@ private enum ModifierName {
   static let rowSwipes = RowSwipesModifier.name
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
+  static let rowTime = RowTimeModifier.name
   static let all = [
     cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
-    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
   ]
 }
 
@@ -81,6 +82,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.headerMenu) { params, appContext, eventDispatcher in
         return try HeaderMenuModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
+      }
+      ViewModifierRegistry.register(ModifierName.rowTime) { params, appContext, _ in
+        return try RowTimeModifier(from: params, appContext: appContext)
       }
     }
 

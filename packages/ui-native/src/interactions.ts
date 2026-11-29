@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data, and a row's time said and moved on natively.
 
 import {
   createModifier,
@@ -23,12 +23,26 @@ const MODIFIER = {
   ROW_SWIPES: "vespinRowSwipes",
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
+  ROW_TIME: "vespinRowTime",
 } as const;
 
 /** Which bar a subtitle stands under: a split view column's, SwiftUI's own, or the native stack's a compact screen is pushed under. */
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
 
 export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
+
+/**
+ * A row's time said by the native module from the moment `at`, in epoch
+ * milliseconds, as `@repo/features/time-format`'s `sinceText` says it ("now",
+ * "5m", "3h", "Oct 1"), and heard as `sinceHeard` says it, moved on by
+ * SwiftUI's own minute timeline and on the app's return to the front, so no
+ * row draws again in JavaScript as the minute turns. It stands on a `Text`
+ * and draws in that text's place, the text's own font and inks around it; a
+ * build without the module draws the text as it was given.
+ */
+export function rowTime(at: number): ModifierConfig {
+  return createModifier(MODIFIER.ROW_TIME, { at });
+}
 
 /** A list's row whose cell draws no keyboard focus ring, such as a row of a list that keeps a selection, which its own fill already shows; the views inside the row keep their own focus effects. */
 export function cellFocusRingOff(): ModifierConfig {

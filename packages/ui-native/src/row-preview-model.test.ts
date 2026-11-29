@@ -207,14 +207,17 @@ describe("latestStep", () => {
 });
 
 /** A node of a preview's tree as far as its words go. */
+/** A piece of a preview's words, as the native module reads it to say as the menu opens: words, or a moment and how it is said. */
+type DrawnPiece = { readonly words: string } | { readonly time: string; readonly at: number };
+
 type Drawn = {
   readonly kind: string;
-  readonly words?: string | undefined;
+  readonly words?: string | readonly DrawnPiece[] | undefined;
   readonly nodes?: readonly Drawn[] | undefined;
 };
 
 /** Every word a preview's tree draws, in the order it draws them. */
-function wordsOf(node: Drawn): string[] {
+function wordsOf(node: Drawn): Drawn["words"][] {
   if (node.words !== undefined) return [node.words];
 
   return (node.nodes ?? []).flatMap(wordsOf);
@@ -240,7 +243,6 @@ describe("managerPreview", () => {
       scale: 1,
       dark: false,
       pixelRatio: 2,
-      now,
     };
 
     const tree = previewTree(
@@ -259,8 +261,14 @@ describe("managerPreview", () => {
 
     expect(wordsOf(tree.root)).toEqual([
       "Frontend Manager",
-      "Idle · 2h · Opus 5.5",
-      "Started by you · 2d ago",
+      [
+        { words: "Idle" },
+        { words: " · " },
+        { time: "since", at: now - 2 * HOUR },
+        { words: " · " },
+        { words: "Opus 5.5" },
+      ],
+      [{ words: "Started by you" }, { words: " · " }, { time: "ago", at: now - 48 * HOUR }],
       "3",
       "Agents at work",
     ]);

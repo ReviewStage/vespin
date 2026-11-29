@@ -1,10 +1,13 @@
-// minute.ts -- the minute a row's age is said from, moved on once a minute while the app stands in front, as the panel's `useMinute` moves the window's, and the day it falls in.
+// minute.ts -- the minute an age is said from, moved on once a minute while the app stands in front, as the panel's `useMinute` moves the window's, the same minute held still for words no one hears, and the day it falls in.
 
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 /** How often the age of a moment moves, in milliseconds: the finest unit it says. */
 const MINUTE_MS = 60_000;
+
+/** A store read by no one, whose minute stands as it was read. */
+const STILL = (_listener: () => void) => () => undefined;
 
 /**
  * The minute as one store every reader shares: read at once, then again at
@@ -67,6 +70,16 @@ const MINUTE = minuteStore();
 /** The time a row's age counts from, moved on once a minute and on the app's return to the front. */
 export function useMinute(): number {
   return useSyncExternalStore(MINUTE.subscribe, MINUTE.read);
+}
+
+/**
+ * The minute while `reading` holds, moved on as `useMinute` moves it, and
+ * otherwise the minute as it stood, never drawing its reader again: for
+ * words only a reader such as VoiceOver hears, such as a row's age in what
+ * it is heard as, while the row's drawn time moves on natively (`rowTime`).
+ */
+export function useMinuteWhile(reading: boolean): number {
+  return useSyncExternalStore(reading ? MINUTE.subscribe : STILL, MINUTE.read);
 }
 
 /** The start of the minute's day in the reader's own zone, the same through the day. */

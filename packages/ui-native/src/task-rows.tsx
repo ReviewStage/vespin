@@ -826,7 +826,7 @@ export function VersionRow({
           lead={<VersionMark writer={writer} />}
           title={name}
           ink={colors.TEXT}
-          end={<RowTime at={at} now={now} />}
+          end={<RowTime at={at} />}
         />
         <RowLine>
           <Text

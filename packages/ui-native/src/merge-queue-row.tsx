@@ -152,7 +152,6 @@ export function MergeQueueRow({
         label: title,
         value: [...heard, until !== undefined && `${MERGES} ${until}`],
       }}
-      now={minute}
     />
   );
 }
