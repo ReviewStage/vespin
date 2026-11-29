@@ -1,4 +1,5 @@
-import { Schema as EffectSchema, SchemaTransformation } from "effect";
+import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
+import { Schema as EffectSchema } from "effect";
 import { emojiSchema } from "./emoji-wire.js";
 import { glyphSchema } from "./glyph-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
@@ -112,26 +113,17 @@ export const taskSectionIconSchema = EffectSchema.Union([emojiIconSchema, glyphI
 export type TaskSectionIcon = typeof taskSectionIconSchema.Type;
 
 /**
- * A section's icon as an answer reads it. Note that a glyph's color is read
- * as text and one off the palette reads as none, so the glyph wears the
- * text's own, because a color a newer service added would otherwise fail
- * the section and the whole read it stands in. A write still takes only
- * `taskSectionIconSchema`.
+ * A section's icon as an answer reads it. Note that a glyph's color off the
+ * palette reads as none, so the glyph wears the text's own, because a color
+ * a newer service added would otherwise fail the section and the whole read
+ * it stands in. A write still takes only `taskSectionIconSchema`.
  */
 const taskSectionIconReadSchema = EffectSchema.Union([
   emojiIconSchema,
   EffectSchema.Struct({
     ...glyphIconSchema.fields,
-    color: EffectSchema.optionalKey(EffectSchema.String),
-  }).pipe(
-    EffectSchema.decodeTo(
-      glyphIconSchema,
-      SchemaTransformation.transform({
-        decode: ({ color, ...icon }) => (isIconColor(color) ? { ...icon, color } : icon),
-        encode: (icon) => icon,
-      }),
-    ),
-  ),
+    color: optionalReadingUnknown(iconColorSchema),
+  }),
 ]);
 
 /**
@@ -178,6 +170,23 @@ export const taskSectionSchema = EffectSchema.Struct({
 
 export type TaskSection = typeof taskSectionSchema.Type;
 
+/**
+ * One of the account's sections as an answer reads it: an icon of a kind
+ * this build does not know reads as the folder glyph, so the section still
+ * wears one. Note that `taskSectionSchema` keeps the kind strict, because
+ * the sidebar's live row reads its icon as null or it (`sidebar-live.ts`),
+ * and a reader that takes any value would take the null too.
+ */
+const taskSectionReadSchema = EffectSchema.Struct({
+  ...taskSectionSchema.fields,
+  icon: EffectSchema.optionalKey(
+    readingUnknownAs(taskSectionIconReadSchema, {
+      kind: TASK_SECTION_ICON_KIND.GLYPH,
+      glyph: TASK_SECTION_GLYPH.FOLDER,
+    }),
+  ),
+});
+
 /** A task the account keeps in one of its sections. */
 export const taskSectionEntrySchema = EffectSchema.Struct({
   taskId: wireUuidSchema,
@@ -204,7 +213,7 @@ export type AgentSectionEntry = typeof agentSectionEntrySchema.Type;
 
 /** The account's sections and the tasks and agents in them (GET, and every PUT's answer). */
 export const taskSectionsAnswerSchema = EffectSchema.Struct({
-  sections: EffectSchema.Array(taskSectionSchema),
+  sections: EffectSchema.Array(taskSectionReadSchema),
   entries: EffectSchema.Array(taskSectionEntrySchema),
   agentEntries: EffectSchema.Array(agentSectionEntrySchema),
 });

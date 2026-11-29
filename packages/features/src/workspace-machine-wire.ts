@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
@@ -36,8 +37,9 @@ export const workspaceMachinesQuerySchema = EffectSchema.Struct({
 const workspaceMachineSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   name: EffectSchema.String,
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  /** A platform this build does not know reads as Linux, and an architecture as x64, each only drawn. */
+  platform: literalsReadingUnknown(Object.values(DEVICE_PLATFORM), DEVICE_PLATFORM.LINUX),
+  arch: literalsReadingUnknown(Object.values(DEVICE_ARCH), DEVICE_ARCH.X64),
   connectedBy: EffectSchema.NullOr(EffectSchema.String),
   network: EffectSchema.String,
   seenAt: countedNumber,

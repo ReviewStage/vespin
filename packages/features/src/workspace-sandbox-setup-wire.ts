@@ -1,3 +1,4 @@
+import { optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
@@ -169,11 +170,12 @@ const runActionSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   label: EffectSchema.String,
   command: EffectSchema.String,
-  icon: EffectSchema.optionalKey(looseTaskSectionIconSchema),
+  /** An icon of a kind this build does not know reads as none, the menu's own. */
+  icon: optionalReadingUnknown(looseTaskSectionIconSchema),
   /** Present, and true, on the list's one default; absent on every other action. */
   isDefault: EffectSchema.optionalKey(EffectSchema.Boolean),
-  /** Where it may run (`RUN_ACTION_AVAILABILITY`); absent where it may run in both, and from a service older than the choice. */
-  availableIn: EffectSchema.optionalKey(runActionAvailabilitySchema),
+  /** Where it may run (`RUN_ACTION_AVAILABILITY`); absent where it may run in both, from a service older than the choice, and where this build does not know the place, which the service still holds it to. */
+  availableIn: optionalReadingUnknown(runActionAvailabilitySchema),
 });
 
 export type RunAction = typeof runActionSchema.Type;
