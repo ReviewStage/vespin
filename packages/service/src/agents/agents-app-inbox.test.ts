@@ -344,7 +344,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, at the chat's top as well where they sent it there, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -429,7 +429,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         // A plain reply while the ask stands open is the member's message in its thread too, which a reader drawing the Inbox's copy beside the chat skips by its id.
         const heard = agentSessions.sent.length;
-        const reply = { text: "What do you recommend?", clientKey: randomUUID() };
+        const reply = { text: "What do you recommend?", clientKey: randomUUID(), broadcast: true };
 
         const replied = readAnswer(
           inboxMessagedSchema,
@@ -448,10 +448,11 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             each.threadRoot,
             each.text,
             each.inboxMessageId,
+            each.broadcast,
           ]),
           [
-            [null, null, row.text, null],
-            [owner, messageId, reply.text, written.id],
+            [null, null, row.text, null, false],
+            [owner, messageId, reply.text, written.id, true],
           ],
         );
 

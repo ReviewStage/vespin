@@ -137,7 +137,8 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
  * ask is too, where the ask stands on a message of its chat (`chat_send`'s
  * `ask`, whose item's key is that message's id): a fresh id in that
  * message's thread, holding the member's words and the Inbox message they
- * were written as, which a reader drawing that thread beside the chat skips.
+ * were written as, which a reader drawing that thread beside the chat skips,
+ * standing at the chat's top too where the member sent it there.
  * It is written beside the reply's one line, so the chat's thread holds the
  * reply on every client and the Manager hears it once. None for an agent
  * that is no Manager, an item under a key of its own, which names no
@@ -148,7 +149,7 @@ export function inboxReplyChat(
   userId: string,
   agent: Agent,
   key: string,
-  reply: { readonly text: string; readonly inboxMessageId: string },
+  reply: { readonly text: string; readonly inboxMessageId: string; readonly broadcast?: boolean },
 ): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
   if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
 
@@ -161,6 +162,7 @@ export function inboxReplyChat(
           threadRoot: asked.threadRoot ?? asked.id,
           text: reply.text,
           inboxMessageId: reply.inboxMessageId,
+          broadcast: reply.broadcast === true,
         }),
       }),
     ),
