@@ -865,8 +865,8 @@ export function AgentScreen() {
   }>();
 
   const listed = useAgentRow(id || undefined);
-  const bodyHeld = useAgentBodyHeldAtFirst(id, listed && listed.kind === AGENT_KIND.MANAGER);
-  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, bodyHeld);
+  const body = useAgentBodyHeldAtFirst(id, listed && listed.kind === AGENT_KIND.MANAGER);
+  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, body);
 
   return (
     <AgentConversation
