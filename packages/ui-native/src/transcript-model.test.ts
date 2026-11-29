@@ -19,6 +19,7 @@ import {
   CALL_STANDING,
   CARD_LEAD,
   drawnCallIds,
+  keptItems,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -1671,6 +1672,48 @@ describe("managerChatItems", () => {
       ["Ready?", "Go.", [TRANSCRIPT_ITEM.RULE, "New"], "Shipped."],
       ["Ready?", [TRANSCRIPT_ITEM.RULE, "New"], "Go.", "Shipped."],
     ]);
+  });
+
+  it("keeps each item of the derivation before while it reads the same, takes the one an edit moved, and keeps the whole list where nothing moved", () => {
+    const rows = [
+      row("m2", 4, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Shipped." }),
+      row("a1", 3, { authorKind: MANAGER_CHAT_AUTHOR.PERSON, authorUserId: "u1", text: "Go." }),
+      row("m1", 2, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ready?" }),
+    ];
+
+    const edited = [
+      row("m2", 4, {
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        text: "Shipped, and tagged.",
+        editedAt: 5 * minute,
+      }),
+      ...rows.slice(1),
+    ];
+
+    const reading = {
+      writing: false,
+      readerId: "u1",
+      toggles: NO_TOGGLES,
+      now: 6 * minute,
+      pullRequests: [],
+    };
+
+    const drawn = (chat: readonly ManagerChatLiveMessage[]) =>
+      managerChatItems(managerChatView(chat, [], { running: undefined }), [], reading);
+
+    const keyOf = (item: TranscriptItem) => JSON.stringify(item.place);
+    const before = drawn(rows);
+    const after = keptItems(before, drawn(edited), keyOf);
+
+    expect({
+      kept: after.map((item, at) => item === before[at]),
+      words: after.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
+      unmoved: keptItems(before, drawn(rows), keyOf) === before,
+    }).toEqual({
+      kept: [true, true, false],
+      words: ["Ready?", "Go.", "Shipped, and tagged."],
+      unmoved: true,
+    });
   });
 
   it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way", () => {

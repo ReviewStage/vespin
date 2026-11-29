@@ -95,6 +95,7 @@ import {
   type CardLead,
   type ChatSender,
   type EndPress,
+  keptItems,
   type OriginPart,
   RULE_LOOK,
   type SaidCard,
@@ -312,6 +313,17 @@ function fromEnd({
 /** An item's key in the list: its place, written out whole, since the list keys each row by a string. */
 function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
+}
+
+/** The items the list draws: each the object it drew last while it reads the same (`keptItems`), held in state set while rendering, so a derivation that moved nothing a row shows draws no row again. */
+function useKeptItems(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+  const [held, hold] = useState({ given: items, kept: items });
+
+  if (held.given === items) return held.kept;
+  const kept = keptItems(held.kept, items, itemKey);
+  hold({ given: items, kept });
+
+  return kept;
 }
 
 /** The message id of the reader's own newest line, a line on its way among them; none where they sent none. */
@@ -2541,7 +2553,7 @@ function useRowDrawing(
  * Only the rows near the screen are drawn, however long the transcript runs.
  */
 export function AgentTranscript({
-  items,
+  items: given,
   head,
   empty,
   now,
@@ -2550,6 +2562,7 @@ export function AgentTranscript({
   onRowsShown,
   ...drawing
 }: AgentTranscriptProps) {
+  const items = useKeptItems(given);
   const colors = useColors();
   // Note that the list is handed one callback for the rows on screen, which tells the newest one the page gave, since FlashList reads the callback it was first handed.
   const shownTold = useRef(onRowsShown);

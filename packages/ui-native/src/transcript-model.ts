@@ -208,6 +208,7 @@ import {
 import { delegatedTurnsOf, isAgentTurn } from "@repo/features/voice-call-lines";
 import { isRecord, isWireNumber, isWireString, MESSAGE_ROLE } from "@repo/wire";
 import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
+import { Equal } from "effect";
 
 /** The kinds of item the transcript's list draws. */
 export const TRANSCRIPT_ITEM = {
@@ -2910,6 +2911,57 @@ export function shownFiles(items: readonly TranscriptItem[]): readonly ShownFile
         )
       : [],
   );
+}
+
+/**
+ * Whether two items read the same, field by field: each the same value, or,
+ * where a derivation made it anew, structurally equal (Effect's `Equal`).
+ * Note that the fields are read by identity first, since a derivation keeps
+ * most of them, its words among them, and hashing each item whole cost more
+ * than the derivation itself.
+ */
+function sameItem(kept: TranscriptItem, next: TranscriptItem): boolean {
+  const theirs = new Map(Object.entries(next));
+  const ours = Object.entries(kept);
+
+  return (
+    ours.length === theirs.size &&
+    ours.every(([field, value]) => {
+      const other = theirs.get(field);
+
+      return theirs.has(field) && (Object.is(value, other) || Equal.equals(value, other));
+    })
+  );
+}
+
+/**
+ * The items as a list keeps them across derivations: each the object
+ * `previous` held under its key (`keyOf`) where it reads the same
+ * (`sameItem`), the items never changed once made, so a row
+ * memoized on its item draws nothing again where nothing it shows moved, and
+ * `previous` itself where every item is kept in its place, so the list reads
+ * no change at all; any other item, a new one or one that moved, as `next`
+ * holds it. Note that a derivation makes every item anew, a message's line
+ * included, since its run and time are laid over it afresh (`inRuns`), so
+ * this is what lets a read mark or a live tick redraw only the rows it moved.
+ */
+export function keptItems(
+  previous: readonly TranscriptItem[],
+  next: readonly TranscriptItem[],
+  keyOf: (item: TranscriptItem) => string,
+): readonly TranscriptItem[] {
+  const held = new Map(previous.map((item) => [keyOf(item), item] as const));
+
+  const kept = next.map((item) => {
+    const before = held.get(keyOf(item));
+
+    return before !== undefined && sameItem(before, item) ? before : item;
+  });
+
+  const unmoved =
+    kept.length === previous.length && kept.every((item, at) => item === previous[at]);
+
+  return unmoved ? previous : kept;
 }
 
 /**
