@@ -250,8 +250,8 @@ component, or add the component or variant there.
   (`apps/mobile/src/crash-reports.ts`), recorded every session with everything
   masked (`REPLAY_MASKING`: every word, field, symbol, vector, and picture the
   app did not ship with drawn as a box, and web views, video, PDFs and Safari
-  sheets always), filed under no account, and stopped with the SDK by Share
-  usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
+  sheets always), filed under the account's id as desktop and web replays
+  are, and stopped with the SDK by Share usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
   app's own words, and an unmask option, a network detail allowed for an
   address, or a way of drawing the SDK cannot mask is what would change that.
 - Never push PR media to a branch but `pr-assets`, under `pr-<number>/`, if

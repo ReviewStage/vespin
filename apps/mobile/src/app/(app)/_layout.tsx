@@ -18,7 +18,7 @@ import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
-import { useCrashReports } from "../../crash-reports.js";
+import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
@@ -167,6 +167,7 @@ export default function GuardedScreens() {
   useNewTaskDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useCrashReports();
+  useCrashReportAccount();
   // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
   useNoticeForAccount();
   useOfflineNotice();
