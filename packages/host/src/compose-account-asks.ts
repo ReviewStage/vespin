@@ -74,6 +74,7 @@ export type AccountAsksClient = Pick<
   | "liveRead"
   | "devicePresence"
   | "machineAllowedApps"
+  | "macAppIcon"
   | "removeHost"
   | "changeMachine"
   | "removeMachine"
@@ -141,6 +142,7 @@ export type AccountAsksAgentAct =
   | "MACHINES_REMOVE"
   | "MACHINE_ASK_ANSWER"
   | "HOSTS_ALLOWED_APPS"
+  | "HOSTS_APP_ICON"
   | "HOSTS_PAIRING_READ"
   | "HOSTS_PAIRING_APPROVE"
   | "HOSTS_PAIRING_DENY";
@@ -685,6 +687,7 @@ function actsOf(
     },
     // Note that the apps are asked afresh each time a window lists them, and kept nowhere here.
     HOSTS_ALLOWED_APPS: () => asked(client.machineAllowedApps()),
+    HOSTS_APP_ICON: ({ app }) => asked(client.macAppIcon(app)),
     HOSTS_PAIRING_READ: ({ code }) => asked(client.readHostPairing(code)),
     HOSTS_PAIRING_APPROVE: ({ code }) => asked(client.approveHostPairing(code)),
     HOSTS_PAIRING_DENY: ({ code }) => asked(client.denyHostPairing(code)),

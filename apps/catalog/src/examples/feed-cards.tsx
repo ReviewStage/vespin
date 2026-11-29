@@ -1,0 +1,141 @@
+/**
+ * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies and New at the words' column.
+ */
+
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import {
+  AVATAR_SIZE,
+  Avatar,
+  BUTTON_SIZE,
+  ChannelMessage,
+  FeedCard,
+  IconButton,
+  LineClamp,
+  Text,
+  ThreadReplies,
+  ThreadRule,
+  TIME_LOOK,
+  Time,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import type { Example } from "../example";
+import { CatalogSection } from "../section";
+
+/** Oct 14, 2026, 3:42 PM, on the viewer's own clock. */
+const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
+
+const MANAGER_AVATAR = (
+  <ManagerFace
+    face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
+    size={MANAGER_FACE_SIZE.MESSAGE}
+  />
+);
+
+const ADA_AVATAR = <Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />;
+
+const RemindIcon = GLYPH.TIME;
+const MarkReadIcon = GLYPH.DONE;
+
+/** The card's acts: Remind me, and Mark as read where something is new. */
+function Actions({ unread }: { unread: boolean }): React.JSX.Element {
+  return (
+    <>
+      <IconButton
+        icon={<RemindIcon />}
+        label="Remind me"
+        size={BUTTON_SIZE.COMPACT}
+        onClick={() => {}}
+      />
+      {unread ? (
+        <IconButton
+          icon={<MarkReadIcon />}
+          label="Mark as read"
+          size={BUTTON_SIZE.COMPACT}
+          onClick={() => {}}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function FeedCards(): React.JSX.Element {
+  return (
+    <>
+      <CatalogSection
+        id="feed-card-unread"
+        title="An unread card: its place's name as a pill in the emphasis weight, Remind me and Mark as read at the head's end, the earlier replies folded and New at the words' column"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            unread
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <LineClamp>
+                <Text>
+                  Every check on the release branch passed. Cut the release tonight, or wait for the
+                  invitations fix to land first?
+                </Text>
+              </LineClamp>
+            </ChannelMessage>
+            <div className="ps-channel-text">
+              <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+            </div>
+            <div className="ps-channel-text">
+              <ThreadRule count={1} label="New" />
+            </div>
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Wait for the fix; it lands within the hour.</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-read"
+        title="A read card: its place's name as a pill in the muted ink, Remind me alone at the head's end"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            actions={<Actions unread={false} />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
+            <div className="ps-channel-text">
+              <ThreadReplies
+                count={3}
+                faces={[]}
+                label="Show fewer replies"
+                open
+                onOpen={() => {}}
+              />
+            </div>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+    </>
+  );
+}
+
+export const FEED_CARDS_EXAMPLE: Example = {
+  id: "feed-cards",
+  title: "Feed cards",
+  Render: FeedCards,
+};

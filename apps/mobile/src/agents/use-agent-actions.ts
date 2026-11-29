@@ -48,7 +48,8 @@ import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { useFollowedAgent, useReadAgent } from "./use-agent.js";
 
@@ -108,13 +109,13 @@ export interface ArchiveAsk {
  */
 export function useArchiveAsk(agentId: string): ArchiveAsk {
   const readAgent = useReadAgent();
-  const { agents } = useTaskListCollections();
+  const marks = useTaskListMarks();
   const [askedWorking, setAskedWorking] = useState(false);
   const latest = useRef(0);
 
   /** Whether the agent `asked` names works as the task list holds it now; none where the list doesn't hold it. */
   const heldWorks = (asked: string): boolean | undefined => {
-    const held = agents.get(asked);
+    const held = marks.agent(asked);
 
     return held === undefined ? undefined : agentStillWriting(held.status);
   };

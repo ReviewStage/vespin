@@ -72,6 +72,7 @@ import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
+import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
@@ -489,6 +490,15 @@ export const taskReadSync = defineSyncTable(taskRead, {
 /** How far an account read a Manager's chat, on the account's topic. */
 export const agentReadSync = defineSyncTable(agentRead, {
   topics: [{ kind: TOPIC.ACCOUNT, column: agentRead.userId }],
+  log: LOG.EVERY,
+});
+
+/** How far an account read one thread, a Manager chat's among them, or that it marked it unread or set a reminder on it, on the account's topic and its inbox's. */
+export const threadReadSync = defineSyncTable(threadRead, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: threadRead.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: threadRead.userId },
+  ],
   log: LOG.EVERY,
 });
 
@@ -1017,6 +1027,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentPinSync,
   taskReadSync,
   agentReadSync,
+  threadReadSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,

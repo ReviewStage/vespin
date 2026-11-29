@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
@@ -36,12 +36,13 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped, testForegroundClock } from "@repo/runtime/testing";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { type EntityPool, entityPool, type FieldChange, fieldKind, type RowKind } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -61,7 +62,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppManagerChats, AppTranscript } from "./app-state.js";
-import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
+import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { LIVE_RESTART } from "./live-follow.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
@@ -1084,20 +1085,25 @@ const refusedSent = Effect.gen(function* () {
 });
 
 it.effect(
-  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under",
+  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under and the comment line it carried",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
       const before = yield* queueFollowed();
       const first = yield* signedInLocal(stateRoot, before);
+      const comment = { title: "Checkout", words: '> button "Place order"\n\nMake it primary' };
       before.answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      yield* before.acts.AGENTS_MESSAGE(SENT);
+      yield* before.acts.AGENTS_MESSAGE({ ...SENT, comment });
       yield* settled;
       yield* first.quit;
 
       const after = yield* queueFollowed();
       yield* (yield* signedInLocal(stateRoot, after)).quit;
       assert.deepEqual(refusedDrawn(after), [SENT_REFUSED]);
+      assert.deepEqual(
+        (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
+        [comment],
+      );
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2065,6 +2071,55 @@ function chatRow(seq: number) {
     editedAt: null,
   };
 }
+
+it.effect(
+  "draws a thread's look and reminder on its row of the account's Manager threads as each is sent, before the read carries it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, asked, live, managerThreads } = yield* subject();
+      const root = { ...chatRow(1), authorKind: "person", authorUserId: "user-dana" };
+      const reply = { ...chatRow(2), threadRoot: root.id };
+
+      const thread = {
+        agentId: AGENT_ID,
+        rootId: root.id,
+        rootSeq: 1,
+        latestSeq: 2,
+        replyCount: 1,
+        managerTitle: "Release manager",
+        managerFace: null,
+        lastActivityAt: 2,
+        unread: true,
+        readThrough: null,
+        markedUnread: false,
+        remindAt: null,
+        remindThrough: null,
+      };
+
+      const drawn = () => managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0];
+
+      live.managerThreads.set({
+        threads: [thread],
+        messages: [root, reply].map((message) => ({ ...message, agentId: AGENT_ID })),
+      });
+      yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.equal(drawn()?.unread, true);
+
+      yield* acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: root.id,
+      });
+      yield* acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: root.id, until: NOW + 60_000 });
+
+      assert.deepEqual(
+        [drawn()?.unread, drawn()?.readThrough, drawn()?.remindAt, drawn()?.remindThrough],
+        [false, NOW, NOW + 60_000, 2],
+      );
+      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}`));
+    }),
+);
 
 /** The `seq`s from `newest` down to `oldest`, newest first. */
 function seqs(newest: number, oldest: number): readonly number[] {
@@ -3107,6 +3162,114 @@ it.effect(
         { before: said, after: yield* searchedThreads(first, ["said"]) },
         { before: [HELD_ITEM.id], after: [] },
         "the next account's search finds none of the first's messages' words",
+      );
+    }).pipe(Effect.provide(keptPlatform)),
+);
+
+/** The Inbox's whole items as a build before the lean threads kept them on disk, by their id alone. */
+const RETIRED_ITEMS: RowKind<{ readonly id: string }, FieldChange<{ readonly id: string }>> = {
+  ...fieldKind((row: { readonly id: string }) => row.id),
+  stored: { name: "inboxItem", version: 1 },
+};
+
+/** The tables `file`'s database holds now, and the one the persistence keeps `name`'s collection in where it keeps one. */
+function tablesOf(file: string, name: string) {
+  const database = new DatabaseSync(file, { readOnly: true });
+
+  try {
+    const tables = database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => String(row.name));
+
+    const kept = database
+      .prepare(
+        `SELECT registry.table_name AS name FROM collection_registry AS registry
+         JOIN cache_generation AS generation ON generation.physical_id = registry.collection_id
+         WHERE generation.logical_id = ?`,
+      )
+      .all(name)
+      .map((row) => String(row.name));
+
+    return { tables, kept };
+  } finally {
+    database.close();
+  }
+}
+
+it.effect(
+  "a launch drops the collection a build before kept the Inbox's whole items in, and leaves the lean threads kept beside it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-stored-retired-");
+      const folder = join(root, "accounts", "user-dana");
+      const file = join(folder, "collections.sqlite");
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+
+      // Note that the first launch is an older build's, which kept the whole items, with a lean thread beside them as one launch of this build would.
+      const before = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = nodeKeptCollections(file);
+          const scope = yield* Scope.make();
+          yield* Effect.addFinalizer(() =>
+            Effect.andThen(
+              Scope.close(scope, Exit.void),
+              Effect.promise(() => database.close()),
+            ),
+          );
+
+          const pool = yield* entityPool({
+            mintKey: () => "key",
+            replayRefused: Effect.void,
+            store: { collections: () => ({ keep: database.keep, scope }) },
+          });
+
+          const old = yield* pool.stand(RETIRED_ITEMS, {
+            owns: true,
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+          });
+
+          yield* old.answer([{ id: HELD_ITEM.id }]);
+
+          const threads = yield* pool.stand(INBOX_THREAD, {
+            owns: true,
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+          });
+
+          yield* threads.answer([placedRow({ ...ITEM, ...HELD_ITEM }, TASK_ID)]);
+
+          return yield* Effect.repeat(
+            Effect.sync(() => tablesOf(file, RETIRED_ITEMS.stored?.name ?? "")),
+            { until: ({ kept }) => kept.length > 0, times: 200 },
+          );
+        }),
+      );
+
+      const next = yield* keptLaunch(root);
+
+      // Note that the drop runs beside the open, on the persistence's own scheduler, which turns on the event loop rather than the fibers', so the case reads the tables once a turn, a few times, before it judges.
+      const after = yield* Effect.repeat(
+        Effect.promise(
+          () =>
+            new Promise<ReturnType<typeof tablesOf>>((resolve) =>
+              setImmediate(() => resolve(tablesOf(file, RETIRED_ITEMS.stored?.name ?? ""))),
+            ),
+        ),
+        {
+          until: ({ tables }) => before.kept.every((table) => !tables.includes(table)),
+          times: 200,
+        },
+      );
+
+      assert.deepEqual(
+        {
+          keptBefore: before.kept.length,
+          stillThere: before.kept.filter((table) => after.tables.includes(table)),
+          threads: yield* keptItemIds(next.pool),
+        },
+        { keptBefore: 1, stillThere: [], threads: [HELD_ITEM.id] },
       );
     }).pipe(Effect.provide(keptPlatform)),
 );

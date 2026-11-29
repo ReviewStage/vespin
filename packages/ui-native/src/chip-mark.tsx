@@ -1,12 +1,16 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, the app's own mark, an app on a Mac's icon.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { SymbolView } from "expo-symbols";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, Text, useColorScheme, View } from "react-native";
+import { BRAND_MARK_ASSET } from "./brand-mark.js";
 import { CHIP_MARK, type ChipMark, type ChipMarkOf } from "./chip-mark-model.js";
-import { type Glyph, glyphSymbol } from "./glyph.js";
+import { firingLook } from "./firing-look.js";
+import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { InlineHost } from "./inline-host.js";
 import {
   INTEGRATION_MARK_ASSET,
   INTEGRATION_MARK_TEMPLATE,
@@ -20,6 +24,8 @@ import {
   managerFaceFill,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
+import { WorkingMark } from "./marks.js";
+import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { type BrandColors, toneColor } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -42,6 +48,34 @@ export function ChipMarkProvider({
   readonly children: ReactNode;
 }) {
   return <ChipMarkContext value={markOf}>{children}</ChipMarkContext>;
+}
+
+/**
+ * How the app reads an app's icon of the reader's own Macs by its bundle id,
+ * as a hook: none for no app, none until a Mac answers, and none where none
+ * can; the same function for the app's life.
+ */
+export type UseAskedAppIcon = (app: string | undefined) => string | undefined;
+
+const noAskedIcon: UseAskedAppIcon = () => undefined;
+
+const AppIconAskContext = createContext<UseAskedAppIcon>(noAskedIcon);
+
+/**
+ * Hands every chip under it the app's read of an app's icon as one of the
+ * reader's own Macs answers for it, which a chip of an app the app holds no
+ * icon for asks as it draws, so only an app a chip names is ever asked
+ * after. It stands at the app's root and is never swapped, since a chip
+ * calls what it hands as a hook.
+ */
+export function AppIconAskProvider({
+  useAsked,
+  children,
+}: {
+  readonly useAsked: UseAskedAppIcon;
+  readonly children: ReactNode;
+}) {
+  return <AppIconAskContext value={useAsked}>{children}</AppIconAskContext>;
 }
 
 /** The marks the app holds for the entities chips name; none outside a `ChipMarkProvider`. */
@@ -156,6 +190,81 @@ function ProviderMarkImage({
   );
 }
 
+/**
+ * An app on a Mac by its own icon, read where it is drawn so its landing
+ * draws the mark alone: the one a Mac posted or a call kept, else as the
+ * reader's own Macs answer when asked (`AppIconAskProvider`); an app's
+ * glyph holds its seat while it is read or where none can be, as the
+ * panel's `AppIcon` stands a screen there.
+ */
+function AppIconMark({
+  app,
+  icon,
+  size,
+  colors,
+}: {
+  readonly app: string;
+  readonly icon: PictureRef | undefined;
+  readonly size: number;
+  readonly colors: BrandColors;
+}) {
+  const useAsked = useContext(AppIconAskContext);
+  // Note that a Mac is asked only for an app the app holds no icon for, so a chip it already draws asks nothing.
+  const asked = useAsked(icon === undefined ? app : undefined);
+  const drawn = usePictureRef(icon ?? asked) ?? undefined;
+
+  if (drawn === undefined)
+    return <ChipSymbol glyph={GLYPH.APP} size={size} color={colors.TEXT_MUTED} />;
+
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <LoaderImage source={drawn} fit={PICTURE_FIT.CONTAIN} style={{ width: size, height: size }} />
+    </View>
+  );
+}
+
+/** The share of a glyph its status dot stands at, as the panel's status glyph's 6 px dot on a 16 px glyph. */
+const STATUS_DOT_SCALE = 6 / 16;
+
+/**
+ * A machine's device glyph wearing its standing's dot at its lower trailing
+ * corner, as the panel's status glyph wears one. Note that the dot is ringed
+ * in the chip's own fill, since a chip stands on that one fill alone, where
+ * the panel cuts a hole that reads on any ground.
+ */
+function MachineChipMark({
+  glyph,
+  dot,
+  size,
+  colors,
+}: {
+  readonly glyph: Glyph;
+  readonly dot: string;
+  readonly size: number;
+  readonly colors: BrandColors;
+}) {
+  const side = size * STATUS_DOT_SCALE;
+
+  return (
+    <View style={{ width: size, height: size }} accessibilityElementsHidden>
+      <ChipSymbol glyph={glyph} size={size} color={colors.TEXT_MUTED} />
+      <View
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          width: side,
+          height: side,
+          borderRadius: side / 2,
+          borderWidth: side / 4,
+          borderColor: colors.FILL_STRONG,
+          backgroundColor: dot,
+        }}
+      />
+    </View>
+  );
+}
+
 /** A chip's mark at `size` points, as the panel's chip draws its entity's. */
 export function ChipMarkView({
   mark,
@@ -196,7 +305,7 @@ export function ChipMarkView({
         />
       );
     case CHIP_MARK.MANAGER:
-      // Note that among words a face is too small to hold the typing bubble, so its mood alone says it works, as the panel's face among words does.
+      // Note that among words a face is too small to hold the working disc, so its mood alone says it works, as the panel's face among words does.
       if (mark.face.emoji !== undefined)
         return (
           <PictureOverLetters
@@ -237,6 +346,46 @@ export function ChipMarkView({
           colors={colors}
         />
       );
+    case CHIP_MARK.AUTOMATION:
+      // Note that only a working run's chip hosts SwiftUI, for the working mark, so a chip at rest costs no host of its own.
+      if (mark.working) {
+        return (
+          <InlineHost style={{ width: size, height: size }}>
+            <WorkingMark side={size} />
+          </InlineHost>
+        );
+      }
+
+      return mark.firing.kind === FIRING_MARK.PROVIDER ? (
+        <ProviderMarkImage
+          asset={INTEGRATION_MARK_ASSET[mark.firing.provider]}
+          template={INTEGRATION_MARK_TEMPLATE.has(mark.firing.provider)}
+          size={size}
+          colors={colors}
+        />
+      ) : (
+        <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
+      );
+    case CHIP_MARK.MACHINE:
+      return (
+        <MachineChipMark
+          glyph={mark.glyph}
+          dot={toneColor(colors, mark.tone)}
+          size={size}
+          colors={colors}
+        />
+      );
+    case CHIP_MARK.BRAND:
+      return (
+        <Photo
+          source={{ uri: BRAND_MARK_ASSET }}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          accessibilityElementsHidden
+        />
+      );
+    case CHIP_MARK.APP_ICON:
+      return <AppIconMark app={mark.app} icon={mark.icon} size={size} colors={colors} />;
     case CHIP_MARK.TILE:
       return (
         <PictureOverLetters

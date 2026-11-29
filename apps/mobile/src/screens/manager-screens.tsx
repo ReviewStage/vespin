@@ -7,6 +7,7 @@ import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
 import { countWords, readingWords } from "@repo/features/words";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
   EmptyState,
@@ -23,15 +24,10 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { useShownAgent } from "../agents/use-agent.js";
-import {
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRows,
-} from "../host/host-provider.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { openInSafari } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import { agentLine, useWaiting } from "../tasks/use-tasks.js";
 import { TaskAgentRow, useAgentRowAsk } from "./task-screens.js";
 
@@ -103,17 +99,35 @@ export function ManagerOverviewScreen() {
   const now = useMinute();
   const manager = useShownAgent(id);
   const workspaceId = manager?.workspaceId;
-  const listedTasks = useListedTasks();
-  const listedAgents = useListedAgents();
-  const pullRequests = useTaskListRows(useTaskListCollections().agentPullRequests);
+  // The agents it started and the tasks they are on, the tasks it made, and their pull requests, each a window of the list rather than the whole of it.
+  const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+
+  const workedOn = useMemo(
+    () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [listedAgents],
+  );
+
+  const onTasks = useTaskWindow(
+    workedOn.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: workedOn },
+  );
+
+  const made = useTaskWindow({ kind: TASK_WINDOW.MADE_BY_AGENT, workspaceId, agentId: id });
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => listedAgents.map((agent) => agent.id), [listedAgents]),
+  );
+
   const waiting = useWaiting(workspaceId);
   const { refreshTasks } = useInboxActs();
   const asking = useAgentRowAsk();
 
-  const tasks = useMemo(
-    () => listedTasks.filter((task) => task.workspaceId === workspaceId),
-    [listedTasks, workspaceId],
-  );
+  const tasks = useMemo(() => {
+    const ids = new Set(made.map((task) => task.id));
+
+    return [...made, ...onTasks.filter((task) => !ids.has(task.id))].filter(
+      (task) => task.workspaceId === workspaceId,
+    );
+  }, [made, onTasks, workspaceId]);
 
   const overview = useMemo(
     () => managerOverview({ managerId: id, tasks, agents: listedAgents, pullRequests, now }),

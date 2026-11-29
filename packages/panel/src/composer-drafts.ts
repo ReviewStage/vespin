@@ -83,6 +83,7 @@ export const DRAFT_PLACE = {
   NEW_TASK: "newTask",
   NEW_AUTOMATION: "newAutomation",
   DESCRIPTION_COMMENT: "descriptionComment",
+  BROWSER_NOTE: "browserNote",
   LINE_COMMENT: "lineComment",
   REVIEW_REPLY: "reviewReply",
   EDIT: "edit",
@@ -149,6 +150,13 @@ const draftPlaceSchema = Schema.Union([
         scope: Schema.Literals(Object.values(DESCRIPTION_COMMENT_SCOPE)),
       }),
     ]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal(DRAFT_PLACE.BROWSER_NOTE),
+    /** The coding agent whose browser holds the tab. */
+    agentId: Schema.String,
+    /** The tab the note is written on, one draft for each tab, as a page keeps one for each page. */
+    tabId: Schema.String,
   }),
   Schema.Struct({
     kind: Schema.Literal(DRAFT_PLACE.LINE_COMMENT),
@@ -253,6 +261,9 @@ export type DescriptionCommentPlace = Extract<
   DraftPlace,
   { kind: typeof DRAFT_PLACE.DESCRIPTION_COMMENT }
 >;
+
+/** A note on an element picked in a cloud Browser tab: the agent and the tab. */
+export type BrowserNotePlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.BROWSER_NOTE }>;
 
 /** A line comment in Files changed: the pull request, the file, and the side and last line it stands under. */
 export type LineCommentPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.LINE_COMMENT }>;
