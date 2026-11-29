@@ -62,7 +62,7 @@ export type ChatThreadReminder = {
 };
 
 /** One message of a thread as Remind me about this sets it: an Inbox item's, or one of a Manager's chat thread's, and whether the thread's reminder stands on it now. */
-export type MessageReminder =
+type MessageReminder =
   | { readonly item: InboxFields; readonly messageId: string; readonly holds: boolean }
   | { readonly thread: ChatThreadReminder; readonly messageId: string; readonly holds: boolean };
 
