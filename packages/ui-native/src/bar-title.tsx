@@ -1,18 +1,10 @@
-// bar-title.tsx -- the muted line under a page's name in its stack's bar, such as an agent's state and model: UIKit's own subtitle, with a Manager's face before its name.
+// bar-title.tsx -- the muted line under a page's name in its stack's bar, such as "Inbox" under an agent's: UIKit's own subtitle, with a Manager's face before its name.
 
 import { Host, Spacer } from "@expo/ui/swift-ui";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { StyleSheet } from "react-native";
 import { BAR_KIND, barSubtitle } from "./interactions.js";
 import { managerFaceAsset } from "./manager-face-look.js";
-
-/** What stands under a page's name in its bar: its words, and what a press on them opens with what VoiceOver says it does, where they open anything. */
-export type BarSubtitle = {
-  readonly words: string;
-  readonly onPress?: (() => void) | undefined;
-  /** What a press on the line says it does, to VoiceOver, before its words, such as "Change model". */
-  readonly label?: string | undefined;
-};
 
 const styles = StyleSheet.create({
   // A host of no size, which draws nothing and takes no touch.

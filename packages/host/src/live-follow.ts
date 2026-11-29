@@ -563,7 +563,7 @@ function liveAnswers<Part extends string>(
       /** The sync id the last answer named, past which the next poll reads; kept through a failed poll, and a whole answer that names none. */
       let sync = syncStandingOf(first)?.next;
       const foreground = yield* ForegroundClock;
-      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, or a stall was last asked around, in foreground time. */
+      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, a stall was last asked around, or a poll last failed, in foreground time. */
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       /** How many polls have failed in a row since the last answer. */
       let failures = 0;
@@ -587,6 +587,8 @@ function liveAnswers<Part extends string>(
           seen = undefined;
           // Note that one failure is not yet behind, because a poll a sleep or a backgrounded tab cut off fails once and its retry answers.
           failures += 1;
+          // Note that a failed poll arms the stall again, because it says nothing of the sync id, and a held poll fails only once its hold has run, past the stall, so its retry would otherwise ask whole.
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
           if (failures > 1) dependencies.behind?.();
 

@@ -30,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
+import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BAR_TITLE,
@@ -52,13 +53,7 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import {
-  useHostActs,
-  useListedAgents,
-  useListedTasks,
-  useTaskListCollections,
-  useTaskListRows,
-} from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -66,6 +61,7 @@ import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
@@ -230,16 +226,37 @@ function PersonPage({
   const member = members?.find((each) => each.userId === userId);
   const left = former?.find((each) => each.userId === userId);
 
-  // The workspace's tasks and the agents on them, as the panel's page reads its listed workspace's.
-  const listedTasks = useListedTasks();
-  const listedAgents = useListedAgents();
-  const collections = useTaskListCollections();
-  const pullRequests = useTaskListRows(collections.agentPullRequests);
+  // Their tasks, the agents and Managers they started, and the tasks those agents are on, each a window of the workspace's list, as the panel's page reads its listed workspace's.
+  const theirTasks = useTaskWindow({ kind: TASK_WINDOW.PERSON, workspaceId, userId });
 
-  const tasks = useMemo(
-    () => listedTasks.filter((task) => task.workspaceId === workspaceId),
-    [listedTasks, workspaceId],
+  const theirAgents = useAgentWindow({
+    kind: AGENT_WINDOW.STARTED_BY_MEMBER,
+    workspaceId,
+    userId,
+  });
+
+  const agentTaskIds = useMemo(
+    () => [...new Set(theirAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
+    [theirAgents],
   );
+
+  const agentTasks = useTaskWindow(
+    agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
+  );
+
+  const tasks = useMemo(() => {
+    const ids = new Set(theirTasks.map(({ id }) => id));
+
+    return [...theirTasks, ...agentTasks.filter(({ id }) => !ids.has(id))].filter(
+      (task) => task.workspaceId === workspaceId,
+    );
+  }, [theirTasks, agentTasks, workspaceId]);
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => theirAgents.map(({ id }) => id), [theirAgents]),
+  );
+
+  const listedAgents = theirAgents;
 
   const page = useMemo(
     () => personPage(userId, tasks, listedAgents, workspaceId),
@@ -261,16 +278,31 @@ function PersonPage({
   // Note that an Inbox turned off names nothing, so the page waits only on one shown.
   const inboxRead = !inboxShown || feed !== INBOX_FEED.READING;
 
+  const openThreads = useMemo(() => (inboxShown ? openItems(groups) : []), [inboxShown, groups]);
+
+  // Note that a thread naming nobody it waits on waits on its agent's starter, so those agents alone are read, by their ids, the archived among them.
+  const startersOf = useAgentWindow(
+    useMemo(() => {
+      const ids = [
+        ...new Set(
+          openThreads.flatMap(({ item }) =>
+            inboxWaitsOn(item) === undefined ? [item.agentId] : [],
+          ),
+        ),
+      ];
+
+      return ids.length === 0 ? undefined : { kind: AGENT_WINDOW.IDS, ids };
+    }, [openThreads]),
+  );
+
   const waiting = useMemo(
     () =>
-      inboxShown
-        ? openItems(groups).filter(
-            ({ item }) =>
-              (inboxWaitsOn(item)?.userId ?? agentStarter(listedAgents, item.agentId)) === userId &&
-              (!you || waitsOnReaderNow(item, readerId, now)),
-          )
-        : [],
-    [inboxShown, groups, listedAgents, userId, you, readerId, now],
+      openThreads.filter(
+        ({ item }) =>
+          (inboxWaitsOn(item)?.userId ?? agentStarter(startersOf, item.agentId)) === userId &&
+          (!you || waitsOnReaderNow(item, readerId, now)),
+      ),
+    [openThreads, startersOf, userId, you, readerId, now],
   );
 
   const waitingByAgent = useMemo(() => {
@@ -372,6 +404,7 @@ function PersonPage({
             <EmptyState
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
+              readFailed
             />
           ) : (
             <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />

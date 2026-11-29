@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar, ContinueLine } from "./agent-end.js";
+export { ArchivedBar } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -15,6 +15,7 @@ export {
   AskActs,
   AskNote,
   type AskResolve,
+  type AskStep,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
@@ -30,7 +31,7 @@ export {
 
 export { AuthPage } from "./auth-page.js";
 
-export { type BarSubtitle, StackSubtitle } from "./bar-title.js";
+export { StackSubtitle } from "./bar-title.js";
 
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
@@ -48,6 +49,8 @@ export {
   LabelChip,
   type ListScopes,
   PriorityChip,
+  type ReactionPill,
+  ReactionPills,
   SCOPE_LOOK,
   type Scope,
   type ScopeLook,
@@ -70,17 +73,25 @@ export { ChangedFileRow } from "./changed-file-row.js";
 
 export type { ChannelFaces } from "./channel-row.js";
 
-export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
+export {
+  AppIconAskProvider,
+  ChipMarkProvider,
+  type UseAskedAppIcon,
+  useChipMarkOf,
+} from "./chip-mark.js";
 
 export {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  machineChipMark,
+  withKeptAppIcons,
 } from "./chip-mark-model.js";
 
-export { ChipNamesProvider, type UseChipNames } from "./chip-names.js";
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
@@ -103,6 +114,7 @@ export {
   type AttachedPicture,
   AttachedPictures,
   EditingLine,
+  HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
@@ -120,7 +132,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips, DockPanel } from "./dock-chips.js";
+export { type DockChip, DockChips } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -239,6 +251,7 @@ export {
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
+  THREAD_ROW_LOOK,
 } from "./list-row.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
@@ -247,7 +260,14 @@ export { managerFaceMenu } from "./manager-face-menu.js";
 
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
 
-export { Markdown, type MarkdownFile, type MarkdownVideo, Picture } from "./markdown.js";
+export {
+  DiffExcerpt,
+  type ExcerptRow,
+  Markdown,
+  type MarkdownFile,
+  type MarkdownVideo,
+  Picture,
+} from "./markdown.js";
 
 export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
 
@@ -280,6 +300,10 @@ export {
   type ModelChoices,
   type ModelOption,
 } from "./model-choice-sheet.js";
+
+export { NewerAskCard } from "./newer-ask-card.js";
+
+export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -354,9 +378,13 @@ export {
   LIST_LOOK,
   type ListLook,
   ListSection,
+  PartedSections,
   type RowChoosing,
   RowForEach,
   RowList,
+  type RowPicking,
+  SECTION_LOOK,
+  type SectionLook,
 } from "./row-list.js";
 
 export {
@@ -385,6 +413,7 @@ export { RowPickContext } from "./row-open.js";
 export {
   agentPreview,
   latestStep,
+  managerPreview,
   type PreviewAgent,
   type PreviewMessage,
   previewMessages,
@@ -430,6 +459,7 @@ export {
   PUSH_ROW_GOES,
   PushRow,
   type PushRowGoes,
+  ReadFailedSection,
   ScriptRow,
   SettingsForm,
   ToggleRow,
@@ -467,6 +497,7 @@ export {
   MENU_CHIP_LOOK,
   MenuChip,
   StartPage,
+  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -516,6 +547,7 @@ export {
 
 export {
   THREAD_MEDIA,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
   ThreadPage,
@@ -536,7 +568,7 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { MARK_SIZE, SPACE } from "./tokens/space.js";
+export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
@@ -548,7 +580,9 @@ export {
 } from "./transcript.js";
 
 export {
+  delegatedWorker,
   drawnCallIds,
+  type EndPress,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -560,15 +594,21 @@ export {
   shownMediaIds,
   shownPictureIds,
   shownRecordingIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
+  type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  withEndLine,
   withSending,
   withWaitingLine,
+  workerTranscriptItems,
 } from "./transcript-model.js";
+
+export type { UsageLimitReset } from "./transcript-notice.js";
 
 export { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 

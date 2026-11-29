@@ -110,6 +110,7 @@ export async function startMobileHost(
       bridge: host.bridge,
       acts: host.acts,
       inboxRows: host.inboxRows,
+      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

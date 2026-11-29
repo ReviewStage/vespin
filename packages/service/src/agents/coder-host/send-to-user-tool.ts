@@ -8,22 +8,53 @@
  * input stays in the transcript as every call's does, where today's panel
  * reads it as the Manager's message, and the message is also written as a
  * row of the Manager's chat before the call answers (`manager-chat-row.ts`),
- * under the call's key, and answered by the row's id. This door holds the
- * input to its bound and refuses what is not one, a caller that is no
- * Manager, or a send on a spoken turn, whose reply is its plain text the
- * voice says.
+ * under the call's key, and answered by the row's id. A message may carry
+ * an ask, as `inbox_post`'s, for a person to decide, do, or answer: it is
+ * read whole first, so a refused ask sends nothing, and once the row
+ * stands it is posted as the Manager's Inbox thread keyed by the row's id
+ * (`inbox.ts`'s `postChatAsk`), which is how every client finds the ask on
+ * its message, and through which its answer, push, unread, and reminders
+ * work as any thread's do. The pictures the ask's words draw are cut out of
+ * the chat's copy of them and kept again beside the Manager's transcript,
+ * as a set it shows is, so its message carries them as its own files; the
+ * Inbox's copy keeps its own. This door holds the input to its bound and
+ * refuses what is not one, a caller that is no Manager, or a send on a
+ * spoken turn, whose reply is its plain text the voice says, unless it
+ * carries an ask.
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
 import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
+import type { Agent } from "@repo/database/models/agent-store";
+import { ATTACHMENT_BODY } from "@repo/database/models/attachment-body";
+import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  INBOX_PICTURE_IN_WORDS,
+  inboxPictureDestination,
+  inboxSandboxPicturePaths,
+  withoutPictures,
+} from "@repo/features/inbox-attachment-link";
+import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
+import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import { insideCode } from "@repo/features/mention-link";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Clock, Effect, Predicate, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
+import { attachmentBytes } from "../../storage/attachment-bytes.js";
+import { keepPictureBytes, type PictureBytes } from "../../storage/attachment-keeps.js";
+import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
+import { experimentsOnIn } from "../workspace-experiment-on.js";
+import { askWords, postChatAsk, readyChatAsk, type ThreadPoster } from "./inbox.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
+import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
@@ -39,10 +70,15 @@ const SEND_TO_USER_REFUSAL = {
   TOO_LONG: (length: number) =>
     `Not sent: text is ${length} characters, over the ${SEND_TO_USER_CHARS} one message may spell; say it shorter, or in two messages.`,
   NOT_MANAGER: "Not sent: only a Manager sends to its chat.",
-  SPOKEN: "You're on a call: answer in plain text; the voice will say it.",
+  SPOKEN:
+    "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
   UNKEPT: "Not sent: the message could not be kept just now. The call may be made again.",
   NO_THREAD: (id: string) =>
     `Not sent: No message in your chat has the id ${id}. Use chat_read_messages or chat_search to find message ids.`,
+  UNASKED: "Not sent: to and title name an ask's; add the ask, or leave them out.",
+  NO_INBOX:
+    "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
+  ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
 } as const;
 
 const SEND_TO_USER_INPUT = Schema.Struct({
@@ -59,6 +95,9 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   reply_broadcast: Schema.optionalKey(
     describeWire(Schema.Boolean, "Also post the reply to the chat."),
   ),
+  ask: inboxThreadPostInputSchema.fields.ask,
+  to: inboxThreadPostInputSchema.fields.to,
+  title: inboxThreadPostInputSchema.fields.title,
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
@@ -81,18 +120,31 @@ const SEND_TO_USER_WORDS =
   "unless what you say needs them. " +
   CHAT_THREAD_WORDS;
 
+/**
+ * How a Manager asks a person something: as an ask on its message, never in
+ * its words alone, even a small question, so it stands in their Inbox and
+ * waits on them there (Dean, Nov 23, 2026; widened to every ask by Charles,
+ * Nov 25, 2026).
+ */
+const CHAT_ASK_WORDS =
+  "If you need someone to decide, answer, approve, or do something, even a small question, add an ask to that message rather than asking in its words alone: " +
+  "it stands on the message in your chat and in their Inbox, and their answer reaches you as a message naming the message's id as thread_ts, so reply in that thread. " +
+  `to is the member the ask waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it, whoever asked for your turn where you leave it out; ` +
+  "title names the ask in their Inbox, the text's first line where you leave it out. " +
+  askWords("text") +
+  `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW}, its key the message's id.`;
+
 /** `chat_send` as a Manager is offered it: its name, its words, and its input. */
 export const SEND_TO_USER_TOOL = {
   name: AGENT_TOOL.SEND_TO_USER,
-  description: `${SEND_TO_USER_WORDS} Don't ask people things here. If you need someone to decide, answer, approve, or do something, post it to the Inbox and mention it here in one line.`,
+  description: `${SEND_TO_USER_WORDS} ${CHAT_ASK_WORDS}`,
   inputSchema: SEND_TO_USER_INPUT,
 } as const;
 
 /**
- * `chat_send` in the words of the Manager's standing: the thread it
- * hands every ask named only where the member its threads would
- * land with keeps an Inbox, which offers it `inbox_post`, so a Manager with
- * none is told of no thread.
+ * `chat_send` in the words of the Manager's standing: its ask named only
+ * where the member its asks would wait on keeps an Inbox, so a Manager
+ * with none is told of no ask.
  */
 export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
   if (on.inboxOn) return SEND_TO_USER_TOOL;
@@ -123,10 +175,135 @@ const stampedSaid = (managerId: string, answer: WireRecord) =>
     Effect.as(answer),
   );
 
-/** One call of `chat_send`: taken where its input holds to its bound and a Manager calls it on a typed turn, its row written to the chat and its id answered; refused with why otherwise. */
+/** The title an ask's thread takes where the Manager names none: its message's first line, cut to a title's bound. */
+function titleOf(text: string): string {
+  const line = (text.split("\n").find((each) => each.trim() !== "") ?? text).replace(/\s+/gu, " ");
+  const words = line.trim();
+
+  if (words.length <= INBOX_BOUNDS.MAX_TITLE_CHARS) return words;
+
+  return `${words.slice(0, INBOX_BOUNDS.MAX_TITLE_CHARS - 1).trimEnd()}…`;
+}
+
+/**
+ * An ask's words as the chat keeps them: every picture its Inbox copy reads
+ * as a file of its message (a sandbox path, a shown id, or a description
+ * picture's address) cut out, since the chat's row carries them as its own
+ * files (`chatAttachmentsOf`) and its words would draw a dead label; the
+ * Inbox copy keeps them whole.
+ */
+function chatWordsOf(text: string): string {
+  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+
+  return read.size === 0
+    ? text
+    : withoutPictures(text, (destination) => read.has(destination)).trim();
+}
+
+/** The alt text each picture the words draw is written with, by its destination, the first drawn under each; a picture in code is none. */
+function altsOf(text: string): ReadonlyMap<string, string> {
+  const alts = new Map<string, string>();
+
+  for (const match of text.matchAll(INBOX_PICTURE_IN_WORDS)) {
+    const destination = inboxPictureDestination(match[2] ?? "");
+
+    if (insideCode(text, match.index) || alts.has(destination)) continue;
+    alts.set(destination, (match[1] ?? "").replace(/\\(.)/gu, "$1").trim());
+  }
+
+  return alts;
+}
+
+/**
+ * The copy for a phone of a file an ask's words draw: the bytes handed in
+ * with it, else those its sandbox already put in the store beside its own,
+ * as a fresh WebM recording or Ogg clip keeps them; none where it has none
+ * or the store no longer holds them, which a phone then falls back from.
+ */
+function phoneBytesOf(
+  file: InboxBodyPicture,
+): Effect.Effect<Uint8Array | undefined, BlobStoreFailure> {
+  const phone = file.stored?.phone;
+
+  if (file.mp4Bytes !== undefined || phone === undefined) return Effect.succeed(file.mp4Bytes);
+
+  return Effect.map(
+    attachmentBytes({ kind: ATTACHMENT_BODY.STORED, blobKey: phone.blobKey }),
+    Option.getOrUndefined,
+  );
+}
+
+/** A file an ask's words draw as the chat keeps a picture, a recording, or a clip, measured from its bytes, with its copy for a phone; nothing for a PDF, which the chat draws none of. */
+function chatPictureOf(
+  file: InboxBodyPicture,
+): Effect.Effect<PictureBytes | undefined, BlobStoreFailure> {
+  const sniffed = sniffMediaType(file.bytes);
+  const measured = sniffed === undefined ? undefined : measuredMedia(file.bytes, sniffed);
+
+  if (measured === undefined) return Effect.succeed(undefined);
+
+  return Effect.map(phoneBytesOf(file), (mp4Bytes) => ({
+    bytes: file.bytes,
+    mp4Bytes,
+    ...measured,
+  }));
+}
+
+/**
+ * The pictures an ask's words draw, kept again beside the Manager's
+ * transcript as the files of its chat message, each captioned with its alt
+ * text, as a set it shows is. Note that each is put in the store under an
+ * id of its own rather than sharing the Inbox copy's, because a row's
+ * delete removes the objects under its keys, its copy for a phone with it;
+ * and that a transcript with no
+ * room for them leaves the message with none, since the Inbox's copy still
+ * draws them.
+ */
+function chatAttachmentsOf(
+  target: ConversationTarget,
+  text: string,
+  files: readonly InboxBodyPicture[],
+) {
+  return Effect.gen(function* () {
+    const drawn: { readonly path: string; readonly picture: PictureBytes }[] = [];
+
+    for (const file of files) {
+      const picture = yield* chatPictureOf(file);
+
+      if (picture !== undefined) drawn.push({ path: file.path, picture });
+    }
+
+    if (drawn.length === 0) return [];
+    const alts = altsOf(text);
+
+    const kept = yield* keepPictureBytes(
+      target,
+      drawn.map((each) => each.picture),
+    );
+
+    if (Option.isNone(kept)) return [];
+
+    return kept.value.map(({ id, mediaType, width, height, byteCount }, index) => {
+      const caption = alts.get(drawn[index]?.path ?? "") ?? "";
+      const picture: ManagerChatAttachment = { id, mediaType, width, height, byteCount };
+
+      return caption === "" ? picture : { ...picture, caption };
+    });
+  });
+}
+
+/** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
+function posterOf(manager: Agent): ThreadPoster {
+  const { userId, taskId, id: agentId, organizationId, conversationId } = manager;
+
+  return { userId, taskId, agentId, organizationId, conversationId };
+}
+
+/** One call of `chat_send`: taken where its input holds to its bound and a Manager calls it on a typed turn, its ask read whole first where it carries one, its row written to the chat and its id answered, and then its ask posted under that id; refused with why otherwise. */
 export function runSendToUser(
   call: AgentCall,
   input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   const read = readSend(input);
 
@@ -139,25 +316,59 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, reply_broadcast: broadcast } = read.success;
+  const { text, thread_ts: threadTs, reply_broadcast: broadcast, ask, to, title } = read.success;
+
+  if (ask === undefined && (to !== undefined || title !== undefined)) {
+    return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
+  }
 
   const said = {
     clientKey: call.clientKey,
-    text,
-    attachments: [],
+    text: ask === undefined ? text : chatWordsOf(text),
     ...(threadTs === undefined
       ? undefined
       : { inReplyTo: threadTs, broadcast: broadcast === true }),
   };
 
+  const poster = posterOf(manager);
+
   return Effect.gen(function* () {
     const handed = yield* readNativeTurnHanded(target);
 
-    // Note that a spoken turn's reply is its plain text, which the voice says, so it sends nothing (`turn-context.ts`).
-    if (handed.spoken === true) return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
+    // Note that a spoken turn's reply is its plain text, which the voice says, so it sends nothing but an ask, which waits on a person in their Inbox (`turn-context.ts`).
+    if (handed.spoken === true && ask === undefined) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.SPOKEN);
+    }
+
+    if (ask !== undefined && !(yield* experimentsOnIn(manager)).inboxOn) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.NO_INBOX);
+    }
+
+    // Note that the ask is read whole before the row is written, so an ask refused sends nothing.
+    const asked =
+      ask === undefined
+        ? undefined
+        : yield* readyChatAsk(
+            poster,
+            input,
+            {
+              title: title ?? titleOf(text),
+              body: text,
+              ask,
+              ...(to === undefined ? undefined : { to }),
+            },
+            sandbox,
+          );
+
+    if (asked !== undefined && Result.isFailure(asked)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(asked.failure));
+    }
+
+    const attachments =
+      asked === undefined ? [] : yield* chatAttachmentsOf(target, text, asked.success.files);
 
     // Note that the row is written before the call answers, so the id answered names a message that stands.
-    const written = yield* writeManagerSaid(manager, said);
+    const written = yield* writeManagerSaid(manager, { ...said, attachments });
 
     // Note that a reply's id names the thread it stands in, as Slack takes it, so only an id the chat does not hold is refused.
     if (written.kind === MANAGER_SAID.NO_THREAD) {
@@ -172,8 +383,21 @@ export function runSendToUser(
       thread_ts: written.threadRoot,
     };
 
-    return yield* stampedSaid(manager.id, answer);
+    if (asked === undefined) return yield* stampedSaid(manager.id, answer);
+    const posted = yield* postChatAsk(poster, written.id, asked.success);
+
+    // Note that the message stands whatever the store says of its ask, so a refused ask is told beside its id, to be asked again in its thread.
+    const withAsk: WireRecord =
+      posted.status === ACTION_RESULT_STATUS.ACCEPTED
+        ? {
+            ...answer,
+            ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
+          }
+        : { ...answer, ask_refused: posted.reason };
+
+    return yield* stampedSaid(manager.id, withAsk);
   }).pipe(
+    withAttachmentUploads,
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
   );

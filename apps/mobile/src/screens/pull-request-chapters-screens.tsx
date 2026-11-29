@@ -80,7 +80,9 @@ function emptyOf(
     case CHAPTERS_SHOWN.GENERATING:
       return <EmptyState title={CHAPTERS_WORDS.GENERATING} symbol={GLYPH.CHAPTERS} loading />;
     case CHAPTERS_SHOWN.FAILED:
-      return <EmptyState title={CHAPTERS_WORDS.FAILED} symbol={GLYPH.FAILED} retry={retry} />;
+      return (
+        <EmptyState title={CHAPTERS_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={retry} />
+      );
     case CHAPTERS_SHOWN.NO_PULL_REQUEST:
       return <EmptyState title={CHAPTERS_WORDS.NO_PULL_REQUEST} symbol={GLYPH.CHAPTERS} />;
     case CHAPTERS_SHOWN.NONE:

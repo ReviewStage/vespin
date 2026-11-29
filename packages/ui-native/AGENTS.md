@@ -60,9 +60,8 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels chasing round a 3×3 grid on the
-  one 200 ms beat every mark shares (`working-beat.ts`), held mid-lap where
-  the reader reduces motion, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
+  grid, still, as the panel's stands, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
@@ -70,23 +69,19 @@ builds a control of its own.
   over its foot above the keyboard, and `Composer` the rounded field a
   thread or a transcript ends with, in one, or `ComposerFoot`, the same
   field at a SwiftUI column's foot in the system's own glass, where no React
-  Native bar can stand, such as a split view's detail. A conversation's
-  stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
-  Nov 27, 2026), `BAR_HEIGHT` tall and `BAR_MARGIN` in from the edges, as
-  Messages stands its field: the +, the field, which grows as its words
-  wrap with the presses on its last line, the model chip on an agent's own
-  page alone (`trailing`, whose sheet holds the model, effort, Fast and the
-  permission mode, each once, a popover from the chip in a regular window,
-  `ModelChoicePopover`), Dictate while nothing is typed, and its round
-  button, Send, or, with nothing typed, Stop while an agent works, a
-  dictation under way standing its strip in Dictate's and the round's place
-  (✕, how long it has run, ✓, then Transcribing). Its + is one act or a
-  native menu (`ComposerMenu`: an agent's Photos, Machine › and MCP servers,
-  as the desktop's + and Machine chip hold them). A page that starts work
-  stands as the desktop composer does (`COMPOSER_LOOK.BOX`), its field on
-  top, one line until its words wrap, and under it one row of the + and the
-  capsules saying where the work runs, then the model chip, Dictate, and
-  Send. In either look, its head, inside the same glass, holds an agent's
+  Native bar can stand, such as a split view's detail. Its round button is
+  Send, or, with nothing typed, Stop while an agent works; its + is one act
+  or a native menu (`ComposerMenu`: an agent's Photos and MCP servers, as
+  the desktop's + holds them); where it holds capsules it stands as the
+  desktop composer does, its field on top, one line until its words wrap,
+  and under it one row of the + and the capsules saying where the
+  message runs, then at its end the model chip (`trailing`, whose sheet
+  holds the model, effort, Fast and the permission mode, each once, a
+  popover from the chip in a regular window, `ModelChoicePopover`),
+  Dictate, and Send, a dictation under way standing its strip in the row's
+  place (✕, how long it has run, the voice's wave as it is heard, ✓, then
+  Transcribing), as the desktop's;
+  and its head, inside the same glass, holds an agent's
   `DeniesWaiting` (that a message sent now denies the call waiting, a press
   scrolling to the call's row, whose Deny and Allow alone answer it), a
   `HeldCallBanner` only for a call no row draws, such as a subagent's (with
@@ -136,13 +131,19 @@ builds a control of its own.
   Native list (FlashList's chat list, drawn newest last, opening at its
   newest row and keeping it in view as rows land, its `maintainVisibleContentPosition`
   rather than timers of ours, with
-  Jump to latest once the reader scrolls back, and its older pages read as
+  Jump to latest once the reader scrolls back, standing at the end of the
+  row of capsules over the composer (`DockChips`, the row holding it alone
+  where nothing waits), and its older pages read as
   the reader scrolls up to its oldest row, which holds its place as they
   land); a call the agent holds for an answer says so under its line with
-  Deny and Allow; its rows
+  Deny and Allow; once its turn was stopped or failed it ends on `TurnEndLine`, the
+  panel's end line (`@repo/features/agent-end-line`): Stopped, or the failure
+  led by the failed mark, and the one press that goes on from it, Continue in
+  new agent, the API keys, or Try again; its rows
   are read by `transcript-model.ts` from the panel's own parts, folds, and
   call lines (`@repo/features/agent-parts`, `turn-rows`, `tool-call-model`),
-  the agent's thinking left out, and each call leads with the glyph for its
+  the agent's thinking folded under one line previewing it, as the panel's
+  thought stands, a cut one read whole as it opens, and each call leads with the glyph for its
   kind, as the rows' glyphs are chosen (`transcript-look.ts`). A pull
   request an agent opened stands in its call's place as `PullRequestCard`, as the
   task list holds it now. A page an agent showed is `SealedPage`, the app's
@@ -307,7 +308,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   clipped to a circle inside. Settings opens from the switcher's menu and
   ⌘,, as Notion's and Linear's iPad apps keep it. Nothing draws a
   copy of glass, and glass is one layer: a bar's own, one glass view
-  (`GlassBar`, `ComposerFoot`, the failure notice, Jump to latest), or a
+  (`GlassBar`, `ComposerFoot`, the failure notice), or a
   control's own glass button style in a `DockRow`, never inside a bar. A
   glass that holds buttons takes no press of its own (not `interactive`),
   so only the button under a finger or the pointer reacts, and no button

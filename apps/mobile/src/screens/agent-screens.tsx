@@ -1,14 +1,7 @@
-// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, Continue in new agent over it where only a new agent goes on, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
+// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
-import {
-  CONTINUE_AGAIN_LABEL,
-  CONTINUE_LABEL,
-  continuedByIds,
-  endLineOffersContinue,
-  endLineReason,
-  failedLineWords,
-  settledFailure,
-} from "@repo/features/agent-continue-model";
+import { DENIES_WAITING } from "@repo/features/agent-approval-model";
+import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
 import {
   AGENT_PORTS_WORDS,
   PORT_ACT,
@@ -20,7 +13,6 @@ import {
   AGENT_KIND,
   type AgentOverviewPullRequest,
   type AgentPullRequest,
-  type AgentStatus,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -41,7 +33,7 @@ import {
   managerChatView,
 } from "@repo/features/manager-chat-view";
 import { managerGreeting } from "@repo/features/manager-greeting";
-import { agentName, modelLabel } from "@repo/features/model-label";
+import { agentName } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
@@ -58,11 +50,8 @@ import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-mo
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { PATH_OPENS, VERB } from "@repo/features/words";
-import {
-  type FollowedAgent,
-  selectInboxReader,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectExperiment, selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -71,16 +60,15 @@ import {
   askForName,
   BAR_TITLE,
   type BarMenu,
-  type BarSubtitle,
   BUTTON_LOOK,
   CallCardRow,
+  ChipMarkProvider,
   COMPOSER_CALL,
   Composer,
   type ComposerCall,
   type ComposerDictation,
   type ComposerMenu,
   ConfirmAsk,
-  ContinueLine,
   drawnCallIds,
   EditingLine,
   FORM_SPACING,
@@ -89,6 +77,7 @@ import {
   GlassDock,
   type Glyph,
   glyphSymbol,
+  HeadNote,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -108,6 +97,7 @@ import {
   shownMediaIds,
   shownPictureIds,
   shownRecordingIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptReveal,
@@ -118,9 +108,12 @@ import {
   transcriptOriginOf,
   type UndeliveredLine,
   useAnnounced,
+  useChipMarkOf,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
+  withEndLine,
+  withKeptAppIcons,
   withSending,
   withWaitingLine,
 } from "@repo/ui-native";
@@ -168,12 +161,14 @@ import {
   undeliveredWhole,
   useAgentComposer,
 } from "../agents/use-agent-composer.js";
+import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
-import { useAgentHasPorts, useAgentPorts } from "../agents/use-agent-ports.js";
+import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
+import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
   type OpenedSuggestion,
   useOpenedSuggestion,
@@ -184,7 +179,7 @@ import {
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
 import { useNewestNote } from "../newest-note.js";
@@ -201,6 +196,8 @@ import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
+import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
@@ -213,9 +210,10 @@ const MEDIA_REACH = 5;
 /** What an agent is called where neither the task list nor its transcript names it, as the panel's tab names one it cannot find. */
 const UNLISTED_AGENT = "Agent";
 
-/** What stands in the transcript's place while it is read, and where it could not be, with what reads it again. */
+/** What stands in the transcript's place while it is read, once read with nothing to draw, and where it could not be, with what reads it again. */
 const TRANSCRIPT_WORDS = {
   READING: "Reading the transcript",
+  EMPTY: TRANSCRIPT_EMPTY_LINE,
   FAILED: "The transcript could not be read.",
   RETRY: "Try again",
 } as const;
@@ -233,6 +231,7 @@ const MENU_WORDS = {
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
+  HIDE_THREAD: "Hide thread",
 } as const;
 
 /** What Copy transcript offers, in the panel's words: the transcript concise or whole, copied, and the same words handed to the share sheet. */
@@ -342,54 +341,7 @@ function CardMergeAsk({
   );
 }
 
-/** Continue in new agent as the agent page offers it: why the turn failed, and what the press says. */
-interface ContinueOffer {
-  readonly words: string;
-  readonly label: string;
-}
-
-/**
- * Where the agent page offers Continue in new agent, as the panel's failed
- * end line does (`endLineOffersContinue`): the agent's last turn failed in a
- * way only a new agent goes on past, or another agent continued it already,
- * when it says Continue again. Note that the phone draws no end line, so the
- * press stands over the composer and in ⋯, and that the end line reads a
- * teammate's refused key as theirs to mend, so it names the starter where
- * the reader did not start the agent.
- */
-function continueOffer(
-  agent: FollowedAgent | undefined,
-  status: AgentStatus | undefined,
-  readerId: string | undefined,
-): ContinueOffer | undefined {
-  if (agent === undefined || status === undefined) return undefined;
-  const failure = settledFailure({ status, turn: agent.turn });
-  const { startedBy } = agent;
-
-  const starter =
-    startedBy === undefined || readerId === undefined || startedBy.userId === readerId
-      ? undefined
-      : startedBy.name;
-
-  const continued = continuedByIds(agent, undefined, undefined).length > 0;
-
-  const offered = endLineOffersContinue({
-    status,
-    endReason: endLineReason(failure, starter),
-    failure,
-    continued,
-    boxClosed: false,
-  });
-
-  if (!offered) return undefined;
-
-  return {
-    words: failedLineWords(failure, starter, true),
-    label: continued ? CONTINUE_AGAIN_LABEL : CONTINUE_LABEL,
-  };
-}
-
-/** The agent's composer at the page's foot: that a message denies the call waiting, a call waiting that no row draws, the queue, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
+/** The agent's composer at the page's foot: a call waiting that no row draws and that a message denies the calls waiting, inside it over the field, as the panel's box says it, the queue over it, the pictures attached, and what did not go over the field, and Stop in Send's place while the agent works. */
 function AgentComposerBar({
   composer,
   approvals,
@@ -398,7 +350,7 @@ function AgentComposerBar({
   note,
   call,
   otherCall,
-  ending,
+  tools,
   trailing,
   dictation,
   threads,
@@ -417,9 +369,9 @@ function AgentComposerBar({
   readonly call: ComposerCall | undefined;
   /** The way back to a call into another agent, which stands over the field since the tab bar steps aside here. */
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
-  /** Continue in new agent and why, where only a new agent goes on past the agent's failed turn; none elsewhere. */
-  readonly ending: ReactNode;
-  /** What stands after the field, before Send: the model chip, on a coding agent's page alone. */
+  /** What leads the row under the field after the +: where the agent works. */
+  readonly tools: ReactNode;
+  /** What stands at the end of the row under the field, before Send: the model chip. */
   readonly trailing: ReactNode;
   /** Dictate before Send, and its strip while a dictation stands. */
   readonly dictation: ComposerDictation;
@@ -453,18 +405,23 @@ function AgentComposerBar({
     picking,
   );
 
+  // Note that the panel's line saying a message denies the calls waiting stands over the field, stepping aside with the call's banner while a `/` or an `@` offers its list.
+  const deniesLine = denies && !picking;
+
   const head =
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     otherCall === undefined &&
-    ending === undefined &&
+    dock.held === undefined &&
+    !deniesLine &&
     note === undefined ? undefined : (
       <>
-        {ending}
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
+        {dock.held}
+        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -494,6 +451,7 @@ function AgentComposerBar({
     sendable: composer.sendable,
     onSend: composer.send,
     addMenu,
+    tools,
     trailing,
     dictation,
     onDropPictures: composer.dropPictures,
@@ -502,7 +460,7 @@ function AgentComposerBar({
     stopping: composer.stopping,
     call,
     head,
-    above: dock ?? undefined,
+    above: dock.above ?? undefined,
     saving: composer.saving,
     focusAsk: composer.focusAsk,
     pills: composer.pills,
@@ -536,7 +494,7 @@ function AgentComposerArea({
   note,
   call,
   otherCall,
-  ending,
+  tools,
   trailing,
   onOpenInbox,
   pullRequest,
@@ -553,13 +511,14 @@ function AgentComposerArea({
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
-  /** The + menu's Machine › and MCP servers › (`useAgentBox`). */
+  /** The + menu's MCP servers › (`useAgentBox`). */
   readonly submenus: readonly BarMenu[];
   readonly note: string | undefined;
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
-  readonly ending: ReactNode;
-  /** What stands after the field, before Send: the model chip, on a coding agent's page alone. */
+  /** What leads the row under the field after the +: where the agent works. */
+  readonly tools: ReactNode;
+  /** What stands at the end of the row under the field, before Send: the model chip. */
   readonly trailing: ReactNode;
   /** Opens the agent's own Inbox, its threads alone, which the row's threads capsule opens. */
   readonly onOpenInbox: () => void;
@@ -590,7 +549,7 @@ function AgentComposerArea({
         note={said}
         call={call}
         otherCall={otherCall}
-        ending={ending}
+        tools={tools}
         trailing={trailing}
         dictation={dictated.dictation}
         pullRequest={pullRequest}
@@ -606,9 +565,9 @@ function AgentComposerArea({
 
 /**
  * What the composer's + opens, as the desktop composer's + does: Photos,
- * then where the agent works and its MCP servers › (`useAgentBox`). The
- * model, its effort, Fast and the permission mode stand once, in the model
- * chip's choices before Send, as the desktop's model chip holds them.
+ * then the agent's MCP servers › (`useAgentBox`). The model, its effort,
+ * Fast and the permission mode stand once, in the model chip's choices at
+ * the row's end, as the desktop's model chip holds them.
  */
 function agentAddMenu(composer: AgentComposer, submenus: readonly BarMenu[]): ComposerMenu {
   return {
@@ -654,30 +613,11 @@ function suggestedSendOf(
 }
 
 /**
- * The line under the agent's name in its bar: where it stands and the model
- * it runs on, as the panel's tab and its model chip say them ("Working ·
- * Opus 5.5"); none before either is known. Note that it is UIKit's own
- * subtitle, which takes no press, so the model is chosen from the composer's
- * model chip.
- */
-function agentSubtitle(
-  statusWords: string | undefined,
-  model: string | undefined,
-): BarSubtitle | undefined {
-  const words = [statusWords, model]
-    .filter((each) => each !== undefined && each !== "")
-    .join(" · ");
-
-  return words === "" ? undefined : { words };
-}
-
-/**
  * One agent's page: the system's header naming the agent in the ink, as
  * Messages names a conversation, since the transcript opens at its newest
  * row and its head scrolls away, its back button leading to the task, with
  * a ⋯ menu, as the panel's agent menu offers it: Copy link and Open in
- * browser, Rename, typed in the system's alert, Pin or Unpin, a
- * cloud agent's Ports, which opens the sheet of its listening ports, and
+ * browser, Rename, typed in the system's alert, Pin or Unpin, and
  * Run ›, its repository's run actions where its workspace offers them, each
  * run in its sandbox or stopped while it runs, as the panel's narrow ⋯
  * offers them, Archive, asked first, which goes back once the agent is
@@ -726,7 +666,7 @@ export function AgentScreen() {
     message?: string;
   }>();
 
-  const listed = useTaskListRow(useTaskListCollections().agents, id || undefined);
+  const listed = useAgentRow(id || undefined);
   useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined);
 
   return (
@@ -834,6 +774,11 @@ const AgentConversation = memo(function AgentConversation({
   const asked = merging === undefined ? undefined : offers(merging);
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+
+  // A goal's notices stand behind the Goals experiment, as the panel's do.
+  const goalsOn =
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
+
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -945,6 +890,29 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
+  // Whether the transcript is read back to its first line: a page read, and none older left.
+  const fromStart = (transcript?.pages ?? 0) > 0 && transcript?.before === undefined;
+
+  // Where each of the agent's workers stands as its own session reads, and when each its newest turn waits on began, by the call that started it, which its row says over the call's own state.
+  const subagents = transcript?.word?.subagents;
+  const workerStarts = transcript?.word?.delegations;
+
+  const workers = useMemo(
+    () =>
+      subagents === undefined
+        ? undefined
+        : new Map(subagents.map((standing) => [standing.callId, standing] as const)),
+    [subagents],
+  );
+
+  const delegations = useMemo(
+    () =>
+      workerStarts === undefined
+        ? undefined
+        : new Map(workerStarts.map((start) => [start.callId, start.startedAt] as const)),
+    [workerStarts],
+  );
+
   // The member's messages on their way stand as their own lines at the end, as the host draws them.
   const transcriptRows = useMemo(
     () =>
@@ -958,11 +926,17 @@ const AgentConversation = memo(function AgentConversation({
             pullRequests,
             wholePart: whole.read,
             origin,
+            // Note that the description's card stands on the transcript's first line, so it waits until a page is read and no older one is left, as the panel's `fromStart` does, since a line sent before any page lands would stand first.
+            brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
+            goalsOn,
+            workers,
+            delegations,
           }),
     [
       chat,
+      goalsOn,
       waitingCalls,
       messages,
       sending,
@@ -972,7 +946,11 @@ const AgentConversation = memo(function AgentConversation({
       pullRequests,
       whole.read,
       origin,
+      fromStart,
+      shown?.brief,
       placeAddress,
+      workers,
+      delegations,
     ],
   );
 
@@ -981,6 +959,10 @@ const AgentConversation = memo(function AgentConversation({
   // A call opened on an answer its page carried cut reads it whole.
   const cuts = useMemo(() => openCuts(items), [items]);
   useEffect(() => whole.ask(cuts), [whole, cuts]);
+
+  // A Codex pause still standing offers a reset credit on the plan the agent runs on, as the panel's notice does.
+  const usagePause = useMemo(() => standsUsagePause(items), [items]);
+  const resetCredit = useResetCredit(transcript?.word?.payerSubscriptionId, usagePause);
 
   // The apps the agent uses on the reader's Mac this turn, which stand as capsules over its composer, as the panel's stack floats over its box; their icons and newest windows are read beside the rows'.
   const inUse = useMemo(
@@ -1085,6 +1067,16 @@ const AgentConversation = memo(function AgentConversation({
   const media = useAgentMedia(id, mediaIds);
   const dockFiles = useAgentPictureFiles(id, dockIds);
   const pictures = usePictures(PICTURE_OWNER.AGENT, id, pictureIds);
+  const markOf = useChipMarkOf();
+
+  // Note that a chip of an app on a Mac no machine of the reader's sent an icon for wears the icon a `computer` call kept for it in this conversation, as the panel's chip reads the conversation's calls.
+  const keptMarks = useMemo(
+    () =>
+      messages === undefined
+        ? markOf
+        : withKeptAppIcons(markOf, computerAppsOf(messages), pictures.refOf),
+    [markOf, messages, pictures.refOf],
+  );
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar.
   const barWords =
@@ -1115,14 +1107,12 @@ const AgentConversation = memo(function AgentConversation({
     ? chatHeld?.failed === true
     : held?.failed === true || transcript?.failure !== undefined;
 
+  // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
+  const read = chat ? chatPage !== undefined : messages !== undefined;
+
   const statusWords = status === undefined ? undefined : agentStateWords(status);
 
-  const subtitle = agentSubtitle(
-    statusWords,
-    agent === undefined ? undefined : modelLabel(agent.model),
-  );
-
-  // Note that a change of state is told to VoiceOver as it lands, such as Working turning to Finished or Failed, since the bar's line changes out of the reader's sight.
+  // Note that a change of state is told to VoiceOver as it lands, such as Working turning to Finished or Failed, since nothing in the bar says it.
   useAnnounced(statusWords);
 
   const actions = useAgentActions(id, address);
@@ -1141,8 +1131,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const runActions = useAgentRun(id);
   useWarmAgent(id);
-  const hasPorts = useAgentHasPorts(id);
-  const openPorts = () => router.push({ pathname: "/agent-ports", params: { agent: id } });
 
   const askRename = () =>
     askForName({
@@ -1177,7 +1165,7 @@ const AgentConversation = memo(function AgentConversation({
   const copiable = held !== undefined;
   const taskId = shown?.taskId ?? undefined;
   // Note that Open task leads with the task's status ring, as its rows do, read from the listed tasks.
-  const taskStatus = useTaskListRow(useTaskListCollections().tasks, taskId)?.status;
+  const taskStatus = useTaskRow(taskId)?.status;
 
   // Note that the agent's task opens as a page pushed over it on the stack the reader stands in, as a thread's path opens its task and the panel's crumbs do. A compact stack's title holds no menu, so Open task leads the ⋯ menu.
   const openTask =
@@ -1240,9 +1228,16 @@ const AgentConversation = memo(function AgentConversation({
   const openThread = (threadId: string) =>
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: threadId })));
 
-  // Note that a chat message's thread opens on its own page pushed over the chat, on iPhone and iPad alike, as Slack's app pushes a thread.
-  const openChatThread = (root: string) =>
-    router.push({ pathname: onOwnTab("/tasks/agent/[id]/thread/[root]"), params: { id, root } });
+  // Note that a chat message's thread opens beside the chat in an iPad's inspector, as Slack's iPad app stands a thread, and pushed over the chat in a compact window, as Slack's phone app does.
+  const openChatThread = useOpenChatThread(id);
+  const threadPanel = useChatThreadPanel(id);
+
+  // Note that a worker opens on its own page pushed over the agent's, on its own stack in every window, as the panel opens its tab beside the agent's.
+  const openWorker = ({ callId }: { readonly callId: string }) =>
+    router.push({
+      pathname: onOwnTab("/tasks/agent/[id]/worker/[call]"),
+      params: { id, call: callId },
+    });
 
   // The message a link named that the page has landed on, so it lands once.
   const landedOn = useRef<string | undefined>(undefined);
@@ -1302,11 +1297,24 @@ const AgentConversation = memo(function AgentConversation({
   // Note that an archived agent takes no message until it is brought back, so its bar stands in the composer's place, as the panel's note stands in its box's.
   const archived = shown?.archivedAt !== undefined;
 
-  const continueOf =
-    taskId === undefined || archived ? undefined : continueOffer(shown, status, readerId);
-
   const continueAgent = () =>
     router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
+
+  // Note that the transcript ends on the line its stopped or failed turn ends on, with the press that goes on from it, as the panel's does, so Continue stands there rather than over the composer.
+  const endLine = useAgentEndLine({
+    agentId: id,
+    agent: shown,
+    status,
+    readerId,
+    hostLost: transcript?.word?.hostLost,
+    taskId,
+    archived,
+    loaded: (transcript?.pages ?? 0) > 0,
+    onContinue: continueAgent,
+    onOpenKeys: () => router.push("/settings/agents"),
+  });
+
+  const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   const composerBar = archived ? (
     <ArchivedBar unarchiving={actions.unarchiving} note={note} onUnarchive={actions.unarchive} />
@@ -1334,67 +1342,69 @@ const AgentConversation = memo(function AgentConversation({
       note={note}
       call={talk.call}
       otherCall={otherCall}
-      ending={
-        continueOf === undefined ? undefined : (
-          <ContinueLine
-            words={continueOf.words}
-            label={continueOf.label}
-            onContinue={continueAgent}
-          />
-        )
-      }
-      // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
-      trailing={chat ? undefined : box.trailing}
+      tools={box.tools}
+      trailing={box.trailing}
     />
   );
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <AgentTranscript
-        items={rows}
-        onRowsShown={showRows}
-        reveal={reveal}
-        head={null}
-        empty={{
-          title: failed ? TRANSCRIPT_WORDS.FAILED : TRANSCRIPT_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-          loading: !failed,
-          action: failed
-            ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        heldCall={approvals.heldCall}
-        suggestion={suggestion}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-        onOpenPage={openPage}
-        mediaSource={(mediaId) =>
-          addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-        }
-        fileSource={sentFiles.source}
-        onRetryFile={sentFiles.retry}
-        onRetryMedia={(mediaId) =>
-          addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-        }
-        onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-        onOpenAddress={openInSafari}
-        messageLink={messageLink}
-        messageMore={messageActs.more}
-        channel={chatFaces?.faces}
-        onOpenChatThread={chat ? openChatThread : undefined}
-        onOpenThread={openThread}
-        undelivered={undelivered}
-        onOpenPullRequest={(item) => openPullRequest(item.url)}
-        pullRequestActs={(item) => {
-          const key = keyOf(item.url);
+      <ChipMarkProvider markOf={keptMarks}>
+        <AgentTranscript
+          items={endRows}
+          onRowsShown={showRows}
+          reveal={reveal}
+          head={null}
+          empty={{
+            title: failed
+              ? TRANSCRIPT_WORDS.FAILED
+              : read
+                ? TRANSCRIPT_WORDS.EMPTY
+                : TRANSCRIPT_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+            loading: !failed && !read,
+            readFailed: failed,
+            action: failed
+              ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          heldCall={approvals.heldCall}
+          suggestion={suggestion}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+          onOpenPage={openPage}
+          mediaSource={(mediaId) =>
+            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
+          }
+          fileSource={sentFiles.source}
+          onRetryFile={sentFiles.retry}
+          onRetryMedia={(mediaId) =>
+            addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+          }
+          onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+          onOpenAddress={openInSafari}
+          messageLink={messageLink}
+          messageMore={messageActs.more}
+          channel={chatFaces?.faces}
+          onOpenChatThread={chat ? openChatThread : undefined}
+          // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
+          onOpenWorker={chat ? undefined : openWorker}
+          onOpenThread={openThread}
+          onEndPress={endLine.onPress}
+          undelivered={undelivered}
+          onOpenPullRequest={(item) => openPullRequest(item.url)}
+          pullRequestActs={(item) => {
+            const key = keyOf(item.url);
 
-          return key === undefined || cardMergeOf(offers(key)) === undefined
-            ? []
-            : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-        }}
-      />
+            return key === undefined || cardMergeOf(offers(key)) === undefined
+              ? []
+              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+          }}
+          usageLimitReset={resetCredit.reset}
+        />
+      </ChipMarkProvider>
     </PicturesProvider>
   );
 
@@ -1408,6 +1418,7 @@ const AgentConversation = memo(function AgentConversation({
           onDone={() => setMerging(undefined)}
         />
       )}
+      {resetCredit.ask}
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
       <ConfirmAsk
@@ -1507,22 +1518,16 @@ const AgentConversation = memo(function AgentConversation({
                   ],
           },
           {
-            items: openable
-              ? [
-                  ...(address === undefined
-                    ? []
-                    : [
-                        {
-                          label: VERB.OPEN_IN_BROWSER,
-                          symbol: GLYPH.OPEN_EXTERNALLY,
-                          onPress: () => openInSafari(address),
-                        },
-                      ]),
-                  ...(agent !== undefined && hasPorts
-                    ? [{ label: AGENT_PORTS_WORDS.PORTS, symbol: GLYPH.PLUG, onPress: openPorts }]
-                    : []),
-                ]
-              : [],
+            items:
+              address === undefined
+                ? []
+                : [
+                    {
+                      label: VERB.OPEN_IN_BROWSER,
+                      symbol: GLYPH.OPEN_EXTERNALLY,
+                      onPress: () => openInSafari(address),
+                    },
+                  ],
           },
           {
             items:
@@ -1544,9 +1549,15 @@ const AgentConversation = memo(function AgentConversation({
           },
           {
             items:
-              continueOf === undefined
+              endLine.continueLabel === undefined
                 ? []
-                : [{ label: continueOf.label, symbol: GLYPH.CONTINUE, onPress: continueAgent }],
+                : [
+                    {
+                      label: endLine.continueLabel,
+                      symbol: GLYPH.CONTINUE,
+                      onPress: continueAgent,
+                    },
+                  ],
           },
           {
             // Note that Move to stands before Archive, as the panel's menu stands them.
@@ -1600,11 +1611,11 @@ const AgentConversation = memo(function AgentConversation({
   return (
     <>
       <Stack.Screen options={barOptions} />
-      {/* Note that the agent's state and model stand under its name as the bar's own subtitle, as the panel's tab says them, since the line over the transcript scrolled out of sight as the page opened at its newest row, the model chosen from the composer's model chip. */}
+      {/* Note that the bar holds the name alone, with no line under it, as a conversation heads with who it is with (Dean, Nov 28, 2026): where the agent stands shows on its working line and its model on the composer's model chip. */}
       {/* Note that a regular window stands the name at the bar's leading edge, in the bar's own row, since on an iPad whose tab bar floats in the middle of that row UIKit dropped a centered name into a row of its own over the transcript. */}
       {/* Note that a Manager's name stands after its face, as the panel's page heads it, livelier while it works. */}
       <StackSubtitle
-        words={subtitle?.words ?? ""}
+        words=""
         leading={regular}
         face={
           shown?.face === undefined
@@ -1623,6 +1634,16 @@ const AgentConversation = memo(function AgentConversation({
           </Stack.Toolbar.View>
         )}
         {/* Note that a right bar's first item stands at its edge, so the ⋯ leads the list and Archive then Pin stand before it, as Mail stands its acts before More. Each glyph is named as the ⋯'s is, since a top bar loads an `xcasset` icon through React Native's image loader, which reads no symbol set, and drew an empty capsule. */}
+        {/* Note that a thread open beside the chat is hidden from the chat's own bar, as an iPad's apps stand the inspector's toggle in the content's toolbar, since the system draws no close of its own on the inspector. */}
+        {threadPanel.open ? (
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(GLYPH.INSPECTOR)}
+            accessibilityLabel={MENU_WORDS.HIDE_THREAD}
+            onPress={threadPanel.close}
+          >
+            {MENU_WORDS.HIDE_THREAD}
+          </Stack.Toolbar.Button>
+        ) : null}
         {/* Note that a Manager's Overview stands as a glyph in every window, nearest the ⋯, since on the desktop it is never hidden beside the chat. */}
         {openOverview === undefined ? null : (
           <Stack.Toolbar.Button

@@ -3,7 +3,7 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
+import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import {
   type InboxFields,
@@ -43,10 +43,12 @@ import {
   inboxThreadMessages,
   isDone,
   isUnread,
+  knownAsk,
   MARK_ALL_READ,
   MINE,
   narrowedByWhose,
   READING_INBOX,
+  READING_OLDER_INBOX,
   SEARCH_INBOX,
 } from "@repo/features/inbox-list-model";
 import {
@@ -59,7 +61,7 @@ import {
   UNDELIVERED_FILES_LOST,
   type UndeliveredReply,
 } from "@repo/features/inbox-undelivered";
-import { INBOX_STATUS, inboxWaitsOn } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
@@ -101,8 +103,11 @@ import {
   ListRow,
   type ListScopes,
   ListSection,
+  LOADING_ROW_LOOK,
+  LoadingRow,
   type MarkdownVideo,
   menuWithout,
+  NewerAskCard,
   NoSelection,
   PATH_PART,
   previewMessages,
@@ -142,7 +147,7 @@ import {
 } from "react";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
@@ -164,6 +169,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
+import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import {
   pendingThreadFile,
   type ThreadAnswer,
@@ -193,6 +199,7 @@ import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useAgentRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
@@ -204,7 +211,7 @@ import {
 import {
   HeldAskCard,
   NO_THREAD_ACTS,
-  OpenAskCard,
+  type OptionMediaDoors,
   openAskFiles,
   SettledAskCard,
   ThreadComposer,
@@ -268,6 +275,13 @@ function askFileKind(mediaType: string) {
   return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
 }
 
+/** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
+function newerAskMessages(item: InboxItem): ReadonlySet<string> {
+  const newer = (item.thread ?? []).filter((each) => each.ask !== undefined && !knownAsk(each.ask));
+
+  return new Set(newer.map((each) => each.id));
+}
+
 type InboxRowsProps = {
   readonly look: ListLook;
   /** The rows drawn, in one run where `runs` is none. */
@@ -289,6 +303,8 @@ type InboxRowsProps = {
   readonly empty?: ReactNode | undefined;
   /** Starts Select mode with the threads the system ticked at once, such as by a two-finger drag. */
   readonly onChooseStart: (ids: readonly string[]) => void;
+  /** The paging of the account's older items, which the list's last row tells as it comes and goes, a spinner standing under the rows while a page is read; none where All is not shown. */
+  readonly olderPages?: InboxOlderPages | undefined;
 };
 
 /**
@@ -316,9 +332,11 @@ function InboxRows({
   scopes,
   empty,
   onChooseStart,
+  olderPages,
 }: InboxRowsProps) {
   // The members' pictures, read once for every row rather than once a row.
   const pictureOf = useMemberPictures();
+  const onAtEnd = olderPages?.onAtEnd;
 
   return (
     <RowList
@@ -340,6 +358,7 @@ function InboxRows({
           onMark={onMark}
           remindMenu={remindMenu}
           onResolve={onResolve}
+          onAtEnd={onAtEnd}
         />
       ) : (
         <InboxRunSections
@@ -349,8 +368,13 @@ function InboxRows({
           onMark={onMark}
           remindMenu={remindMenu}
           onResolve={onResolve}
+          onAtEnd={onAtEnd}
         />
       )}
+      {/* Note that the spinner stands only under rows, since a list with none stands its empty state, which says it reads. */}
+      {olderPages?.reading === true && listed.length > 0 ? (
+        <LoadingRow words={READING_OLDER_INBOX} look={LOADING_ROW_LOOK.LIST_END} />
+      ) : null}
     </RowList>
   );
 }
@@ -363,11 +387,18 @@ function InboxRows({
  */
 function InboxRunSections({
   runs,
+  onAtEnd,
   ...acts
-}: InboxRowActs & { readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] }) {
+}: InboxRowActs & {
+  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[];
+  /** Told whether the last run's last row stands on the screen, as All reads its older items there; none where nothing reads past the rows. */
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+}) {
   const { onFold } = useInboxRunFolds();
+  // Note that the list's end is the last run that draws rows, since a folded run draws none, so Everything else folded leaves Pinned's last row to read on.
+  const last = runs.findLastIndex(({ items }) => items.length > 0);
 
-  return runs.map(({ run, items, count, folded }) => (
+  return runs.map(({ run, items, count, folded }, at) => (
     <ListSection
       key={run}
       title={INBOX_RUN_LABEL[run]}
@@ -376,7 +407,7 @@ function InboxRunSections({
       folded={folded}
       onFold={(shut) => onFold(run, shut)}
     >
-      <InboxItemRows listed={items} {...acts} />
+      <InboxItemRows listed={items} onAtEnd={at === last ? onAtEnd : undefined} {...acts} />
     </ListSection>
   ));
 }
@@ -421,10 +452,15 @@ type InboxRowActs = {
  */
 export function InboxItemRows({
   listed,
+  onAtEnd,
   ...acts
-}: InboxRowActs & { readonly listed: readonly InboxListed<InboxAnyHolder>[] }) {
+}: InboxRowActs & {
+  readonly listed: readonly InboxListed<InboxAnyHolder>[];
+  /** Told whether the run's last row stands on the screen; none where nothing reads past the rows. */
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+}) {
   return (
-    <RowForEach data={listed} keyOf={(each) => each.item.id}>
+    <RowForEach data={listed} keyOf={(each) => each.item.id} onAtEnd={onAtEnd}>
       {(each) => <InboxItemRow listed={each} {...acts} />}
     </RowForEach>
   );
@@ -603,6 +639,7 @@ function InboxEmpty({
       <EmptyState
         title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -831,7 +868,7 @@ function useAgentLabel(agentId: string): {
   /** A Manager's face, which a menu naming it leads with; none for a coder. */
   readonly face: ManagerFace | undefined;
 } {
-  const agent = useTaskListRow(useTaskListCollections().agents, agentId);
+  const agent = useAgentRow(agentId);
 
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
@@ -863,11 +900,12 @@ type ThreadPlace =
 
 /**
  * A thread's page from its item: its path, its subject, each message with
- * its files as they are read, the open ask's card under them, and the box
- * at its foot that answers or replies, with Remind me and Resolve in its ⋯
- * menu. A compact window's pushed screen docks the box over the screen's
- * foot, above the keyboard, and holds the menu in the stack's bar; a split
- * view's detail stands both in its own column.
+ * its files as they are read, and the box at its foot that answers or
+ * replies, the open ask's controls standing in it over its field, as the
+ * panel's box holds them, with Remind me and Resolve in its ⋯ menu. A
+ * compact window's pushed screen docks the box over the screen's foot,
+ * above the keyboard, and holds the menu in the stack's bar; a split view's
+ * detail stands both in its own column.
  *
  * Note that a split view's detail draws no Remind me picker of its own, and
  * opens its screen's instead, because the column stacks whatever it is
@@ -919,6 +957,8 @@ function ThreadDetail({
       held: inboxHeldAsks(thread),
     };
   }, [undelivered.item]);
+
+  const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 
   const hostActs = useHostActs();
 
@@ -1121,6 +1161,7 @@ function ThreadDetail({
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
+    const newer = newerAsks.has(message.id);
     const links = { repository: holderRepository(holder), openLink };
 
     return {
@@ -1135,10 +1176,13 @@ function ThreadDetail({
             links={links}
           />
         ),
+      // Note that an ask of a type this build does not know says where to answer it on its own message, as the panel's card does, rather than vanishing; the box still replies.
       held:
-        held === undefined ? undefined : (
+        held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
-        ),
+        ) : newer ? (
+          <NewerAskCard words={NEWER_APP_ASK} />
+        ) : undefined,
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
       // Note that the card says what its stamp and values would, but for a do's press, which its stamp still says.
       values: answered === undefined ? message.values : undefined,
@@ -1240,6 +1284,26 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  // What the open ask's option media is drawn from and opened by, in the box's head.
+  const askDoors: OptionMediaDoors = {
+    source: (attachmentId) => sources.get(attachmentId),
+    retry,
+    openPage: (page) =>
+      openLink(
+        linkOf(
+          {
+            kind: LINK_DESTINATION.PAGE,
+            taskId: page.place.taskId,
+            pageId: page.pageId,
+          },
+          workspaceStep,
+        ),
+      ),
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
   const page = (
     <ThreadPage
       path={path}
@@ -1258,30 +1322,6 @@ function ThreadDetail({
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
-      ask={
-        <OpenAskCard
-          item={item}
-          answer={answer}
-          doors={{
-            source: (attachmentId) => sources.get(attachmentId),
-            retry,
-            openPage: (page) =>
-              openLink(
-                linkOf(
-                  {
-                    kind: LINK_DESTINATION.PAGE,
-                    taskId: page.place.taskId,
-                    pageId: page.pageId,
-                  },
-                  workspaceStep,
-                ),
-              ),
-            openLink,
-            openVideoElsewhere: openOnWeb,
-            repository: holderRepository(holder),
-          }}
-        />
-      }
       {...(inStack
         ? {}
         : {
@@ -1294,7 +1334,8 @@ function ThreadDetail({
                 item={item}
                 answer={answer}
                 agentName={agentName}
-                place={{ workspaceId, taskId: task?.id }}
+                place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+                doors={askDoors}
                 inColumn
               />
             ),
@@ -1351,7 +1392,8 @@ function ThreadDetail({
             item={item}
             answer={answer}
             agentName={agentName}
-            place={{ workspaceId, taskId: task?.id }}
+            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+            doors={askDoors}
           />
         }
       >
@@ -1396,6 +1438,7 @@ function ThreadNotDrawn({
       <EmptyState
         title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
+        readFailed
         action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
@@ -1460,6 +1503,8 @@ function useInboxScreen(
     pinnedFirst: runs?.pinnedFirst === true,
     whose,
     agent,
+    // Note that only the Inbox tab's own All reads the account's older items, never an agent's Inbox, whose threads are one agent's.
+    readsOlder: agent === undefined,
   });
 
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
@@ -1680,6 +1725,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           onResolve={acts.resolve}
           choosing={choosing?.rows}
           onChooseStart={chooseStart}
+          olderPages={listing.olderPages}
           empty={
             listing.listed.length === 0 ? (
               <InboxEmpty
@@ -1738,6 +1784,7 @@ function inboxListColumn(
       onResolve={acts.resolve}
       choosing={choosing?.rows}
       onChooseStart={chooseStart}
+      olderPages={listing.olderPages}
       empty={
         listing.listed.length === 0 ? (
           <InboxEmpty

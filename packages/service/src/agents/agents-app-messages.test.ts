@@ -28,6 +28,7 @@ import { sentLineStands } from "@repo/database/models/message-reads";
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, readTask } from "@repo/database/models/task-store";
+import { readThreadMarks } from "@repo/database/models/thread-reads";
 import { agentPin, agentRead } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -45,6 +46,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_ARCHIVER,
@@ -92,6 +94,7 @@ import {
   TASK_STATUS,
   taskDeleteAnswerSchema,
 } from "@repo/features/task-wire";
+import { commentLineOf, commentLineWords } from "@repo/features/transcript-lines";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
@@ -214,6 +217,50 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         };
 
         assert.deepEqual(countedWith(owner, SERVER_EVENT.MESSAGE_SEND), [counted, counted]);
+      }),
+  );
+
+  it.effect(
+    "notes on a page reach the agent as the message's words and stand in its transcript as a comment line of the member's own words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+        const text = 'Notes on elements I picked in your browser:\n\n1. "Make this primary"';
+        const words = '> button "Place order"\n\nMake this primary';
+
+        const sent = yield* ask(
+          messageAs(owner, agent.id, {
+            text,
+            clientKey: randomUUID(),
+            comment: { title: "Checkout", words },
+          }),
+        );
+
+        assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
+        assert.deepEqual(
+          agentSessions.sent.map((each) => each.message.message),
+          [text],
+        );
+
+        const page = readAnswer(
+          agentMessagesAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
+        );
+
+        const line = page.messages
+          .filter((message) => message.role === MESSAGE_ROLE.USER)
+          .map(commentLineOf)
+          .at(-1);
+
+        assert.deepEqual(
+          {
+            title: line?.page_title,
+            words: line === undefined ? undefined : commentLineWords(line),
+          },
+          { title: "Checkout", words },
+        );
       }),
   );
 
@@ -2050,7 +2097,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming no message of the chat is not found",
+    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left read; one naming no message of the chat, or of the thread, is not found",
     () =>
       Effect.gen(function* () {
         const { owner, other, agent, ask, task } = yield* messagedAgent(fakeAgentSessions(), {
@@ -2073,8 +2120,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* ask(request(AGENT_CHAT_MESSAGES, owner, { method: "POST", id: agent.id, body })),
         );
 
-        const marked = (userId: string, mark: { readMark: string; unreadFrom?: string }) =>
-          ask(request(AGENT, userId, { method: "PATCH", id: agent.id, body: mark }));
+        const marked = (
+          userId: string,
+          mark: { readMark: string; unreadFrom?: string; thread?: string },
+        ) => ask(request(AGENT, userId, { method: "PATCH", id: agent.id, body: mark }));
 
         const unread = (userId: string, unreadFrom: string) =>
           marked(userId, { readMark: READ_MARK.UNREAD, unreadFrom });
@@ -2113,6 +2162,67 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
         assert.deepEqual(
           yield* unread(owner, "no-such-message"),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+
+        // Two threads, each a root with a reply, then the whole chat read.
+        const sendIn = (text: string, threadRoot?: string) =>
+          Effect.map(
+            ask(
+              request(AGENT_CHAT_MESSAGES, owner, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  text,
+                  clientKey: randomUUID(),
+                  ...(threadRoot === undefined ? undefined : { threadRoot }),
+                },
+              }),
+            ),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const [release, keys] = [
+          yield* sendIn("Cut the release?"),
+          yield* sendIn("Rotate the keys?"),
+        ];
+
+        const reply = yield* sendIn("Not yet.", release);
+
+        yield* sendIn("Done.", keys);
+        yield* marked(owner, { readMark: READ_MARK.READ });
+        const chatRead = (yield* marks).get(owner);
+
+        const threadUnread = (unreadFrom: string, thread: string) =>
+          marked(owner, { readMark: READ_MARK.UNREAD, unreadFrom, thread });
+
+        assert.equal((yield* threadUnread(reply, release)).status, HOSTED_HTTP_STATUS.OK);
+        const replied = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, reply));
+
+        const threads = yield* readThreadMarks(
+          owner,
+          THREAD_KIND.MANAGER_CHAT,
+          [release, keys].map((threadId) => ({ agentId: agent.id, threadId })),
+        );
+
+        assert.deepEqual(
+          [
+            (yield* marks).get(owner),
+            threads.map((each) => [each.readThrough?.getTime(), each.markedUnread]),
+          ],
+          [
+            chatRead,
+            [
+              [replied.createdAt.getTime() - 1, true],
+              [chatRead?.[0], false],
+            ],
+          ],
+        );
+        // A reply of one thread is no message of the other.
+        assert.deepEqual(
+          yield* threadUnread(reply, keys),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         );
       }),

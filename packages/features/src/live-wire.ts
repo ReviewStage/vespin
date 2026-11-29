@@ -326,6 +326,8 @@ export const LIVE_READ = {
   HISTORY: "taskHistory",
   /** One Manager's chat, by the agent: the service's `managerChat` query for its newest page, then the older pages its chat read past it, held for the windows that show the chat and a few they showed lately. */
   MANAGER_CHAT: "managerChat",
+  /** The Manager chat threads the account is in, across every Manager it reaches, by the account: the service's `managerThreads` query for its newest page, held for the windows that show them. */
+  MANAGER_THREADS: "managerThreads",
   /** One task's cloud Browser tabs, every one of its agents', or one agent's, by what they are listed for: the service's `taskBrowserTabsRead` or `agentBrowserTabsRead` query, by its kind, held for the windows whose side panel lists them and a few they listed lately. */
   BROWSER_TABS: "browserTabs",
   /** The repositories the account reaches in one workspace, or in every one where a list names none, by the workspace: fetched by the host while a window holds it. */
