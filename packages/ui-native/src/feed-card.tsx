@@ -20,7 +20,7 @@ import {
   refreshable,
 } from "@expo/ui/swift-ui/modifiers";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { earlierRepliesWords } from "./feed-card-model.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -60,24 +60,45 @@ const FOOT_HEIGHT = 36;
 /** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */
 const HEAD_ACT = [buttonStyle("borderless"), labelStyle("iconOnly")];
 
+/** How tall a card is taken to stand before it is measured: a head, a root, a fold, two replies, and a foot. */
+const CARD_ESTIMATE = 280;
+
+/** How many cards are mounted past each end of those on screen, so a quick scroll finds them built. */
+const CARD_OVERSCAN = 4;
+
 /**
  * The feed's list: every card, one under the next, parted by a hairline, in
  * the reading column of a wide window, as a thread's page centers its
- * messages; drawn lazily, so a feed of fifty threads builds only the cards
- * near the screen; read again on a pull. Where it holds no card it stands
- * `empty` in their place, so a pull still reads it again. Its pictures are
- * one set the viewer swipes through, every card's together.
+ * messages; read again on a pull. Note that only the cards near the screen
+ * are mounted, React's tree included, each slot reused for another entry as
+ * the list scrolls (`LazyVStack.ForEach`'s recycling), as `RowForEach` mounts
+ * a list's rows, because a feed of six hundred threads mounting every card
+ * at once blocks the main thread for seconds; `card` keys what it draws by
+ * its entry, so nothing one card held carries over to the next. Where it
+ * holds no entry it stands `empty` in their place, so a pull still reads it
+ * again. Its pictures are one set the viewer swipes through, every card's
+ * together.
  */
-export function FeedList({
+export function FeedList<Entry>({
+  entries,
+  keyOf,
+  card,
   onRefresh,
   empty,
-  children,
 }: {
+  /** The entries in the order they stand: the same array until they change. */
+  readonly entries: readonly Entry[];
+  /** Each entry's key, unique in the feed. */
+  readonly keyOf: (entry: Entry) => string;
+  /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
+  readonly card: (entry: Entry) => ReactElement;
   readonly onRefresh?: (() => Promise<void>) | undefined;
   /** What stands where no card is, such as the feed's empty state; none where cards stand. */
   readonly empty?: ReactNode | undefined;
-  readonly children: ReactNode;
 }) {
+  const keyExtractor = useCallback((entry: Entry) => keyOf(entry), [keyOf]);
+  const draw = useCallback(({ item }: { readonly item: Entry }) => card(item), [card]);
+
   return (
     <PictureSetProvider>
       <ScrollView modifiers={onRefresh === undefined ? [] : [refreshable(onRefresh)]}>
@@ -90,7 +111,16 @@ export function FeedList({
             padding({ top: SPACE.TIGHT, bottom: SPACE.PAGE }),
           ]}
         >
-          {empty ?? children}
+          {empty ?? (
+            <LazyVStack.ForEach
+              data={entries}
+              keyExtractor={keyExtractor}
+              estimatedItemSize={CARD_ESTIMATE}
+              overscanCount={CARD_OVERSCAN}
+            >
+              {draw}
+            </LazyVStack.ForEach>
+          )}
         </LazyVStack>
       </ScrollView>
     </PictureSetProvider>

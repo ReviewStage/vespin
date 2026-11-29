@@ -41,7 +41,7 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useRouter } from "expo-router";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
@@ -187,6 +187,11 @@ export function clearDue(
   remindMany: (itemIds: readonly string[], until: number | null) => void,
 ): void {
   if (itemIds.length > 0) remindMany(itemIds, null);
+}
+
+/** An entry's key in the feed. */
+function entryKey(entry: PhoneFeedEntry): string {
+  return entry.key;
 }
 
 /** Whether a message is the reader's own. */
@@ -532,13 +537,19 @@ export function InboxFeedList({
   const pictureOf = useMemberPictures();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
-  const doors: FeedDoors = { readerId, pictureOf, remind, onOpenItem, drawing };
+
+  const card = useCallback(
+    (entry: PhoneFeedEntry) => (
+      <FeedEntryCard
+        key={entry.key}
+        entry={entry}
+        doors={{ readerId, pictureOf, remind, onOpenItem, drawing }}
+      />
+    ),
+    [readerId, pictureOf, remind, onOpenItem, drawing],
+  );
 
   return (
-    <FeedList onRefresh={onRefresh} empty={empty}>
-      {entries.map((entry) => (
-        <FeedEntryCard key={entry.key} entry={entry} doors={doors} />
-      ))}
-    </FeedList>
+    <FeedList entries={entries} keyOf={entryKey} card={card} onRefresh={onRefresh} empty={empty} />
   );
 }
