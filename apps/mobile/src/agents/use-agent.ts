@@ -406,8 +406,9 @@ export function useAgentBodyHeldAtFirst(agentId: string, manager: boolean | unde
     if (state === undefined) return false;
     const chat = selectManagerChat(agentId)(state)?.rows !== undefined;
 
+    // Note that a transcript is held once a page of it was read, which its word says, since a first read that failed leaves rows with no word and the next open still asks the service.
     const transcript =
-      selectTranscript(transcriptKey(agentId, undefined))(state)?.rows !== undefined;
+      selectTranscript(transcriptKey(agentId, undefined))(state)?.rows?.word !== undefined;
 
     return manager === undefined ? chat || transcript : manager ? chat : transcript;
   });
