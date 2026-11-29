@@ -292,7 +292,10 @@ export function AskActs({
 
   const shown =
     layout === ASK_ACTS_LAYOUT.LINE ? (
-      <HStack spacing={SPACE.TIGHT * 2}>{buttons}</HStack>
+      // Note that the line keeps each press at its whole width, since it stands only where that fits, and SwiftUI otherwise cut Mark done to "Mark do…" on an iPad.
+      <HStack spacing={SPACE.TIGHT * 2} modifiers={[fixedSize()]}>
+        {buttons}
+      </HStack>
     ) : (
       (rows ?? (
         <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>

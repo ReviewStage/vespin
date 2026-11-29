@@ -1,17 +1,33 @@
-# ask-shot.yaml -- launches the asks Inbox fresh at the text size `SIZE` names, opens the thread `ROW` names, and shoots its open ask in the box under it as `SHOT`.
+# ask-shot.yaml -- launches the asks Inbox fresh at the default text size, or at AX5 where `SIZE` is `ax5`, opens the thread `ROW` names, and shoots its open ask in the box under it as `SHOT`.
 #
 # Note that each thread is opened from a fresh launch, as `answer.yaml`
 # opens its own, so a compact window's pushed thread and a regular window's
 # split view are reached the same way, with no back button between them.
 appId: dev.vespin.ios
 ---
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox-asks
-      UIPreferredContentSizeCategoryName: ${SIZE}
+# Note that the text size is chosen by a branch with its own launch, as
+# `to-row.yaml` chooses its way, because Maestro hands a launch argument's
+# `${...}` to the app as written.
+- runFlow:
+    when:
+      true: ${SIZE != 'ax5'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox-asks
+- runFlow:
+    when:
+      true: ${SIZE == 'ax5'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox-asks
+            UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+# Note that the Inbox's first row is waited on, since it stands on screen at every size and on every device.
 - extendedWaitUntil:
-    visible: "Cut the release\\?"
+    visible: "Verify the digest's sender domain"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
