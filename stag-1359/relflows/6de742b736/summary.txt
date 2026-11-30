@@ -1,0 +1,5 @@
+rel 6de742b736: iphone ipad x new-task agent
+rel 6de742b736 iphone-new-task: fails 0 shots 8 
+rel 6de742b736 iphone-agent: fails 0 shots 35 
+rel 6de742b736 ipad-new-task: fails 0 shots 8 
+rel 6de742b736 ipad-agent: fails 0 shots 35 
