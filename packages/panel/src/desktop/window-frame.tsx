@@ -11,7 +11,7 @@ import {
   WorkspaceTilePress,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import type { ReactNode } from "react";
+import type { PointerEventHandler, ReactNode } from "react";
 import { runAppCommand } from "../app-commands.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { SHELL_ROOM } from "../shell-room.js";
@@ -46,14 +46,17 @@ export function WindowTitleBar({
   lead,
   history,
   workspaceName,
+  onPointerLeave,
 }: {
   /** What stands at the bar's start: the sidebar's toggle, and while the sidebar is folded, New task and the offline mark. */
   lead: ReactNode;
   history: NavigationHistory;
   workspaceName: string | undefined;
+  /** The pointer leaving the bar, which puts a peeking sidebar away unless it left for the sidebar or the frame (`desktop-shell.tsx`). */
+  onPointerLeave: PointerEventHandler<HTMLElement>;
 }): React.JSX.Element {
   return (
-    <header className="window-title-bar">
+    <header className="window-title-bar" onPointerLeave={onPointerLeave}>
       <div className="window-title-bar-start">
         {lead}
         <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
@@ -71,13 +74,20 @@ export function WindowTitleBar({
 }
 
 /** The column of the workspaces' tiles; see the module's head. */
-export function WorkspaceColumn({ tasks }: { tasks: TasksControl }): React.JSX.Element {
+export function WorkspaceColumn({
+  tasks,
+  onPointerLeave,
+}: {
+  tasks: TasksControl;
+  /** The pointer leaving the column, as the title bar's. */
+  onPointerLeave: PointerEventHandler<HTMLElement>;
+}): React.JSX.Element {
   const listed = tasks.workspace?.id;
   const waiting = useWorkspacesWaiting(tasks);
   const first = tasks.workspaces[0]?.id;
 
   return (
-    <div className="window-workspaces">
+    <div className="window-workspaces" onPointerLeave={onPointerLeave}>
       <TileColumn label="Workspaces">
         {tasks.workspaces.map((workspace) => {
           const shared = workspaceSharedWords(workspace.memberCount, workspace.id === first);

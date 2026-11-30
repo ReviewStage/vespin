@@ -2146,13 +2146,14 @@ body,
   background: var(--ui-color-sidebar);
 }
 
-/* Folded, the sidebar floats over the work from the panel's start, a gap in
-   from the panel's top and foot, as it floated over the window before. */
+/* Folded, the sidebar floats over the work where it stands docked, flush
+   with the frame at the panel's top and start, so the pointer goes from the
+   frame straight onto it, and as far up from the window's foot as the panel. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-sidebar-collapsed="true"]
   > .desktop-sidebar {
-  margin: var(--sheet-gap) 0 calc(2 * var(--sheet-gap)) var(--sheet-gap);
-  border-radius: var(--sheet-radius);
+  margin: 0 0 var(--sheet-gap);
+  border-radius: var(--frame-radius);
 }
 
 /* The workspace's head is the panel's top row, its middle on the work's

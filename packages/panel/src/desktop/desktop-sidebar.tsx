@@ -225,7 +225,12 @@ import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
-import { SIDEBAR_WIDTH, type SidebarCollapse, sidebarInSight } from "./sidebar-collapse.js";
+import {
+  SIDEBAR_WIDTH,
+  type SidebarCollapse,
+  sidebarInSight,
+  WINDOW_FRAME,
+} from "./sidebar-collapse.js";
 import { ownOf, SIDEBAR_ENTRY, type SidebarEntry, SidebarEntryRow } from "./sidebar-entries.js";
 import { type CountNoun, sidebarHead, TASK_NOUN } from "./sidebar-fold.js";
 import { SidebarFoot } from "./sidebar-foot.js";
@@ -1952,7 +1957,7 @@ function sidebarFocus(sidebar: HTMLElement): HTMLElement | null {
 function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   const pane = useHoverPane(
     { state: sidebar.overlay, onState: sidebar.onOverlay },
-    { focusAt: sidebarFocus, stays: ".title-bar-controls" },
+    { focusAt: sidebarFocus, stays: `.title-bar-controls, ${WINDOW_FRAME}` },
   );
 
   return { ...pane, inSight: sidebarInSight(sidebar) };

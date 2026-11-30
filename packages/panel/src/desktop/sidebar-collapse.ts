@@ -50,6 +50,15 @@ const SIDEBAR_COMPACT = {
 /** How the folded sidebar stands over the work: as every pane that floats does (`hover-pane.ts`). */
 export const SIDEBAR_OVERLAY = PANE_FLOAT;
 
+/**
+ * The window's frame round the panel, a wide room's title bar and its column
+ * of workspaces (`window-frame.tsx`), which the pointer crosses between the
+ * sidebar's toggle, or the window's edge, and the sidebar peeking out beside
+ * them: a peek stays while the pointer stands on it, and goes once it leaves
+ * the frame for the work.
+ */
+export const WINDOW_FRAME = ".window-title-bar, .window-workspaces";
+
 type SidebarOverlay = PaneFloat;
 
 /** The fold and the width, kept on this Mac. */
