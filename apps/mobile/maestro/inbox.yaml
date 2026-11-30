@@ -273,7 +273,8 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: inbox-reminders
 - tapOn: "More"
-- tapOn: "Open.*"
+- runFlow:
+    file: subflows/menu-open-scope.yaml
 - waitForAnimationToEnd
 # The scopes stand in the ⋯ menu, on every window, as Mail's filter does:
 # All lists the settled threads too. It comes after every press on a row,
@@ -299,7 +300,8 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: inbox-all-older
 - tapOn: "More"
-- tapOn: "Open.*"
+- runFlow:
+    file: subflows/menu-open-scope.yaml
 # The search, a round glass button in the bar, narrows the list to
 # the threads whose words hold every word typed. It comes last, since its
 # keyboard stands over the rows.

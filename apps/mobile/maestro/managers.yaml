@@ -220,10 +220,14 @@ env:
 - takeScreenshot: managers-face-picker
 # Note that the face standing, picked Pink from the row above, is heard by
 # its whole name, as VoiceOver hears the one picked, in Recent and among the
-# characters alike; the one among the characters is tapped.
+# characters alike; the one among the characters, the lower of the two
+# under Recent, is tapped. Note that it is told by its place on the window
+# (`index: -1`), since Maestro reads the page behind the picker too
+# (`config.yaml`), whose face may be heard by the same name.
 - tapOn:
     text: "Pink cat"
-    index: 1
+    below: "Recent"
+    index: -1
 - extendedWaitUntil:
     visible: "Teal"
     timeout: 10000
