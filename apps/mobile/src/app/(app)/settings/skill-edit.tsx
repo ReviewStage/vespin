@@ -261,7 +261,8 @@ function SkillForms({
   }
 
   const scopes = installScopes(workspace);
-  const sendable = formSendable(form) && drafting === undefined && !sending;
+  // Note that only a draft still being read holds the form back, so one that failed or lists skills to choose leaves it the reader's to finish by hand.
+  const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING && !sending;
   const kept = useKeptWords(form.name !== "" || form.instructions !== "");
   const verb = editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE;
   const sendingVerb = editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING;
@@ -358,7 +359,10 @@ function SkillForms({
           placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
           label={SKILLS_LINE.SOURCE}
           words={source}
-          onWords={setSource}
+          onWords={(next) => {
+            setSource(next);
+            setDrafting(undefined);
+          }}
           testId={TEST_IDS.SOURCE}
           disabled={sending}
           look={WORDS_LOOK.LINE}
