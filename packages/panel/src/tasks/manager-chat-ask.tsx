@@ -114,6 +114,24 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+/**
+ * The answers given in the Inbox to the asks the thread's `messages` carry,
+ * which the thread lays among its replies as their writers' own
+ * (`threadRowsOf`), so its summary counts what its tab draws; none outside
+ * a Manager's page or card.
+ */
+export function useThreadAnswerCount(messages: readonly string[]): number {
+  const asks = useContext(ManagerAsksContext);
+
+  if (asks === undefined) return 0;
+
+  return messages.reduce((count, id) => {
+    const thread = asks.byMessage.get(id)?.thread ?? [];
+
+    return count + thread.filter((message) => message.answers !== undefined).length;
+  }, 0);
+}
+
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
   asks: ManagerAsks,

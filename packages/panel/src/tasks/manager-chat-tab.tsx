@@ -726,11 +726,20 @@ function threadRowsOf(
     ];
   });
 
+  // Note that the reader's first line on its way after an answer opens a run of its own too, since its sender's run was grouped past the answer unseen.
+  const opensAfterAnswer = laid.at(-1)?.kind === CHAT_ROW.ANSWER;
+  const [first, ...rest] = sent;
+
+  const going =
+    opensAfterAnswer && first?.kind === CHAT_ROW.SENDING
+      ? [{ ...first, place: { ...first.place, opens: true } }, ...rest]
+      : sent;
+
   return [
     messageRowOf(root),
     { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
     ...laid,
-    ...sent,
+    ...going,
   ];
 }
 

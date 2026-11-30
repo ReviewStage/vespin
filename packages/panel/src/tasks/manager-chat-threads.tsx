@@ -27,7 +27,7 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
-import { useThreadMark } from "./manager-chat-ask.js";
+import { useThreadAnswerCount, useThreadMark } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -88,15 +88,18 @@ export function ThreadSummary({
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? [];
-  const mark = useThreadMark(agentId, [root, ...answered.map(({ message }) => message.id)]);
+  const messages = [root, ...answered.map(({ message }) => message.id)];
+  const mark = useThreadMark(agentId, messages);
+  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one, as the thread's tab counts it.
+  const count = answered.length + useThreadAnswerCount(messages);
 
-  if (answered.length === 0 && mark === undefined) return null;
+  if (count === 0 && mark === undefined) return null;
 
   // Note that a thread asking something before anyone answered offers Reply in thread in the count's place, beside where its ask stands.
   return (
     <ThreadReplies
-      count={answered.length}
-      label={answered.length === 0 ? THREAD_WORDS.REPLY : undefined}
+      count={count}
+      label={count === 0 ? THREAD_WORDS.REPLY : undefined}
       faces={replierFaces(answered, face)}
       open={open}
       mark={mark}
