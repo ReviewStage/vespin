@@ -893,6 +893,9 @@ const NONE_SENDING: readonly ManagerChatSending[] = [];
 /** No row, while a thread's message is not read yet. */
 const NO_ROWS: readonly ChatRow[] = [];
 
+/** A thread's words not drawn yet, which no Reply stands over. */
+const NO_SCOPE: RefObject<HTMLElement | null> = { current: null };
+
 /** Nothing to do. */
 const NOTHING = (): void => {};
 
@@ -1774,6 +1777,8 @@ export function ManagerThreadTab({
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
   // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
   const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+  // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
+  const askScope = logDrawn ? list : NO_SCOPE;
 
   const log = read.isError ? (
     <TranscriptReadFailed
@@ -1828,7 +1833,7 @@ export function ManagerThreadTab({
               messages={threadIds}
               shown={shown}
               agent={agent}
-              replyScope={list}
+              replyScope={askScope}
               inThread={composer.sendWords}
               askAt={logDrawn ? askAt : undefined}
               chatBox={chatBox.dock({

@@ -747,6 +747,25 @@ test.each([
     );
     // Note that the box is moved, never drawn anew, so what it holds (a dictation running in its field among it) lives on.
     assert.ok(moved === held, "the box's controls are the ones drawn before the move");
+
+    // Note that the box drawn before the log still offers Reply over words selected in the log that came after it.
+    const said = log.querySelector(".ui-channel-message-words p")?.firstChild;
+    assert.ok(said instanceof Text, "a message's words in the log");
+    const range = document.createRange();
+    range.setStart(said, 0);
+    range.setEnd(said, 4);
+    act(() => {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      said.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    });
+    await settle();
+    assert.ok(
+      [...document.querySelectorAll(".reply-to-selection button")].some(
+        (each) => each.textContent === "Reply",
+      ),
+      "Reply stands over the selection",
+    );
     assert.ok(
       (document.activeElement === moved) === !left,
       "the option holds the keyboard as it did",
