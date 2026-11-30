@@ -663,10 +663,10 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
 
   const container = await mountAgentPage(history, tasks);
 
-  // Each thread's summary, and the mark beside it where one stands.
+  // Each thread's summary, and the mark inside its bar where one stands.
   const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
-    summary.textContent,
-    summary.nextElementSibling?.textContent ?? null,
+    summary.querySelector(".ui-thread-replies-count")?.textContent ?? null,
+    summary.querySelector(".ui-meta-reason")?.textContent ?? null,
   ]);
 
   assert.deepEqual(summaries, [
@@ -675,7 +675,7 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
   ]);
 });
 
-test("a Manager's chat sums an answer given in the Inbox among its thread's replies, as the thread lays it", async () => {
+test("a Manager's chat sums an answer given in the Inbox among its thread's replies, as the thread lays it, and dates its last reply by it", async () => {
   const reader = { userId: "user-reader", name: "Dana Reyes" };
   const opened = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d06", "Ship it?", 1_500);
   const [asked] = opened.thread ?? [];
@@ -742,8 +742,13 @@ test("a Manager's chat sums an answer given in the Inbox among its thread's repl
   const container = await mountAgentPage(history, tasks);
 
   assert.deepEqual(
-    [...container.querySelectorAll(".ui-thread-replies")].map((summary) => summary.textContent),
+    [...container.querySelectorAll(".ui-thread-replies-count")].map((count) => count.textContent),
     ["2 replies"],
+  );
+  // The answer came after the chat's reply, so the bar's last reply is the answer's.
+  assert.equal(
+    container.querySelector(".ui-thread-replies-last time")?.getAttribute("dateTime"),
+    new Date(2_500).toISOString(),
   );
 });
 

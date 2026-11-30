@@ -15,8 +15,9 @@ import {
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  TEXT_BUTTON_TONE,
   Text,
-  ThreadReplies,
+  TextButton,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
@@ -105,8 +106,10 @@ function FeedCards(): React.JSX.Element {
                 </Text>
               </LineClamp>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                12 earlier replies
+              </TextButton>
             </div>
             <NewMessagesRule />
             <ChannelMessage
@@ -136,14 +139,10 @@ function FeedCards(): React.JSX.Element {
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies
-                count={3}
-                faces={[]}
-                label="Show fewer replies"
-                open
-                onOpen={() => {}}
-              />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                Show fewer replies
+              </TextButton>
             </div>
           </FeedCard>
         </div>

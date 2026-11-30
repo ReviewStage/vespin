@@ -358,7 +358,7 @@ test("each message is a row under its sender's name where their run opens, a tea
   assert.deepEqual(people, [CHARLES.userId]);
 
   const count = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent?.endsWith("2 replies") === true,
+    (button) => button.textContent?.includes("2 replies") === true,
   );
 
   assert.ok(count, "the Manager's message says how many replies its thread holds");
@@ -738,7 +738,7 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
   );
 
   const count = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent?.endsWith("1 reply") === true,
+    (button) => button.textContent?.includes("1 reply") === true,
   );
 
   assert.ok(count, "the Manager's message says its thread holds a reply");
