@@ -202,7 +202,12 @@ import {
   HeldItemMessage,
   type ItemWriter,
 } from "./feed-message.js";
-import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
+import {
+  type FeedViewReads,
+  FeedViewReadsProvider,
+  useFeedViewReads,
+  useViewedCard,
+} from "./feed-view-reads.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -1935,12 +1940,15 @@ function useFeedTriage({
   frame,
   shown,
   acts,
+  viewReads,
 }: {
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   lines: React.RefObject<HTMLDivElement | null>;
   frame: React.RefObject<HTMLDivElement | null>;
   shown: boolean;
   acts: FeedActs;
+  /** The feed's view reads, which a card U marks unread is held viewed in. */
+  viewReads: FeedViewReads;
 }): FeedTriage {
   const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
@@ -1973,8 +1981,17 @@ function useFeedTriage({
     standOn((cards[at + 1] ?? cards[at - 1])?.key);
   };
 
-  const toggleRead = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
-    entry.unread ? readEntry(entry, acts) : unreadEntry(entry, acts);
+  // Note that a card U marks unread is held as viewed for the rest of its stay on screen, so the second it has not yet stood there never reads it back.
+  const toggleRead = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
+    if (entry.unread) {
+      readEntry(entry, acts);
+
+      return;
+    }
+
+    viewReads.keep(entry.key);
+    unreadEntry(entry, acts);
+  };
 
   const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
     cardElement(lines.current, entry.key)
@@ -2231,7 +2248,14 @@ function OpenedFeed({
     holding: centering,
   });
 
-  const triage = useFeedTriage({ cards, lines: stream, frame: feedFrame, shown, acts });
+  const triage = useFeedTriage({
+    cards,
+    lines: stream,
+    frame: feedFrame,
+    shown,
+    acts,
+    viewReads,
+  });
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
   useLayoutEffect(() => {
