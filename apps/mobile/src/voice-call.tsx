@@ -34,7 +34,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { savesOpenAiKey } from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_PROVIDER, savesOpenAiKey } from "@repo/features/provider-key-wire";
 import {
   VOICE_CALL_FAILURE,
   VOICE_EVENTS_CHANNEL,
@@ -73,6 +73,7 @@ import {
   useState,
 } from "react";
 import { type MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
+import { agentKeyPasteRoute, PASTE_KIND } from "./agent-keys/agent-keys.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
@@ -85,7 +86,7 @@ const VOICE_CALL_NOTE = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]: `The microphone is not allowed. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
   [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "The microphone could not be opened.",
   [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]:
-    "Add an OpenAI API key in Settings › Agents on vespin.dev to talk with an agent.",
+    "Add an OpenAI API key in Settings › Agents to talk with an agent.",
   [VOICE_CALL_FAILURE.NOT_STARTED]: "The call could not be started.",
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 } as const satisfies Record<VoiceCallFailure, string>;
@@ -381,6 +382,39 @@ export function useStandingCallCard(
   };
 }
 
+/** The host's read of the account's saved keys, as a `select`: unread, failed, or its rows. */
+function heldKeys(accountId: string) {
+  return (state: AppStateSnapshot) => state[LIVE_READ.PROVIDER_KEYS][accountId];
+}
+
+/** The sheet an OpenAI API key is pasted in, which Talk opens where none is saved, as the panel's Talk opens Settings › Agents. */
+const OPENAI_KEY_SHEET = agentKeyPasteRoute(PROVIDER_KEY_PROVIDER.OPENAI, PASTE_KIND.KEY);
+
+/** Whether the account saves an OpenAI API key, which a call runs on: whether its keys are read yet, a read that failed counting as read, and whether they hold none. */
+interface OpenAiKeyRead {
+  readonly read: boolean;
+  readonly missing: boolean;
+}
+
+/**
+ * The account's OpenAI API key as the host reads its saved keys, followed
+ * while a Talk stands. Note that a read that failed leaves the key to the
+ * service, which refuses a call with none, as the panel's leaves it.
+ */
+function useOpenAiKey(): OpenAiKeyRead {
+  const acts = useHostActs();
+  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
+  const key = accountId ?? "";
+  useLiveFollow(accountId, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
+  const held = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
+  const keys = held?.rows?.keys;
+
+  return {
+    read: keys !== undefined || held?.failed === true,
+    missing: keys !== undefined && !savesOpenAiKey(keys),
+  };
+}
+
 /** What Talk asks while a call into another agent stands, in the panel's words. */
 const SWITCH_QUESTION = {
   TITLE: "End your other call?",
@@ -406,11 +440,15 @@ export interface AgentTalk {
  * as the panel's box does: Talk at rest, which asks first while a call into
  * another agent stands, since that call ends, and the call's presses while
  * the call is into this agent. A Manager on no task (`null`) is called on
- * none, as the panel's box calls it. None while calls are not offered or the
+ * none, as the panel's box calls it. With no OpenAI API key saved, Talk opens
+ * the sheet that adds one rather than calling, as the panel's opens Settings ›
+ * Agents, and asks nothing first. None while calls are not offered or the
  * agent is not read yet (`undefined`).
  */
 export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
   const voice = useVoiceCall();
+  const router = useRouter();
+  const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
   const { call } = voice;
 
@@ -450,15 +488,15 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   return {
     call: {
       kind: COMPOSER_CALL.TALK,
-      onTalk: () => (call === undefined ? start() : setAsking(true)),
+      onTalk: () => {
+        if (key.missing) return router.push(OPENAI_KEY_SHEET);
+
+        if (call === undefined) return start();
+        setAsking(true);
+      },
     },
     switching,
   };
-}
-
-/** The host's read of the account's saved keys, as a `select`: unread, failed, or its rows. */
-function heldKeys(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.PROVIDER_KEYS][accountId];
 }
 
 /** Talk in a sheet that starts a new agent: its press, whether it may be pressed yet, and the question it asks first while another call stands. */
@@ -474,24 +512,19 @@ export interface NewAgentTalk {
  * draft offer it: `start` starts the agent blank, handed nothing, and
  * answers it once it lands, or nothing where it was refused, and the call
  * opens on it, so the caller's first words are its first message. Note that
- * the account's keys are followed so that Talk with no OpenAI key starts
- * nothing and says to add one, rather than leaving an agent no call can
- * open on, and Talk stands disabled until they are read; a press while
- * another call stands asks first, as an agent's own Talk does. None while
- * calls are not offered.
+ * the account's keys are followed so that Talk with no OpenAI API key starts
+ * nothing and opens the sheet that adds one, as the panel's opens Settings ›
+ * Agents, rather than leaving an agent no call can open on, and Talk stands
+ * disabled until they are read; a press while another call stands asks
+ * first, as an agent's own Talk does. None while calls are not offered.
  */
 export function useNewAgentTalk(
   start: () => Promise<VoiceCallInto | undefined>,
 ): NewAgentTalk | undefined {
   const voice = useVoiceCall();
-  const acts = useHostActs();
-  const notices = useFailureNotices();
+  const router = useRouter();
+  const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
-  const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
-  const key = accountId ?? "";
-  useLiveFollow(accountId, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
-  const read = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
-  const keys = read?.rows?.keys;
 
   const go = () => {
     setAsking(false);
@@ -501,17 +534,9 @@ export function useNewAgentTalk(
 
   if (!voice.offered) return undefined;
 
-  // Note that Talk waits on the keys' read, standing disabled meanwhile, since an agent started with no key could take no call; a read that failed leaves the key to the service, which refuses a call with none.
+  // Note that Talk waits on the keys' read, standing disabled meanwhile, since an agent started with no key could take no call.
   const onTalk = () => {
-    if (keys !== undefined && !savesOpenAiKey(keys)) {
-      buzz(BUZZ.ERROR);
-      notices.say({
-        kind: NOTICE_KIND.REFUSED,
-        words: VOICE_CALL_NOTE[VOICE_CALL_FAILURE.OPENAI_KEY_MISSING],
-      });
-
-      return;
-    }
+    if (key.missing) return router.push(OPENAI_KEY_SHEET);
 
     if (voice.call === undefined) return go();
     setAsking(true);
@@ -519,7 +544,7 @@ export function useNewAgentTalk(
 
   return {
     onTalk,
-    ready: keys !== undefined || read?.failed === true,
+    ready: key.read,
     switching: {
       title: SWITCH_QUESTION.TITLE,
       message: SWITCH_QUESTION.MESSAGE,
