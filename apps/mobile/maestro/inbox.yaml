@@ -303,16 +303,15 @@ env:
 # The search, a round glass button in the bar, narrows the list to
 # the threads whose words hold every word typed. It comes last, since its
 # keyboard stands over the rows.
-# A compact window's search is the bar's round button, named as the Search
-# tab is, so the one above the tab bar is pressed; a split view's sidebar
+# A compact window's search is the list's own Search button, told from the
+# Search tab by where it stands (`list-search.yaml`); a split view's sidebar
 # holds the field itself.
 - runFlow:
     when:
       notVisible: "Search activity"
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
 - tapOn: "Search activity"
 - inputText: "digest"
 - assertVisible: "Verify the digest's sender domain"

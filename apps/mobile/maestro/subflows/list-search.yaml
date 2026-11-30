@@ -1,0 +1,28 @@
+# list-search.yaml -- presses the open list's own Search button in a compact window, whether its tabs stand as a bar or as the folded iPhone Duo's rail.
+#
+# Note that the list's button and the Search tab share the name "Search", so
+# each is told apart by where it stands. An iPhone's list draws its button as
+# a round glass one above the tab bar, which the two's order in the tree does
+# not say once the window has turned. The folded Duo's window is wide enough
+# to stand the tabs as a rail at its side, which has no "Tab Bar" and only the
+# tabs' ids, and its list draws the button in its top bar, above the rail's
+# Search tab. The rail's way comes first, because no "Tab Bar" ever stands
+# beside the rail, while an iPhone's bar may leave the screen as its search
+# opens, which would have pressed again had the bar's way come first.
+appId: dev.vespin.ios
+---
+- runFlow:
+    when:
+      notVisible: "Tab Bar"
+    commands:
+      - tapOn:
+          text: "Search"
+          above:
+            id: "search-tab"
+- runFlow:
+    when:
+      visible: "Tab Bar"
+    commands:
+      - tapOn:
+          text: "Search"
+          above: "Tab Bar"
