@@ -1,0 +1,20 @@
+-- j11224: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 58a8625d61
+== bundle PJj11224 base 58a8625d612
+  built 58a8625d612 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 58a8625d61 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/live-activity/AgentsLiveActivity.swift apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift ); built over kept base Vmain18.app (natsrc f495478520), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+ipad27-light-managers: fails 3 shots 3     Tap on "${TAB}", id: place-row... FAILED
+  ipad27-light-managers around the failure:     Assert that "${TAB}", id: place-row is visible... COMPLETED|    Tap on "${TAB}", id: place-row... COMPLETED|  Run flow when id: Tasks is not visible and true is true... COMPLETED|  Run flow when "${TAB}", id: place-row is visible and ${FLOATING_TABS == 'true'} is true...|    Tap on "${TAB}", id: place-row... FAILED|  Run flow when "Tasks", id: place-row is visible and true is true... FAILED|
+ipad27-light-failure-notice: fails 1 shots 6 Assert that "Reading the task" is visible... FAILED
+  ipad27-light-failure-notice around the failure: Assert that "Try again" is visible... COMPLETED|Wait for animation to end... COMPLETED|Take screenshot failure-notice-start-refused... COMPLETED|Tap on "Try again"... COMPLETED|Assert that "Reading the task" is visible... FAILED||
+ipad27-light-inbox: fails 2 shots 10   Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with 
+  ipad27-light-inbox around the failure:       Wait for animation to end... COMPLETED|    Run clear-of-tabs.yaml... COMPLETED|  Run to-row.yaml... COMPLETED|  Long press on "${ROW}"... COMPLETED|  Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with |Run subflows/row-menu.yaml... FAILED|
+ipad27-light-tasks: fails 2 shots 15   Tap on "Created by .*"... FAILED
+  ipad27-light-tasks around the failure: Run flow when "No task selected" is not visible...|  Swipe from (80%, 66%) to (45%, 66%) in 900 ms... COMPLETED|  Wait for animation to end... COMPLETED|  Take screenshot task-agent-swipe... COMPLETED|  Tap on "Created by .*"... FAILED|Run flow when "No task selected" is not visible... FAILED|
+ipad27-light-automations: fails 0 shots 12 
+iphone-light-managers: fails 1 shots 2 Tap on "Change face"... FAILED
+  iphone-light-managers around the failure: Assert that "Pinned" is visible... COMPLETED|Wait for animation to end... COMPLETED|Take screenshot managers-list... COMPLETED|Long press on "Release manager"... COMPLETED|Tap on "Change face"... FAILED||
