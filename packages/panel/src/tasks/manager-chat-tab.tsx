@@ -362,7 +362,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
-  const { remind, reminded, remindedAt } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -395,6 +395,7 @@ function ManagerMessage({
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
+            onRemoveReminder={onRemoveReminder}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -513,7 +514,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
-  const { remind, reminded, remindedAt } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -536,6 +537,7 @@ function PersonMessageRow({
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}

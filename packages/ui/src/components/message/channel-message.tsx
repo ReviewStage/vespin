@@ -97,6 +97,7 @@ export function ChannelMessage({
   faded = false,
   reminded = false,
   remindedAt,
+  onRemoveReminder,
   children,
 }: {
   avatar: ReactNode;
@@ -123,6 +124,8 @@ export function ChannelMessage({
   reminded?: boolean | undefined;
   /** When the reminder that came due on it was for, which its mark says after Reminder; none says Reminder alone. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which a × after its mark presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -144,7 +147,7 @@ export function ChannelMessage({
       >
         {reminded ? (
           <span className="ui-channel-message-reminder flex">
-            <ReminderMark at={remindedAt} />
+            <ReminderMark at={remindedAt} onRemove={onRemoveReminder} />
           </span>
         ) : null}
         {continues ? null : (

@@ -137,6 +137,7 @@ export function FeedMessage({
   edited = false,
   reminded = false,
   remindedAt,
+  onRemoveReminder,
   actions,
   under,
   children,
@@ -151,6 +152,8 @@ export function FeedMessage({
   reminded?: boolean | undefined;
   /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -171,6 +174,7 @@ export function FeedMessage({
         edited={edited}
         reminded={reminded}
         remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
       >
         {children}
       </ChannelMessage>
@@ -217,10 +221,13 @@ export function AskAnswerMessage({
   images,
   clamp,
   onView,
+  onRemoveDue,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
+  /** Removes the reminders of the card it stands in that came due, which its right-click's Remove reminder presses; none where none came due. */
+  onRemoveDue?: (() => void) | undefined;
   /** Whether its words stop at six lines with Show more, as a feed card's messages do. */
   clamp: boolean;
   /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
@@ -234,6 +241,7 @@ export function AskAnswerMessage({
     files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    removeDue: onRemoveDue,
   });
 
   const words = <MessageWords itemId={item.id} message={message} images={images} />;
@@ -281,6 +289,7 @@ export function HeldItemMessage({
   remind,
   reminded = false,
   remindedAt,
+  onRemoveReminder,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -295,6 +304,8 @@ export function HeldItemMessage({
   reminded?: boolean | undefined;
   /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -322,6 +333,7 @@ export function HeldItemMessage({
       at={message.createdAt}
       reminded={reminded}
       remindedAt={remindedAt}
+      onRemoveReminder={onRemoveReminder}
       actions={actions}
       under={under}
     >
@@ -345,6 +357,7 @@ export function ChatThreadMessage({
   writer,
   reminded = false,
   remindedAt,
+  onRemoveReminder,
   actions,
   under,
 }: {
@@ -354,6 +367,8 @@ export function ChatThreadMessage({
   reminded?: boolean | undefined;
   /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses; none draws no ×. */
+  onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under: ReactNode;
 }): React.JSX.Element {
@@ -367,6 +382,7 @@ export function ChatThreadMessage({
           edited={message.editedAt !== null}
           reminded={reminded}
           remindedAt={remindedAt}
+          onRemoveReminder={onRemoveReminder}
           actions={actions}
           under={under}
         >

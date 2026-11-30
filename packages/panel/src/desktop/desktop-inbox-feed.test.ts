@@ -1259,6 +1259,63 @@ test.each(FIRST_MARKS)(
   },
 );
 
+test("a Manager thread card whose own reminder came due offers Remove reminder on its messages' right-click, which removes the thread's reminder and reads nothing", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (
+        request.kind === ACT_KIND.AGENTS_REMIND_THREAD ||
+        request.kind === ACT_KIND.AGENTS_MARK_READ
+      ) {
+        sent.push(request);
+      }
+
+      return previous(request);
+    },
+  });
+
+  // The reminder was set on the thread as a whole, so it stands on no message of it, and has since come due.
+  const reminded: ManagerThreadView = {
+    ...THREAD,
+    remindAt: THREAD.lastActivityAt + 1,
+    remindThrough: THREAD.lastActivityAt,
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [reminded] } } },
+    }),
+  );
+  await settle();
+
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+  const root = card.querySelector(`[data-message-id="${ROOT}"]`) ?? assert.fail("the root");
+
+  act(() => {
+    root
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+
+  const remove =
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (each) => each.querySelector(".ui-menu-item-label")?.textContent === REMIND_WORDS.REMOVE,
+    ) ?? assert.fail("the right-click offers Remove reminder");
+
+  act(() => remove.click());
+  await settle();
+
+  assert.deepEqual(
+    sent.map((request) => [request.kind, request.payload]),
+    [[ACT_KIND.AGENTS_REMIND_THREAD, { agentId: MANAGER_ID, thread: ROOT, until: null }]],
+  );
+});
+
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
 const NOTICE_OPENINGS = [
   { box: "left empty", words: "", acknowledged: true },

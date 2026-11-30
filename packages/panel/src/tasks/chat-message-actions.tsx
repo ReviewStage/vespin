@@ -24,7 +24,12 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import { type MessageRemind, messageRemindEntries, messageRemindGroups } from "./inbox-remind.js";
+import {
+  type MessageRemind,
+  messageRemindEntries,
+  messageRemindGroups,
+  removeDueEntries,
+} from "./inbox-remind.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -97,6 +102,8 @@ export interface MessageOffers {
   readonly resolve?: MenuAction | undefined;
   /** Sets the thread's one reminder on the message, or changes or removes it where it stands there; none where no reminder is set from here. */
   readonly remind?: MessageRemind | undefined;
+  /** Removes the reminders that came due of the card the message stands in, where it sets no reminder of its own (`remind`), such as a member's answer to an ask; none where none came due. */
+  readonly removeDue?: (() => void) | undefined;
 }
 
 /** What a chat message offers: what any message does, and its reactions where `react` is given. */
@@ -140,6 +147,7 @@ export function useMessageActions({
   work,
   resolve,
   remind,
+  removeDue,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
@@ -197,7 +205,7 @@ export function useMessageActions({
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
-    remind === undefined ? [] : messageRemindEntries(remind),
+    remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
     present(workItem),
   ].filter((group) => group.length > 0);
 

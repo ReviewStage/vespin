@@ -133,16 +133,24 @@ export function waitingOnWords(name: string): string {
 /** A reminder come due as a card's head says it, in its reason's place: when it was for, where known. */
 export interface FeedReminderMark {
   readonly at?: number;
+  /** Removes the entry's reminders that came due, which the mark's × presses; none draws no ×. */
+  readonly onRemove?: () => void;
 }
 
-/** The reminder a card's head says where a reminder come due is why the entry needs the reader (`FEED_NEED.REMINDER`), with when it was for; none where something else is, or nothing. */
-export function feedReminderMark(entry: {
-  readonly need?: FeedNeed | undefined;
-  readonly dueAt?: number | undefined;
-}): FeedReminderMark | undefined {
+/** The reminder a card's head says where a reminder come due is why the entry needs the reader (`FEED_NEED.REMINDER`), with when it was for and the act its × removes them by (`onRemove`), where given; none where something else is, or nothing. */
+export function feedReminderMark(
+  entry: {
+    readonly need?: FeedNeed | undefined;
+    readonly dueAt?: number | undefined;
+  },
+  onRemove?: (() => void) | undefined,
+): FeedReminderMark | undefined {
   if (entry.need !== FEED_NEED.REMINDER) return undefined;
 
-  return entry.dueAt === undefined ? {} : { at: entry.dueAt };
+  return {
+    ...(entry.dueAt === undefined ? undefined : { at: entry.dueAt }),
+    ...(onRemove === undefined ? undefined : { onRemove }),
+  };
 }
 
 /** What a card's fold of its earlier replies says: "1 earlier reply", "12 earlier replies", or "Earlier replies" where the read does not say how many. */
@@ -276,6 +284,11 @@ function threadReminder(thread: ManagerThreadView, now: number): ReminderStandin
   return due
     ? { activityAt: Math.max(lastActivityAt, remindAt), due, dueAt: remindAt }
     : { activityAt: Math.max(lastActivityAt, remindAt), due };
+}
+
+/** Whether a Manager thread's own reminder came due at `now` and the reader has not read the thread since, as its feed entry weighs it, apart from its asks'. */
+export function threadReminderDue(thread: ManagerThreadView, now: number): boolean {
+  return threadReminder(thread, now).due;
 }
 
 /** Where an item's reminder stands at `now`: ahead, or come due, which reads it unread until it is cleared (the module's head). */

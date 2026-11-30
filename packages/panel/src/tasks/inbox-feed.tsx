@@ -88,6 +88,7 @@ import {
   inboxFeedEntries,
   itemMessageReminder,
   threadMessageReminder,
+  threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -431,6 +432,48 @@ function readSeen(
 
   // Note that each names when its reminder came due, so a reminder set again since, on another device or while this one was offline, stands.
   for (const { item, dueAt } of dueItems) acts.letGo(item.id, dueAt);
+}
+
+/**
+ * Removes an entry's reminders that came due, as the reader's Remove
+ * reminder does from its card: its item's, or a Manager thread's own and
+ * its asks'. Note that it reads nothing, and that only a reminder that came
+ * due goes, so one still ahead stands. The thread's own is weighed at the
+ * minute the feed drew the entry by (`now`), the one its asks were weighed
+ * at, so a press between two of its minutes removes what the card showed.
+ */
+function removeDue(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+  now: number,
+): void {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) {
+    void acts.marks.onRemind(entry.item, null);
+
+    return;
+  }
+
+  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
+  const { thread } = entry;
+
+  if (threadReminderDue(thread, now)) {
+    acts.remindThread({ agentId: thread.agentId, thread: thread.rootId, until: null });
+  }
+
+  for (const { item } of feedEntryRead(entry).dueItems) {
+    void acts.marks.onRemind(item, null, { quiet: true });
+  }
+}
+
+/** The act that removes an entry's reminders come due from its card (`removeDue`); none where none came due. */
+function removeDueOf(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+  now: number,
+): (() => void) | undefined {
+  if (!entry.due) return undefined;
+
+  return () => removeDue(entry, acts, now);
 }
 
 /** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`). */
@@ -837,6 +880,8 @@ interface TaskThreadProps {
   frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
   /** When the item's reminder that came due was for, as its feed entry kept it, which its message's mark says where the item no longer carries it. */
   dueAt?: number | undefined;
+  /** Removes the card's reminders that came due, which every message's Remove reminder presses; none where none came due or no card holds the thread. */
+  onRemoveDue?: (() => void) | undefined;
 }
 
 /**
@@ -922,6 +967,7 @@ function TaskThreadBody({
   onView,
   boxed,
   frame,
+  onRemoveDue,
   inbox,
   dueAt,
 }: TaskThreadProps & {
@@ -1044,7 +1090,7 @@ function TaskThreadBody({
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
-        reminding={(messageId) => messageReminding(messageId, standing, remindOn)}
+        reminding={(messageId) => messageReminding(messageId, standing, remindOn, onRemoveDue)}
       />
     );
 
@@ -1103,6 +1149,8 @@ function TaskThreadCard({
   near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
+  // Note that the minute is the feed's own (`useMinute`), the one its entries were weighed at.
+  const now = useMinute();
   const { holder } = entry;
   const current = useCurrentCard(entry.key);
   const task = holderTask(holder);
@@ -1145,7 +1193,7 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry)}
+      reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
     >
       <TaskThread
         holder={holder}
@@ -1158,6 +1206,7 @@ function TaskThreadCard({
         marks={acts.marks}
         allReplies={false}
         onView={viewThread}
+        onRemoveDue={removeDueOf(entry, acts, now)}
         boxed={near}
         frame={(messages, box) => (
           <>
@@ -1262,6 +1311,7 @@ function ThreadMessageLine({
   remind,
   reminded,
   remindedAt,
+  onRemoveReminder,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1278,6 +1328,8 @@ function ThreadMessageLine({
   reminded: boolean;
   /** When that reminder was for. */
   remindedAt?: number | undefined;
+  /** Removes that reminder, which its mark's × presses. */
+  onRemoveReminder?: (() => void) | undefined;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1316,6 +1368,7 @@ function ThreadMessageLine({
       writer={writer}
       reminded={reminded}
       remindedAt={remindedAt}
+      onRemoveReminder={onRemoveReminder}
       actions={actions}
       under={
         <>
@@ -1545,6 +1598,8 @@ function ManagerThreadCard({
 
   const standing = threadMessageReminder(thread, now);
 
+  const onRemoveDue = removeDueOf(entry, acts, now);
+
   const remindOn = (until: number | null, messageId: string) =>
     acts.remindThread({
       agentId: thread.agentId,
@@ -1565,7 +1620,7 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
-      {...messageReminding(message.id, standing, remindOn)}
+      {...messageReminding(message.id, standing, remindOn, onRemoveDue)}
     />
   );
 
@@ -1587,6 +1642,7 @@ function ManagerThreadCard({
                   images={asks.inbox.images}
                   clamp
                   onView={viewThread}
+                  onRemoveDue={onRemoveDue}
                 />
               );
             }
@@ -1629,7 +1685,7 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry)}
+      reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
     >
       {manager === undefined ? (
         body
