@@ -38,6 +38,6 @@ appId: dev.vespin.ios
 - takeScreenshot: scope-chips-rest
 - tapOn:
     text: "Tasks"
-    below: "rounding"
+    rightOf: "All"
 - waitForAnimationToEnd
 - takeScreenshot: scope-chips-tasks
