@@ -686,8 +686,15 @@ env:
     visible: "Fork of .* at .*71 of the 120.*"
     timeout: 5000
 - assertVisible: "Ask to make changes"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+# The keyboard is lowered by a drag a quarter of the way down the window, as
+# `new-agent.yaml` lowers it on the same page, rather than at the middle,
+# where `lower-keyboard.yaml` drags, because on the folded iPhone Duo the
+# composer's model capsule stands there, and the drag opened the Model sheet
+# over Send (run 46507807247).
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork
