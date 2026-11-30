@@ -22,8 +22,6 @@ export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   /** Turn changes: the files a turn changed, drawn under its words, and the Turn changes tab a file there opens, the diff of the checkouts the runner records before each turn. */
   TURN_CHANGES: "turn-changes",
-  /** Merge queue: every pull request GitHub's merge queues hold across the repositories the workspace's tasks work in, on a page of its own. */
-  MERGE_QUEUE: "merge-queue",
   /** Reply buttons: a button an agent puts in its reply, beside the line it is about, that starts a new agent on a brief it wrote, or sends one to a running agent, once a member presses it. */
   REPLY_BUTTONS: "reply-buttons",
   /** Goals: `/goal` in a box written to an agent, which runs its harness's own goal (Claude Code's `/goal`, Codex's thread goal), the goal's row over the box, and its moves in the transcript. */
@@ -153,16 +151,6 @@ export const EXPERIMENTS = [
     detail:
       "Type /goal and a condition, and the agent keeps working until it holds, with the goal shown over its box.",
     owner: "Dean",
-    since: "2026-11-12",
-  },
-  {
-    key: EXPERIMENT.MERGE_QUEUE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Merge queue",
-    detail:
-      "See every pull request waiting in GitHub's merge queues across your workspace's repositories, how its checks stand, and when it should merge.",
-    owner: "Charles",
     since: "2026-11-12",
   },
   {

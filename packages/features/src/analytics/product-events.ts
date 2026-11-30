@@ -340,6 +340,7 @@ export const PRODUCT_SURFACE = {
   TERMINAL: "terminal",
   BROWSER: "browser",
   PAGE: "page",
+  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge_queue",
   /** The iOS app's Search tab, its field over what it finds. */
   SEARCH: "search",
@@ -432,6 +433,7 @@ export const PRODUCT_EXPERIMENT = {
   CHAT_ON_THE_RIGHT: "chat-on-the-right",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   RUN_ACTIONS: "run-actions",
+  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge-queue",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",

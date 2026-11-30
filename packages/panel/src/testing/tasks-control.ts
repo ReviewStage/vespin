@@ -458,7 +458,6 @@ export const VIEWS_AWAY: RoutedViews = {
   person: { userId: undefined, name: undefined, workspace: undefined },
   automations: undefined,
   automationName: undefined,
-  mergeQueue: false,
   inbox: { open: false, chosen: undefined, narrowed: undefined },
   admin: undefined,
   settings: undefined,
