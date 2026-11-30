@@ -1106,13 +1106,15 @@ test("viewing a Manager thread's card whose reminder came due leaves the thread'
 test("a Manager thread card's reply offers Remind me about this on its bar, whose time sets the thread's one reminder on that reply", async () => {
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
-  const reminders: AnyAct[] = [];
+  const reminders: [string, string | undefined][] = [];
   const previous = fakeActsAnswer();
 
   fakeActs({
     ...appBridge(),
     act: (request: AnyAct) => {
-      if (request.kind === ACT_KIND.AGENTS_REMIND_THREAD) reminders.push(request);
+      if (request.kind === ACT_KIND.AGENTS_REMIND_THREAD) {
+        reminders.push([request.payload.thread, request.payload.messageId]);
+      }
 
       return previous(request);
     },
@@ -1141,10 +1143,7 @@ test("a Manager thread card's reply offers Remind me about this on its bar, whos
   act(() => tomorrow.click());
   await settle();
 
-  assert.deepEqual(
-    reminders.map(({ payload }) => [payload.thread, payload.messageId]),
-    [[ROOT, "1a2b3c4d"]],
-  );
+  assert.deepEqual(reminders, [[ROOT, "1a2b3c4d"]]);
 });
 
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
