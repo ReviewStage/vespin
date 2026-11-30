@@ -14,7 +14,7 @@
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { knownAsk } from "@repo/features/inbox-list-model";
-import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -27,8 +27,9 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { filesByName } from "./file-chips.js";
 import { AnsweredCard } from "./inbox-ask-controls.js";
-import { MessageWords } from "./inbox-message.js";
+import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
@@ -215,8 +216,77 @@ export function AskAnswerMessage({
         actions={actions}
       >
         <AnswerHead item={item} message={message} />
-        {clamp ? <LineClamp>{words}</LineClamp> : words}
+        <Clamped clamp={clamp}>{words}</Clamped>
       </FeedMessage>
     </InboxPictures>
+  );
+}
+
+/** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
+function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
+  return clamp ? <LineClamp>{children}</LineClamp> : children;
+}
+
+/** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
+export interface ItemWriter {
+  readonly subject: AgentSubject | undefined;
+  readonly name: string;
+  /** A Manager's face, for a Manager's own item on no task. */
+  readonly face: ManagerFaceValue | undefined;
+  readonly models: readonly CatalogModel[] | undefined;
+  readonly onOpen: () => void;
+}
+
+/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, and Mark as unread, which marks the whole item. */
+export function HeldItemMessage({
+  item,
+  message,
+  agent,
+  clamp,
+  images,
+  under,
+  onView,
+  onMarkUnread,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  agent: ItemWriter;
+  clamp: boolean;
+  images: InboxImageReads;
+  under?: ReactNode;
+  onView: (() => void) | undefined;
+  onMarkUnread: () => void;
+}): React.JSX.Element {
+  const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
+
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
+  const { chips } = useMessageFiles(item.id, message, images);
+
+  // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
+  const actions = useMessageActions({
+    words: message.text,
+    files: filesByName(chips),
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    onMarkUnread,
+  });
+
+  const writer: FeedWriter = byAgent
+    ? { kind: FEED_WRITER.AGENT, ...agent }
+    : { kind: FEED_WRITER.PERSON, who: message.member };
+
+  return (
+    <FeedMessage
+      messageId={message.id}
+      writer={writer}
+      at={message.createdAt}
+      actions={actions}
+      under={under}
+    >
+      <AnswerHead item={item} message={message} />
+      <Clamped clamp={clamp}>
+        <MessageWords itemId={item.id} message={message} images={images} />
+      </Clamped>
+    </FeedMessage>
   );
 }

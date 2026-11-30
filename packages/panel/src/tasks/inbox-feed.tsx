@@ -107,7 +107,6 @@ import {
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
@@ -191,14 +190,14 @@ import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
-  AnswerHead,
   AskAnswerMessage,
   FEED_WRITER,
   FeedMessage,
   type FeedWriter,
+  HeldItemMessage,
+  type ItemWriter,
 } from "./feed-message.js";
 import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
-import { filesByName } from "./file-chips.js";
 import {
   type HeldReply,
   HeldReplyMessage,
@@ -208,7 +207,7 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
-import { MessageWords, useMessageFiles } from "./inbox-message.js";
+import type { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import {
   ChatMessageAsk,
@@ -410,11 +409,6 @@ function readEntry(
   }
 }
 
-/** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
-function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
-  return clamp ? <LineClamp>{children}</LineClamp> : children;
-}
-
 /** The fold over a thread's earlier replies, lined up with the messages' words. */
 function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): ReactNode {
   if (count <= 0) return null;
@@ -491,70 +485,6 @@ function listedSubject(
   readerId: string | undefined,
 ): AgentSubject {
   return { ...lineSubject(agent, models, readerId), agent };
-}
-
-/** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
-interface ItemWriter {
-  readonly subject: AgentSubject | undefined;
-  readonly name: string;
-  /** A Manager's face, for a Manager's own item on no task. */
-  readonly face: ManagerFaceValue | undefined;
-  readonly models: AgentsControl["models"];
-  readonly onOpen: () => void;
-}
-
-/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, and Mark as unread, which marks the whole item. */
-function HeldItemMessage({
-  item,
-  message,
-  agent,
-  clamp,
-  images,
-  under,
-  onView,
-  onMarkUnread,
-}: {
-  item: InboxItem;
-  message: InboxMessage;
-  agent: ItemWriter;
-  clamp: boolean;
-  images: Parameters<typeof MessageWords>[0]["images"];
-  under?: ReactNode;
-  onView: (() => void) | undefined;
-  onMarkUnread: () => void;
-}): React.JSX.Element {
-  const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-
-  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
-  const { chips } = useMessageFiles(item.id, message, images);
-
-  // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
-  const actions = useMessageActions({
-    words: message.text,
-    files: filesByName(chips),
-    onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
-    onMarkUnread,
-  });
-
-  const writer: FeedWriter = byAgent
-    ? { kind: FEED_WRITER.AGENT, ...agent }
-    : { kind: FEED_WRITER.PERSON, who: message.member };
-
-  return (
-    <FeedMessage
-      messageId={message.id}
-      writer={writer}
-      at={message.createdAt}
-      actions={actions}
-      under={under}
-    >
-      <AnswerHead item={item} message={message} />
-      <Clamped clamp={clamp}>
-        <MessageWords itemId={item.id} message={message} images={images} />
-      </Clamped>
-    </FeedMessage>
-  );
 }
 
 /** What a line of an item's thread in its card is: a message the item holds, or one of the reader's replies the window holds until the item does, on its way or not delivered. */
