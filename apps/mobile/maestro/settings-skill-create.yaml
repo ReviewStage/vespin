@@ -25,6 +25,8 @@ appId: dev.vespin.ios
 - tapOn: "New skill"
 - waitForAnimationToEnd
 - assertVisible: "Create skill"
+- assertVisible: "Paste an npx skills command or GitHub link to prefill"
+- assertVisible: "or fill it in yourself"
 - tapOn:
     id: "skill-source"
 - inputText: "npx skills add acme/agent-skills"

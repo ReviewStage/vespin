@@ -329,11 +329,17 @@ function SkillForms({
     });
   };
 
-  // The words under the source box: a draft's wait or failure, else the scripts a draft left out.
-  const sourceFooter =
+  // The words under the source box: a draft's wait or failure, else the scripts a draft left out, then that the fields may be filled by hand.
+  const sourceNote =
     state !== undefined && state.kind !== DRAFT_STATE.CHOOSE && state.kind !== DRAFT_STATE.FILLED
       ? state.line
       : leftOutLine(leftOut);
+
+  // Note that the footer between the paste and the fields says they may be filled by hand, as the panel's rule parts them.
+  const sourceFooter =
+    sourceNote === undefined
+      ? SKILLS_LINE.OR_BY_HAND
+      : `${sourceNote}\n\n${SKILLS_LINE.OR_BY_HAND}`;
 
   // The words under Instructions: a refusal, else what saving drops, which stands whatever a draft filled in.
   const instructionsFooter =
