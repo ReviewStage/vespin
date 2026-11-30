@@ -3,7 +3,7 @@
  *
  * The goal is read from those notices (`@repo/features/agent-goal-model`),
  * and the row moves the moment a `/goal` line goes rather than once the
- * harness answers. While the Goals experiment is off, neither stands anywhere.
+ * harness answers.
  */
 
 import {
@@ -19,7 +19,6 @@ import {
   readGoal,
 } from "@repo/features/agent-goal-model";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_SIZE,
   DISCLOSURE_FILL,
@@ -48,10 +47,8 @@ import {
 } from "@repo/ui";
 import { CircleCheckIcon, CircleSlashIcon, GLYPH } from "@repo/ui/icons";
 import { GOAL_EVENT, type GoalNotice } from "@repo/wire/ui-messages";
-import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
@@ -92,11 +89,6 @@ function goalTone(goal: AgentGoal): StatusTone | undefined {
     default:
       return undefined;
   }
-}
-
-/** Whether the Goals experiment is on, which every goal surface stands behind. */
-function useGoalsOn(): boolean {
-  return useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
 }
 
 /** The words a row's end stands in, its parts apart by the gap a pull request's row keeps between its state and its lines (`agent-published.tsx`). */
@@ -222,7 +214,6 @@ export function GoalDock({
   onResume: (() => void) | undefined;
   onClear: (() => void) | undefined;
 }): ReactNode {
-  const goalsOn = useGoalsOn();
   const read = useMemo(() => readGoal(messages, older, reach), [messages, older, reach]);
   const [now, setNow] = useState(() => Date.now());
   const sentAt = read.asked?.sentAt;
@@ -246,7 +237,7 @@ export function GoalDock({
 
   const goal = goalAsShown(read, going, working, now, reach);
 
-  if (goal === undefined || !goalsOn) return null;
+  if (goal === undefined) return null;
   const paused = goal.state === AGENT_GOAL_STATE.PAUSED;
   const resume = paused ? onResume : undefined;
   const clear = goalSettled(goal) ? undefined : onClear;
@@ -321,11 +312,10 @@ function trailGlyph(event: GoalNotice["event"]): ReactNode {
 
 /** One move of the goal where it happened in the transcript (`goalNoticeShown`): nothing for its setting, a trail for its end once met and each move of its standing, and a card for each verdict and any other end, the reason in its fold. */
 export function GoalNoticeView({ notice: stored }: { notice: GoalNotice }): ReactNode {
-  const goalsOn = useGoalsOn();
   const conditions = useContext(GoalConditions);
   const notice = goalNoticeShown(stored, conditions);
 
-  if (!goalsOn || notice === undefined) return null;
+  if (notice === undefined) return null;
 
   if (notice.look === GOAL_NOTICE_LOOK.TRAIL) {
     return (

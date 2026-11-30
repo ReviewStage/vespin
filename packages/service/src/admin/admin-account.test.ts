@@ -287,7 +287,7 @@ const seedAccount = (userId: string, sharedWorkspace: string) =>
       userId,
       agentModel: "anthropic/claude-opus-5.5",
       agentEffort: "high",
-      experiments: { [EXPERIMENT.GOALS]: true, [EXPERIMENT.SKILLS]: false },
+      experiments: { [EXPERIMENT.TURN_CHANGES]: true, [EXPERIMENT.SKILLS]: false },
     });
 
     const [made] = yield* db
@@ -488,7 +488,7 @@ it.layer(getTestDB())("one account's support sections", (it) => {
         model: "anthropic/claude-opus-5.5",
         effort: "high",
         contextWindow: null,
-        experiments: [{ key: EXPERIMENT.GOALS, name: "Goals" }],
+        experiments: [{ key: EXPERIMENT.TURN_CHANGES, name: "Turn changes" }],
       });
     }),
   );

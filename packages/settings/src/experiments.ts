@@ -20,8 +20,6 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   /** Reply buttons: a button an agent puts in its reply, beside the line it is about, that starts a new agent on a brief it wrote, or sends one to a running agent, once a member presses it. */
   REPLY_BUTTONS: "reply-buttons",
-  /** Goals: `/goal` in a box written to an agent, which runs its harness's own goal (Claude Code's `/goal`, Codex's thread goal), the goal's row over the box, and its moves in the transcript. */
-  GOALS: "goals",
   /** Cursor: Cursor as a third harness, its models in the picker and its API key in Settings › Agents, while it is being built. */
   CURSOR: "cursor",
   /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
@@ -135,16 +133,6 @@ export const EXPERIMENTS = [
     detail: "Run agents on Cursor's models, with your own Cursor API key.",
     owner: "Dean",
     since: "2026-11-16",
-  },
-  {
-    key: EXPERIMENT.GOALS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Goals",
-    detail:
-      "Type /goal and a condition, and the agent keeps working until it holds, with the goal shown over its box.",
-    owner: "Dean",
-    since: "2026-11-12",
   },
   {
     key: EXPERIMENT.TURN_CHANGES,

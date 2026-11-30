@@ -378,16 +378,78 @@ export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAU
   return ask !== undefined && CONTROLS[reach].has(ask.kind);
 }
 
-/** Whether a line is the developer's own `/goal` pause, resume, or clear, as the harness takes one: the goal's trail says where it moved, so the transcript draws no message for it. */
-export function goalControlLine(
+/**
+ * Whether a line is the developer's own `/goal` pause, resume, or clear, as
+ * the harness takes one. Note that a teammate's line reaches the harness
+ * behind their name (`attached-files.ts`), so Codex, whose command is read
+ * from the line's first words, takes it as words, never as the goal's
+ * control, while Claude Code reads its command from the line's last block
+ * and runs it; `starterId` is none where the starter is not known.
+ */
+function goalControlLine(
   message: AgentTranscriptMessage,
-  reach: GoalReach = GOAL_REACH.PAUSES,
+  reach: GoalReach,
+  starterId: string | undefined,
 ): boolean {
+  const sender = message.sentBy?.userId;
+
   return (
     message.role === MESSAGE_ROLE.USER &&
     developersLine(message) &&
+    (reach !== GOAL_REACH.PAUSES ||
+      sender === undefined ||
+      starterId === undefined ||
+      sender === starterId) &&
     goalControlWords(lineText(message), reach)
   );
+}
+
+/** The goal's move each control asks, which the harness's notice of it says. */
+const CONTROL_MOVES: Partial<Record<GoalAsk["kind"], GoalNotice["event"]>> = {
+  [GOAL_ASK.PAUSE]: GOAL_EVENT.PAUSED,
+  [GOAL_ASK.RESUME]: GOAL_EVENT.RESUMED,
+  [GOAL_ASK.CLEAR]: GOAL_EVENT.CLEARED,
+};
+
+/**
+ * The ids of the developer's `/goal` pause, resume, and clear lines, as the
+ * harness takes one and the line holds nothing else, whose turn holds the
+ * very move it asked (the turn a line taken mid-turn arrived in, else the one
+ * it opened): the goal's trail says where it moved, so the transcript draws
+ * no message for them.
+ * Note that a line no goal's move answers stands as the words it went as,
+ * as one sent while Goals was an experiment its sender had off.
+ */
+export function goalControlLines(
+  messages: readonly AgentTranscriptMessage[],
+  reach: GoalReach = GOAL_REACH.PAUSES,
+  starterId?: string,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const byId = new Map(messages.map((message) => [message.id, message]));
+
+  for (const [at, message] of messages.entries()) {
+    // Note that only a line is read, since reading a turn's parts decodes each of its calls.
+    if (message.role !== MESSAGE_ROLE.USER) continue;
+    const ask = goalAskOf(lineText(message));
+    const move = ask === undefined ? undefined : CONTROL_MOVES[ask.kind];
+
+    // Note that a line holding a picture or a file hands the harness more than the command, which stands as words.
+    const bare = message.parts.every((part) => agentPart(part).kind === AGENT_PART.TEXT);
+
+    if (move === undefined || !bare || !goalControlLine(message, reach, starterId)) continue;
+    // Note that a line taken mid-turn belongs to the turn it arrived in, which the service stores ahead of it once it closes.
+    const journal = message.arrivedIn?.journalId;
+    const turn = journal === undefined ? messages[at + 1] : byId.get(journal);
+
+    const answered =
+      turn?.role === MESSAGE_ROLE.ASSISTANT &&
+      agentParts(turn).some((part) => part.kind === AGENT_PART.GOAL && part.notice.event === move);
+
+    if (answered) ids.add(message.id);
+  }
+
+  return ids;
 }
 
 /** Whether the harness takes what a `/goal` line asks as a move of its goal: a pause or resume only one that pauses (`CONTROLS`). */

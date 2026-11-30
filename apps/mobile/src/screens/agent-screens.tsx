@@ -52,13 +52,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAgentPinned,
-  selectExperiment,
-  selectInboxReader,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import { selectAgentPinned, selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -973,10 +967,6 @@ const AgentConversation = memo(function AgentConversation({
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  // A goal's notices stand behind the Goals experiment, as the panel's do.
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -1150,13 +1140,11 @@ const AgentConversation = memo(function AgentConversation({
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
-            goalsOn,
             workers,
             delegations,
           }),
     [
       chat,
-      goalsOn,
       waitingCalls,
       messages,
       sending,

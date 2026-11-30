@@ -16,7 +16,7 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, whose notices agent holds one of each
-# notice (`@repo/host/fixture-notices-agent`), with the Goals experiment on,
+# notice (`@repo/host/fixture-notices-agent`),
 # and opened on its page by `-agent <id>`; nothing reaches a server.
 - launchApp:
     clearState: true

@@ -22,8 +22,8 @@
  * where it could not be read. The quiet notices a harness keeps between
  * stretches of work stand in place in the panel's words
  * (`@repo/features/agent-notice-words`): a compaction, a new session, a
- * move, a lost connection, and, while the Goals experiment is on, each move
- * of the goal as the panel draws it (`goalNoticeShown`).
+ * move, a lost connection, and each move of the goal as the panel draws it
+ * (`goalNoticeShown`).
  */
 
 import type { EndLinePress } from "@repo/features/agent-end-line";
@@ -758,8 +758,6 @@ interface TranscriptReading {
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
   /** When each worker the newest turn still waits on began, by the call that started it (`delegations`), which its row counts from where its standing says nothing. */
   readonly delegations?: ReadonlyMap<string, number> | undefined;
-  /** Whether the Goals experiment is on, which a goal's notices stand behind, as the panel's do; off where not said. */
-  readonly goalsOn?: boolean | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
@@ -790,10 +788,10 @@ interface TodosReading {
   readonly live: string | undefined;
 }
 
-/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), none while goals are off, and where its to-do lists stand. */
+/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), and where its to-do lists stand. */
 type ItemsReading = TranscriptReading & {
   readonly computerApps: ComputerApps;
-  readonly goals: ReadonlySet<string> | undefined;
+  readonly goals: ReadonlySet<string>;
   readonly todos: TodosReading;
 };
 
@@ -808,7 +806,7 @@ function itemsReading(
   return {
     ...reading,
     computerApps: computerAppsOf(messages),
-    goals: reading.goalsOn === true ? goalConditions(messages) : undefined,
+    goals: goalConditions(messages),
     todos: { lists, live },
   };
 }
@@ -1947,7 +1945,7 @@ function goalMark(event: GoalNoticeShown["event"]): NoticeMark {
   }
 }
 
-/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting, a project's own Stop hook, or while goals are off. */
+/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting or a project's own Stop hook. */
 function goalNotice(
   shown: GoalNoticeShown | undefined,
   place: TranscriptPlace,
@@ -2019,9 +2017,7 @@ function noticeOf(
     case AGENT_PART.USAGE_LIMIT:
       return usageLimitNotice(part.notice, reading.now, true);
     case AGENT_PART.GOAL:
-      return reading.goals === undefined
-        ? undefined
-        : goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
+      return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
