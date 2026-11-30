@@ -3090,6 +3090,17 @@ function SidebarColumn({
     </>
   );
 
+  // Note that a list that could not be read is said under My tasks while it is folded too, since Home leaves the failure to the pinned sidebar and its Retry must never be folded away.
+  const listUnread = tasks.listFailed ? (
+    <ErrorState
+      failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+      onRetry={tasks.onRetryList}
+      placement={ERROR_STATE_PLACEMENT.ROWS}
+    >
+      Your tasks could not be read.
+    </ErrorState>
+  ) : null;
+
   return (
     <PanePin
       ref={overlay.ref}
@@ -3266,8 +3277,11 @@ function SidebarColumn({
                         )
                       }
                       standing={
-                        tasksHeaded.some(currentTask) || standingManagers.length > 0 ? (
+                        listUnread !== null ||
+                        tasksHeaded.some(currentTask) ||
+                        standingManagers.length > 0 ? (
                           <>
+                            {listUnread}
                             {standingManagers.length === 0 ? null : (
                               <ManagerRows
                                 managers={standingManagers}
@@ -3355,15 +3369,7 @@ function SidebarColumn({
                           </NoteLine>
                         ) : null}
                         {/* Note that the line says nothing while the app is offline, since the Offline mark says why (`ServiceReachedByWindow`). */}
-                        {tasks.listFailed ? (
-                          <ErrorState
-                            failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
-                            onRetry={tasks.onRetryList}
-                            placement={ERROR_STATE_PLACEMENT.ROWS}
-                          >
-                            Your tasks could not be read.
-                          </ErrorState>
-                        ) : null}
+                        {listUnread}
                         {/* The list is empty before its first read lands, so that it
             holds none says nothing until the service has answered. */}
                         {tasks.signedIn && unlisted && !tasks.listRead && !tasks.listFailed ? (
