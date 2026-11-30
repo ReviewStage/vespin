@@ -2830,9 +2830,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
    * and took one step, its runner since ended, and whose workspace then
    * turned Memory on: the next message finds the session opened on
    * experiments no longer standing; or, where it is asked, whose agent moved
-   * to another place since (`move.ts`), or whose session opened while Done
-   * and follow-ups stood (`turnEnd`) or while Task descriptions was off in
-   * its workspace (`descriptionsOff`), its experiments left standing.
+   * to another place since (`turn-context.ts`'s `moved`), or whose session
+   * opened while Done and follow-ups stood (`turnEnd`) or while Task
+   * descriptions was off in its workspace (`descriptionsOff`), its
+   * experiments left standing.
    */
   const flippedSession = (
     api: ReturnType<typeof runnerSandboxApi>,

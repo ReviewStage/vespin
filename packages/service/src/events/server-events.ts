@@ -490,6 +490,8 @@ export interface ServerEventProperties {
   [SERVER_EVENT.MEMORY_SAVE]: {
     outcome: Values<typeof MEMORY_SAVED>;
     by: Values<typeof SERVER_MEMORY_KEEPER>;
+    /** How many least recently used memories a keep at the bound deleted to make room; which ones and their words are never counted. */
+    evicted: number;
   };
   /** Memories handed to a coding agent once, by how many; which ones and their words are never counted. */
   [SERVER_EVENT.MEMORY_RECALL]: { memories: number };

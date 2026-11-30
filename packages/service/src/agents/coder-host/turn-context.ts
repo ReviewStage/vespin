@@ -65,8 +65,9 @@ const MovedSideSchema = Schema.Struct({
 });
 
 /**
- * A move of the agent to another place since its last turn (`move.ts`),
- * its next turn told of it once: the place it left and the place it runs at
+ * A move of the agent to another place since its last turn, made before
+ * Move agents was removed and kept on its conversation's row until its next
+ * turn, which is told of it once: the place it left and the place it runs at
  * now, the checkout path its earlier tool results name where the new
  * place's stands elsewhere, and the branch its work was copied to where the
  * place it left was the cloud.

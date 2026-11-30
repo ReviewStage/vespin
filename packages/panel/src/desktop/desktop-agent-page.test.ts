@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -202,6 +202,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
   vi.restoreAllMocks();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
 
 test("an agent on no task docks the threads it posted over its box, counted from the account's feed, and the dock opens the Inbox on the oldest waiting", async () => {
@@ -1331,4 +1332,82 @@ test("a link to a reply that brings the reader back to a Manager whose kept thre
     /The web app's\./u,
     "the reply's thread stands",
   );
+});
+
+/** Lays out every chat log drawn from now on as 2000px of messages in a 600px box, as jsdom lays out nothing, its scroll kept per box. */
+function chatsLaidOut(): void {
+  const tops = new WeakMap<Element, number>();
+  const isLog = (element: Element) => element.getAttribute("role") === "log";
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isLog(this) ? 2000 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return isLog(this) ? 600 : 0;
+  });
+  vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+    return tops.get(this) ?? 0;
+  });
+  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (
+    this: Element,
+    to: number,
+  ) {
+    tops.set(this, Math.max(0, Math.min(to, isLog(this) ? 1400 : 0)));
+  });
+  // jsdom has no `scrollTo` on an element, which the virtualizer writes through.
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value(this: HTMLElement, options?: ScrollToOptions) {
+      if (options?.top !== undefined) this.scrollTop = options.top;
+    },
+  });
+}
+
+test("a Manager's chat left scrolled up and come back to stands where the reader left it", async () => {
+  chatsLaidOut();
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  // Twenty messages, newest first, as the service pages them.
+  const messages = Array.from({ length: 20 }, (_, at) =>
+    said(`m${String(20 - at)}`, 20 - at, `Message ${String(20 - at)}.`, null),
+  );
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: { [manager.id]: { rows: { messages, sending: [] } } },
+    },
+  );
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+
+  const container = await mountAgentPage(history, tasks, () =>
+    createElement(AgentRoutePage, { tasks, held }),
+  );
+
+  const chatLog = () =>
+    container.querySelector<HTMLElement>(".agent-page [role='log']") ??
+    assert.fail("the chat's log stands");
+
+  // The reader turns the wheel up and scrolls the chat to 300px.
+  const log = chatLog();
+  act(() => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  log.scrollTop = 300;
+  act(() => {
+    log.dispatchEvent(new Event("scroll"));
+  });
+  await leaveAndComeBack(history);
+
+  assert.equal(chatLog().scrollTop, 300, "the chat stands where it was left");
 });

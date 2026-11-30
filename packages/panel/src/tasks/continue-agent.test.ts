@@ -21,12 +21,10 @@ import {
   type AgentFailure,
   type AgentLaunch,
   type AgentMessagesAnswer,
-  type AgentRunsOnRequest,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
   type AgentTurn,
-  LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
 import {
   DEVICE_LAUNCH_UNSTARTED,
@@ -215,8 +213,6 @@ async function drawnTab(input: {
   onOpenApiKeys?: (provider: ModelProvider | undefined) => void;
   /** Why the first page says the launch never started, where its host said. */
   launchUnstarted?: DeviceLaunchUnstarted;
-  /** The host the first page says stopped beating while the turn ran. */
-  hostLost?: { readonly host: string };
   /** The repository the agent works in, as what it published says. */
   repository?: string;
   /** Takes each message the tab sends, by its words, answering as the service does; none answers it as unanswered. */
@@ -241,14 +237,13 @@ async function drawnTab(input: {
     agentId: string;
     note: string | undefined;
     attachments: readonly unknown[] | undefined;
-    runsOn?: AgentRunsOnRequest;
   }[] = [];
 
   const opened: ToolTarget[] = [];
   const drafted: { words: string; attachments: readonly AgentAttachment[] }[] = [];
 
-  const continueAgent: AgentContinuer = (agentId, note, attachments, runsOn) => {
-    continued.push({ agentId, note, attachments, ...(runsOn !== undefined && { runsOn }) });
+  const continueAgent: AgentContinuer = (agentId, note, attachments) => {
+    continued.push({ agentId, note, attachments });
 
     return input.answer?.() ?? Promise.resolve(undefined);
   };
@@ -264,7 +259,6 @@ async function drawnTab(input: {
       ...(input.launchUnstarted === undefined
         ? undefined
         : { launchUnstarted: input.launchUnstarted }),
-      ...(input.hostLost === undefined ? undefined : { hostLost: input.hostLost }),
       ...input.usage,
     },
   ]);
@@ -508,109 +502,13 @@ test("a launch its Mac's GitHub sign-in could not start ends on a card naming th
   assert.equal(retry.disabled, true, "a Retry the service took is not offered again");
 });
 
-test("the sign-in card's Move to cloud continues the agent in the cloud, and an unknown Mac and repository are named as such", async () => {
-  const on = await drawnTab(SIGN_IN_REFUSED);
-  const card = signInCard(on.container) ?? assert.fail("the transcript ends on the card");
-  act(() =>
-    (on.named(card, "Move to cloud") ?? assert.fail("the card offers Move to cloud")).click(),
-  );
-  await settle();
-  assert.deepEqual(on.continued, [
-    {
-      agentId: SOURCE,
-      note: undefined,
-      attachments: [],
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
-    },
-  ]);
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-
+test("the sign-in card names an unknown Mac and repository as such", async () => {
   const unnamed = await drawnTab({ ...SIGN_IN_REFUSED, source: { machine: AGENT_MACHINE.DEVICE } });
 
   const unnamedCard =
     signInCard(unnamed.container) ?? assert.fail("the transcript ends on the card");
 
   assert.match(unnamedCard.textContent ?? "", /^This Mac can't reach the repository on GitHub\./);
-});
-
-test("a turn its Mac went offline during ends on Continue in the cloud, which continues the agent in the cloud", async () => {
-  const tab = await drawnTab({
-    status: AGENT_STATUS.FAILED,
-    failure: AGENT_FAILURE.OTHER,
-    hostLost: { host: "Studio" },
-    source: { machine: AGENT_MACHINE.DEVICE, mac: { name: "Studio" } },
-  });
-
-  const line = tab.endLine() ?? assert.fail("the turn ends on its line");
-  assert.match(line.textContent ?? "", /Studio went offline\. Unpushed changes stay on it\./);
-
-  act(() =>
-    (tab.named(line, "Continue in the cloud") ?? assert.fail("the line offers the cloud")).click(),
-  );
-  await settle();
-  assert.deepEqual(tab.continued, [
-    {
-      agentId: SOURCE,
-      note: undefined,
-      attachments: [],
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
-    },
-  ]);
-});
-
-test("a message its agent's Mac was offline for says so under the box, whose Continue in the cloud carries that message on in the cloud, though a later one failed too", async () => {
-  let writer: DraftWriter | undefined;
-
-  const tab = await drawnTab({
-    status: AGENT_STATUS.COMPLETED,
-    source: { machine: AGENT_MACHINE.DEVICE, mac: { name: "Studio" } },
-    seed: {
-      words: "Review 2112 for production readiness",
-      files: [NOTES],
-      onWriter: (each) => {
-        writer = each;
-      },
-    },
-    onMessage: (text) =>
-      Promise.resolve(
-        text === "Review 2112 for production readiness"
-          ? {
-              failure: AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED,
-              localAgentRefusal: LOCAL_AGENT_REFUSAL.MAC_AWAY,
-              refusedDevice: { name: "Studio" },
-            }
-          : { failure: AGENT_CALL_FAILURE.UNANSWERED },
-      ),
-  });
-
-  act(() => (tab.sendButton() ?? assert.fail("the box offers Send")).click());
-  await settle();
-  // A later message fails with nothing to mend it, which leaves the note of the first.
-  act(() =>
-    writer?.update({ kind: DRAFT_PLACE.AGENT, taskId: TASK, agentId: SOURCE }, (was) => ({
-      ...was,
-      text: "And check the logs",
-    })),
-  );
-  await settle();
-  act(() => (tab.sendButton() ?? assert.fail("the box offers Send")).click());
-  await settle();
-  const note = tab.note() ?? assert.fail("the box says why the message did not go");
-  assert.match(note.textContent ?? "", /Studio is offline\. Unpushed changes stay on it\./);
-
-  act(() =>
-    (tab.named(note, "Continue in the cloud") ?? assert.fail("the note offers the cloud")).click(),
-  );
-  await settle();
-  assert.deepEqual(tab.continued, [
-    {
-      agentId: SOURCE,
-      note: "Review 2112 for production readiness",
-      attachments: [NOTES],
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
-    },
-  ]);
 });
 
 test("a failed turn's end line names no price, while the model menu's foot still says the whole run's", async () => {

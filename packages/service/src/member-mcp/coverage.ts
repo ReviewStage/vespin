@@ -323,8 +323,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     renameTerminal: SCREEN_ONLY,
     endTerminal: SCREEN_ONLY,
     clear: NOT_YET_BUILT,
-    // Note that an agent moves another between machines with `start_agent`'s continue; an in-place move from a tool waits on a member asking for one.
-    move: NOT_YET_BUILT,
+    move: RETIRED,
     // Note that `remind_thread` reminds of an Inbox item; a reminder on a Manager's chat thread from a tool waits on the Inbox feed listing those threads.
     remindThread: NOT_YET_BUILT,
     // A button in an agent's reply is drawn and pressed in its transcript; a member's agent starts or messages one with its own tools.
@@ -484,7 +483,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   installedSkills: { importFolder: SCREEN_ONLY },
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
   workspaceInvitations: { offer: NEEDS_BROWSER },
-  workspaceMergeQueue: { read: NOT_YET_BUILT },
   // Note that a size is a cost the workspace pays for every agent, so it is chosen in Settings until a member asks an agent to.
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   // A workspace owns no machine; these answer only a released build's Settings, until the floor reaches 11.

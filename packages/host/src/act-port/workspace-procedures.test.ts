@@ -170,10 +170,6 @@ const REFUSAL_ROWS: Readonly<Record<keyof typeof WORKSPACE_ACTS, RefusalRow>> = 
     refusal: "Could not save that sandbox size on this system.",
     payload: { ...WORKSPACE, vcpus: 4 },
   },
-  WORKSPACE_MERGE_QUEUE_READ: {
-    refusal: "Could not read that workspace's merge queues on this system.",
-    payload: WORKSPACE,
-  },
   WORKSPACE_MACHINES_READ: {
     refusal: "Could not read that workspace's machines on this system.",
     payload: WORKSPACE,

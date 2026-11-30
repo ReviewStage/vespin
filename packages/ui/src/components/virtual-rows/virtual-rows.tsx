@@ -155,6 +155,8 @@ export interface VirtualRowsHandle {
   readonly scrollToEnd: () => void;
   /** Scrolls the scroller by `delta` pixels (`scrollBy()`), as the virtualizer does, so none of its own scrolls is undone by a write beside it. */
   readonly scrollBy: (delta: number) => void;
+  /** Where the scroller's top stands among the rows now, as a run drawn again opens on it (`opensAt`); none while the run has no rows. */
+  readonly placeAt: () => VirtualRowAt | undefined;
 }
 
 /** Each run's handle by its block, so a row found in the page reaches the run that draws it (`runHolding`). */
@@ -220,6 +222,12 @@ export const VIRTUAL_ROWS_ANCHOR = {
 } as const;
 
 export type VirtualRowsAnchor = (typeof VIRTUAL_ROWS_ANCHOR)[keyof typeof VIRTUAL_ROWS_ANCHOR];
+
+/** A place among a run's rows: the row by its key, and how far, in pixels, the scroller's top stands into it, less than none where it stands above the row. */
+export interface VirtualRowAt {
+  readonly key: string;
+  readonly into: number;
+}
 
 /** The rows a run measured, by key, as TanStack Virtual's `measurementsCache` holds them, which a run drawn again starts from (`initialMeasurementsCache`). */
 export type VirtualRowMeasurements = readonly VirtualItem[];
@@ -299,6 +307,17 @@ function heldRowOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): HeldRow 
   const row = virtualizer.getVirtualItemForOffset(top);
 
   return row === undefined ? undefined : { key: String(row.key), into: top - row.start };
+}
+
+/** Where the scroller's top stands among `virtualizer`'s rows: the row there, or the first where it stands above them all; none while the run has no rows. */
+function placeAtOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): VirtualRowAt | undefined {
+  const top = virtualizer.scrollElement?.scrollTop ?? 0;
+  const first = virtualizer.measurementsCache[0];
+
+  if (first === undefined) return undefined;
+  const row = top <= first.start ? first : (virtualizer.getVirtualItemForOffset(top) ?? first);
+
+  return { key: String(row.key), into: top - row.start };
 }
 
 /** The keys as last handed, kept while they name the same rows in the same order, so a caller handing them anew on each draw has the virtualizer read nothing again. */
@@ -527,6 +546,7 @@ export function VirtualRows({
   block: wears,
   measurements = NO_MEASUREMENTS,
   onMeasurements,
+  opensAt,
   children,
 }: {
   /** The element that scrolls, which the rows stand in. */
@@ -569,6 +589,8 @@ export function VirtualRows({
   measurements?: VirtualRowMeasurements | undefined;
   /** Hears what the run measured as it goes, to hand back as `measurements` when it is drawn again. */
   onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
+  /** Where a run anchored to its end opens instead of its end, as it was left scrolled (`placeAt`); its end where none is handed or its row is no longer among the keys. */
+  opensAt?: VirtualRowAt | undefined;
   /** Draws the row at an index, which wears `place` where its rows are list items or options of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
@@ -713,13 +735,32 @@ export function VirtualRows({
   }, [scroller, virtualizer]);
   // A run anchored to its end opens there once the virtualizer holds its scroller and the scroller is laid out, and only once, so a page kept hidden and shown again leaves it where the reader left it.
   // Note that a scroller not laid out, as one first drawn in a pane not shown yet, has no end to open at: the scroll would settle at its top and count as done, so the run waits for its size (`sized`).
+  // A run handed the place it was left at opens there instead, once, where its row still stands among the keys.
   const opened = useRef(false);
+  const leftAt = useRef(opensAt);
   useLayoutEffect(() => {
     const box = virtualizer.scrollElement;
 
     if (!fromEnd || opened.current || box === null || box.clientHeight === 0) return;
     opened.current = true;
-    virtualizer.scrollToEnd();
+    const at = leftAt.current;
+
+    const row =
+      at === undefined ? undefined : virtualizer.measurementsCache[steady.indexOf(at.key)];
+
+    const rows = block.current;
+
+    if (at === undefined || row === undefined || rows === null) {
+      virtualizer.scrollToEnd();
+
+      return;
+    }
+
+    // Note that the run is taken from its end first, so it draws only the rows near its place, and its block is read where it stands now, since the margin the virtualizer lays it by may not be known yet.
+    takenFromEnd.current = true;
+    drawsToEnd.current = false;
+    const within = row.start - virtualizer.options.scrollMargin;
+    virtualizer.scrollToOffset(Math.round(offsetWithin(rows, box)) + within + at.into);
   });
 
   const holdBlock = useCallback(
@@ -811,6 +852,7 @@ export function VirtualRows({
         takeFromEnd();
         virtualizer.scrollBy(delta);
       },
+      placeAt: () => placeAtOf(virtualizer),
     }),
     [virtualizer, rowElement, takeFromEnd],
   );

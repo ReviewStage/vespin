@@ -382,12 +382,14 @@ export const WORKSPACE_MEMORY_SAVE = {
   CREDENTIAL: "credential",
   /** The memory it replaces is not the workspace's, or was forgotten; nothing was written. */
   NOT_FOUND: "not_found",
-  /** The workspace holds as many memories as it may; nothing was written. */
-  FULL: "full",
 } as const;
 
 export type WorkspaceMemorySaveAnswer =
-  | ({ readonly kind: typeof WORKSPACE_MEMORY_SAVE.SAVED } & MemorySaveAnswer)
+  | ({
+      readonly kind: typeof WORKSPACE_MEMORY_SAVE.SAVED;
+      /** The memories deleted to make room for it, as least recently used, that the keep's own scope reaches; none below the bound. */
+      readonly displaced: readonly StoredMemory[];
+    } & MemorySaveAnswer)
   | {
       readonly kind: Exclude<
         (typeof WORKSPACE_MEMORY_SAVE)[keyof typeof WORKSPACE_MEMORY_SAVE],
@@ -420,6 +422,9 @@ export type WorkspaceMemorySearchAnswer =
  * coding agent keeping them and its turn's line; a member's own keep hands
  * none. `scope` is where a new memory lands, the workspace's own unless
  * handed a Manager's, and where the memory `replaces` names is looked for.
+ * A new memory at the bound displaces the workspace's least recently used
+ * (`rememberMemory`), which is answered only where the keep's scope reaches
+ * it, so a keep never learns the words of a Manager's own memory but its own.
  * Each keep is counted once the request has answered.
  */
 export function saveWorkspaceMemory(
@@ -441,8 +446,6 @@ export function saveWorkspaceMemory(
     switch (outcome.kind) {
       case MEMORY_OUTCOME.NOT_FOUND:
         return { kind: WORKSPACE_MEMORY_SAVE.NOT_FOUND } as const;
-      case MEMORY_OUTCOME.FULL:
-        return { kind: WORKSPACE_MEMORY_SAVE.FULL } as const;
       default: {
         const kept = outcome.memory;
         const readings = yield* readingsOf(userId, workspaceId, [kept]);
@@ -453,10 +456,22 @@ export function saveWorkspaceMemory(
           {
             outcome: outcome.kind,
             by: source === undefined ? SERVER_MEMORY_KEEPER.MEMBER : SERVER_MEMORY_KEEPER.AGENT,
+            evicted: outcome.evicted.length,
           },
         );
 
-        return { kind: WORKSPACE_MEMORY_SAVE.SAVED, outcome: outcome.kind, memory } as const;
+        const displaced = outcome.evicted.filter(
+          (gone) =>
+            gone.managerId === null ||
+            (scope.kind === MEMORY_SCOPE.MANAGER && gone.managerId === scope.managerId),
+        );
+
+        return {
+          kind: WORKSPACE_MEMORY_SAVE.SAVED,
+          outcome: outcome.kind,
+          memory,
+          displaced,
+        } as const;
       }
     }
   });

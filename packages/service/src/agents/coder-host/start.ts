@@ -908,11 +908,11 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 /**
  * The account's own Mac an agent of its is asked to run on, as a Start's
- * place and a move's (`move.ts`) admit it: refused as away where its row is
+ * place admits it: refused as away where its row is
  * gone, as `not-owner` where it is another member's, naming it and whose it
  * is, and by name where its owner removed its host.
  */
-export const ownDeviceOf = Effect.fnUntraced(function* (
+const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
   deviceId: string | null | undefined,
 ): Effect.fn.Return<

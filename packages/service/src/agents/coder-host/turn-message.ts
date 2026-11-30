@@ -371,23 +371,6 @@ export function handedValue(handed: TurnHanded): Option.Option<WireValue> {
 }
 
 /**
- * What a native harness's session has handed, written on its conversation's
- * row for the next message to read; a write that fails fails, for a caller
- * that must not stand without it, as a move (`move.ts`). Nothing is written
- * for what the schema refuses.
- */
-export function keptNativeTurnHanded(
-  target: ConversationTarget,
-  handed: TurnHanded,
-): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  const written = writeHanded(handed);
-
-  if (Result.isFailure(written)) return Effect.void;
-
-  return recordNativeHanded(target, written.success);
-}
-
-/**
  * What a native harness's session has handed once a turn's message is,
  * written on its conversation's row for the next message to read. A write
  * that fails is logged, since the message stands, and the next hands the
@@ -397,7 +380,11 @@ export function recordNativeTurnHanded(
   target: ConversationTarget,
   handed: TurnHanded,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return keptNativeTurnHanded(target, handed).pipe(
+  const written = writeHanded(handed);
+
+  if (Result.isFailure(written)) return Effect.void;
+
+  return recordNativeHanded(target, written.success).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );

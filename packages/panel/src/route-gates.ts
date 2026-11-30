@@ -13,13 +13,7 @@
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  experimentOn,
-  experimentsIn,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import { type ExperimentChoices, experimentsIn, NO_EXPERIMENTS } from "@repo/settings";
 import {
   settingsPageExperimentStands,
   settingsPageWaitsOnWorkspaces,
@@ -192,13 +186,6 @@ export function settingsSubRouteStands(page: string, sub: string): boolean {
   const view = settingsViewNamed(page);
 
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
-}
-
-/** Whether the Merge queue page stands: under one of the reader's workspaces, while the account's Merge queue experiment is on, which waits on its settings while they are unread. */
-export function mergeQueueRouteStands(workspace: string, access: RouteAccess): boolean {
-  if (!workspaceRouteStands(workspace, access)) return false;
-
-  return !access.experimentsRead || experimentOn(access.experiments, EXPERIMENT.MERGE_QUEUE);
 }
 
 /** Whether the Inbox stands: under one of the reader's workspaces, while the account keeps one. */

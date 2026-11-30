@@ -82,7 +82,6 @@ import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-ro
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
@@ -135,12 +134,8 @@ const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX
 /** Every place Go to lists, in the order it lists them. */
 const GO_TO_PLACES: readonly GoTo[] = Object.values(GO_TO);
 
-/** The places Go to lists while the account has the Merge queue off. */
-const GO_TO_WITHOUT_QUEUE = GO_TO_PLACES.filter((place) => place !== GO_TO.MERGE_QUEUE);
-
 /** The glyph each place Go to lists leads with, the one its own button or row leads with elsewhere. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: GLYPH.QUEUED,
   [GO_TO.AUTOMATIONS]: GLYPH.AUTOMATION,
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
@@ -220,25 +215,16 @@ function useOpenPicked(
 
 /**
  * The places Go to lists, those the account reaches, and what opens each:
- * the Merge queue on the tab it belongs on, as a row found opens, while the
- * account has it on, and Automations and Settings as Settings opens, a
- * sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
+ * Automations, and Settings as Settings opens, a sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
  */
 function useGoTo(leave: (() => void) | undefined) {
-  const mergeQueueOn = useMergeQueueOn();
   const router = useRouter();
-  const onTab = useOnTab();
   const openSettings = useOpenSettings();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
 
     switch (place) {
-      case GO_TO.MERGE_QUEUE:
-        leave?.();
-        router.push(onTab(MERGE_QUEUE_ROUTE));
-
-        return;
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(AUTOMATIONS_ROUTE);
@@ -251,7 +237,7 @@ function useGoTo(leave: (() => void) | undefined) {
     }
   };
 
-  return { reached: mergeQueueOn ? GO_TO_PLACES : GO_TO_WITHOUT_QUEUE, go };
+  return { reached: GO_TO_PLACES, go };
 }
 
 /** How the places stand: under Go to by their names before anything is typed, or once something is, under Commands as "Go to …", as ⌘K lists the places it goes to among its commands. */

@@ -342,8 +342,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_REWIND: "agents.rewind",
   /** One agent's harness started on a fresh session in the same agent, its transcript kept (`/clear`, `coder-host/clear.ts`). */
   AGENTS_CLEAR: "agents.clear",
-  /** One agent moved between the cloud and one of the member's devices in the same agent, its transcript kept (`coder-host/move.ts`). */
-  AGENTS_MOVE: "agents.move",
   /** An agent's failed first launch booted again, from its Retry (`coder-host/boot.ts`). */
   AGENTS_BOOT: "agents.boot",
   /** An agent's chat said shown, at once and then every minute while it stays shown, which holds its sandbox and keeps it warm for the next message, or said hidden as it stops being, which lets go (`use-warm-agent.ts`). */
@@ -998,8 +996,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_SETUP: "workspace.billingSetup",
   /** Stripe's Customer Portal page where a workspace's card is changed and its invoices read, opened in the browser. */
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
-  /** Every pull request GitHub's merge queues hold across a workspace's repositories, read as the Merge queue page opens and again while it stands; refused while the account's Merge queue experiment is off. */
-  WORKSPACE_MERGE_QUEUE_READ: "workspace.mergeQueueRead",
   /** The machines of a workspace's members, as the @ list offers them and a machine's chip names its owner, read as a place drawing them opens. */
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
 } as const;
@@ -1239,7 +1235,6 @@ export const PORT_ACT_USE = {
   AGENTS_STOP: ACT_USE.WRITE,
   AGENTS_REWIND: ACT_USE.WRITE,
   AGENTS_CLEAR: ACT_USE.WRITE,
-  AGENTS_MOVE: ACT_USE.WRITE,
   AGENTS_BOOT: ACT_USE.WRITE,
   AGENTS_WARM: ACT_USE.WRITE,
   AGENTS_UNSEND: ACT_USE.WRITE,
@@ -1503,7 +1498,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_STATUS: ACT_USE.FETCH,
   WORKSPACE_BILLING_SETUP: ACT_USE.WRITE,
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
-  WORKSPACE_MERGE_QUEUE_READ: ACT_USE.FETCH,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
