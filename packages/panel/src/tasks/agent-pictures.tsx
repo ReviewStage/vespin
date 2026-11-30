@@ -42,7 +42,6 @@ import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
-import { PictureRow } from "./picture-row.js";
 
 /**
  * agent-pictures.tsx -- the pictures in an agent's transcript: a set it showed with `show_media`, the pictures an integration's call answered, under the call's row, and an image a line handed it, over the line.
@@ -388,11 +387,12 @@ export function ShownPictures({
 }
 
 /**
- * Pictures kept with their size, as a message of a thread draws its files
- * over its words, the Inbox's thread's alike (`inbox-message.tsx`): each
- * video played as its own block, and the pictures side by side in one row
- * sharing the column's width (`PictureRow`), one viewer walking them all; a
- * Manager's as its chat's row names them.
+ * Pictures and videos kept with their size, as a message of a thread draws
+ * its files over its words, the Inbox's thread's alike (`inbox-message.tsx`):
+ * thumbnails of one height (`PictureSet`'s `thumbnails`), a video as its
+ * first frame under a play glyph, each opening one viewer over them all at
+ * full size, its player for a video; a sound clip played where it stands,
+ * having no picture to show. A Manager's, as its chat's row names them.
  */
 export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
@@ -402,7 +402,14 @@ export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): R
   return <KeptRow door={door} shown={shown} />;
 }
 
-/** The pictures and videos of `KeptPictureRow`, read through the door, one viewer over them all. */
+/** Whether a shown file was kept as a sound clip, which a set draws no tile of. */
+function isShownSound(
+  shown: ShownPicture,
+): shown is ShownPicture & { readonly picture: KeptPicture } {
+  return shown.picture?.mediaType.startsWith("audio/") === true;
+}
+
+/** The pictures, videos, and sound clips of `KeptPictureRow`, read through the door, one viewer over them all. */
 function KeptRow({
   door,
   shown,
@@ -411,32 +418,31 @@ function KeptRow({
   shown: readonly ShownPicture[];
 }): ReactNode {
   const { open, viewer } = useViewer(door);
-  const videos = shown.filter(isShownPlayed);
+  const sounds = shown.filter(isShownSound);
+  const tiles = shown.filter((each) => !isShownSound(each));
 
-  const stills = shown.flatMap((each) =>
-    each.picture === undefined || isShownPlayed(each) ? [] : [{ ...each, picture: each.picture }],
+  const kept = [...sounds, ...tiles].flatMap((each) =>
+    each.picture === undefined
+      ? []
+      : [{ picture: each.picture, words: each.caption === "" ? each.name : each.caption }],
   );
-
-  const kept = [...videos, ...stills].map((each) => ({
-    picture: each.picture,
-    words: each.caption === "" ? each.name : each.caption,
-  }));
 
   const openAt = (id: string) => open(kept, id);
 
   // Note that a picture's place among the message's is its identity: a message never reorders its files.
   return (
     <>
-      {videos.map((each, index) => (
+      {sounds.map((each, index) => (
         <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
       ))}
-      {stills.length === 0 ? null : (
-        <PictureRow>
-          {stills.map((each, index) => (
-            <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+      {tiles.length === 0 ? null : (
+        <PictureSet label={SHOWN_LABEL} count={tiles.length} thumbnails>
+          {tiles.slice(0, PICTURE_SET_SHOWN).map((each, index) => (
+            <ShownTile key={index} door={door} shown={each} onOpen={openAt} />
           ))}
-        </PictureRow>
+        </PictureSet>
       )}
+      <UnseenPictures door={door} pictures={tiles.map((each) => each.picture)} />
       {viewer}
     </>
   );

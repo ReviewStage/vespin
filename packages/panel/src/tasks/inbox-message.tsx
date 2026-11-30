@@ -11,7 +11,7 @@ import { INBOX_MESSAGE_AUTHOR, type InboxMessage, optionFileIds } from "@repo/fe
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type CommentAuthor, ErrorState } from "@repo/ui";
+import { type CommentAuthor, ErrorState, PictureSet } from "@repo/ui";
 import {
   ACTOR_KIND,
   type Actor,
@@ -33,9 +33,8 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
-import { InboxPicture, InboxPictures } from "./inbox-pictures.js";
+import { InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
-import { PictureRow } from "./picture-row.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { usePlainLinkNames, WordsWorkspace } from "./use-link-standing.js";
@@ -52,6 +51,9 @@ import type { InboxImageReads } from "./use-task-inbox.js";
 
 /** No files, one array so a comment that has none hands down the same one. */
 const NO_FILES: NonNullable<InboxMessage["files"]> = [];
+
+/** What a message's pictures over its words are heard as, together. */
+const MESSAGE_PICTURES_LABEL = "Pictures attached";
 
 /** The item's agent as a thread names it, the catalog its card names the model from, and the press that opens its tab. */
 export interface ItemAgent {
@@ -118,8 +120,9 @@ export function ItemWords({
 /**
  * The files a message on the thread carried, drawn over its words. A picture its words
  * name already stands there, as an agent's do, so it is not drawn again;
- * every other picture is drawn as one in the words is, side by side where
- * several, the item's viewer walking it with the rest (`inbox-pictures.tsx`),
+ * every other picture or recording is drawn as a thumbnail of one height
+ * (`PictureSet`'s `thumbnails`, `InboxPictureTile`), a press opening it full
+ * size, the item's viewer walking it with the rest (`inbox-pictures.tsx`),
  * and any other file as the agent's tab draws a sent message's, its chip
  * (`attached-file-chips.tsx`). Each asks for its bytes as it is first
  * drawn, through the same read a picture in its words takes, and a chip
@@ -144,7 +147,7 @@ function CommentFiles({
     [files, words, itemId],
   );
 
-  // Note that a picture says itself where its read did not answer (`InboxPicture`), so only the other files' are said here.
+  // Note that a picture's tile says itself where its read did not answer (`InboxPictureTile`), so only the other files' are said here.
   const failed = others.flatMap((file) => {
     const read = reads.get(file.attachmentId);
 
@@ -154,17 +157,15 @@ function CommentFiles({
   return (
     <>
       {pictures.length === 0 ? null : (
-        <PictureRow>
+        <PictureSet label={MESSAGE_PICTURES_LABEL} count={pictures.length} thumbnails>
           {pictures.map((file) => (
-            <InboxPicture
+            <InboxPictureTile
               key={file.attachmentId}
               attachmentId={file.attachmentId}
-              alt={file.name}
-              caption={undefined}
               name={file.name}
             />
           ))}
-        </PictureRow>
+        </PictureSet>
       )}
       {others.length === 0 ? null : (
         <AttachedFileChips files={inboxFileChips(others, readUrls(reads))} />
