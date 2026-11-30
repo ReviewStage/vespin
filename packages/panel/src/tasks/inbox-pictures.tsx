@@ -212,9 +212,9 @@ export function InboxPictureTile({
 
   if (door === undefined) return null;
 
-  // Note that a tile is one size wherever it stands, so away from the screen it lets its bytes' drawing go and keeps its place, pressing nothing.
+  // Note that a tile is one size wherever it stands, so away from the screen it lets its bytes' drawing go and keeps its place with no control to focus: a gone picture says so, and any other stands as still read.
   if (!near) {
-    const away = state.kind === PICTURE_STATE.READY ? { kind: PICTURE_STATE.READING } : state;
+    const away = state.kind === PICTURE_STATE.MISSING ? state : { kind: PICTURE_STATE.READING };
 
     return <PictureSetTile state={away} words={name} tileRef={placed} />;
   }
