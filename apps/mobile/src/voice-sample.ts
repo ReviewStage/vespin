@@ -5,10 +5,11 @@
  * panel (`PANEL_ASSET_BASE`), so the phone streams them from the service it
  * talks to rather than carrying them. A press stands the row playing at
  * once, through the clip's load, so a second press stops it there too; a
- * new clip stops the one before it; one that ends, fails, or stops once it
- * played, as the system pauses it when headphones go, leaves the row as
- * though it never played; and the page going away lets the player go with
- * it (`useAudioPlayer`). A clip plays with the ringer off, as a press
+ * new clip stops the one before it; one that ends, fails, or is paused once
+ * it played, as the system pauses it when headphones go, leaves the row as
+ * though it never played, while one waiting on more of the clip to arrive
+ * keeps Stop; and the page going away lets the player go with it
+ * (`useAudioPlayer`). A clip plays with the ringer off, as a press
  * to hear it asks, and never while a call stands, whose audio session a
  * clip's end would let go of (the Voice row stands disabled then). Nothing
  * is recorded, kept, or counted.
@@ -28,6 +29,9 @@ interface VoiceSample {
   readonly stop: () => void;
 }
 
+/** What the player says of its time once it is paused, AVPlayer's own word as expo-audio hands it on, never while it waits on more of the clip. */
+const PAUSED = "paused";
+
 /** Where the service serves a voice's clip. */
 function sampleAddress(voice: LiveVoice): string {
   return new URL(voiceSamplePath(voice), new URL(PANEL_ASSET_BASE, SERVICE_ORIGIN)).href;
@@ -36,7 +40,7 @@ function sampleAddress(voice: LiveVoice): string {
 /** The page's one player of voice clips. */
 export function useVoiceSample(): VoiceSample {
   const player = useAudioPlayer();
-  const { playing, didJustFinish, error } = useAudioPlayerStatus(player);
+  const { playing, timeControlStatus, didJustFinish, error } = useAudioPlayerStatus(player);
   const [asked, setAsked] = useState(false);
   // Note that each press is counted, so a press made since, Stop or another Play, wins over one still setting the session up.
   const presses = useRef(0);
@@ -48,13 +52,13 @@ export function useVoiceSample(): VoiceSample {
     if (didJustFinish || error !== null) setAsked(false);
   }, [didJustFinish, error]);
 
-  // Note that a clip the player stopped once it played, as iOS pauses it when headphones go, leaves the row as though it never played too, while one still loading keeps Stop.
+  // Note that a clip the player paused once it played, as iOS pauses it when headphones go, leaves the row as though it never played too, while one still loading or waiting on more of the clip keeps Stop.
   useEffect(() => {
     if (!asked) return;
 
     if (playing) begun.current = true;
-    else if (begun.current) setAsked(false);
-  }, [asked, playing]);
+    else if (begun.current && timeControlStatus === PAUSED) setAsked(false);
+  }, [asked, playing, timeControlStatus]);
 
   return {
     playing: asked,
