@@ -14,9 +14,23 @@ import { routeFromHttpRouter } from "../../route-effect.js";
 
 await initWasm(resvgWasm);
 
+/** An SVG as a PNG's bytes. Note that resvg's objects live in WebAssembly memory no collector frees, so each is freed as soon as the bytes, a copy of their own, are read. */
+function rasterize(svg: string): Uint8Array {
+  const resvg = new Resvg(svg);
+
+  try {
+    const rendered = resvg.render();
+
+    try {
+      return rendered.asPng();
+    } finally {
+      rendered.free();
+    }
+  } finally {
+    resvg.free();
+  }
+}
+
 export default routeFromHttpRouter(
-  managerFacePictureApp({
-    draw: managerFacePictureSvg,
-    rasterize: (svg) => new Resvg(svg).render().asPng(),
-  }),
+  managerFacePictureApp({ draw: managerFacePictureSvg, rasterize }),
 );
