@@ -6,7 +6,11 @@ import { loopbackConsent } from "@repo/credentials/node";
 import type { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
-import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
+import {
+  connectionStanding,
+  listenOnLoopbackOverNet,
+  openTerminalSocketOverWs,
+} from "@repo/features/node";
 import type { SecretCipher as SecretCipherSeam } from "@repo/host";
 import { serviceReachLayer } from "@repo/host/client";
 import {
@@ -26,6 +30,7 @@ import {
   RunMode,
   reporterLayer,
   SecretCipher,
+  ServiceConnection,
   ServiceOrigin,
   ShutdownSignal,
   SignInConsent,
@@ -79,6 +84,10 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(IdSource, { create: () => randomUUID() }),
     // The host runs in main, so a stall in main holds its reads; it says so beside a transcript's.
     Layer.succeed(PlatformLoopStalls, mainLoopStalls),
+    // Every call goes out on main's one connection to the service, which a transcript's read says it went out on.
+    Layer.succeed(ServiceConnection, {
+      standing: () => connectionStanding(new URL(config.hostedServiceBaseUrl)),
+    }),
     reporterLayer(config.report),
     // The account's local database opens on Node's own `node:sqlite`, bundled with Electron.
     nodeSqliteDriverLayer,

@@ -87,6 +87,8 @@ export {
   RunMode,
   reporterLayer,
   SecretCipher,
+  ServiceConnection,
+  type ServiceConnectionSeam,
   ServiceOrigin,
   SettingsChangedElsewhere,
   ShutdownSignal,

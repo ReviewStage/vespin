@@ -99,6 +99,12 @@ import {
   type KeptModels,
   type PullRequestClient,
 } from "../compose-agents.js";
+import {
+  type LoopStallsSeam,
+  PlatformLoopStalls,
+  ServiceConnection,
+  type ServiceConnectionSeam,
+} from "../effect/seams.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
@@ -1521,6 +1527,10 @@ export function subject(
     keptModels?: KeptModels;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
+    /** The platform's connections to the service, provided beside the composer as it is built, as the desktop's main provides them; none where the platform says nothing of them. */
+    connection?: ServiceConnectionSeam;
+    /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
+    stalls?: LoopStallsSeam;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1545,7 +1555,7 @@ export function subject(
     const coldDrawn: TaskListLiveRows[] = [];
     const readableOutside = options.readableOutside ?? (() => true);
 
-    const composer = yield* composeAgents({
+    const composing = composeAgents({
       kernel,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
@@ -1576,6 +1586,15 @@ export function subject(
           : undefined,
       pool,
     }).pipe(Effect.provide(noNetwork));
+
+    const connected =
+      options.connection === undefined
+        ? composing
+        : Effect.provideService(composing, ServiceConnection, options.connection);
+
+    const composer = yield* options.stalls === undefined
+      ? connected
+      : Effect.provideService(connected, PlatformLoopStalls, options.stalls);
 
     // Note that the account's asks are composed beside the agents as the host composes them (`compose-host.ts`).
     const accountAsks = yield* composeAccountAsks({

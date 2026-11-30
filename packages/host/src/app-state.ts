@@ -381,9 +381,11 @@ export interface AppTranscript {
  * when the follow that read it began, when it asked the service, when the
  * service answered, and when the page was laid for the windows; and the
  * longest the host's process stood still from the follow's start to the lay,
- * where its platform hears that (`PlatformLoopStalls`). Note that a stall
- * there holds the answer and the lay alike, however soon the service
- * answered.
+ * where its platform hears that (`PlatformLoopStalls`); the connection it
+ * went out on, where its platform says (`ServiceConnection`); and on a page
+ * read after the follow's newest page, that page's own read, so a wait is
+ * told apart from the newest page's. Note that a stall there holds the
+ * answer and the lay alike, however soon the service answered.
  */
 export interface AppTranscriptRead {
   readonly followedAt: number;
@@ -391,6 +393,24 @@ export interface AppTranscriptRead {
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly stalledMs?: number;
+  /** The connection the read went out on, where the platform says (`ServiceConnection`). */
+  readonly connection?: AppTranscriptConnection;
+  /** The follow's newest page's own read, on a page the follow read after it. */
+  readonly newest?: AppTranscriptNewestRead;
+}
+
+/** The connection one read went out on: the HTTP version it speaks, and whether it stood open before the read. */
+export interface AppTranscriptConnection {
+  readonly protocolVersion: number;
+  readonly reused: boolean;
+}
+
+/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, and its connection. */
+export interface AppTranscriptNewestRead {
+  readonly askedAt: number;
+  readonly answeredAt: number;
+  readonly laidAt: number;
+  readonly connection?: AppTranscriptConnection;
 }
 
 /**

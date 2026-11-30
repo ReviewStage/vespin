@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { afterEach, test } from "vitest";
 import {
+  connectionStanding,
   followConnections,
   hostedFetchOverUndici,
   spanWithConnection,
@@ -256,7 +257,7 @@ test("a write's answer under way as the service answers again, the network stand
   assert.equal(served.sessions.length, 1);
 });
 
-test("a call's span says the protocol of its connection and whether an earlier call opened it", async (t) => {
+test("a call's span says the protocol of its connection and whether an earlier call opened it, and the origin's connections are counted", async (t) => {
   const served = await serving(t);
   const { fetch } = fetching();
   const stop = followConnections();
@@ -290,4 +291,6 @@ test("a call's span says the protocol of its connection and whether an earlier c
     { "network.protocol.version": "2", "http.connection.reused": false },
     { "network.protocol.version": "2", "http.connection.reused": true },
   ]);
+  // Both calls went out on the one connection opened, which speaks HTTP/2.
+  assert.deepEqual(connectionStanding(new URL(served.origin)), { opened: 1, protocolVersion: 2 });
 });

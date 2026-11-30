@@ -23,7 +23,12 @@ import {
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppTranscript, type AppTranscriptRead, OWN_TRANSCRIPT } from "@repo/host/app-state";
+import {
+  type AppTranscript,
+  type AppTranscriptConnection,
+  type AppTranscriptRead,
+  OWN_TRANSCRIPT,
+} from "@repo/host/app-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -204,11 +209,25 @@ function leftTiming(transcript: TimedTranscript, timing: HoldTiming): void {
   if (calls.size === 0) holdsTimed.delete(transcript.agentId);
 }
 
+/** What a span says of one read's connection, under the attributes it is said by; nothing where the host's platform said none. */
+function connectionSpent(
+  connection: AppTranscriptConnection | undefined,
+  protocol: PanelSpanAttribute,
+  reused: PanelSpanAttribute,
+): Partial<Record<PanelSpanAttribute, number>> {
+  if (connection === undefined) return {};
+
+  return { [protocol]: connection.protocolVersion, [reused]: connection.reused ? 1 : 0 };
+}
+
 /**
  * Where the time of a span ending at `endedAt` went, as the host read the
  * page it ended on: waiting on the host, the service, the host's lay, and the
- * window; none where no read of the hold's laid it, as a transcript that
- * stood already, or one the live read's rows moved last.
+ * window, and the connection the page went out on; and where the hold's
+ * follow opened on a newest page before it, how long that page took, how
+ * long the follow then waited before the page past it was asked, and that
+ * page's connection; none where no read of the hold's laid it, as a
+ * transcript that stood already, or one the live read's rows moved last.
  */
 function readSpent(
   read: AppTranscriptRead | undefined,
@@ -216,6 +235,7 @@ function readSpent(
   endedAt: number,
 ): Partial<Record<PanelSpanAttribute, number>> {
   if (read === undefined || read.askedAt < startedAt) return {};
+  const newest = read.newest;
 
   return {
     [PANEL_SPAN_ATTRIBUTE.HOST_WAIT]: read.askedAt - startedAt,
@@ -225,6 +245,22 @@ function readSpent(
     ...(read.stalledMs === undefined
       ? undefined
       : { [PANEL_SPAN_ATTRIBUTE.HOST_STALL]: read.stalledMs }),
+    ...connectionSpent(
+      read.connection,
+      PANEL_SPAN_ATTRIBUTE.REQUEST_PROTOCOL,
+      PANEL_SPAN_ATTRIBUTE.REQUEST_REUSED,
+    ),
+    ...(newest === undefined || newest.askedAt < startedAt
+      ? undefined
+      : {
+          [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: read.askedAt - newest.laidAt,
+          ...connectionSpent(
+            newest.connection,
+            PANEL_SPAN_ATTRIBUTE.NEWEST_PROTOCOL,
+            PANEL_SPAN_ATTRIBUTE.NEWEST_REUSED,
+          ),
+        }),
   };
 }
 

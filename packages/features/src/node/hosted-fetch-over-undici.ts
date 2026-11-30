@@ -66,9 +66,22 @@ const ALPN_HTTP2 = "h2";
 /** The diagnostics channel undici names each call's headers on, with the socket they were sent on. */
 const SEND_HEADERS_CHANNEL = "undici:client:sendHeaders";
 
+/** The diagnostics channel undici names each connection it opened on, with where it opened it to and its socket. */
+const CONNECTED_CHANNEL = "undici:client:connected";
+
 /** What a span is told of a connection: its attributes by name. */
 interface AttributedSpan {
   readonly setAttribute: (key: string, value: string | boolean) => void;
+}
+
+/**
+ * The connections opened to one origin so far: how many, and the HTTP
+ * version the latest speaks, none before the first; so a call that saw the
+ * count unmoved across it went out on a connection already open.
+ */
+export interface ConnectionStanding {
+  readonly opened: number;
+  readonly protocolVersion?: number;
 }
 
 /** The fetch a process's calls to the service go out on, and its connection's care. */
@@ -206,6 +219,29 @@ const decodeSentHeaders = Schema.decodeUnknownOption(sentHeadersSchema);
 /** A socket that negotiated HTTP/2. */
 const speaksHttp2 = Schema.is(Schema.Struct({ alpnProtocol: Schema.Literal(ALPN_HTTP2) }));
 
+/** Where undici names a connection opened to, its socket beside it. */
+const connectedSchema = Schema.Struct({
+  connectParams: Schema.Struct({ protocol: Schema.String, host: Schema.String }),
+  socket: Schema.declare(Predicate.isObject),
+});
+
+const decodeConnected = Schema.decodeUnknownOption(connectedSchema);
+
+/** The connections opened so far, by the scheme and then the host they were opened to, never a key built from both. */
+const standings = new Map<string, Map<string, ConnectionStanding>>();
+
+/** Counts a connection undici opened, with the HTTP version it speaks. */
+const noteConnected: diagnostics.ChannelListener = (message) => {
+  const connected = decodeConnected(message);
+
+  if (Option.isNone(connected)) return;
+  const { connectParams, socket } = connected.value;
+  const hosts = standings.get(connectParams.protocol) ?? new Map<string, ConnectionStanding>();
+  standings.set(connectParams.protocol, hosts);
+  const opened = (hosts.get(connectParams.host)?.opened ?? 0) + 1;
+  hosts.set(connectParams.host, { opened, protocolVersion: speaksHttp2(socket) ? 2 : 1.1 });
+};
+
 /** Notes, as each call's headers are sent, the socket it went out on: its protocol and whether an earlier call used it. */
 const noteSentHeaders: diagnostics.ChannelListener = (message) => {
   const sent = decodeSentHeaders(message);
@@ -219,12 +255,22 @@ const noteSentHeaders: diagnostics.ChannelListener = (message) => {
 
 /**
  * Hears which connection each call goes out on, for `spanWithConnection` to
- * say, until the answer it returns is run.
+ * say, and each connection opened, for `connectionStanding` to count, until
+ * the answer it returns is run.
  */
 export function followConnections(): () => void {
   diagnostics.subscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
+  diagnostics.subscribe(CONNECTED_CHANNEL, noteConnected);
 
-  return () => diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
+  return () => {
+    diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
+    diagnostics.unsubscribe(CONNECTED_CHANNEL, noteConnected);
+  };
+}
+
+/** The connections opened to `origin` so far, as `followConnections` heard them; none opened where it heard none. */
+export function connectionStanding(origin: URL): ConnectionStanding {
+  return standings.get(origin.protocol)?.get(origin.host) ?? { opened: 0 };
 }
 
 /** Tells a call's span the connection it went out on, as `followConnections` heard it; nothing where it heard none. */

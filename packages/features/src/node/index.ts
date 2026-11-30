@@ -6,6 +6,8 @@
  */
 
 export {
+  type ConnectionStanding,
+  connectionStanding,
   followConnections,
   hostedFetchOverUndici,
   spanWithConnection,

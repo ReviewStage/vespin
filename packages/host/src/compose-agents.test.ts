@@ -562,7 +562,7 @@ it.effect(
         cursor: "2:0",
         word: { ...word, caughtUp: true },
         pages: 2,
-        read: UNMOVED_READ,
+        read: { ...UNMOVED_READ, newest: { askedAt: 0, answeredAt: 0, laidAt: 0 } },
       });
       const reads = asked.filter((ask) => ask.startsWith("messages-"));
 
@@ -594,6 +594,53 @@ it.effect(
       yield* nextPoll;
       assert.equal(held().length, laidBefore, "a transcript let go moves no more");
       assert.equal(asked.length, askedBefore, "nor reads anything");
+    }),
+);
+
+it.effect(
+  "a transcript's reads say the connection each went out on and how long the process stood still, from the seams the platform provided beside the composer, and a page read past a newest page says the newest page's own read",
+  () =>
+    Effect.gen(function* () {
+      // The platform opens its connection as the newest page is read, the first read the follow asks, and every read after it goes out on that one.
+      let standings = 0;
+
+      const connection = {
+        standing: () => (standings++ === 0 ? { opened: 0 } : { opened: 1, protocolVersion: 2 }),
+      };
+
+      const {
+        acts,
+        held,
+        sealTranscript,
+        pageNow: script,
+        pageNewest,
+        live,
+      } = yield* subject({
+        connection,
+        stalls: { worstWithin: () => 7 },
+      });
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(newestPage("1:0", "Reading the invites.", "40"));
+      script(pageNow("2:0", { holds: true, text: "Writing the expiry." }));
+      yield* holding(acts.AGENTS_TRANSCRIPT.hold(FOLLOWED));
+      yield* settled;
+      transcriptRows(live, 2);
+      yield* settled;
+      const opened = { protocolVersion: 2, reused: false };
+
+      assert.deepEqual(
+        held().map((rows) => rows?.read),
+        [
+          { ...UNMOVED_READ, stalledMs: 7, connection: opened },
+          {
+            ...UNMOVED_READ,
+            stalledMs: 7,
+            connection: { protocolVersion: 2, reused: true },
+            newest: { askedAt: 0, answeredAt: 0, laidAt: 0, connection: opened },
+          },
+        ],
+      );
     }),
 );
 

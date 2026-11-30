@@ -153,6 +153,7 @@ import {
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
+import { PlatformLoopStalls, ServiceConnection } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -567,6 +568,23 @@ export function composeAgents(
     const asked = askedOf(dependencies, http);
     const { client } = dependencies;
 
+    // Note that a transcript's follow runs on the fiber of the window's hold, which carries none of the platform's seams the composer was built beside, so they are taken here and handed on to it.
+    const loopStalls = yield* Effect.serviceOption(PlatformLoopStalls);
+    const serviceConnection = yield* Effect.serviceOption(ServiceConnection);
+
+    /** `follow` beside the platform's loop stalls and connections, where it provides them. */
+    const besidePlatform = <A, E, R>(follow: Effect.Effect<A, E, R>) => {
+      const stalled = Option.match(loopStalls, {
+        onNone: () => follow,
+        onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
+      });
+
+      return Option.match(serviceConnection, {
+        onNone: () => stalled,
+        onSome: (connection) => Effect.provideService(stalled, ServiceConnection, connection),
+      });
+    };
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -605,14 +623,17 @@ export function composeAgents(
               ? queues.held(key.agentId, answers)
               : Effect.succeed(heldTranscript(answers)),
             (held) =>
-              followTranscript(
-                transcripts,
-                key,
-                {
-                  newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
-                  after: (after) => asked(client.messagesNow(key.agentId, after, key.callId, true)),
-                },
-                held,
+              besidePlatform(
+                followTranscript(
+                  transcripts,
+                  key,
+                  {
+                    newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
+                    after: (after) =>
+                      asked(client.messagesNow(key.agentId, after, key.callId, true)),
+                  },
+                  held,
+                ),
               ),
           ),
         ),
