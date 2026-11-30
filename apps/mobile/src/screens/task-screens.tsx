@@ -177,6 +177,7 @@ import {
   GLYPH,
   type Glyph,
   glyphSymbol,
+  KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_TONE,
   LIST_LOOK,
@@ -1009,7 +1010,7 @@ export function TaskListRow({
       status={task.status ?? TASK_STATUS.TODO}
       unread={look.unread}
       finished={taskFinished(task)}
-      needsYou={look.needsYou}
+      needsYou={look.waiting}
       agents={look.agents}
       blocked={task.blocked === true}
       subTasks={listing.subTasksOf(task.id)}
@@ -1598,7 +1599,7 @@ function MyTasksSection({
       foldable={foldable}
       folded={foldable && hold.tasksFolded}
       onFold={(shut) => hold.setTasksFolded(shut)}
-      leadColumn={LEAD_COLUMN.ROW}
+      leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       // Note that a task dropped on it, as an iPad drags, leaves its section and its pin for the reader's tasks, as a drop on one of their groups does.
       onDropLink={dropTask(placeInto(null, listing), listing)}
@@ -1651,7 +1652,7 @@ function GroupSection({
       }
       emoji={group.kind === TASK_TREE_GROUP.SECTION ? sectionEmoji(group.icon) : undefined}
       repository={headPicture(group)}
-      leadColumn={LEAD_COLUMN.ROW}
+      leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
       count={group.rows.length + managers.length}
       foldable={headed && group.rows.length + managers.length > 0}
@@ -1941,7 +1942,7 @@ function ManagersSection({
     <ListSection
       title={MANAGERS_WORDS.HEAD}
       glyph={GLYPH.MANAGER}
-      leadColumn={LEAD_COLUMN.ROW}
+      leadColumn={LEAD_COLUMN.TASK}
       count={managers.length}
       foldable={managers.length > 0}
       folded={hold.managersFolded}
@@ -3082,12 +3083,13 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
  * A Manager on the Tasks list, drawn by the task row the tasks under it
  * stand in (`TaskRow`), as the desktop's sidebar draws its Managers in a
  * task row's anatomy: its face in the status ring's place, livelier while it
- * works; its name, semibold while its chat said something the reader has
- * not read, with no dot, as a task's news stands; and at its end the failed
- * mark once its turn failed, then when it last moved (`agentLastMovedAt`).
- * Its press opens its chat, and its swipes, long press menu, and preview are
- * an agent's own (`useAgentRowParts`). A Manager the service picked no face
- * for, from before faces, stands as its agent's row instead.
+ * works; its name, bold while its chat said something the reader has not
+ * read, with no dot, as a task's news stands, and its MANAGER badge; and at
+ * its end the failed mark once its turn failed, then when it last moved
+ * (`agentLastMovedAt`). Its press opens its chat, and its swipes, long press
+ * menu, and preview are an agent's own (`useAgentRowParts`). A Manager the
+ * service picked no face for, from before faces, stands as its agent's row
+ * instead.
  */
 export function ManagerTaskRow({
   agent,
@@ -3109,7 +3111,7 @@ export function ManagerTaskRow({
     <TaskRow
       id={agent.id}
       name={name}
-      manager={{ face, working: state === GLYPH_STATE.WORKING }}
+      agent={{ kind: KIND_BADGE.MANAGER, face, working: state === GLYPH_STATE.WORKING }}
       unread={managerChatUnread(agent)}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}

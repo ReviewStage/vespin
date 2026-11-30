@@ -250,6 +250,8 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
+export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+
 export {
   NO_WRITES,
   newestValue,
