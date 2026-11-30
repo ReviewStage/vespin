@@ -26,9 +26,9 @@ interface ChatRow {
 /** No message of the chat held yet. */
 const NO_ROWS: readonly ChatRow[] = [];
 
-/** The root of the thread a chat message stands in: the page's own where it is a thread's page, else the thread a reply also sent to the chat answers, else the message's own, a message being its own thread's root. */
+/** The root of the thread a chat message stands in: the page's own where it is a thread's page, else the thread its line offers, else the message's own, a message being its own thread's root. */
 function rootOf(item: Extract<MessageItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>, root?: string) {
-  return root ?? item.repliedTo?.root ?? item.thread?.root ?? item.place.row;
+  return root ?? item.thread?.root ?? item.place.row;
 }
 
 /**

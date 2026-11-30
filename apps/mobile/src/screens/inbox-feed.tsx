@@ -196,9 +196,7 @@ function ManagerAskCardBox({
 
   if (!asks) return <ChatThreadBox agentId={agentId} root={root} />;
 
-  return (
-    <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard alsoSends />
-  );
+  return <InboxItemBox listed={listed} readerId={readerId} agentName={managerName} inCard />;
 }
 
 /** The open ask of a row's thread that waits on the reader; none otherwise. */
