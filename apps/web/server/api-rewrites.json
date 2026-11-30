@@ -211,6 +211,10 @@
     "dest": "/api/maintenance-sweep.js?route=maintenance/sweep"
   },
   {
+    "src": "/api/slack/manager-face",
+    "dest": "/api/manager-face-picture.js?route=slack/manager-face"
+  },
+  {
     "src": "/api/mcp",
     "dest": "/api/member-mcp.js?route=mcp"
   },
