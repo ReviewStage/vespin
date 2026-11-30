@@ -63,17 +63,14 @@ env:
     id: "new-task-attach"
 - tapOn: "Task relation"
 - tapOn: "Blocked by"
-# Note that the task is named by its choice in the menu, which opens beside
-# the + at the sheet's leading edge, since on an iPad the Inbox column beside
-# the form sheet holds rows of the same name, which the whole tree counts
-# visible, and a tap on the first of them closed the menu unpicked (run
-# 46435564582).
-- tapOn:
-    text: "Teammate invitations"
-    rightOf:
-      id: "new-task-attach"
+# Note that the task picked is Invite email copy, which holds no Inbox item,
+# because on an iPad the Activity column beside the form sheet holds rows
+# named Teammate invitations, which the whole tree counts visible, and a tap
+# on "Teammate invitations" landed on one of them and closed the menu
+# unpicked (run 46435564582).
+- tapOn: "Invite email copy"
 - waitForAnimationToEnd
-- assertVisible: "Blocked by · Teammate invitations"
+- assertVisible: "Blocked by · Invite email copy"
 - takeScreenshot: new-task-relation
 # A sheet with words typed keeps them as the panel's New task does: the
 # swipe down and the ✕ (Cancel) each close it at once, with no question, and
