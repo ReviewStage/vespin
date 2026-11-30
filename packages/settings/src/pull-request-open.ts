@@ -2,8 +2,8 @@
  * pull-request-open.ts -- where a press on a pull request opens: its Pull request tab in the app, or its page on GitHub.
  *
  * A pull request's chip, its row over an agent's box, and a written link to
- * its page open its agent's Pull request tab, as they always did, unless the
- * account chose GitHub, where they open its page in the browser and their
+ * its page open its agent's Pull request tab, unless the account chose
+ * GitHub, where they open its page in the browser and their
  * menus offer the tab instead (`@repo/panel`'s `pull-request-opens.ts`).
  * The account's, carried to every Mac and the web.
  */
@@ -14,7 +14,7 @@ import { Schema } from "effect";
 
 /** Where the account opens a pull request. */
 export const PULL_REQUEST_OPEN = {
-  /** Its agent's Pull request tab: how every pull request opened before the choice. */
+  /** Its agent's Pull request tab. */
   APP: "app",
   /** Its page on GitHub, in the browser. */
   GITHUB: "github",
