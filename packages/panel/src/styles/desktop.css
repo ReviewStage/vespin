@@ -2523,6 +2523,82 @@ body,
   --ui-tabs-underline-drop: var(--ui-tight-gap);
 }
 
+/* An agent's side panel stands in the head beside its conversation: its tabs
+   share the agents' row, on the same top inset and over the same one
+   hairline, and the hairline parting the panel from the conversation starts
+   at that hairline rather than above it. So the agents' tabs keep to the
+   conversation's column, and the panel takes both rows of its own. Full
+   screen, it stays under the agents' row, which stays across the page
+   (`desktop-tasks.tsx` marks a panel beside the column). */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs
+  > * {
+  grid-column: 1;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel {
+  grid-row: 1 / -1;
+  border-left: 0;
+  box-shadow: none;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::before {
+  top: var(--frame-tabs-height);
+  box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
+/* Note that the hairline down its start is drawn over its tab, as its own
+   box, because a tab paints its ground over the sheet's. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after {
+  position: absolute;
+  z-index: 1;
+  top: var(--frame-tabs-height);
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--ui-color-border);
+  content: "";
+  pointer-events: none;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge {
+  top: var(--frame-tabs-height);
+}
+
+/* Its row is the agents' row: as tall, its tabs at its top, and no hairline
+   of its own, the sheet's under it being the one the agents' tabs stand on. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar {
+  min-height: var(--frame-tabs-height);
+  align-items: flex-start;
+  padding: var(--ui-space-2) var(--column-inset) 0;
+  border-bottom: 0;
+}
+
 /* The thread ------------------------------------------------------------------
 
    A Manager's thread stands under the conversation's full-width head, below
