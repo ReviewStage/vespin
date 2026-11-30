@@ -23,7 +23,8 @@ import { useKnownNames, useNamesOf, useWordTargets } from "./use-known-names.js"
  * names again, and one that adds a task hands them new names naming it; the tasks' keys, likewise, are handed again until a key
  * changes, whatever else about a task moves; a chip's names of its one task
  * are handed again until that task moves, whatever other task does; and an
- * untitled agent is named by the catalog around the reader. Synthetic tasks.
+ * untitled agent is named by the catalog around the reader. A reader drawn once
+ * the list has landed, as a window's are, is held alike. Synthetic tasks.
  */
 
 const AT = 1_792_000_000_000;
@@ -64,8 +65,15 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** What each of two readers was last handed, and a way to deliver the window a new document. */
-async function twoReaders(first: AppStateSnapshot): Promise<{
+/**
+ * What each of two readers was last handed, and a way to deliver the window a
+ * new document; the readers drawn with the window, or, where `late`, once its
+ * list has landed, as a window draws only after its first read.
+ */
+async function twoReaders(
+  first: AppStateSnapshot,
+  late = false,
+): Promise<{
   readonly seen: Map<string, KnownNames>;
   readonly deliver: (next: AppStateSnapshot) => Promise<void>;
 }> {
@@ -87,19 +95,21 @@ async function twoReaders(first: AppStateSnapshot): Promise<{
     return null;
   }
 
-  root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() =>
-    root?.render(
-      withQueryClient(
-        createElement(
-          Fragment,
-          null,
-          createElement(Reader, { name: "one" }),
-          createElement(Reader, { name: "two" }),
-        ),
-      ),
-    ),
+  const readers = createElement(
+    Fragment,
+    null,
+    createElement(Reader, { name: "one" }),
+    createElement(Reader, { name: "two" }),
   );
+
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  if (late) {
+    act(() => root?.render(withQueryClient(createElement(Fragment))));
+    await settle();
+  }
+
+  act(() => root?.render(withQueryClient(readers)));
   await settle();
 
   const deliver = async (next: AppStateSnapshot) => {
@@ -125,15 +135,21 @@ test("two readers of the same document are handed the same names", async () => {
   );
 });
 
-test("a delivery that moves no name hands every reader the same names again", async () => {
-  const { seen, deliver } = await twoReaders(holding([INVITES, BILLING], 1));
-  await vi.waitFor(() => expect(seen.get("one")?.tasks.get(BILLING.id)).toBe("Usage billing"));
-  const held = seen.get("one");
+test.each([
+  { drawn: "with the window", late: false },
+  { drawn: "once the list landed", late: true },
+])(
+  "a delivery that moves no name hands every reader drawn $drawn the same names again",
+  async ({ late }) => {
+    const { seen, deliver } = await twoReaders(holding([INVITES, BILLING], 1), late);
+    await vi.waitFor(() => expect(seen.get("one")?.tasks.get(BILLING.id)).toBe("Usage billing"));
+    const held = seen.get("one");
 
-  await deliver(holding([{ ...INVITES, updatedAt: AT + 1 }, BILLING], 2));
-  expect(seen.get("one")).toBe(held);
-  expect(seen.get("two")).toBe(held);
-});
+    await deliver(holding([{ ...INVITES, updatedAt: AT + 1 }, BILLING], 2));
+    expect(seen.get("one")).toBe(held);
+    expect(seen.get("two")).toBe(held);
+  },
+);
 
 test("a task added hands every reader new names that name it", async () => {
   const { seen, deliver } = await twoReaders(holding([INVITES], 1));
