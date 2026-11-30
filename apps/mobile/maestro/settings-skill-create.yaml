@@ -1,0 +1,57 @@
+# settings-skill-create.yaml -- Settings › Skills' New skill on the Inbox fixture: a GitHub source pasted into the empty Instructions, its skills listed to pick one, the one picked filling the form and saying its scripts are left out, and Create going back to Skills; then a SKILL.md pasted, filling every field.
+#
+# Launched on the host's Inbox fixture, which drafts a paste and takes a
+# create as the service would, though no repository is reached
+# (`@repo/host/fixture-inbox`). Each paste goes through the clipboard, so
+# the field hears it as one change, as a person's paste is.
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: subflows/switcher.yaml
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Skills"
+- tapOn: "Skills"
+- waitForAnimationToEnd
+- tapOn: "New skill"
+- waitForAnimationToEnd
+- assertVisible: "Create skill"
+- setClipboard: "acme/agent-skills"
+- tapOn:
+    id: "skill-instructions"
+- pasteText
+- extendedWaitUntil:
+    visible: "frontend-design.*"
+    timeout: 5000
+- assertVisible: "changelog.*"
+- takeScreenshot: settings-skill-create-choose
+- tapOn: "frontend-design.*"
+- extendedWaitUntil:
+    visible: "This skill's scripts aren't included.*"
+    timeout: 5000
+- takeScreenshot: settings-skill-create-source
+- tapOn: "Create"
+- waitForAnimationToEnd
+- assertVisible: "release-notes"
+# A SKILL.md pasted fills its name and description from its frontmatter.
+- tapOn: "New skill"
+- waitForAnimationToEnd
+- setClipboard: "---\nname: commit-style\ndescription: Write commit messages the team's way.\n---\nUse the imperative."
+- tapOn:
+    id: "skill-instructions"
+- pasteText
+- extendedWaitUntil:
+    visible: "commit-style"
+    timeout: 5000
+- assertVisible: "Write commit messages the team's way."
+- assertVisible: "Use the imperative."
+- takeScreenshot: settings-skill-create-text

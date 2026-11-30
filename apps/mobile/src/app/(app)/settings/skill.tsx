@@ -1,4 +1,4 @@
-// skill.tsx -- one installed skill's page under Settings' Skills, as the panel's Open shows it: its SKILL.md's frontmatter keys, then its body as Markdown, and the files beside it, read once as the page opens.
+// skill.tsx -- one installed skill's page under Settings' Skills, as the panel's Open shows it: its SKILL.md's frontmatter keys, then its body as Markdown, and the files beside it, read once as the page opens, with Edit in the bar where the reader may change it.
 
 import type { InstalledSkillContent } from "@repo/features/installed-skill-route-wire";
 import { formatBytes } from "@repo/features/number-format";
@@ -6,11 +6,12 @@ import { readSkillFile, SKILL_KEY } from "@repo/features/skill-file";
 import { fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen } from "@repo/ui-native";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen, useColors } from "@repo/ui-native";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
+import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -79,7 +80,14 @@ const READING_UNNAMED = readingWords("the skill");
 const NO_BAR_TITLE = "";
 
 export default function SkillScreen() {
-  const { skill = "", name = "" } = useLocalSearchParams<{ skill: string; name: string }>();
+  const {
+    skill = "",
+    name = "",
+    editable,
+  } = useLocalSearchParams<{ skill: string; name: string; editable?: string }>();
+
+  const colors = useColors();
+  const router = useRouter();
   const acts = useHostActs();
   const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
   const [read, setRead] = useState<SkillRead>({ kind: SKILL_READ.READING });
@@ -111,6 +119,16 @@ export default function SkillScreen() {
   return (
     <>
       <Stack.Screen options={{ title: NO_BAR_TITLE }} />
+      {editable === EDITABLE ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            tintColor={colors.TEXT}
+            onPress={() => router.push({ pathname: SETTINGS_ROUTE.SKILL_EDIT, params: { skill } })}
+          >
+            {SKILLS_LINE.EDIT}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       <Screen ground={SCREEN_GROUND.GROUPED}>
         {read.kind === SKILL_READ.READ ? (
           <MarkdownPage title={name} words={skillWords(read.content)} onOpenLink={openLink} />

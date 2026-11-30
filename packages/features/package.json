@@ -56,7 +56,6 @@
     "./task-move-model": "./src/task-move-model.js",
     "./time-zone-wire": "./src/time-zone-wire.js",
     "./trailing-newlines": "./src/trailing-newlines.js",
-    "./skill-install-model": "./src/skill-install-model.js",
     "./memory-settings-words": "./src/memory-settings-words.js",
     "./member-mcp-tool": "./src/member-mcp-tool.js",
     "./member-order": "./src/member-order.js",
