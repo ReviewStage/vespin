@@ -27,7 +27,7 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
-import { useThreadAnswerCount, useThreadMark } from "./manager-chat-ask.js";
+import { useThreadAnswers, useThreadMark } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -68,6 +68,13 @@ function replierFaces(
   return faces;
 }
 
+/** The later of two moments, either of which may be missing. */
+function latestOf(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined) return b;
+
+  return b === undefined ? a : Math.max(a, b);
+}
+
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
 export function ThreadSummary({
   agentId,
@@ -90,8 +97,10 @@ export function ThreadSummary({
   const answered = replies ?? [];
   const messages = [root, ...answered.map(({ message }) => message.id)];
   const mark = useThreadMark(agentId, messages);
-  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one, as the thread's tab counts it.
-  const count = answered.length + useThreadAnswerCount(messages);
+  const inbox = useThreadAnswers(messages);
+  // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one and may be the latest, as the thread's tab lays it.
+  const count = answered.length + inbox.count;
+  const lastAt = latestOf(answered.at(-1)?.message.createdAt, inbox.lastAt);
 
   if (count === 0 && mark === undefined) return null;
 
@@ -99,7 +108,7 @@ export function ThreadSummary({
   return (
     <ThreadReplies
       count={count}
-      lastAt={answered.at(-1)?.message.createdAt}
+      lastAt={lastAt}
       faces={replierFaces(answered, face)}
       open={open}
       mark={mark}

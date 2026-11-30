@@ -114,22 +114,34 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+/** How many answers the Inbox gave a thread's asks, and when the latest came; none before any. */
+export interface ThreadAnswers {
+  readonly count: number;
+  readonly lastAt: number | undefined;
+}
+
+const NO_ANSWERS: ThreadAnswers = { count: 0, lastAt: undefined };
+
 /**
  * The answers given in the Inbox to the asks the thread's `messages` carry,
  * which the thread lays among its replies as their writers' own
- * (`threadRowsOf`), so its summary counts what its tab draws; none outside
- * a Manager's page or card.
+ * (`threadRowsOf`), so its summary counts what its tab draws and says when
+ * the latest came; none outside a Manager's page or card.
  */
-export function useThreadAnswerCount(messages: readonly string[]): number {
+export function useThreadAnswers(messages: readonly string[]): ThreadAnswers {
   const asks = useContext(ManagerAsksContext);
 
-  if (asks === undefined) return 0;
+  if (asks === undefined) return NO_ANSWERS;
 
-  return messages.reduce((count, id) => {
-    const thread = asks.byMessage.get(id)?.thread ?? [];
+  const answers = messages.flatMap((id) =>
+    (asks.byMessage.get(id)?.thread ?? []).filter((message) => message.answers !== undefined),
+  );
 
-    return count + thread.filter((message) => message.answers !== undefined).length;
-  }, 0);
+  return {
+    count: answers.length,
+    lastAt:
+      answers.length === 0 ? undefined : Math.max(...answers.map((message) => message.createdAt)),
+  };
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
