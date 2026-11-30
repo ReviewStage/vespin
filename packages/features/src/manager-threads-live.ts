@@ -226,3 +226,16 @@ export function withChatReplies(
     askedEarlier: [...thread.askedEarlier, ...replies.slice(0, latest)],
   };
 }
+
+/**
+ * The keys every message `thread` holds went under, its root's, its
+ * replies', and its earlier asked ones', by which a reader lets a reply of
+ * its own on its way go once the threads read holds its row. Note that the
+ * host lets one go only once the chat read holds it, which may land after the
+ * threads read, so a card drawing both would draw that reply twice meanwhile.
+ */
+export function threadClientKeys(thread: ManagerThreadView): ReadonlySet<string> {
+  return new Set(
+    [thread.root, ...thread.askedEarlier, ...thread.replies].map((message) => message.clientKey),
+  );
+}

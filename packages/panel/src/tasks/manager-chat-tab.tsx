@@ -1607,6 +1607,7 @@ export function ManagerThreadBox({
   root,
   messages,
   replyScope,
+  landed,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -1617,6 +1618,8 @@ export function ManagerThreadBox({
   messages: readonly string[];
   /** The card whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
+  /** The keys of the messages the card draws, whose lines on their way it draws as their rows alone. */
+  landed: ReadonlySet<string>;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -1631,14 +1634,19 @@ export function ManagerThreadBox({
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
         {/* Note that the reader's replies on their way and refused stand over the box, a refused one with Retry and Delete, as the thread's tab stands them after its replies. */}
-        {chatBox.composer.sent.map((line) => (
-          <SendingLine
-            key={line.clientKey}
-            line={line}
-            place={CHAT_RUN_ALONE}
-            readerId={control.me}
-          />
-        ))}
+        {/* Note that a reply the card already draws as its row stands there alone, though the chat read has not let its line go yet. */}
+        {chatBox.composer.sent.flatMap((line) =>
+          landed.has(line.clientKey)
+            ? []
+            : [
+                <SendingLine
+                  key={line.clientKey}
+                  line={line}
+                  place={CHAT_RUN_ALONE}
+                  readerId={control.me}
+                />,
+              ],
+        )}
         <ChatThreadBox
           messages={messages}
           shown={false}

@@ -873,80 +873,92 @@ test("an answer with a note, sent from a Manager thread card on an ask its earli
   assert.ok(last().words.includes("Why so much gap?"), "its note stands once it lands");
 });
 
-test("a reply sent from a Manager thread card stands in it the whole way, as its chat read lands the row before the threads read does", async () => {
-  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
-  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
-  const { page } = mount({ drawnWhileOpen: true });
+/** Which read lands a reply's row first: the Manager's chat read, which lets its line on its way go, or the threads read the card draws from. */
+const LANDS_FIRST = { CHAT: "chat", THREADS: "threads" } as const;
 
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
-    }),
-  );
-  await settle();
+test.each([LANDS_FIRST.CHAT, LANDS_FIRST.THREADS])(
+  "a reply sent from a Manager thread card stands in it once the whole way, whichever read lands its row first (%s)",
+  async (first) => {
+    world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+    world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+    const { page } = mount({ drawnWhileOpen: true });
 
-  const card =
-    cardsOf(page).find(
-      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
-    ) ?? assert.fail("the Manager's thread's card");
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+      }),
+    );
+    await settle();
 
-  await vi.waitFor(() => composerEditor(card));
-  const words = "Ship it once the notes are in.";
-  const clientKey = "5d6e7f8a-0000-4000-8000-000000000001";
-  const held = [THREAD.replies[0] ?? assert.fail("the thread's reply"), THREAD.root];
-  const times = () => (card.textContent ?? "").split(words).length - 1;
+    const card =
+      cardsOf(page).find(
+        (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+      ) ?? assert.fail("the Manager's thread's card");
 
-  const landed: ManagerThreadMessage = {
-    ...chatMessage("5d6e7f8a", ROOT, 6_000),
-    clientKey,
-    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-    authorUserId: READER.userId,
-    authorName: READER.name,
-    text: words,
-  };
+    await vi.waitFor(() => composerEditor(card));
+    const words = "Ship it once the notes are in.";
+    const clientKey = "5d6e7f8a-0000-4000-8000-000000000001";
+    const held = [THREAD.replies[0] ?? assert.fail("the thread's reply"), THREAD.root];
+    const times = () => (card.textContent ?? "").split(words).length - 1;
 
-  // The reply on its way, as the host holds it for the chat.
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER_ID]: {
-          rows: {
-            messages: held,
-            sending: [
-              { clientKey, text: words, sentAt: 6_000, sentBy: READER.userId, threadRoot: ROOT },
-            ],
+    const landed: ManagerThreadMessage = {
+      ...chatMessage("5d6e7f8a", ROOT, 6_000),
+      clientKey,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: READER.userId,
+      authorName: READER.name,
+      text: words,
+    };
+
+    // The reply on its way, as the host holds it for the chat.
+    act(() =>
+      world.deliverParts({
+        [LIVE_READ.MANAGER_CHAT]: {
+          [MANAGER_ID]: {
+            rows: {
+              messages: held,
+              sending: [
+                { clientKey, text: words, sentAt: 6_000, sentBy: READER.userId, threadRoot: ROOT },
+              ],
+            },
           },
         },
-      },
-    }),
-  );
-  await settle();
-  assert.equal(times(), 1, "the reply stands as it goes");
+      }),
+    );
+    await settle();
+    assert.equal(times(), 1, "the reply stands as it goes");
 
-  // The chat read lands its row, which lets the line on its way go, while the threads read still lacks it.
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER_ID]: { rows: { messages: [landed, ...held], sending: [] } },
-      },
-    }),
-  );
-  await settle();
-  assert.equal(times(), 1, "the reply stands once the chat holds it");
+    const caughtUp: ManagerThreadView = {
+      ...THREAD,
+      latestSeq: 6_000,
+      replyCount: 2,
+      replies: [...THREAD.replies, landed],
+    };
 
-  // The threads read lands it too.
-  const caughtUp: ManagerThreadView = {
-    ...THREAD,
-    latestSeq: 6_000,
-    replyCount: 2,
-    replies: [...THREAD.replies, landed],
-  };
+    // The chat read lands its row, which lets the line on its way go.
+    const chatLands = () =>
+      act(() =>
+        world.deliverParts({
+          [LIVE_READ.MANAGER_CHAT]: {
+            [MANAGER_ID]: { rows: { messages: [landed, ...held], sending: [] } },
+          },
+        }),
+      );
 
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [caughtUp] } } },
-    }),
-  );
-  await settle();
-  assert.equal(times(), 1, "the reply stands once, once the threads read holds it");
-});
+    // The threads read the card draws from lands it.
+    const threadsLand = () =>
+      act(() =>
+        world.deliverParts({
+          [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [caughtUp] } } },
+        }),
+      );
+
+    for (const lands of first === LANDS_FIRST.CHAT
+      ? [chatLands, threadsLand]
+      : [threadsLand, chatLands]) {
+      lands();
+      await settle();
+      assert.equal(times(), 1, "the reply stands once as each read lands its row");
+    }
+  },
+);
