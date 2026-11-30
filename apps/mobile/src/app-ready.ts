@@ -17,7 +17,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -42,7 +42,6 @@ import {
   launchFrontAt,
   launchLeftFront,
 } from "./launch-state.js";
-import { useSplashReleased } from "./splash.js";
 
 /** How long of a launch's time in front, from its start, its Inbox may take to show before the launch counts where it stands (`app:not_ready`). */
 const NOT_READY_MS = 10_000;
@@ -236,7 +235,12 @@ export function noteSignedIn(): void {
  */
 export function useAppReadyCount(shown: boolean): void {
   const count = useHostCount();
-  const splashGone = useSplashReleased();
+
+  // Note that the splash's going is read as the launch's screens phase, which it notes as it goes (`splash.ts`).
+  const splashGone = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.SCREENS) !== undefined,
+  );
 
   // Note that the Inbox's rows are read as the phone's kept ones while the host marks them so, until the service's first answer takes their place.
   const { data: keptRows = false } = useQuery({
