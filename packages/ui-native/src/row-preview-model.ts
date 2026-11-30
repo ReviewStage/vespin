@@ -2,6 +2,7 @@
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { AGENT_STATUS, type AgentStatus, type PullRequestState } from "@repo/features/agent-wire";
+import { markersAsNames } from "@repo/features/file-marker";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -78,7 +79,8 @@ export function previewMessages(
 ): readonly PreviewMessage[] {
   return messages
     .flatMap((message) => {
-      const words = [message.stamp?.words, plainWords(message.words)]
+      // Note that a preview draws plain words, so a marker its message draws as its picture's chip is said as the picture's name.
+      const words = [message.stamp?.words, plainWords(markersAsNames(message.words))]
         .filter((part) => part !== undefined && part !== "")
         .join(STAMP_PART);
 

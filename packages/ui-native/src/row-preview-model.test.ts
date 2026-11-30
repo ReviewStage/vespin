@@ -26,6 +26,7 @@ function message(id: string, words: string, stamp?: string) {
     words,
     typed: true,
     media: [],
+    named: new Map(),
     drawn: [],
     ...(stamp !== undefined && { stamp: { tone: ANSWER_TONE.AHEAD, words: stamp } }),
   };

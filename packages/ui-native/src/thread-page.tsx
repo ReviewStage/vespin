@@ -41,7 +41,7 @@ import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
-import { Markdown, type MarkdownVideo, Picture } from "./markdown.js";
+import { Markdown, type MarkdownVideo, type MarkdownWordPicture, Picture } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
@@ -105,7 +105,7 @@ function useFirstMeasureBound() {
   return { maxWidth: Math.min(useWindowDimensions().width, READING_WIDTH) };
 }
 
-/** What a message's file is drawn as after its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
+/** What a message's file is drawn as over its words: a picture, a video in the system's player, a sound clip in its strip, or any other file, such as a PDF, as its chip. */
 export const THREAD_MEDIA = {
   PICTURE: "picture",
   VIDEO: "video",
@@ -113,7 +113,7 @@ export const THREAD_MEDIA = {
   FILE: "file",
 } as const;
 
-/** One file a message carried, drawn after its words; its source none while its bytes are on their way and `null` where they could not be read, which `onRetry` reads again. */
+/** One file a message carried, drawn over its words; its source none while its bytes are on their way and `null` where they could not be read, which `onRetry` reads again. */
 export type ThreadMedia =
   | {
       readonly kind: typeof THREAD_MEDIA.PICTURE;
@@ -172,6 +172,10 @@ export type ThreadMessage = {
   /** Whether a member typed it line by line, whose line breaks are kept. */
   readonly typed: boolean;
   readonly media: readonly ThreadMedia[];
+  /** The names of the pictures its words name by their markers ("[Picture 1]"), each marker drawn where it stands as the picture's chip (`PictureChip`), as a transcript's sent line draws one; every marker stays its words where none is given. Note that the words are read again only when this changes, so a caller hands the same one while the names stand. */
+  readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
+  /** The picture a marker names, by its name, which its chip is drawn from. */
+  readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   /** What the answer it carries says it was, "Chose Both", and whether it went ahead, a check in the done tone, or held back, a turn back in the muted ink. */
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   /** What happened to the thread after it, such as a member resolving it or the agent withdrawing its ask. */
@@ -564,7 +568,7 @@ export type ThreadDrawing = Pick<
 /** How far a message's words stand in from the page's edge, where a fold or a rule under a message lines up with them. */
 export const THREAD_WORDS_INSET = WORDS_INSET;
 
-/** One message, flat on the page: the writer's face or tile, name in the row line's style, semibold, and time where it leads its run, and under them its words and files. */
+/** One message, flat on the page: the writer's face or tile, name in the row line's style, semibold, and time where it leads its run, and under them the files it carried, over its words, as the panel's thread and a transcript's sent line stand them, a picture its words name by its marker standing in them as its chip. */
 export function MessageView({
   message,
   head,
@@ -711,6 +715,13 @@ export function MessageView({
         <HostedViews matchContents={{ vertical: true }}>
           <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
             <View style={[styles.words, bound]}>
+              {mediaRuns(message.media).map((run) =>
+                run.length === 1 && run[0] !== undefined ? (
+                  <MediaView key={run[0].key} media={run[0]} />
+                ) : (
+                  <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
+                ),
+              )}
               {message.words.trim() === "" ? null : (
                 <Markdown
                   words={message.words}
@@ -723,14 +734,9 @@ export function MessageView({
                   onRetryPicture={onRetryPicture}
                   videoAt={videoAt}
                   linkStanding={linkStanding}
+                  wordPictures={message.wordPictures}
+                  wordPicture={message.wordPicture}
                 />
-              )}
-              {mediaRuns(message.media).map((run) =>
-                run.length === 1 && run[0] !== undefined ? (
-                  <MediaView key={run[0].key} media={run[0]} />
-                ) : (
-                  <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
-                ),
               )}
             </View>
           </PictureOriginProvider>

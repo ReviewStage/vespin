@@ -1004,9 +1004,9 @@ function saidPictures(chips: readonly MessageFileChip[]): readonly SaidPicture[]
 }
 
 /** A sent line's pictures as its words place them: those its words name, by name, drawn where each marker stands, and the rest, drawn over the words. */
-interface PlacedPictures {
-  readonly pictures: readonly SaidPicture[];
-  readonly wordPictures: ReadonlyMap<string, SaidPicture> | undefined;
+export interface PlacedPictures<Placed = SaidPicture> {
+  readonly pictures: readonly Placed[];
+  readonly wordPictures: ReadonlyMap<string, Placed> | undefined;
 }
 
 /**
@@ -1016,9 +1016,12 @@ interface PlacedPictures {
  * so a later one of that name stays over the words with every picture the
  * words name none of, such as a line's sent before markers.
  */
-function placedPictures(words: string, all: readonly SaidPicture[]): PlacedPictures {
+function placedPictures<Placed extends { readonly name: string }>(
+  words: string,
+  all: readonly Placed[],
+): PlacedPictures<Placed> {
   const named = new Set(fileMarkers(words).map((marker) => marker.name));
-  const wordPictures = new Map<string, SaidPicture>();
+  const wordPictures = new Map<string, Placed>();
 
   const pictures = all.filter((picture) => {
     if (!named.has(picture.name) || wordPictures.has(picture.name)) return true;
@@ -2428,9 +2431,10 @@ export type ChatPictureSource =
   | { readonly pictureId: string; readonly url?: undefined }
   | { readonly url: string; readonly pictureId?: undefined };
 
-/** One still picture a chat message carried, as a card draws it after the message's words: what it is read from, what it is heard as, and its size where it was kept with one. */
+/** One still picture a chat message carried, as a card draws it: what it is read from, the name its words' marker names it by, what it is heard as, and its size where it was kept with one. */
 export interface ChatCardPicture {
   readonly key: string;
+  readonly name: string;
   readonly source: ChatPictureSource;
   readonly alt: string;
   readonly size: { readonly width: number; readonly height: number } | undefined;
@@ -2445,27 +2449,48 @@ function chatStill(file: ManagerChatAttachment): boolean {
 
 /**
  * The still pictures a chat message carried, as a card away from its chat
- * draws them after its words, each heard as the chat's set names it
+ * draws them, placed by its words as its chat places them
+ * (`placedPictures`): each its words name by a marker drawn where the marker
+ * stands, the rest over the words, each heard as the chat's set names it
  * (`chatShownMedia`) and read as its chat reads it: a kept one by its id at
  * the size it was kept with, and a person's carried one by its bytes. Note
  * that its recordings, clips, and other files stand in its thread alone.
  */
 export function chatCardPictures(
+  words: string,
   attachments: readonly ManagerChatAttachment[],
-): readonly ChatCardPicture[] {
-  return attachments.flatMap((file, index): ChatCardPicture[] => {
+): PlacedPictures<ChatCardPicture> {
+  const stills = attachments.flatMap((file, index): ChatCardPicture[] => {
     if (!chatStill(file)) return [];
 
     if (!keptChatFile(file)) {
-      return [{ key: `${index}`, source: { url: file.url }, alt: file.name, size: undefined }];
+      return [
+        {
+          key: `${index}`,
+          name: file.name,
+          source: { url: file.url },
+          alt: file.name,
+          size: undefined,
+        },
+      ];
     }
 
     const [shown] = chatShownMedia([file]);
     const { width, height } = file;
     const size = width === undefined || height === undefined ? undefined : { width, height };
 
-    return [{ key: file.id, source: { pictureId: file.id }, alt: shown?.label ?? "", size }];
+    return [
+      {
+        key: file.id,
+        name: chatFileChip(file).name,
+        source: { pictureId: file.id },
+        alt: shown?.label ?? "",
+        size,
+      },
+    ];
   });
+
+  return placedPictures(words, stills);
 }
 
 /** A chat message's files as its line draws them: its pictures placed by its words, and its other files as their chips. */
