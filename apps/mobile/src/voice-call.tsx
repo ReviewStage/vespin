@@ -390,28 +390,53 @@ function heldKeys(accountId: string) {
 /** The sheet an OpenAI API key is pasted in, which Talk opens where none is saved, as the panel's Talk opens Settings › Agents. */
 const OPENAI_KEY_SHEET = agentKeyPasteRoute(PROVIDER_KEY_PROVIDER.OPENAI, PASTE_KIND.KEY);
 
-/** Whether the account saves an OpenAI API key, which a call runs on: whether its keys are read yet, a read that failed counting as read, and whether they hold none. */
+/** Whether a read of the account's keys holds an OpenAI API key; true where it holds none read, which leaves the key to the service, as a read that failed does. */
+function keysSaveOpenAi(read: ReturnType<ReturnType<typeof heldKeys>> | undefined): boolean {
+  const keys = read?.rows?.keys;
+
+  return keys === undefined || savesOpenAiKey(keys);
+}
+
+/** The account's OpenAI API key, which a call runs on, as Talk reads it: whether its keys are read yet, a read that failed counting as read, and a press's way on, which opens the sheet that adds one where none is saved. */
 interface OpenAiKeyRead {
   readonly read: boolean;
-  readonly missing: boolean;
+  readonly whenSaved: (go: () => void) => void;
 }
 
 /**
  * The account's OpenAI API key as the host reads its saved keys, followed
- * while a Talk stands. Note that a read that failed leaves the key to the
- * service, which refuses a call with none, as the panel's leaves it.
+ * while a Talk stands. A press where the keys held save none has the host
+ * read them again first, and goes on once a key is saved, so one saved on
+ * another device since counts; with none still, it opens the sheet that
+ * adds one. Note that the answer is let land in the client a turn after the
+ * host's, and that a read that failed leaves the key to the service, which
+ * refuses a call with none, as the panel's leaves it.
  */
 function useOpenAiKey(): OpenAiKeyRead {
   const acts = useHostActs();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
   const key = accountId ?? "";
   useLiveFollow(accountId, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
   const held = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
-  const keys = held?.rows?.keys;
+
+  const savedNow = async (): Promise<boolean> => {
+    await acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
+      console.warn("The API keys were not read again.", cause),
+    );
+    await new Promise((landed) => setTimeout(landed, 0));
+    const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+    return keysSaveOpenAi(state === undefined ? undefined : heldKeys(key)(state));
+  };
 
   return {
-    read: keys !== undefined || held?.failed === true,
-    missing: keys !== undefined && !savesOpenAiKey(keys),
+    read: held?.rows !== undefined || held?.failed === true,
+    whenSaved: (go) => {
+      if (keysSaveOpenAi(held)) return go();
+      void savedNow().then((saved) => (saved ? go() : router.push(OPENAI_KEY_SHEET)));
+    },
   };
 }
 
@@ -447,7 +472,6 @@ export interface AgentTalk {
  */
 export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
   const voice = useVoiceCall();
-  const router = useRouter();
   const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
   const { call } = voice;
@@ -488,12 +512,7 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   return {
     call: {
       kind: COMPOSER_CALL.TALK,
-      onTalk: () => {
-        if (key.missing) return router.push(OPENAI_KEY_SHEET);
-
-        if (call === undefined) return start();
-        setAsking(true);
-      },
+      onTalk: () => key.whenSaved(() => (call === undefined ? start() : setAsking(true))),
     },
     switching,
   };
@@ -522,7 +541,6 @@ export function useNewAgentTalk(
   start: () => Promise<VoiceCallInto | undefined>,
 ): NewAgentTalk | undefined {
   const voice = useVoiceCall();
-  const router = useRouter();
   const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
 
@@ -535,12 +553,7 @@ export function useNewAgentTalk(
   if (!voice.offered) return undefined;
 
   // Note that Talk waits on the keys' read, standing disabled meanwhile, since an agent started with no key could take no call.
-  const onTalk = () => {
-    if (key.missing) return router.push(OPENAI_KEY_SHEET);
-
-    if (voice.call === undefined) return go();
-    setAsking(true);
-  };
+  const onTalk = () => key.whenSaved(() => (voice.call === undefined ? go() : setAsking(true)));
 
   return {
     onTalk,
