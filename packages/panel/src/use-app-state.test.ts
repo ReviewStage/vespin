@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
@@ -139,6 +140,37 @@ test("a delivery naming one slice replaces that slice alone, and every slice it 
   assert.equal(now.audio, held.audio);
   assert.equal(now.inbox, held.inbox);
   assert.equal(now.window, held.window);
+});
+
+test("a live read whose rows moved holds the document's own rows, so a later delivery passes it by identity", async () => {
+  const accountId = "account-models-test";
+
+  // SAFETY: the models' read is a slice of its own, read at the account's id alone.
+  const withModels = (label: string, version: number): AppStateSnapshot =>
+    ({
+      ...stateWith({}, { version }),
+      [LIVE_READ.MODELS]: {
+        [accountId]: {
+          rows: {
+            models: [
+              { id: "model-a", label: "A" },
+              { id: "model-b", label },
+            ],
+          },
+        },
+      },
+    }) as never;
+
+  const { deliver } = await window(withModels("B", 1));
+  const client = testQueryClientNow();
+  const rowsHeld = () =>
+    client.getQueryData(appStateQuery.queryKey)?.[LIVE_READ.MODELS]?.[accountId]?.rows;
+
+  await deliver(withModels("B renamed", 2));
+  await deliver({ ...withModels("B renamed", 3), network: { online: false, reachable: true } });
+
+  assert.ok(rowsHeld() !== undefined);
+  assert.equal(client.getQueryData([LIVE_READ.MODELS, accountId]), rowsHeld());
 });
 
 test("a delivery older than the document held is dropped", async () => {
