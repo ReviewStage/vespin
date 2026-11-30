@@ -78,6 +78,7 @@
     "./sentry-usage-data": "./src/sentry-usage-data.js",
     "./shown-failure": "./src/shown-failure.js",
     "./held-reminder-model": "./src/held-reminder-model.js",
+    "./shown-replies-model": "./src/shown-replies-model.js",
     "./live-read": "./src/live-read.js",
     "./client-identity": "./src/client-identity.js",
     "./live-wire": "./src/live-wire.js",
