@@ -128,7 +128,7 @@ import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
-import { ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
+import { ChatPlaceProvider, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
 import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
@@ -839,6 +839,8 @@ function OwnAgentPage({
           cards={cards.agent(agent.id)}
           // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone, unless another was opened over it since, as a link to a reply opens its own.
           onGone={() => closeGone(besideThread)}
+          // Note that the thread opens where it was left scrolled, as the chat beside it does.
+          place={held.threadPlace(besideThread)}
         />
       </FindScope>
     );
@@ -947,24 +949,26 @@ function OwnAgentPage({
                         subject={findSubject}
                       >
                         <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
-                          <AgentPane
-                            label={label}
-                            tabbed={false}
-                            tab={agentTab(agent.id)}
-                            agents={agents}
-                            // Note that a chat hidden under its thread is not shown, so nothing lands in it unseen.
-                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                            views={views}
-                            // Note that a worker's tab stands on a task's strip alone, so its row only follows its standing.
-                            onOpenDelegation={(_agent, callId, _task, status) =>
-                              views.onWorkerStatus(callId, status)
-                            }
-                            onOpenPullRequest={openPullRequest}
-                            onOpenTarget={openTarget}
-                            cards={cards}
-                            threads={threads}
-                            chat={chat}
-                          />
+                          <ChatPlaceProvider value={manager ? held.chat : undefined}>
+                            <AgentPane
+                              label={label}
+                              tabbed={false}
+                              tab={agentTab(agent.id)}
+                              agents={agents}
+                              // Note that a chat hidden under its thread is not shown, so nothing lands in it unseen.
+                              shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                              views={views}
+                              // Note that a worker's tab stands on a task's strip alone, so its row only follows its standing.
+                              onOpenDelegation={(_agent, callId, _task, status) =>
+                                views.onWorkerStatus(callId, status)
+                              }
+                              onOpenPullRequest={openPullRequest}
+                              onOpenTarget={openTarget}
+                              cards={cards}
+                              threads={threads}
+                              chat={chat}
+                            />
+                          </ChatPlaceProvider>
                         </ThreadDoorsProvider>
                       </FindScope>
                     }

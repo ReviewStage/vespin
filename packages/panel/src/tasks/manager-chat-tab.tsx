@@ -88,6 +88,7 @@ import {
 import {
   Conversation,
   ConversationContent,
+  type ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
@@ -163,6 +164,7 @@ import {
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
+  useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
@@ -1206,6 +1208,8 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
+  // Where the chat's page keeps it scrolled across visits, where one does.
+  const place = useChatPlace();
 
   const doors = useMemo(
     () =>
@@ -1414,7 +1418,7 @@ export function ManagerChatTab({
     if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
-      <Conversation list={list} onNearTop={onNearTop}>
+      <Conversation list={list} onNearTop={onNearTop} place={place}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent>
           <ConversationRows
@@ -1501,11 +1505,14 @@ export function ManagerThreadTab({
   onOpenTarget,
   cards,
   onGone,
+  place,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
   /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
   onGone?: (() => void) | undefined;
+  /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
+  place?: ConversationPlace | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1649,7 +1656,7 @@ export function ManagerThreadTab({
       {THREAD_GONE_WORDS}
     </EmptyState>
   ) : (
-    <Conversation list={list}>
+    <Conversation list={list} place={place}>
       <ConversationContent>
         <ConversationRows
           keys={keys}
