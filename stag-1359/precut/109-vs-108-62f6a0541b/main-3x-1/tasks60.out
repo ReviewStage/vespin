@@ -1,0 +1,35 @@
+1796021316123 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1796021316310 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1796021316422 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1796021451745 
+1796021451774 iOS driver not ready in time, consider increasing timeout by configuring MAESTRO_DRIVER_STARTUP_TIMEOUT env variable
+1796021451808 
+1796021451843 The stack trace was:
+1796021451871 xcuitest.installer.LocalXCTestInstaller$IOSDriverTimeoutException: iOS driver not ready in time, consider increasing timeout by configuring MAESTRO_DRIVER_STARTUP_TIMEOUT env variable
+1796021451905 	at xcuitest.installer.LocalXCTestInstaller.start$lambda$3(LocalXCTestInstaller.kt:134)
+1796021451937 	at maestro.utils.Metrics.measured(Metrics.kt:48)
+1796021452070 	at xcuitest.installer.LocalXCTestInstaller.start(LocalXCTestInstaller.kt:104)
+1796021452115 	at xcuitest.XCTestDriverClient.restartXCTestRunner(XCTestDriverClient.kt:60)
+1796021452142 	at ios.xctest.XCTestIOSDevice.open(XCTestIOSDevice.kt:26)
+1796021452168 	at ios.LocalIOSDevice.open(LocalIOSDevice.kt:27)
+1796021452195 	at maestro.drivers.IOSDriver.open$lambda$3(IOSDriver.kt:96)
+1796021452234 	at maestro.utils.Metrics.measured(Metrics.kt:48)
+1796021452263 	at maestro.utils.Metrics.measured$default(Metrics.kt:42)
+1796021452294 	at maestro.drivers.IOSDriver.open(IOSDriver.kt:95)
+1796021452514 	at maestro.Maestro$Companion.ios(Maestro.kt:806)
+1796021452546 	at maestro.cli.session.MaestroSessionManager.createIOS(MaestroSessionManager.kt:446)
+1796021452757 	at maestro.cli.session.MaestroSessionManager.createMaestro(MaestroSessionManager.kt:218)
+1796021452844 	at maestro.cli.session.MaestroSessionManager.newSession(MaestroSessionManager.kt:106)
+1796021453332 	at maestro.cli.session.MaestroSessionManager.newSession$default(MaestroSessionManager.kt:64)
+1796021455622 	at maestro.cli.command.TestCommand.runShardSuite(TestCommand.kt:477)
+1796021456221 	at maestro.cli.command.TestCommand.access$runShardSuite(TestCommand.kt:81)
+1796021456548 	at maestro.cli.command.TestCommand$handleSessions$1$results$1$1.invokeSuspend(TestCommand.kt:438)
+1796021456702 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+1796021456867 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+1796021456960 	at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+1796021457116 	at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+1796021457193 	at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+1796021457257 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:820)
+1796021457310 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+1796021457360 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+1796021457440 
