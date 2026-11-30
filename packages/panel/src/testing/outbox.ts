@@ -128,4 +128,8 @@ export function outboxed(send: MessageSender): MessageSender {
 }
 
 /** Lets a refused message go, as the host does. */
-export const unsendOutbox: MessageUnsender = (agentId, lineId) => changed(agentId, without(lineId));
+export const unsendOutbox: MessageUnsender = (agentId, lineId) => {
+  changed(agentId, without(lineId));
+
+  return Promise.resolve();
+};

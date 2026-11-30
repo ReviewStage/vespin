@@ -76,6 +76,7 @@ import {
   queueEditChange,
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -709,14 +710,10 @@ export function useAgentComposer(
    * lays them back in the field, a Delete's too, and is logged, so a line
    * whose letting go did not land never leaves its words with nowhere to stand.
    */
-  const unsent = (unsend: Promise<unknown>, sent: Sent, edits: boolean) => {
-    if (edits) handBack(sent, undefined);
-    void unsend.catch((cause: unknown) => {
-      console.error("The refused message was not let go.", cause);
-
-      if (!edits && mounted.current) handBack(sent, undefined);
+  const unsent = (unsend: Promise<unknown>, sent: Sent, edits: boolean) =>
+    letRefusedLineGo(unsend, edits, () => {
+      if (mounted.current) handBack(sent, undefined);
     });
-  };
 
   /** The line of the member's under `lineId` the service refused; none for any other. */
   const refusedLine = (lineId: string): SendingMessage | undefined =>

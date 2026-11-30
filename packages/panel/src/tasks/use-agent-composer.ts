@@ -18,6 +18,7 @@ import {
   type MessageComment,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion, SuggestionSendResult } from "@repo/features/suggestion-model";
 import { STATUS_TONE } from "@repo/ui";
@@ -72,7 +73,9 @@ import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from ".
  * mark meanwhile (`failed-lines.ts`). Its line offers Retry, which sends it
  * again under the same key, so a send whose answer was lost reaches the
  * agent once, as the newest line; Edit, which takes its words and files back
- * into the box ahead of what the box holds; and Delete. A refusal that
+ * into the box ahead of what the box holds; and Delete, whose letting go the
+ * host refuses is logged and lays its words and files back in the box, as
+ * the iOS app's does (`@repo/features/refused-line-unsend`). A refusal that
  * something elsewhere mends, a token to update or the task to move to the
  * workspace that reaches its repository, is also said under the box with that
  * remedy and Retry (`repository-remedy.tsx`). A refusal for good, the agent's
@@ -111,7 +114,7 @@ export type MessageRewinder = (
 ) => Promise<AgentActAnswer>;
 
 /** How a refused message is let go, by the id its line is drawn under. */
-export type MessageUnsender = (agentId: string, lineId: string) => void;
+export type MessageUnsender = (agentId: string, lineId: string) => Promise<void>;
 
 /** Why a message did not go, with the answer that said so, which the shown failure reports in its place. */
 export type ComposerNote = Failure & { readonly cause?: unknown };
@@ -786,9 +789,20 @@ export function useAgentComposer(input: {
     });
   };
 
+  /** Lays a refused line's words and files back in the box, ahead of what the box holds, which is newer. */
+  const handBack = (line: SentLine) =>
+    kept.update((draft) => ({
+      ...draft,
+      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
+      attachments: [...line.attachments, ...draft.attachments],
+    }));
+
+  /** Lets a refused line go, its words and files laid back in the box should the host refuse to (`letRefusedLineGo`). */
   const dropLine = (id: string) => {
-    if (refusedLine(id) === undefined) return;
-    latest.current.unsend(agentId, id);
+    const line = refusedLine(id);
+
+    if (line === undefined) return;
+    letRefusedLineGo(latest.current.unsend(agentId, id), false, () => handBack(line));
   };
 
   /** Takes a refused line back into the box to be written again, ahead of what the box holds, which is newer. */
@@ -796,12 +810,7 @@ export function useAgentComposer(input: {
     const line = wholeLine(id);
 
     if (line === undefined) return;
-    latest.current.unsend(agentId, id);
-    kept.update((draft) => ({
-      ...draft,
-      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
-      attachments: [...line.attachments, ...draft.attachments],
-    }));
+    letRefusedLineGo(latest.current.unsend(agentId, id), true, () => handBack(line));
   };
 
   /** What Continue carries now: what the box holds, after every line refused where the box closed. */
