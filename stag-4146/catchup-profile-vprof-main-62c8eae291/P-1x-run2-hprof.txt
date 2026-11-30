@@ -1,0 +1,204 @@
+profile /Users/deanstratakos/vespin-ipad-agent/out/sjprofA/P-1x-run2/hermes-profile.json: 91496 samples 60-180 s after the first (4870 busy), ~1.30 ms each
+top 30 by self ms:
+       863  ?
+       585  [GC Young Gen]
+       539  readInline
+       212  [Native] arrayPrototypeFilter
+       182  [Native] arrayPrototypeSome
+       142  get
+       131  [Native] regExpPrototypeExec
+       127  linkLabels
+       104  [Native] arrayPrototypeMap
+        99  [HostFunction] runSync
+        98  [Native] arrayFrom
+        88  _loop
+        73  [Native] setIteratorPrototypeNext
+        59  propagateParentContextChanges
+        56  ?anon_0_
+        52  [Native] objectKeys
+        48  _mix
+        46  shareAppState
+        44  [Native] mapPrototypeGet
+        43  [HostFunction] execSync
+        42  [Native] hermesBuiltinCopyDataProperties
+        42  [Native] hermesBuiltinArraySpread
+        42  [Native] mapPrototypeDelete
+        40  [HostFunction] start
+        40  getCont
+        38  [Native] mapConstructor
+        36  ak
+        35  [Native] setPrototypeHas
+        35  [Native] jsonStringify
+        35  [Native] arrayPrototypeEvery
+top 30 by total ms:
+      6264  ?
+      6124  [root]
+      2818  flushSyncWorkAcrossRoots_impl
+      2817  performWorkOnRoot
+      2653  renderRootSync
+      2642  workLoopSync
+      2478  beginWork
+      2296  renderWithHooks
+      2244  evaluate
+      2234  runLoop
+      2223  _loop
+      2184  tryCallOne
+      1717  [Native] arrayPrototypeMap
+      1456  [Native] generatorPrototypeResume
+      1428  [Native] arrayPrototypeFlatMap
+      1311  updateMemo
+      1278  updateSimpleMemoComponent
+      1255  InboxRowView
+      1250  readInline
+       974  plainWords
+       964  plainLine
+       869  ?anon_0_
+       814  step
+       719  previewMessages
+       585  [GC Young Gen]
+       543  Promise
+       541  updateMemoComponent
+       533  spawn
+       530  tryCallTwo
+       466  cardTitle
+holds over 50 ms: 19, total 2663 ms, longest 217 ms
+every hold over 50 ms (start s, ms): 64.01s 113, 69.66s 217, 80.99s 189, 86.73s 77, 86.81s 127, 98.07s 173, 103.84s 206, 115.16s 92, 115.25s 113, 120.94s 196, 132.26s 190, 138.05s 65, 138.11s 125, 149.35s 194, 155.09s 189, 166.41s 173, 172.16s 100, 172.26s 70, 174.33s 54
+hold 1: at 69.66 s, 217 ms, 175 samples; heaviest stack (20 samples) top to leaf:
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    recursivelyTraverseMutationEffects
+    commitMutationEffectsOnFiber
+    safelyDetachRef
+    ?
+    ?
+    ?
+    ?
+    ?
+    removeListener
+    remove
+    remove
+    remove
+    [Native] setPrototypeDelete
+  top self in the hold: readInline 26; [Native] setPrototypeDelete 26; ? 22; [GC Young Gen] 14; [Native] arrayPrototypeFilter 12; [Native] arrayPrototypeSome 12; linkLabels 8; [Native] regExpPrototypeExec 8
+  watched (ms): useItemKeys self 0 / incl 0; useRecycledRows self 0 / incl 0; orderOf self 0 / incl 1; RowForEach self 0 / incl 1; RecycledRow self 0 / incl 0; TaskListRow self 0 / incl 1; TaskRow self 0 / incl 4; RowFrame self 0 / incl 3; menuTree self 0 / incl 0; previewTree self 0 / incl 0; swipeTree self 0 / incl 0; keptRowsMerged self 0 / incl 0; taskSummariesKeeper self 0 / incl 0; rowOf self 0 / incl 0; useTasksListing self 0 / incl 0; taskTree self 0 / incl 0; drawnTaskRows self 0 / incl 0; notifyManager self 0 / incl 0; renderItem self 0 / incl 0; revision self 0 / incl 0
+hold 2: at 103.84 s, 206 ms, 171 samples; heaviest stack (7 samples) top to leaf:
+    [root]
+    ?
+    flushSyncWorkAcrossRoots_impl
+    performWorkOnRoot
+    renderRootSync
+    workLoopSync
+    beginWork
+    updateMemoComponent
+    updateSimpleMemoComponent
+    renderWithHooks
+    InboxRowView
+    ?
+    useMemo
+    ?
+    previewMessages
+    [Native] arrayPrototypeFlatMap
+    ?
+    plainWords
+    [Native] arrayPrototypeMap
+    plainLine
+    readInline
+  top self in the hold: readInline 30; [GC Young Gen] 25; ? 20; [Native] regExpPrototypeExec 13; [Native] arrayFrom 9; [Native] arrayPrototypeFilter 9; [Native] arrayPrototypeSome 9; linkLabels 8
+  watched (ms): useItemKeys self 0 / incl 0; useRecycledRows self 0 / incl 0; orderOf self 0 / incl 3; RowForEach self 0 / incl 3; RecycledRow self 0 / incl 0; TaskListRow self 0 / incl 4; TaskRow self 0 / incl 4; RowFrame self 0 / incl 4; menuTree self 0 / incl 0; previewTree self 0 / incl 0; swipeTree self 0 / incl 0; keptRowsMerged self 0 / incl 0; taskSummariesKeeper self 0 / incl 0; rowOf self 0 / incl 0; useTasksListing self 0 / incl 0; taskTree self 0 / incl 0; drawnTaskRows self 0 / incl 0; notifyManager self 0 / incl 0; renderItem self 0 / incl 0; revision self 0 / incl 0
+hold 3: at 120.94 s, 196 ms, 148 samples; heaviest stack (7 samples) top to leaf:
+    [root]
+    ?
+    flushSyncWorkAcrossRoots_impl
+    performWorkOnRoot
+    renderRootSync
+    workLoopSync
+    beginWork
+    updateMemoComponent
+    updateSimpleMemoComponent
+    renderWithHooks
+    InboxRowView
+    ?
+    useMemo
+    ?
+    previewMessages
+    [Native] arrayPrototypeFlatMap
+    ?
+    plainWords
+    [Native] arrayPrototypeMap
+    plainLine
+    readInline
+  top self in the hold: [GC Young Gen] 33; readInline 26; ? 21; [Native] arrayPrototypeFilter 12; [Native] arrayFrom 9; [Native] arrayPrototypeSome 9; linkLabels 9; shareAppState 5
+  watched (ms): useItemKeys self 0 / incl 0; useRecycledRows self 0 / incl 0; orderOf self 1 / incl 1; RowForEach self 0 / incl 1; RecycledRow self 0 / incl 0; TaskListRow self 0 / incl 1; TaskRow self 0 / incl 3; RowFrame self 0 / incl 4; menuTree self 0 / incl 1; previewTree self 0 / incl 0; swipeTree self 0 / incl 0; keptRowsMerged self 0 / incl 0; taskSummariesKeeper self 0 / incl 0; rowOf self 0 / incl 0; useTasksListing self 0 / incl 0; taskTree self 0 / incl 0; drawnTaskRows self 0 / incl 0; notifyManager self 0 / incl 0; renderItem self 0 / incl 0; revision self 0 / incl 0
+hold 4: at 149.35 s, 194 ms, 159 samples; heaviest stack (6 samples) top to leaf:
+    [root]
+    ?
+    flushSyncWorkAcrossRoots_impl
+    performWorkOnRoot
+    renderRootSync
+    workLoopSync
+    beginWork
+    renderWithHooks
+    GuardedScreens
+    useShareSheet
+    useShareReads
+    ?
+    updateMemo
+    ?
+    shareDestinationsOf
+    [Native] arrayPrototypeFlatMap
+    ?
+    [Native] arrayPrototypeFlatMap
+    ?
+    cardTitle
+    readInline
+  top self in the hold: readInline 26; [GC Young Gen] 22; [Native] arrayPrototypeSome 13; ? 10; [Native] arrayPrototypeFilter 8; [Native] regExpPrototypeExec 8; [Native] arrayPrototypeMap 7; [Native] arrayFrom 5
+  watched (ms): useItemKeys self 0 / incl 0; useRecycledRows self 0 / incl 0; orderOf self 1 / incl 1; RowForEach self 0 / incl 1; RecycledRow self 0 / incl 0; TaskListRow self 0 / incl 1; TaskRow self 0 / incl 4; RowFrame self 0 / incl 3; menuTree self 0 / incl 0; previewTree self 0 / incl 0; swipeTree self 0 / incl 0; keptRowsMerged self 0 / incl 0; taskSummariesKeeper self 0 / incl 0; rowOf self 0 / incl 0; useTasksListing self 0 / incl 0; taskTree self 0 / incl 0; drawnTaskRows self 0 / incl 0; notifyManager self 0 / incl 0; renderItem self 0 / incl 0; revision self 0 / incl 0
+hold 5: at 132.26 s, 190 ms, 165 samples; heaviest stack (7 samples) top to leaf:
+    [root]
+    ?
+    flushSyncWorkAcrossRoots_impl
+    performWorkOnRoot
+    renderRootSync
+    workLoopSync
+    beginWork
+    renderWithHooks
+    GuardedScreens
+    useShareSheet
+    useShareReads
+    ?
+    updateMemo
+    ?
+    shareDestinationsOf
+    [Native] arrayPrototypeFlatMap
+    ?
+    [Native] arrayPrototypeFlatMap
+    ?
+    cardTitle
+    readInline
+  top self in the hold: readInline 33; ? 23; [GC Young Gen] 22; [Native] arrayPrototypeFilter 12; linkLabels 12; [Native] arrayPrototypeSome 12; [Native] arrayFrom 8; [Native] regExpPrototypeExec 8
+  watched (ms): useItemKeys self 0 / incl 0; useRecycledRows self 0 / incl 0; orderOf self 1 / incl 3; RowForEach self 0 / incl 3; RecycledRow self 0 / incl 0; TaskListRow self 0 / incl 0; TaskRow self 0 / incl 3; RowFrame self 0 / incl 1; menuTree self 0 / incl 0; previewTree self 0 / incl 0; swipeTree self 0 / incl 0; keptRowsMerged self 0 / incl 0; taskSummariesKeeper self 0 / incl 0; rowOf self 0 / incl 0; useTasksListing self 0 / incl 0; taskTree self 0 / incl 0; drawnTaskRows self 0 / incl 0; notifyManager self 0 / incl 0; renderItem self 0 / incl 0; revision self 0 / incl 0
