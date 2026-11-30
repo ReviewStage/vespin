@@ -35,9 +35,12 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: new-task-filled
 - tapOn: "Send"
+# Note that the sheet's close is waited on for 15 seconds, because a loaded
+# Mac's iPhone 18 Pro closed it and opened the agent's page only after the 5
+# its other closes wait (the rig's run of 1c82e80f67).
 - extendedWaitUntil:
     notVisible: "Describe the task"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: new-task-started
 # A task may start related to another, Blocked by it here, and File for
