@@ -388,15 +388,31 @@ env:
       - tapOn: "Done"
       - waitForAnimationToEnd:
           timeout: 5000
+# A compact window's sheet whose scroll took Done off with its bar, as the
+# folded iPhone Duo's half-height sheet does, is closed by a tap on the
+# dimmed page above it, since the popover's point at the window's middle
+# lands inside a sheet whose top stands at two fifths of the Duo's window
+# (run 46435564582).
 - runFlow:
     when:
       visible: "Takes effect from the next turn."
       notVisible: "Done"
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
           env:
             POINT: "5%, 50%"
+- runFlow:
+    when:
+      visible: "Takes effect from the next turn."
+      notVisible: "Done"
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "50%, 15%"
 - extendedWaitUntil:
     notVisible: "Takes effect from the next turn."
     timeout: 5000

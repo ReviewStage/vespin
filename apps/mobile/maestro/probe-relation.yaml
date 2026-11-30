@@ -1,0 +1,18 @@
+# probe-relation.yaml -- temporary: dumps the tree with New task's Blocked by menu open, for the rig's release window. Never merged.
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Activity"
+    timeout: 30000
+- tapOn: "New task"
+- assertVisible: "Describe the task"
+- tapOn:
+    id: "new-task-attach"
+- tapOn: "Task relation"
+- tapOn: "Blocked by"
+- waitForAnimationToEnd
+- assertVisible: "PROBE-NEVER-THERE"
