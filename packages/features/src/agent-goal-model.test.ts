@@ -294,10 +294,17 @@ describe("goalControlLines", () => {
       parts: [{ type: "text", text }],
     });
 
+    // The move the harness said for each line, as it says the move the line asked.
+    const MOVES = new Map<string, GoalNotice["event"]>([
+      ["/goal pause", GOAL_EVENT.PAUSED],
+      ["/goal resume", GOAL_EVENT.RESUMED],
+    ]);
+
     const answered = (line: AgentTranscriptMessage, reach?: GoalReach) =>
-      goalControlLines([line, turn(`${line.id} turn`, [notice(GOAL_EVENT.CLEARED)])], reach).has(
-        line.id,
-      );
+      goalControlLines(
+        [line, turn(`${line.id} turn`, [notice(MOVES.get(line.id) ?? GOAL_EVENT.CLEARED)])],
+        reach,
+      ).has(line.id);
 
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) => answered(own(text))),
@@ -357,6 +364,21 @@ describe("goalControlLines", () => {
         "ada",
       ).has("their clear"),
     ).toBe(true);
+    // A clear whose turn set a goal rather than clearing one, or one holding a picture, went to the harness as words.
+    const setTurn = turn("s", [notice(GOAL_EVENT.SET)]);
+    expect(goalControlLines([own("/goal clear"), setTurn], GOAL_REACH.SETS).size).toBe(0);
+
+    const pictured = {
+      ...own("/goal clear"),
+      parts: [
+        { type: "text", text: "/goal clear" },
+        { type: "file", mediaType: "image/png", url: "https://app.test/p.png" },
+      ],
+    };
+
+    expect(
+      goalControlLines([pictured, turn("c", [notice(GOAL_EVENT.CLEARED)])], GOAL_REACH.SETS).size,
+    ).toBe(0);
     // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
     expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });

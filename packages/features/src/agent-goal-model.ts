@@ -404,11 +404,19 @@ function goalControlLine(
   );
 }
 
+/** The goal's move each control asks, which the harness's notice of it says. */
+const CONTROL_MOVES: Partial<Record<GoalAsk["kind"], GoalNotice["event"]>> = {
+  [GOAL_ASK.PAUSE]: GOAL_EVENT.PAUSED,
+  [GOAL_ASK.RESUME]: GOAL_EVENT.RESUMED,
+  [GOAL_ASK.CLEAR]: GOAL_EVENT.CLEARED,
+};
+
 /**
  * The ids of the developer's `/goal` pause, resume, and clear lines, as the
- * harness takes one, whose turn the harness moved the goal in (the turn a
- * line taken mid-turn arrived in, else the one it opened): the goal's trail
- * says where it moved, so the transcript draws no message for them.
+ * harness takes one and the line holds nothing else, whose turn holds the
+ * very move it asked (the turn a line taken mid-turn arrived in, else the one
+ * it opened): the goal's trail says where it moved, so the transcript draws
+ * no message for them.
  * Note that a line no goal's move answers stands as the words it went as,
  * as one sent while Goals was an experiment its sender had off.
  */
@@ -421,15 +429,22 @@ export function goalControlLines(
   const byId = new Map(messages.map((message) => [message.id, message]));
 
   for (const [at, message] of messages.entries()) {
+    const ask = goalAskOf(lineText(message));
+    const move = ask === undefined ? undefined : CONTROL_MOVES[ask.kind];
+
+    // Note that a line holding a picture or a file hands the harness more than the command, which stands as words.
+    const bare = message.parts.every((part) => agentPart(part).kind === AGENT_PART.TEXT);
+
+    if (move === undefined || !bare || !goalControlLine(message, reach, starterId)) continue;
     // Note that a line taken mid-turn belongs to the turn it arrived in, which the service stores ahead of it once it closes.
     const journal = message.arrivedIn?.journalId;
     const turn = journal === undefined ? messages[at + 1] : byId.get(journal);
 
     const answered =
       turn?.role === MESSAGE_ROLE.ASSISTANT &&
-      agentParts(turn).some((part) => part.kind === AGENT_PART.GOAL);
+      agentParts(turn).some((part) => part.kind === AGENT_PART.GOAL && part.notice.event === move);
 
-    if (answered && goalControlLine(message, reach, starterId)) ids.add(message.id);
+    if (answered) ids.add(message.id);
   }
 
   return ids;
