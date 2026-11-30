@@ -439,7 +439,7 @@ function AskControls({
  * the agent's message rather than here, since the thread draws a settled
  * ask's files there.
  */
-export function SettledAskCard({
+function SettledAskCard({
   ask,
   draft,
   title,
