@@ -68,12 +68,22 @@ function isCurried(name: string, args: readonly Node[]): boolean {
   return args.length < dataFirstArity(name);
 }
 
-/** Whether a handler is written in place and answers by failing again, as `() => Effect.fail(…)` does, which recovers nothing. */
+/** Whether a handler is written in place and answers by failing again, as `() => Effect.fail(…)` or a body that only returns one does, which recovers nothing. */
 function failsAgain(handler: Node, effects: ReadonlySet<string>): boolean {
-  if (handler.type !== "ArrowFunctionExpression" || handler.body.type !== "CallExpression") {
+  if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
     return false;
   }
-  const name = effectMember(handler.body.callee, effects);
+  const { body } = handler;
+  if (body === null) return false;
+  const [only] = body.type === "BlockStatement" ? body.body : [];
+  const answer =
+    body.type !== "BlockStatement"
+      ? body
+      : body.body.length === 1 && only?.type === "ReturnStatement"
+        ? only.argument
+        : null;
+  if (answer?.type !== "CallExpression") return false;
+  const name = effectMember(answer.callee, effects);
   return name !== undefined && FAILING.has(name);
 }
 
