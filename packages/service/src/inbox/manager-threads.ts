@@ -14,13 +14,17 @@
  * each Manager's workspace is joined, so a member taken out of one stops
  * reading its threads at once.
  *
- * A thread's mark is the member's own (`thread_read`), else their mark of
- * the whole chat (`agent_read`), as `readThreadMarks` reads it. It is
- * unread where they marked it so, or where a message of it someone else
- * wrote stands past that mark, every message where they made neither; and
- * it mentions them unread where such a message mentions them by their
- * person link (`threadMentionsUnreadFor`), which the Inbox counts as
- * needing them. An answered ask puts the member in its thread and nothing
+ * A thread's mark is the member's own (`thread_read`) alone, never their
+ * mark of the whole chat (`agent_read`), so reading a Manager's chat reads
+ * none of its threads: a thread is read only by opening it, by viewing its
+ * Inbox card, or by Mark all as read. It is unread where they marked it so,
+ * or where a reply of it someone else wrote stands past that mark, every
+ * such reply where they made none; and it mentions them unread where such
+ * a reply mentions them by their person link (`threadMentionsUnreadFor`),
+ * which the Inbox counts as needing them. Its root never reads it unread,
+ * nor a mention in it: the root is the chat's message, read with the chat,
+ * and an ask it carries waits on the member as the ask's own. An answered
+ * ask puts the member in its thread and nothing
  * more: what waits on them stays `waitingOnReader`'s. A
  * thread was last active at its newest reply, else at its root, whose `seq`
  * orders the threads of every chat at once. Nothing here reads the clock, so the live read
@@ -32,7 +36,6 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentRead } from "@repo/database/schemas/agent-read";
 import { member } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
@@ -43,6 +46,7 @@ import { and, eq, exists, isNull, type SQL, type SQLWrapper, sql } from "drizzle
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { outerJoined } from "../live/live-read-binding.js";
 import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
 
 /** A thread's root, under a name of its own, since its replies are read from the same table beside it. */
@@ -57,8 +61,8 @@ export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}),
 /** When the thread was last active: at its newest reply, else at its root. */
 export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(max(${THREAD_REPLY.createdAt}), ${THREAD_ROOT.createdAt})`;
 
-/** The member's mark of the thread, else of its whole chat; null where they made neither. */
-const READ_THROUGH = sql<Date | null>`coalesce(${threadRead.readThrough}, ${agentRead.readThrough})`;
+/** The member's own mark of the thread; null where they made none, whatever their mark of its whole chat. */
+const READ_THROUGH = outerJoined(threadRead.readThrough);
 
 /** Whether an Inbox item of the thread's Manager is keyed by the message, the way a Manager's ask in its chat is kept, and holds `also` where named. */
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
@@ -94,36 +98,32 @@ function memberIsIn(userId: string): SQL {
   )`;
 }
 
-/** Whether the thread is unread for the member: marked so by hand, or holding a message past their mark that someone else wrote. */
+/** Whether the thread is unread for the member: marked so by hand, or holding a reply past their mark that someone else wrote; never by its root. */
 export function threadUnreadFor(userId: string): SQL<boolean> {
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
 
   // Note that a thread of no reply yet reads its replies' terms as null, so each is read as false.
   return sql<boolean>`(
     coalesce(${threadRead.markedUnread}, false)
-    or (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId})
     or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}), false)
   )`;
 }
 
 /**
- * Whether the thread mentions the member unread: a message of it someone
+ * Whether the thread mentions the member unread: a reply of it someone
  * else wrote, past their mark, mentions them by their person link, matched
- * as the words stand, as the thread's membership reads a mention. A
- * thread they marked unread by hand mentions them only where such a message
- * does.
+ * as the words stand, as the thread's membership reads a mention; a mention
+ * in its root never does. A thread they marked unread by hand mentions them
+ * only where such a reply does.
  */
 export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
   const mention = `/person/${userId})`;
 
-  return sql<boolean>`(
-    (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId} and strpos(${THREAD_ROOT.text}, ${mention}) > 0)
-    or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)
-  )`;
+  return sql<boolean>`coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)`;
 }
 
-/** What a thread's row may be selected from, beside the root, its Manager, and the member's marks: its replies, read through aggregates alone, none for a thread of no reply yet. */
+/** What a thread's row may be selected from, beside the root, its Manager, and the member's own mark: its replies, read through aggregates alone, none for a thread of no reply yet. */
 export const THREAD_COLUMNS = {
   root: THREAD_ROOT,
   reply: THREAD_REPLY,
@@ -139,7 +139,7 @@ export interface ThreadsNarrowed {
 
 /**
  * The member's threads, one row each, under `selection`, which reads the
- * root, its Manager (`agentTable`), the member's marks, and the replies
+ * root, its Manager (`agentTable`), the member's own mark, and the replies
  * through aggregates alone (`THREAD_COLUMNS`), narrowed as `narrowed` says,
  * in no order: the caller orders and pages them.
  */
@@ -172,10 +172,6 @@ export function threadsMemberIsIn(
         eq(threadRead.threadId, THREAD_ROOT.id),
       ),
     )
-    .leftJoin(
-      agentRead,
-      and(eq(agentRead.userId, userId), eq(agentRead.agentId, THREAD_ROOT.agentId)),
-    )
     .where(
       and(
         isNull(THREAD_ROOT.threadRoot),
@@ -193,7 +189,6 @@ export function threadsMemberIsIn(
       threadRead.remindAt,
       threadRead.remindThrough,
       threadRead.remindMessageId,
-      agentRead.readThrough,
     )
     .having(
       and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),

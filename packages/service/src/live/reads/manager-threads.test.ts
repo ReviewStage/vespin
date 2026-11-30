@@ -34,8 +34,8 @@ import { managerThreadsRead } from "./manager-threads.js";
  * decoded as a reader decodes them. A member sees the threads they wrote
  * in, are mentioned in, or are asked in, from every Manager they reach and
  * none they don't, the latest active first, each with its latest replies;
- * a thread is unread by its own mark, else the chat's, and mentions them
- * unread past it, whichever reply does; and Mark all as read
+ * a thread is unread by its own mark alone, never the chat's, and mentions
+ * them unread past it, whichever reply does; and Mark all as read
  * marks those threads read, leaving the chat's mark alone. Synthetic
  * accounts and words.
  */
@@ -282,7 +282,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       }),
   );
 
-  it.effect("reads a thread unread by its own mark, else by the mark of its whole chat", () =>
+  it.effect("reads a thread unread by its own mark alone, never by its whole chat's", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Dean Stratakos");
       const reader = yield* openAccount("Charles Pan");
@@ -293,19 +293,25 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       yield* say(owner, agentId, "Kept reply", 1, kept);
       const moved = yield* say(reader, agentId, "Moved", 2);
       yield* say(owner, agentId, "Moved reply", 3, moved);
+      // Note that a root someone else wrote, mentioning the reader, is the chat's message: it makes its thread neither unread nor a mention.
+      const toldText = `Told [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+      const told = yield* say(owner, agentId, toldText, 4);
+      yield* say(reader, agentId, "On it", 4, told);
 
       assert.deepEqual(yield* unreadOf(reader), [
+        [toldText, false],
         ["Moved", true],
         ["Kept", true],
       ]);
 
-      // Note that a thread with no mark of its own reads through the chat's.
+      // Note that reading the whole chat past every reply leaves a thread with no mark of its own unread.
       yield* markAgentRead(reader, agentId, at(5));
       yield* say(owner, agentId, "Moved again", 6, moved);
 
       assert.deepEqual(yield* unreadOf(reader), [
         ["Moved", true],
-        ["Kept", false],
+        [toldText, false],
+        ["Kept", true],
       ]);
 
       const thread = (threadId: string) => ({ agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId });
@@ -315,10 +321,11 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       const threads = yield* threadsOf(reader);
 
       assert.deepEqual(
-        threads.map((one) => [one.root.text, one.unread, one.markedUnread]),
+        threads.map((one) => [one.root.id, one.unread, one.mentionsUnread, one.markedUnread]),
         [
-          ["Moved", false, false],
-          ["Kept", true, true],
+          [moved, false, false, false],
+          [told, false, false, false],
+          [kept, true, false, true],
         ],
       );
     }),
