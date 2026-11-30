@@ -266,7 +266,7 @@ export function iosPullRequestFileRoute(
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_FILE}?${query}`;
 }
 
-export const IOS_PULL_REQUEST_LINE_COMMENT_PARAM = {
+const IOS_PULL_REQUEST_LINE_COMMENT_PARAM = {
   PATH: "path",
   LINE: "line",
   SIDE: "side",
