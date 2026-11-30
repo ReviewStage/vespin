@@ -8,7 +8,7 @@
 export const OBJECT_KEYS_GUARD_RULE = "vespin/no-object-keys-cast";
 
 /** The call whose answer the rule refuses to see cast. */
-export const OBJECT_KEYS_CALL = "Object.keys(";
+const OBJECT_KEYS_CALL = "Object.keys(";
 
 /** Whether a file's text calls `Object.keys`: the only file the rule could refuse, so the only one with anything to silence. */
 export function namesObjectKeys(text: string): boolean {
