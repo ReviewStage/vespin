@@ -61,7 +61,6 @@ import {
   settingsPageRouteStands,
   settingsSubRouteStands,
   useRouteAccess,
-  versionHistoryRouteStands,
   workspaceRouteStands,
 } from "../route-gates.js";
 import type { TaskListRows } from "../task-list-collections.js";
@@ -493,8 +492,7 @@ export const ROUTED_PLACE = {
   VERSION_HISTORY: {
     routes: ["/version-history"],
     claims: everyAddress,
-    gate: (params, access) =>
-      params.workspace === undefined || versionHistoryRouteStands(access, params.workspace),
+    gate: everyAddress,
     // Note that a version history is passed over once its task is deleted, as the task's own step is.
     stillThere: (_params, _search, there) =>
       there.historyTask === undefined || there.taskStands(there.historyTask),

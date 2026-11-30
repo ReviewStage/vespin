@@ -22,11 +22,9 @@ import {
   type DescriptionCommentThreadAnswer,
 } from "@repo/features/description-comment-wire";
 import { askedInWords } from "@repo/features/mention-link";
-import { EXPERIMENT } from "@repo/settings";
 import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { cursorOf, heldUntilMoved } from "../http/held-read.js";
@@ -331,7 +329,7 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   const taking: { readonly to: DescriptionCommentAsked; readonly agent: CommentRecipient }[] = [];
 
   for (const { to, owed } of handedTo(thread, comment.words, writer)) {
-    const agent = yield* askableAgent(userId, taskId, to, thread).pipe(
+    const agent = yield* askableAgent(userId, taskId, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 
@@ -410,11 +408,7 @@ function mentionKey(clientKey: string, to: DescriptionCommentAsked): string {
 /**
  * An ask written in the thread handed to the one asked, in the words of the
  * thread as it now stands, its line taken back where the hand-over fails, so
- * the thread never says someone was asked who was not. A thread on the
- * description is handed over only while the task's workspace has Task
- * descriptions on, read again here because the hand-over runs past the
- * member's request (`afterResponse`), where the switch may have flipped
- * since `askableAgent` read it; one held back has its line taken back too.
+ * the thread never says someone was asked who was not.
  */
 const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly userId: string;
@@ -435,13 +429,6 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
 
   if (Option.isNone(task)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  if (
-    thread.page === undefined &&
-    !(yield* experimentOnIn(task.value.workspaceId, EXPERIMENT.DESCRIPTIONS))
-  ) {
-    return yield* withdrawnAsk(taskId, clientKey);
-  }
 
   const page =
     thread.page === undefined
@@ -597,7 +584,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const { to, owed, threads: theirs } of asked.values()) {
     // Note that a review's threads stand on one page, which Descriptions does not gate.
-    const agent = yield* askableAgent(userId, taskId, to, thread).pipe(
+    const agent = yield* askableAgent(userId, taskId, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 

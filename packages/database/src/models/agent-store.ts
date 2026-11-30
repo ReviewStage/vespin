@@ -2245,6 +2245,33 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+/** The workspace's agents the account may read whose id opens with the prefix, archived ones among them, newest started first. */
+const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    prefix: Schema.String,
+    limit: Schema.Number,
+  }),
+  Result: AgentRowSchema,
+  execute: ({ userId, organizationId, prefix, limit }) =>
+    Database.use((db) =>
+      db
+        .select(AGENT_COLUMNS)
+        .from(agentTable)
+        .where(
+          and(
+            eq(agentTable.organizationId, organizationId),
+            // Note that the prefix is hex and hyphens alone, so it holds no pattern character of its own.
+            sql`${agentTable.id}::text like ${`${prefix}%`}`,
+            agentVisibleTo(userId),
+          ),
+        )
+        .orderBy(desc(agentTable.createdAt), desc(agentTable.id))
+        .limit(limit),
+    ),
+});
+
 /** The account's pin of the agent, from now; one already standing keeps its instant. */
 const insertAgentPin = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, now: Schema.Date }),
@@ -3050,6 +3077,22 @@ export function readVisibleAgent(
   agentId: string,
 ): AgentStoreEffect<Option.Option<Agent>> {
   return findVisibleAgent({ userId, agentId });
+}
+
+/**
+ * The workspace's agents whose id opens with the prefix, where the account
+ * may read them (`agentVisibleTo`), archived ones among them, newest started
+ * first and at most `limit`; none for a workspace the account is not in. The
+ * read a tool makes of an id a model shortened or mistyped, the prefix being
+ * lowercase hex and hyphens alone.
+ */
+export function listVisibleAgentsByIdPrefix(
+  userId: string,
+  organizationId: string,
+  prefix: string,
+  limit: number,
+): AgentStoreEffect<readonly Agent[]> {
+  return findVisibleAgentsByIdPrefix({ userId, organizationId, prefix, limit });
 }
 
 /** The agent given another model, effort, and context window, which its next step runs on, the model's whole window where the choice names none; nothing for an agent of a workspace the account is not in. */

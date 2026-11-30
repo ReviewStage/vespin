@@ -519,7 +519,8 @@ export function Tab({
   id?: string | undefined;
   /** The id of the tab panel this tab shows while chosen (`aria-controls`); none where no panel stands for it. */
   controls?: string | undefined;
-  icon: React.JSX.Element;
+  /** Its glyph before the label; none for a tab its label alone names, as a draft's New agent beside the strip's own "+", which keeps its label when the strip folds to glyphs. */
+  icon?: React.JSX.Element | undefined;
   label: string;
   /** Whether its label and its detail are the app's own words (Overview, Inbox and its count), which a screen recording shows as they read; masked otherwise, as a tab named by a task or a file is. */
   labelReplayUnmasked?: boolean | undefined;
@@ -557,11 +558,12 @@ export function Tab({
   const own = useRef<HTMLButtonElement | null>(null);
   const button = tabRef ?? own;
 
-  const glyph = (
-    <span className="ui-tab-icon relative flex flex-none text-muted-foreground [--ui-glyph-size:var(--ui-control-icon)] [&_svg]:size-control-icon">
-      {icon}
-    </span>
-  );
+  const glyph =
+    icon === undefined ? null : (
+      <span className="ui-tab-icon relative flex flex-none text-muted-foreground [--ui-glyph-size:var(--ui-control-icon)] [&_svg]:size-control-icon">
+        {icon}
+      </span>
+    );
 
   const tab = (
     <button
@@ -639,6 +641,7 @@ export function Tab({
       data-anchored={String(anchored)}
       data-unread={String(unread)}
       data-marked={String(endMark !== undefined)}
+      data-glyph={String(icon !== undefined)}
     >
       {editor === undefined ? (
         hung

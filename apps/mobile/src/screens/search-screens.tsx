@@ -589,7 +589,7 @@ function useRecentScreen(leave: (() => void) | undefined) {
   const recent = useSearchRecent();
   const { mark, resolve, refresh, refreshTasks } = useInboxActs();
   const pictureOf = useMemberPictures();
-  const doors = useTaskRowDoors(recent.listing.workspace?.id);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(recent.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();
@@ -761,7 +761,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const inboxShown = useInboxShown();
   // Note that a task found acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
-  const doors = useTaskRowDoors(found.listing.workspace?.id);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();

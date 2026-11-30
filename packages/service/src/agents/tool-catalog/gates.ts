@@ -45,10 +45,6 @@ export const TOOL_GATE = {
   REPOSITORY: "repository",
   /** The agent runs in a sandbox of ours rather than on the developer's own machine. */
   SANDBOX: "sandbox",
-  /** The agent's workspace has Memory on. */
-  MEMORY: "memory",
-  /** The agent's workspace has Task descriptions on. */
-  DESCRIPTIONS: "descriptions",
   /** The agent's workspace has Reply buttons on. */
   REPLY_BUTTONS: "reply-buttons",
   /** The member whose Mac the agent reaches has Computer use on, as their own experiment. */
@@ -113,14 +109,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     opens: (agent) => agent.machine !== AGENT_MACHINE.DEVICE,
     refusal:
       "Not run: you run on the developer's own machine, where this tool is not offered; do it from your shell instead.",
-  },
-  [TOOL_GATE.MEMORY]: {
-    opens: (_agent, { experiments }) => experiments.memoryOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
-  },
-  [TOOL_GATE.DESCRIPTIONS]: {
-    opens: (_agent, { experiments }) => experiments.descriptionsOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
   },
   [TOOL_GATE.REPLY_BUTTONS]: {
     opens: (_agent, { experiments }) => experiments.replyButtonsOn,

@@ -2,6 +2,7 @@
 
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
+import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -53,12 +54,14 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { type NewLineHolds, newLineHolds, newLineOf } from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type ChatCardPicture,
   chatCardPictures,
   FEED_FOOT,
+  FEED_REPLIES_SHOWN,
   FeedCard,
   FeedList,
   FeedNotice,
@@ -282,6 +285,29 @@ interface FeedDoors {
   readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu" | "removeDue">;
   /** Where each card's New stands while the feed stays in front, as the card was first drawn (`@repo/features/new-line-model`). */
   readonly newLines: NewLineHolds;
+  /** The replies each card drew while the feed stays in front, so a reply landing adds under them (`@repo/features/shown-replies-model`). */
+  readonly shownReplies: ShownHolds;
+  /** The lines each Manager card drew while the feed stays in front, its asks' Inbox lines laid in among its replies, so one landing folds none of them away. */
+  readonly shownLines: ShownHolds;
+  /** The reminder come due each card marked while the feed stays in front, once viewing it let that go (`@repo/features/held-reminder-model`). */
+  readonly reminders: HeldReminders;
+}
+
+/** `action`, letting go first of the reminder `reminders` holds for the thread of `key`, since what the reader removed is what stands; none where it is none. */
+function lettingGo<Action extends { readonly onPress: () => void }>(
+  reminders: HeldReminders,
+  key: string,
+  action: Action | undefined,
+): Action | undefined {
+  return action === undefined
+    ? undefined
+    : {
+        ...action,
+        onPress: () => {
+          reminders.letGo(key);
+          action.onPress();
+        },
+      };
 }
 
 /** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, Remove reminder where its card's reminder came due (`removeDue`), and Remind me about this on it (`remind`) where it offers one, as the panel's right-click offers them. */
@@ -312,18 +338,23 @@ interface MessageReminderOn {
   readonly reminded: MessageReminded | undefined;
 }
 
-/** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`). */
+/** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`), or the feed held one come due there (`held`), marked alone, with no ×. */
 function reminderOn(
   standing: MessageReminder | undefined,
   messageId: string,
   onRemove?: (() => void) | undefined,
+  held?: MessageReminder | undefined,
 ): MessageReminderOn {
   const holds = standing?.messageId === messageId;
 
-  return {
-    holds,
-    reminded: holds && standing?.due === true ? { at: standing.at, onRemove } : undefined,
-  };
+  const reminded =
+    holds && standing?.due === true
+      ? { at: standing.at, onRemove }
+      : held?.messageId === messageId
+        ? { at: held.at, onRemove: undefined }
+        : undefined;
+
+  return { holds, reminded };
 }
 
 /**
@@ -356,13 +387,28 @@ function itemCardMessages(
   },
 ): readonly ThreadMessage[] {
   const { pictureOf, writerOpen, remind } = doors;
+
   const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
+
+  // Note that a reminder come due stays marked while the feed stays in front, once viewing the card lets it go, so its line does not drop out from under the reader; one set again on the whole item lets it go.
+  // Note that a reminder come due on the whole item stands in the entry's `dueAt` alone, its item no longer carrying its time, so it counts as standing too.
+  const held = doors.reminders.held(
+    item.id,
+    true,
+    standing,
+    item.remindAt !== undefined || actions.dueAt !== undefined,
+  );
+
   // Note that a message's mark stands for its item's own reminder, so its × removes that alone, whatever else of the card came due.
-  const removeOwn = remind.removeDue({ itemIds: [item.id] }).onPress;
+  const removeOwn = lettingGo(
+    doors.reminders,
+    item.id,
+    remind.removeDue({ itemIds: [item.id] }),
+  )?.onPress;
 
   return rowMessageParts(item, thread, actions.links, actions.files).map(
     ({ message, parts }): ThreadMessage => {
-      const on = reminderOn(standing, message.id, removeOwn);
+      const on = reminderOn(standing, message.id, removeOwn, held);
 
       return {
         id: message.id,
@@ -440,8 +486,31 @@ function TaskThreadCard({
     [item, agentName, readerId],
   );
 
-  // Note that the card reads its messages' files as the thread it opens reads them, so its pictures stand over its words and a member's marker as its picture's chip.
-  const media = useMemo(() => messagesMedia(thread), [thread]);
+  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
+  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
+  const [rootMessage, ...threadReplies] = thread;
+
+  // Note that the card keeps the replies it drew while the feed stays in front, held as the tail's own messages and drawn afresh each time, so a reply the tail lets go still wears the reminder, menu and media the item gives it now.
+  const keptReplies = doors.shownReplies.shown(entry.key, true, whole ? threadReplies : thread, {
+    count: FEED_REPLIES_SHOWN,
+    partial: !whole,
+  });
+
+  const drawnMessages = useMemo(
+    () => (whole && rootMessage !== undefined ? [rootMessage, ...keptReplies] : keptReplies),
+    [whole, rootMessage, keptReplies],
+  );
+
+  // Note that the card reads its messages' files as the thread it opens reads them, so its pictures stand over its words and a member's marker as its picture's chip, those of a held reply the tail let go among them.
+  const media = useMemo(() => {
+    const tailIds = new Set(thread.map((message) => message.id));
+
+    return messagesMedia([
+      ...thread,
+      ...drawnMessages.filter((message) => !tailIds.has(message.id)),
+    ]);
+  }, [thread, drawnMessages]);
+
   const { tail } = item.digest;
 
   // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
@@ -464,13 +533,16 @@ function TaskThreadCard({
 
   // Note that the item's reminder is the card's, so its head's ×, its message's, and its messages' long press all remove it.
   const removeDue = useMemo(
-    () => (entry.due ? doors.remind.removeDue({ itemIds: [item.id] }) : undefined),
+    () =>
+      entry.due
+        ? lettingGo(doors.reminders, item.id, doors.remind.removeDue({ itemIds: [item.id] }))
+        : undefined,
     [entry.due, doors.remind, item],
   );
 
   const messages = useMemo(
     () =>
-      itemCardMessages(item, thread, { name: agentName, harness }, doors, {
+      itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
         markUnread: () => inboxActs.mark(item, true),
         reminds: true,
         dueAt: entry.dueAt,
@@ -485,7 +557,7 @@ function TaskThreadCard({
     [
       item,
       entry.dueAt,
-      thread,
+      drawnMessages,
       agentName,
       harness,
       doors,
@@ -502,22 +574,41 @@ function TaskThreadCard({
   const words = useMemo(() => messages.map((message) => message.words), [messages]);
   const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, undefined));
 
-  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
-  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
   const weighed = messages.map((message) => ({ ...message, own: ownMessage(message, readerId) }));
   const [first, ...rest] = weighed;
 
   const drawnThread = {
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
-    replyCount: whole ? rest.length : undefined,
+    // Note that the fold counts every reply of the whole thread, those the card draws among them.
+    replyCount: whole ? threadReplies.length : undefined,
     // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
+    unread: isUnread(item),
+  };
+
+  const tailWeighed = thread.map((message) => ({
+    id: message.id,
+    at: message.at,
+    own:
+      !message.writer.agent &&
+      message.writer.userId !== undefined &&
+      message.writer.userId === readerId,
+  }));
+
+  const [tailFirst, ...tailRest] = tailWeighed;
+
+  const tailThread = {
+    root: whole ? tailFirst : undefined,
+    replies: whole ? tailRest : tailWeighed,
+    replyCount: whole ? tailRest.length : undefined,
     unread: isUnread(item),
   };
 
   const body = feedCardBody(
     drawnThread,
-    doors.newLines.line(entry.key, true, newLineOf(drawnThread)),
+    // Note that New is weighed over the whole tail, so a reply new to the reader that the card folds still stands it over the replies drawn.
+    doors.newLines.line(entry.key, true, newLineOf(tailThread)),
+    drawnThread.replies,
   );
 
   const openPlace = () =>
@@ -705,10 +796,32 @@ function ManagerThreadCard({
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
 
   // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
-  const thread = useMemo(
+  const read = useMemo(
     () => withChatReplies(entry.thread, chat?.messages, readerId),
     [entry.thread, chat?.messages, readerId],
   );
+
+  // Note that the card keeps the replies it drew while the feed stays in front, the threads read carrying only the latest, so a reply landing adds under them; each is drawn from it afresh, its menu weighed as the thread stands now.
+  const heldReplies = doors.shownReplies.shown(entry.key, true, read.replies, {
+    count: FEED_REPLIES_SHOWN,
+    partial: true,
+  });
+
+  const thread = useMemo(() => {
+    // Note that a held reply the latest let go into the replies its asks are keyed by is drawn from that newest copy, so an edit to it is drawn.
+    const newest = new Map(
+      [...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]),
+    );
+
+    const shown = heldReplies.map((reply) => newest.get(reply.id) ?? reply);
+    const shownIds = new Set(shown.map((reply) => reply.id));
+
+    return {
+      ...read,
+      replies: shown,
+      askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
+    };
+  }, [read, heldReplies]);
 
   // Note that a reply the threads read already holds is drawn as its row alone, though the chat read has not let its line go yet.
   const going = useMemo(() => {
@@ -837,14 +950,22 @@ function ManagerThreadCard({
   const threadDue = threadReminderDue(thread, Date.now());
 
   const removeDue = entry.due
-    ? doors.remind.removeDue({
-        itemIds: dueItemIds(entry),
-        thread: threadDue ? reminder : undefined,
-      })
+    ? lettingGo(
+        doors.reminders,
+        entry.key,
+        doors.remind.removeDue({
+          itemIds: dueItemIds(entry),
+          thread: threadDue ? reminder : undefined,
+        }),
+      )
     : undefined;
 
   // Note that a chat message's mark stands for the thread's own reminder, so its × removes that alone, and stands while the mark does, however the thread was read since.
-  const removeThread = doors.remind.removeDue({ itemIds: [], thread: reminder }).onPress;
+  const removeThread = lettingGo(
+    doors.reminders,
+    entry.key,
+    doors.remind.removeDue({ itemIds: [], thread: reminder }),
+  )?.onPress;
 
   // Note that an ask's Inbox lines draw their files as its thread does, read under the ask's own item, since the card's pictures are the Manager's.
   const inboxMessages = new Map(
@@ -859,7 +980,16 @@ function ManagerThreadCard({
     ),
   );
 
-  const standing = threadMessageReminder(thread, Date.now());
+  const now = Date.now();
+  const standing = threadMessageReminder(thread, now);
+
+  // Note that the thread's reminder come due stays marked while the feed stays in front, once viewing the card lets it go; a reminder the thread's reading settled still stands in its row, so only one set again for later lets it go.
+  const heldMark = doors.reminders.held(
+    entry.key,
+    true,
+    standing,
+    thread.remindAt !== null && thread.remindAt > now,
+  );
 
   // Note that a chat message carrying an ask that waits on another member stands it held under its words, as the panel's card does.
   const askOn = new Map(
@@ -904,7 +1034,7 @@ function ManagerThreadCard({
     // Note that a chat line wears the thread's reminder mark, and an Inbox line its item's, as the item's card marks it.
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? reminderOn(standing, line.message.id, removeThread).reminded
+        ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
         : drawn?.reminded;
 
     return drawn === undefined
@@ -941,7 +1071,18 @@ function ManagerThreadCard({
     readThrough: thread.readThrough,
   };
 
-  const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)));
+  // Note that the card keeps the lines it drew, its asks' Inbox lines among its replies, each drawn afresh, and stands the reader's replies on their way after them, never held, so a send's temporary row goes once its own lands.
+  const lineReplies = messages.filter((message) => message !== root);
+
+  const shownLines = doors.shownLines.shown(entry.key, true, lineReplies, {
+    count: FEED_REPLIES_SHOWN,
+    partial: false,
+  });
+
+  const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)), [
+    ...shownLines,
+    ...sending,
+  ]);
 
   const open = () => {
     doors.opened(entry.key);
@@ -1088,10 +1229,18 @@ export function InboxFeedList({
   const remind = useMemo(() => ({ messageMenu, removeDue }), [messageMenu, removeDue]);
   // Note that each card's New stands where it stood as the card was first drawn for as long as the feed stays in front, and is weighed afresh as the feed comes back to it, as Slack's New line stands.
   const [newLines, setNewLines] = useState(newLineHolds);
+  // Note that each card keeps the reminder come due it marked for as long as the feed stays in front, and draws what stands as the feed comes back to it.
+  const [reminders, setReminders] = useState(heldReminders);
+  // Note that each card keeps the replies it drew for as long as the feed stays in front, so a reply landing folds none away, and weighs the latest afresh as the feed comes back to it.
+  const [shownReplies, setShownReplies] = useState(shownHolds);
+  const [shownLines, setShownLines] = useState(shownHolds);
 
   useFocusEffect(
     useCallback(() => {
       setNewLines(newLineHolds());
+      setReminders(heldReminders());
+      setShownReplies(shownHolds());
+      setShownLines(shownHolds());
     }, []),
   );
 
@@ -1110,10 +1259,26 @@ export function InboxFeedList({
           opened,
           remind,
           newLines,
+          reminders,
+          shownReplies,
+          shownLines,
         }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, opened, remind, newLines],
+    [
+      readerId,
+      pictureOf,
+      onOpenItem,
+      drawing,
+      writerOpen,
+      inView,
+      opened,
+      remind,
+      newLines,
+      reminders,
+      shownReplies,
+      shownLines,
+    ],
   );
 
   return (

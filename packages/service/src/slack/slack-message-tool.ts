@@ -84,8 +84,6 @@ const SLACK_MESSAGE_REFUSAL = {
   NO_THREAD:
     "Not sent: no Slack thread speaks for you, so name a channel or a member, or answer in your final message as you would anywhere else.",
   NOT_MEMBER: "Not sent: that member is no member of your workspace.",
-  NO_SLACK_ID:
-    "Not sent: that member's Slack account could not be found, so the bot cannot write to them.",
   NOT_POSTED: "Not sent: Slack did not take the message; send it again.",
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
 } as const;
@@ -241,15 +239,7 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     keptFor = userId;
 
-    if (input.thread === undefined) {
-      posted = yield* bot.dm(userId, content);
-    } else {
-      const slackId = yield* bot.memberSlackId(userId);
-
-      if (Option.isNone(slackId)) return Result.fail<string>(SLACK_MESSAGE_REFUSAL.NO_SLACK_ID);
-      // Note that a user id as the channel writes to the bot's own conversation with them.
-      posted = yield* bot.reply(slackId.value, input.thread, content);
-    }
+    posted = yield* bot.dm(userId, content, input.thread);
   } else {
     keptFor = yield* slackAsker(reach);
     const current = Option.getOrUndefined(reach.thread);

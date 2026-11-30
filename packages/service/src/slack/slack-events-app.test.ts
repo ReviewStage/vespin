@@ -123,6 +123,8 @@ function fakeSlack(calls: SlackCall[], postedTs = "1700000000.000100"): SlackWeb
 
       case "chat.getPermalink":
         return Effect.succeed({ ok: true, permalink: "https://team.slack.com/archives/C0001/p1" });
+      case "conversations.open":
+        return Effect.succeed({ ok: true, channel: { id: "D0001" } });
       case "chat.postMessage":
         return Effect.succeed({ ok: true, channel: "D0001", ts: postedTs });
       default:
@@ -897,7 +899,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           false,
         );
 
-        const caller = { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+        const caller = { kind: AGENT_CALLER.AGENT, agent } as const;
         const noSandbox = () => Promise.reject(new Error("the sandbox was opened"));
 
         const sent = yield* runSendSlackMessage(

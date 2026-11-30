@@ -87,15 +87,11 @@ export const SETTINGS_SEARCH_ROW = {
  * without one.
  */
 export const EXPERIMENT_ANCHOR = {
-  [EXPERIMENT.MEMORY]: "experiment-memory",
   [EXPERIMENT.SKILLS]: "experiment-skills",
-  [EXPERIMENT.DESCRIPTIONS]: "experiment-descriptions",
   [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
-  [EXPERIMENT.GOALS]: "experiment-goals",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
-  [EXPERIMENT.MANAGERS]: "experiment-managers",
   [EXPERIMENT.INBOX_FEED]: "experiment-inbox-feed",
 } as const satisfies Record<Experiment, string>;

@@ -48,7 +48,6 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -86,7 +85,6 @@ import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuAction } from "./action-menu.js";
 import { AutomationRows } from "./automations-page.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
@@ -512,7 +510,7 @@ export function useManagerSettingsDialog(
   shown: boolean,
 ): ManagerSettingsAsk {
   const [open, setOpen] = useState(false);
-  const [chosen, setSection] = useState<Section>(SECTION.GENERAL);
+  const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
   // Note that the Manager's workspace is read once, by its own read by id, which answers for every Manager, an archived one's included, and is already held on its page, whichever surface opened the dialog; it is handed to every section, so none reads it on its own.
@@ -530,17 +528,13 @@ export function useManagerSettingsDialog(
   const unread = read.isError || (answer !== undefined && "failure" in answer);
 
   const manager: SettingsManager = { ...agent, workspaceId, repositories };
-  // Memory stands only where the workspace has Memory on, as workspace Settings lists it.
-  const memoryOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.MEMORY);
-  const sections = memoryOn ? SECTIONS : SECTIONS.filter((each) => each.id !== SECTION.MEMORY);
-  const section = chosen === SECTION.MEMORY && !memoryOn ? SECTION.GENERAL : chosen;
 
   const dialog = (
     <SettingsDialog
       open={open && shown}
       title={agent.title ?? UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={sections}
+      sections={SECTIONS}
       current={section}
       onChoose={setSection}
       onDismiss={close}

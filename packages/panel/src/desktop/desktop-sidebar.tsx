@@ -153,7 +153,7 @@ import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
@@ -3012,7 +3012,7 @@ function SidebarColumn({
   // Note that a list that could not be read is said under My tasks while it is folded too, since Home leaves the failure to the pinned sidebar and its Retry must never be folded away.
   const listUnread = tasks.listFailed ? (
     <ErrorState
-      failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+      failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
       onRetry={tasks.onRetryList}
       placement={ERROR_STATE_PLACEMENT.ROWS}
     >

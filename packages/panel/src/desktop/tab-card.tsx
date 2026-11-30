@@ -17,7 +17,7 @@ import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { AgentActorRef, AgentCard, type AgentSubject } from "../tasks/agent-ref.js";
-import { AgentTabCard, type CardReading, taskFoot } from "../tasks/agent-tab-card.js";
+import { AgentTabCard, type CardFoot, type CardReading } from "../tasks/agent-tab-card.js";
 import { PageChipCard, TaskChipCard } from "../tasks/chip-cards.js";
 import { browserAfter, type CloudBrowserOwner } from "../tasks/cloud-browser-pane.js";
 import { FileCard } from "../tasks/file-ref.js";
@@ -70,7 +70,7 @@ export type CardSubject =
       readonly subject: AgentSubject;
       readonly models: readonly CatalogModel[] | undefined;
       /** What a place that holds no tab of the agent says at the card's foot, the task it works on; none where its tab stands beside it. */
-      readonly foot?: string | undefined;
+      readonly foot?: CardFoot | undefined;
     }
   | {
       readonly kind: typeof TAB_KIND.SUBAGENT;
@@ -203,13 +203,7 @@ export function tabCard(subject: CardSubject): React.JSX.Element | null {
     case TAB_KIND.DRAFT:
       return null;
     case TAB_KIND.AGENT:
-      return (
-        <AgentCard
-          subject={subject.subject}
-          models={subject.models}
-          foot={subject.foot === undefined ? undefined : taskFoot(subject.foot)}
-        />
-      );
+      return <AgentCard subject={subject.subject} models={subject.models} foot={subject.foot} />;
     case TAB_KIND.SUBAGENT:
       return (
         <AgentTabCard

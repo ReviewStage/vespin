@@ -51,7 +51,7 @@ const FACE_QUERY = {
 } as const;
 
 /** How the picture is drawn, which every address names so a change to it reaches Slack past its cache. */
-const MANAGER_FACE_PICTURE_VERSION = "1";
+const MANAGER_FACE_PICTURE_VERSION = "2";
 
 /** Twemoji's SVGs at the release drawn from; one emoji's file is its code points in hex. */
 const TWEMOJI_SVG_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg/";

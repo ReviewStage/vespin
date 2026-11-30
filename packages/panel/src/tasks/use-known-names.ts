@@ -162,15 +162,19 @@ function derivationOf<Row extends object, Value extends object>(
   const follow = (): void => {
     if (stop !== undefined) return;
 
-    const subscription = collection.subscribeChanges((changes) => {
-      const was = held;
+    // Note that the subscription takes the rows held as it starts, because one that does not tells an update of a row it never told as an insert, and a delete of one as nothing (TanStack DB's `CollectionSubscription`), so every row's first move read as a row added; the rows told at the start move nothing the value holds.
+    const subscription = collection.subscribeChanges(
+      (changes) => {
+        const was = held;
 
-      // Note that no reader holds a value not yet derived again, so a change heard before the next read tells no one.
-      if (was === undefined || !changes.some((change) => moves(was, change))) return;
-      held = undefined;
+        // Note that no reader holds a value not yet derived again, so a change heard before the next read tells no one.
+        if (was === undefined || !changes.some((change) => moves(was, change))) return;
+        held = undefined;
 
-      for (const hear of listeners) hear();
-    });
+        for (const hear of listeners) hear();
+      },
+      { includeInitialState: true },
+    );
 
     stop = () => subscription.unsubscribe();
   };
@@ -250,12 +254,15 @@ function taskNamesOf(tasks: Collection<TaskSummary, string>) {
     derivationOf(
       collection,
       (rows) => new Map(Array.from(rows, (task) => [task.id, task.name])),
-      (held, change) => change.type !== "update" || held.get(change.key) !== change.value.name,
+      (held, change) =>
+        change.type === "delete"
+          ? held.has(change.key)
+          : held.get(change.key) !== change.value.name,
     ),
   );
 }
 
-/** Every listed agent's names, moved only by an agent added, gone, or named anew, or one an automation not yet named started. */
+/** Every listed agent's names, moved only by an agent added, gone, or named anew, one an automation not yet named started, or one whose automation moved. */
 function agentNamesOf(agents: Collection<ListedAgent, string>) {
   return sharedOf(agentNames, agents, (collection) =>
     derivationOf(
@@ -277,12 +284,17 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
         return { agents: named, agentModels, automations };
       },
       (held, change) => {
+        if (change.type === "delete") return held.agents.has(change.key);
         const agent = change.value;
+        const was = change.previousValue;
 
+        // Note that an agent whose automation is deleted keeps the name its run saved but names the automation no more, which moves the automations named.
         return (
-          change.type !== "update" ||
           held.agents.get(change.key) !== agentName(agent) ||
           held.agentModels.get(change.key) !== agent.model ||
+          (was !== undefined &&
+            (was.automationId !== agent.automationId ||
+              was.automationName !== agent.automationName)) ||
           (agent.automationId !== undefined &&
             agent.automationName !== undefined &&
             !held.automations.has(agent.automationId))
