@@ -25,6 +25,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import { sameFailureFacts } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -511,11 +512,12 @@ export interface TasksComposer extends Composer {
   /**
    * The tasks the account's Inbox holds items of, as its read last named
    * them, the ones waiting on the reader first: each the list holds not is
-   * read into it as a cold task (`openedOutside`), a few at a time, so the
-   * Inbox lists and counts its items as any; answered at once. A later call
-   * stands in place of the one before.
+   * drawn into it as a cold task from the rows its read `carried` of it
+   * (`ACCOUNT_INBOX_OUTSIDE`), or read into it (`openedOutside`), a few at a
+   * time, where it carried none, so the Inbox lists and counts its items as
+   * any; answered at once. A later call stands in place of the one before.
    */
-  inboxNamed: (taskIds: readonly string[]) => Effect.Effect<void>;
+  inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
   /**
    * Marks the list now and answers how to draw rows read after the mark
    * into it as cold tasks, as a page of older Inbox items draws the tasks
@@ -737,6 +739,29 @@ const NO_COLD_READS = { count: 0, drawMs: 0 } as const;
 
 /** How many of the tasks the Inbox names are read outside the list at once (`inboxNamed`). */
 const INBOX_READS_AT_ONCE = 4;
+
+/** The rows "what waits" carried of the tasks it names outside the list, as it carried them, and by task those no pass of the Inbox's has drawn yet (`carriedByTask`). */
+interface InboxCarried {
+  readonly from: TaskListLiveRows;
+  readonly byTask: Map<string, TaskListLiveRows>;
+}
+
+/** The rows "what waits" carried of the tasks it names outside the list, by task, each with every agent of it, as a read of the task alone answers them. */
+function carriedByTask(carried: TaskListLiveRows): Map<string, TaskListLiveRows> {
+  const agents = new Map<string, TaskListLiveRows["agents"][number][]>();
+
+  for (const agent of carried.agents) {
+    if (agent.taskId === null) continue;
+    const held = agents.get(agent.taskId);
+
+    if (held === undefined) agents.set(agent.taskId, [agent]);
+    else held.push(agent);
+  }
+
+  return new Map(
+    carried.tasks.map((task) => [task.id, { tasks: [task], agents: agents.get(task.id) ?? [] }]),
+  );
+}
 
 type TakeAnsweredResult = {
   readonly taskId: string;
@@ -1570,6 +1595,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   /** The tasks the account's Inbox last named (`inboxNamed`). */
   let inboxTaskIds: readonly string[] = [];
+  /** The rows its read last carried of the tasks it names outside the list (`inboxNamed`); none before it carries any. */
+  let inboxCarried: InboxCarried | undefined;
   /** Whether the Inbox named tasks while the list could not be read outside of, which are read once it answers. */
   let inboxWaiting = false;
   /** The ids read outside the list for the Inbox alone, which a session signing in does not read again, since its own Inbox names its own. */
@@ -1591,11 +1618,34 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   /**
-   * Draws the tasks the Inbox's pass `pass` read, at once, as the pass ends,
-   * however it ends, since its reads are drawn nowhere else; nothing where
-   * the list it read them for was replaced meanwhile, as a sign-out does.
-   * Note that they are drawn as of where the follow stood as the pass began,
-   * so a task the follow let go meanwhile is read again rather than drawn.
+   * Whether the Inbox's pass `pass` holds the task `id` from the rows its
+   * read carried of it, taking them into the pass to be drawn with it, as a
+   * read of the task alone for the Inbox would have been (`inboxAsked`,
+   * `coldRead`), though not counted as one; true too where the list holds
+   * it or a read of it is out, which reads nothing more. Note that a carried
+   * task is drawn once, as the pass that first takes it ends.
+   */
+  const takenCarried = (id: string, pass: ColdPass): boolean => {
+    const rows = inboxCarried?.byTask.get(id);
+
+    if (rows === undefined) return false;
+    inboxCarried?.byTask.delete(id);
+
+    if (pass.collections.holds(id) || coldPending.has(id)) return true;
+    inboxAsked.add(id);
+    coldRead.add(id);
+    pass.rows.set(id, rows);
+
+    return true;
+  };
+
+  /**
+   * Draws the tasks the Inbox's pass `pass` read or was carried, at once, as
+   * the pass ends, however it ends, since they are drawn nowhere else;
+   * nothing where the list it read them for was replaced meanwhile, as a
+   * sign-out does. Note that they are drawn as of where the follow stood as
+   * the pass began, so a task the follow let go meanwhile is read again
+   * rather than drawn.
    */
   const drawPass = (pass: ColdPass): Effect.Effect<void> =>
     Effect.suspend(() => {
@@ -1634,15 +1684,26 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const pass: ColdPass = { collections, mark: collections.mark(), rows: new Map() };
     coldPass = pass;
 
-    return Effect.forEach(inboxTaskIds, (id) => readForInbox(id, pass), {
+    // Note that a task its read carried the rows of is drawn from them with the pass, so only the rest are read, each alone.
+    const outside = inboxTaskIds.filter((id) => !takenCarried(id, pass));
+
+    return Effect.forEach(outside, (id) => readForInbox(id, pass), {
       concurrency: INBOX_READS_AT_ONCE,
       discard: true,
     }).pipe(Effect.ensuring(drawPass(pass)));
   });
 
-  const inboxNamed = (taskIds: readonly string[]): Effect.Effect<void> =>
+  const inboxNamed = (
+    taskIds: readonly string[],
+    carried?: TaskListLiveRows,
+  ): Effect.Effect<void> =>
     Effect.suspend(() => {
       inboxTaskIds = taskIds;
+
+      // Note that the rows are taken once as carried, since every answer after hands on the same rows until another carries some.
+      if (carried !== undefined && carried !== inboxCarried?.from) {
+        inboxCarried = { from: carried, byTask: carriedByTask(carried) };
+      }
 
       return Effect.asVoid(FiberHandle.run(inboxReads, readInboxTasks));
     });
@@ -1730,14 +1791,21 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               ),
               (sealed) =>
                 "failure" in sealed
-                  ? { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure }
+                  ? {
+                      failure: sealed.failure,
+                      ...("cause" in sealed && sealed.cause !== undefined
+                        ? { cause: sealed.cause }
+                        : undefined),
+                      gone: sealed.failure === LIVE_SIGNED_OUT.failure,
+                    }
                   : sealed,
             ),
       // Note that an answer's read standing rides the list it draws, so a window is told both at once.
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
+          const { listFailure: _answered, ...held } = view;
           view = {
-            ...view,
+            ...held,
             listStatus: TASKS_READ.READY,
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
@@ -1775,7 +1843,20 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           yield* resendQueued;
         }),
       // A list that could not be read says so beside the tasks it already drew rather than emptying them. Note that it says nothing of the service's reach, which the network watch hears from every call, because a read the service refused was still answered.
-      failed: () => write({ listStatus: TASKS_READ.FAILED }),
+      failed: (cause) => {
+        // Note that a failure the list already stands failed with leaves it as it is, so a window reports a run of the same failure once, and another failure, as the service's own after a read the network cut off, anew.
+        if (view.listStatus === TASKS_READ.FAILED && sameFailureFacts(view.listFailure, cause)) {
+          return;
+        }
+
+        const { listFailure: _earlier, ...held } = view;
+        view = {
+          ...held,
+          listStatus: TASKS_READ.FAILED,
+          ...(cause === undefined ? undefined : { listFailure: cause }),
+        };
+        publish();
+      },
       // A list that may be behind keeps drawing what it had, and says it is catching up until the next lands.
       behind: () => write({ live: HOST_LIVE.CATCHING_UP }),
       onTxWait: (wait) => {
@@ -3439,6 +3520,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       // Note that the Inbox's reads end with its session, whose next names its own tasks.
       yield* FiberHandle.clear(inboxReads);
       inboxTaskIds = [];
+      inboxCarried = undefined;
       inboxWaiting = false;
       inboxAsked.clear();
       yield* FiberMap.clear(coldReads);

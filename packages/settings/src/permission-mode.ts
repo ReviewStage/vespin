@@ -23,7 +23,7 @@ export const PERMISSION_MODE_LIST: readonly AgentPermissionMode[] = [
   AGENT_PERMISSION_MODE.FULL_ACCESS,
 ];
 
-/** The mode a new agent starts on where the account never chose: every agent's from before modes. */
+/** The mode a new agent starts on where the account never chose. */
 export const PERMISSION_MODE_DEFAULT = AGENT_PERMISSION_MODE.FULL_ACCESS;
 
 /** How each mode reads on its control. */

@@ -26,6 +26,7 @@ import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-ro
 import { useSelector } from "@tanstack/react-store";
 import { useMemo } from "react";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";

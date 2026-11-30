@@ -65,6 +65,14 @@ export const managerChatMessage = pgTable(
     turnId: uuid("turn_id").references(() => turns.id, { onDelete: "set null" }),
     /** A person's line in the transcript (`messages`), which an edit or a rewind finds it by; null for the Manager's own. */
     lineId: uuid("line_id"),
+    /**
+     * The Inbox message (`inbox_message`) whose words it carries: a person's
+     * reply on the thread of an ask that stands on a message of the chat,
+     * written here too so the chat's thread holds it, and which a reader
+     * drawing the ask's Inbox thread beside the chat skips. Null for every
+     * other message.
+     */
+    inboxMessageId: uuid("inbox_message_id"),
     /** The key its writer sent it under, so a send run again lands once. */
     clientKey: text("client_key").notNull(),
     createdAt: timestamptz("created_at").notNull(),

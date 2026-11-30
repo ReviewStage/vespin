@@ -30,7 +30,6 @@ import {
   type TaskMark,
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -150,7 +149,6 @@ import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import {
   actingCommand,
   type MenuAction,
@@ -158,11 +156,12 @@ import {
   type MenuPage,
   type MenuSubmenu,
   rowMenu,
+  rowMenuGroups,
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { type OpenMarks, type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
+import { MOVE_TO, moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import {
   SIDEBAR_ROW_REPOSITORY,
@@ -471,7 +470,8 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
  * U, P, and S on a sidebar row: offered while the keyboard is on the row,
  * each answering over what the open thing offers (`useAppCommand`'s `over`),
  * so the letter marks, pins, or opens the Status of the row focused rather
- * than the task or agent open; Pin none where the row offers none, as an
+ * than the task or agent open; U none where the row has no read mark to
+ * toggle, as an agent's, Pin none where the row offers none, as an
  * archived agent's, and S none where it has no Status, as an agent's.
  * Answers `subject` as the row draws it, which its menu acts on and the
  * keys reach (`SHORTCUT_PLACE.SIDEBAR_ROW`), so the row's menu prints them.
@@ -479,7 +479,7 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
 export function useFocusedRowKeys(
   item: RefObject<HTMLElement | null>,
   subject: ShortcutSubject,
-  onToggleRead: () => void,
+  onToggleRead: (() => void) | undefined,
   onTogglePin: (() => void) | undefined,
   onOpenStatus?: (() => void) | undefined,
 ): ShortcutSubject {
@@ -701,8 +701,7 @@ type TaskMenuGrouping = (typeof TASK_MENU_GROUPING)[keyof typeof TASK_MENU_GROUP
 /** What the page a phone's row menu gathers its less used acts on is called, as the iOS app's long press calls it. */
 const MORE = "More";
 
-/** What a task's one Move to is called, and what it names the move out of its workspace, at the foot of its sections. */
-const MOVE_TO = "Move to";
+/** What a task's one Move to names the move out of its workspace, at the foot of its sections. */
 const ANOTHER_WORKSPACE = "Another workspace";
 
 /**
@@ -782,17 +781,15 @@ function taskActionGroups(
     relationId: string;
     /** The open task, where it is this one. */
     opened: OpenedTask | undefined;
-    /** Whether the account has Descriptions on, without which there is no description to copy and no version history. */
-    descriptions: boolean;
     /** How the menu is grouped: a phone's row's as the iOS app's long press groups it. */
     grouping: TaskMenuGrouping;
   },
 ): MenuEntry[][] {
-  const { opened, descriptions, subject } = doors;
+  const { opened, subject } = doors;
 
   // Note that Copy description copies the description drawn, so only the open task offers it.
   const copy: MenuAction[] =
-    opened !== undefined && descriptions
+    opened !== undefined
       ? [commandAction(PANEL_COMMAND.COPY_DESCRIPTION, tasks.onCopyDescription, subject)]
       : [];
 
@@ -826,9 +823,7 @@ function taskActionGroups(
           ),
         ];
 
-  const versions: MenuAction[] = descriptions
-    ? [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)]
-    : [];
+  const versions: MenuAction[] = [versionHistoryItem(() => tasks.onOpenHistory(taskId), subject)];
 
   const change = commandAction(
     PANEL_COMMAND.CHANGE_REPOSITORY,
@@ -872,15 +867,15 @@ function taskActionGroups(
     return filled([[rename, ...read], [...doors.standing], [...pin, more], [remove]]);
   }
 
-  return filled([
-    [...copy, ...link],
-    [rename, ...versions, ...read],
-    [...doors.standing],
-    [...relate, ...unparent],
-    [...pin, ...doors.follow, ...move],
-    [repository],
-    [remove],
-  ]);
+  return rowMenuGroups({
+    links: [...copy, ...link],
+    naming: [rename, ...versions, ...read],
+    standing: doors.standing,
+    relations: [...relate, ...unparent],
+    keeping: [...pin, ...doors.follow, ...move],
+    work: [repository],
+    removal: [remove],
+  });
 }
 
 /**
@@ -908,9 +903,8 @@ function TaskMenuFooter({
   const account = useAppStateSlice(selectAccount);
   const you = account?.status === ACCOUNT_STATUS.SIGNED_IN ? accountActor(account) : undefined;
   const origin = useTaskMaker(task)?.actor;
-  // Note that the open task's last editor is its description's, so while its workspace has Descriptions off it is said only by when the task last changed, as another task is.
-  const descriptions = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const edit = opened === undefined || !descriptions ? undefined : lastEditOf(opened.task);
+  // Note that the open task's last editor is its description's, so another task is said only by when it last changed.
+  const edit = opened === undefined ? undefined : lastEditOf(opened.task);
 
   const place: EditPlace = {
     reader,
@@ -1056,7 +1050,6 @@ export function useTaskMenuItems(
   const pins = usePinWrites(tasks.typedNamesNow);
   const relationId = useId();
   const writes = useTaskRelationWrites();
-  const descriptions = useWorkspaceExperiment(task?.workspaceId, EXPERIMENT.DESCRIPTIONS);
   const assignees = useAssigneeRows(task?.assignee);
   const follow = followAction(task, tasks.me, useFollowerWrites(taskId));
 
@@ -1079,7 +1072,6 @@ export function useTaskMenuItems(
         standing,
         relationId,
         opened,
-        descriptions,
         grouping:
           phone && doors.kind === TASK_MENU_KIND.ROW
             ? TASK_MENU_GROUPING.PHONE_ROW
@@ -1170,12 +1162,7 @@ export function TaskActions({
   useShortcutTarget(shortcutSubject(SHORTCUT_SUBJECT.TASK, task.id), OPEN_TASK_KEYS);
   useAppCommand(APP_COMMAND.DELETE, asking || deletion.busy ? undefined : deletion.ask);
   useAppCommand(APP_COMMAND.MARK_TASK_DONE, actions.markDone);
-  useAppCommand(
-    APP_COMMAND.VERSION_HISTORY,
-    useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS)
-      ? () => tasks.onOpenHistory(task.id)
-      : undefined,
-  );
+  useAppCommand(APP_COMMAND.VERSION_HISTORY, () => tasks.onOpenHistory(task.id));
 
   return actions.dialog;
 }

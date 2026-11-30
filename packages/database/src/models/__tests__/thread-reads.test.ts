@@ -9,18 +9,25 @@ import { getTestDB, startTask } from "../../testing/index.js";
 import { THREAD_KIND } from "../../thread-read-vocabulary.js";
 import { markAgentRead } from "../agent-chat-reads.js";
 import { createAgent } from "../agent-store.js";
-import { markThreadRead, markThreadUnread, readThreadMarks } from "../thread-reads.js";
+import {
+  clearThreadReminder,
+  markThreadRead,
+  markThreadUnread,
+  readThreadMarks,
+  remindThread,
+} from "../thread-reads.js";
 
 /**
  * A Manager chat thread's read marks, over a real dialect: Mark unread from
- * a reply moves that thread's mark alone, a thread never marked reads
- * through the member's mark of the whole chat, and a member reads only
- * their own marks. Synthetic accounts.
+ * a reply moves that thread's mark alone, a member reads only their own
+ * marks, and a member's one reminder on a thread stands on the message they
+ * last set it on. Synthetic accounts.
  */
 
 const CHAT_READ = new Date("2026-11-19T12:00:00Z");
 const REPLY = new Date("2026-11-19T12:30:00Z");
 const THREAD_READ = new Date("2026-11-19T13:00:00Z");
+const REMIND_AT = new Date("2026-11-20T09:00:00Z");
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -83,29 +90,6 @@ it.layer(getTestDB())("a Manager chat thread's read marks", (it) => {
     }),
   );
 
-  it.effect(
-    "a thread with no mark of its own reads through the member's mark of the whole chat",
-    () =>
-      Effect.gen(function* () {
-        const reader = yield* openAccount;
-        const agentId = yield* openAgent(reader);
-        const unseen = yield* openAgent(reader);
-
-        yield* markAgentRead(reader, agentId, CHAT_READ);
-
-        assert.deepEqual(
-          yield* readingOf(reader, [
-            { agentId, threadId: "c3" },
-            { agentId: unseen, threadId: "c3" },
-          ]),
-          [
-            ["c3", CHAT_READ.toISOString(), false],
-            ["c3", undefined, false],
-          ],
-        );
-      }),
-  );
-
   it.effect("a member reads their own marks alone, never a teammate's", () =>
     Effect.gen(function* () {
       const reader = yield* openAccount;
@@ -119,5 +103,39 @@ it.layer(getTestDB())("a Manager chat thread's read marks", (it) => {
         ["d4", undefined, false],
       ]);
     }),
+  );
+
+  it.effect(
+    "a reminder set on another message of the thread moves there, and off any message where set on the thread",
+    () =>
+      Effect.gen(function* () {
+        const reader = yield* openAccount;
+        const agentId = yield* openAgent(reader);
+        const reminded = thread(agentId, "e5");
+
+        const reminderOf = Effect.map(
+          readThreadMarks(reader, THREAD_KIND.MANAGER_CHAT, [{ agentId, threadId: "e5" }]),
+          ([mark]) => [mark?.remindAt?.toISOString(), mark?.remindMessageId],
+        );
+
+        yield* remindThread(reader, reminded, REMIND_AT, REPLY, "e5");
+        yield* remindThread(reader, reminded, REMIND_AT, REPLY, "reply-f6");
+        const moved = yield* reminderOf;
+
+        yield* remindThread(reader, reminded, REMIND_AT, REPLY, null);
+        const whole = yield* reminderOf;
+
+        yield* remindThread(reader, reminded, REMIND_AT, REPLY, "reply-f6");
+        yield* clearThreadReminder(reader, reminded);
+
+        assert.deepEqual(
+          [moved, whole, yield* reminderOf],
+          [
+            [REMIND_AT.toISOString(), "reply-f6"],
+            [REMIND_AT.toISOString(), null],
+            [undefined, null],
+          ],
+        );
+      }),
   );
 });

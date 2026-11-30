@@ -1,4 +1,4 @@
-// model-search.ts -- the models a picker lists and how a search finds them: the catalog folded to its base models in the menus' order, the newest of each family until something is searched, and each matched by its name, its catalog name, or its provider.
+// model-search.ts -- the models a picker lists and how a search finds them: the catalog folded to its base models in the menus' order, each with the speeds it runs at and a stored id read back as its base and speed, the newest of each family until something is searched, and each matched by its name, its catalog name, or its provider.
 //
 // Shared by every model picker, so a search finds the same models on every
 // client: the panel's model menu and Settings › Agents' (through `@repo/ui`'s
@@ -183,6 +183,136 @@ export function offeredModels(models: readonly CatalogModel[]): readonly Offered
       fast: versionsOf.get(model.id)?.get(MODEL_SPEED.FAST),
       ultrafast: versionsOf.get(model.id)?.get(MODEL_SPEED.ULTRAFAST),
     }));
+}
+
+/** The base model a catalog id is, or is a version of, with its versions; none for an id the catalog does not offer. */
+function offeredModelOf(
+  models: readonly CatalogModel[],
+  modelId: string,
+): OfferedModel | undefined {
+  return offeredModels(models).find(
+    (each) =>
+      each.model.id === modelId || each.fast?.id === modelId || each.ultrafast?.id === modelId,
+  );
+}
+
+/** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */
+function versionAt(offered: OfferedModel, speed: ModelSpeed): CatalogModel | undefined {
+  if (speed === MODEL_SPEED.FAST) return offered.fast;
+
+  if (speed === MODEL_SPEED.ULTRAFAST) return offered.ultrafast;
+
+  return offered.model;
+}
+
+/** The speeds a model offers, slowest first: standard, and fast and Ultrafast where the catalog lists each. */
+export function speedsOf(offered: OfferedModel): readonly ModelSpeed[] {
+  return Object.values(MODEL_SPEED).filter((speed) => versionAt(offered, speed) !== undefined);
+}
+
+/** The catalog id a base and a speed name: the version at that speed where the model has one, else the base's, at standard speed. */
+export function choiceModelId(offered: OfferedModel, speed: ModelSpeed): string {
+  return (versionAt(offered, speed) ?? offered.model).id;
+}
+
+/** A stored id as a picker draws it: the base model's id, and the speed it named. */
+export interface ModelChoiceRead {
+  readonly base: string;
+  readonly speed: ModelSpeed;
+}
+
+/**
+ * A stored id read against the catalog: the base model it is a version of
+ * and its speed, or, for an id the catalog folds under no base (a suffixed
+ * id with no base beside it, or one the catalog no longer offers), the id
+ * itself at standard speed.
+ */
+export function readModelChoice(models: readonly CatalogModel[], modelId: string): ModelChoiceRead {
+  const offered = offeredModelOf(models, modelId);
+
+  if (offered === undefined) return { base: modelId, speed: MODEL_SPEED.STANDARD };
+  const speed = modelId === offered.model.id ? MODEL_SPEED.STANDARD : modelSpeedOf(modelId);
+
+  return { base: offered.model.id, speed };
+}
+
+/** The catalog id a pick of a base model names: its version at the speed `running` runs at where it has one, else the base's own, as the panel's menu keeps the speed across a pick. */
+export function pickedModelId(
+  models: readonly CatalogModel[],
+  base: string,
+  running: string | undefined,
+): string {
+  const offered = offeredModels(models).find((each) => each.model.id === base);
+
+  if (offered === undefined || running === undefined) return base;
+
+  return choiceModelId(offered, readModelChoice(models, running).speed);
+}
+
+/** A choice's speeds as a picker offers them: the speeds its base model runs at, slowest first, the one it runs at now, and the catalog id each names. */
+export interface SpeedOffer {
+  readonly speeds: readonly ModelSpeed[];
+  readonly speed: ModelSpeed;
+  readonly idAt: (speed: ModelSpeed) => string;
+}
+
+/** The speeds a stored id's model offers (`speedsOf`), or none where it runs at one speed alone, so a picker offers no Fast or Speed for it. */
+export function speedOffer(
+  models: readonly CatalogModel[],
+  modelId: string,
+): SpeedOffer | undefined {
+  const offered = offeredModelOf(models, modelId);
+
+  if (offered === undefined) return undefined;
+  const speeds = speedsOf(offered);
+
+  if (speeds.length < 2) return undefined;
+
+  return {
+    speeds,
+    speed: readModelChoice(models, modelId).speed,
+    idAt: (speed) => choiceModelId(offered, speed),
+  };
+}
+
+/** What the Fast row says where the service withholds the model's fast version because Anthropic never granted the organization of the key the account's agents run on fast mode. */
+const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
+
+/** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
+export function fastRestingNote(
+  baseId: string,
+  offered: OfferedModel | undefined,
+  models: readonly CatalogModel[],
+): string | undefined {
+  if (offered?.fast !== undefined) return undefined;
+
+  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
+
+  return `No fast version of ${modelLabel(baseId, models)}`;
+}
+
+/** A model's speed row as every picker reads it: its speeds to pick among (`speedOffer`), or why Fast rests where it runs at one speed alone. */
+type SpeedRead = SpeedOffer | { readonly resting: string };
+
+/**
+ * A stored id's speed row, as the panel's menu draws it: the speeds its
+ * model runs at where there is more than one, else Fast grayed out with why
+ * (`fastRestingNote`); none before the catalog is read, as the menu stands
+ * no foot rows before it, so Fast never rests on a model not yet read.
+ */
+export function speedRead(models: readonly CatalogModel[], modelId: string): SpeedRead | undefined {
+  if (models.length === 0) return undefined;
+  const offer = speedOffer(models, modelId);
+
+  if (offer !== undefined) return offer;
+
+  const resting = fastRestingNote(
+    readModelChoice(models, modelId).base,
+    offeredModelOf(models, modelId),
+    models,
+  );
+
+  return resting === undefined ? undefined : { resting };
 }
 
 /**

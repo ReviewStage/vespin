@@ -1,3 +1,4 @@
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { PULL_REQUEST_STATE } from "./agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
@@ -65,8 +66,8 @@ export const githubRepositorySchema = EffectSchema.Struct({
   private: EffectSchema.Boolean,
   /** Epoch milliseconds GitHub last saw the repository change. */
   updatedAt: countedNumber,
-  /** How a listing reaches it; absent from a service older than tokens, which lists the App's alone. */
-  access: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(GITHUB_ACCESS))),
+  /** How a listing reaches it; absent from a service older than tokens, which lists the App's alone, and where this build does not know the access. */
+  access: optionalReadingUnknown(EffectSchema.Literals(Object.values(GITHUB_ACCESS))),
 });
 
 export type GitHubRepository = typeof githubRepositorySchema.Type;
@@ -103,7 +104,11 @@ const githubListedInstallationSchema = EffectSchema.Struct({
   installationId: EffectSchema.Number,
   /** The account's login as GitHub answers it now, which a rename on GitHub moves before the workspace's stored one; absent for an account with none. */
   login: EffectSchema.optionalKey(EffectSchema.String),
-  repositorySelection: EffectSchema.Literals(Object.values(GITHUB_REPOSITORY_SELECTION)),
+  /** A selection this build does not know reads as selected, which claims no more than it reaches. */
+  repositorySelection: literalsReadingUnknown(
+    Object.values(GITHUB_REPOSITORY_SELECTION),
+    GITHUB_REPOSITORY_SELECTION.SELECTED,
+  ),
 });
 
 /** The repositories (GET): every one the App reaches for the developer, or for the workspace named, most recently updated first. */
@@ -173,7 +178,8 @@ export const githubPullRequestSummarySchema = EffectSchema.Struct({
   title: EffectSchema.String,
   /** The pull request's own page on GitHub. */
   url: EffectSchema.String,
-  state: EffectSchema.Literals(Object.values(PULL_REQUEST_STATE)),
+  /** A state this build does not know reads as open, one still under way. */
+  state: literalsReadingUnknown(Object.values(PULL_REQUEST_STATE), PULL_REQUEST_STATE.OPEN),
   /** The GitHub login of who opened it; absent where GitHub named none, and from a service older than it. */
   author: EffectSchema.optionalKey(EffectSchema.String),
   /** Their avatar, where GitHub's avatar host serves it, and whether they are an App's bot. */
@@ -236,7 +242,8 @@ export const githubIssueSummarySchema = EffectSchema.Struct({
   title: EffectSchema.String,
   /** The issue's own page on GitHub. */
   url: EffectSchema.String,
-  state: EffectSchema.Literals(Object.values(ISSUE_STATE)),
+  /** A state this build does not know reads as open, as GitHub draws an issue not settled. */
+  state: literalsReadingUnknown(Object.values(ISSUE_STATE), ISSUE_STATE.OPEN),
   /** The GitHub login of who opened it; absent where GitHub named none, and from a service older than it. */
   author: EffectSchema.optionalKey(EffectSchema.String),
   /** Their avatar, where GitHub's avatar host serves it, and whether they are an App's bot. */

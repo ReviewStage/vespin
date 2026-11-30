@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
-import { useInboxBadge } from "../../../inbox/use-inbox.js";
+import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useNewTaskAfterSetup } from "../../../setup/setup-place.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
@@ -78,7 +78,12 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // the system's white figures read at under 3:1 on the dark theme's accent,
 // counted on the same threads the Inbox lists. Search is the system's search
 // tab (`role="search"`), which the system stands on its own round glass at the
-// bar's trailing end. Note that the bar holds no round + for New task, which
+// bar's trailing end, and which keeps its field as it was left, as Apple's
+// search tabs do: expo-router turns on UIKit's `automaticallyActivatesSearch`,
+// which raised the keyboard at every tap, so it is turned off here, and
+// `prominent` keeps Search on its own glass on iOS 27, where UIKit detaches a
+// search tab only while that activation is on (iOS 26 detaches it always, and
+// takes no `prominent`). Note that the bar holds no round + for New task, which
 // held that round slot on iOS 27 and pushed Search in among the tabs, where
 // four labeled tabs left the Inbox's count under the selected tab's glass
 // (the developer, Nov 24, 2026); New task is the compose button on every tab
@@ -166,7 +171,7 @@ function PlacesSlot() {
 function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
@@ -221,6 +226,8 @@ function AppTabs() {
       <NativeTabs.Trigger
         name="(search)"
         role="search"
+        disableAutomaticSearchActivation
+        prominent
         accessibilityLabel="Search"
         testID="search-tab"
       >

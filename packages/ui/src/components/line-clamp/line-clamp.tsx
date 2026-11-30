@@ -5,6 +5,9 @@
  * offer no Show more and stand whole, and it draws the press in the words'
  * own line under them (`TextButton`), in the accent's ink. Pressing it
  * stands the words whole with Show less under them, which stops them again.
+ * While an app's find looks through what holds them (`DisclosureFind`),
+ * they stand whole, so the find covers and shows every word, and are
+ * stopped again once it closes.
  *
  * It is drawn in the Tailwind theme's utilities.
  */
@@ -12,6 +15,7 @@
 import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ReplayUnmask } from "../../session-replay-marks.js";
+import { useDisclosureFinding } from "../disclosure/disclosure.js";
 import { TEXT_BUTTON_TONE, TextButton } from "../text-button/text-button.js";
 
 /** How many lines the words stand at before Show more. */
@@ -42,12 +46,14 @@ export function LineClamp({
   const [whole, setWhole] = useState(false);
   const [runsOver, setRunsOver] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const finding = useDisclosureFinding();
+  const stopped = !whole && !finding;
 
   // Note that we measure only while the words are stopped, because whole words have nothing to run past, and only as the box resizes or its words change, never after each draw, because a measure lays out the whole window, which a feed of many clamps cannot pay once for each.
   useLayoutEffect(() => {
     const element = box.current;
 
-    if (element === null || whole) return undefined;
+    if (element === null || !stopped) return undefined;
     const measure = () => setRunsOver(runsPast(element));
     const resized = new ResizeObserver(measure);
     // New words under the same clamped box resize nothing the resize observer sees.
@@ -59,14 +65,14 @@ export function LineClamp({
       resized.disconnect();
       rewritten.disconnect();
     };
-  }, [whole]);
+  }, [stopped]);
 
   return (
     <div className="ui-line-clamp flex min-w-0 flex-col items-start">
-      <div ref={box} className={whole ? "min-w-0" : `min-w-0 ${CLAMP_CLASS[lines]}`}>
+      <div ref={box} className={stopped ? `min-w-0 ${CLAMP_CLASS[lines]}` : "min-w-0"}>
         {children}
       </div>
-      {runsOver || whole ? (
+      {(stopped && runsOver) || whole ? (
         <TextButton
           tone={TEXT_BUTTON_TONE.ACCENT}
           aria-expanded={whole}

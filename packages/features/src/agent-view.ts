@@ -18,7 +18,6 @@ import {
   agentFaceRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
-  agentMoveRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -871,11 +870,12 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
-/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, and the reaction as the service takes it (`managerChatReactRequestSchema`). */
+/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, the reaction as the service takes it (`managerChatReactRequestSchema`), and its emoji, which the host draws it by until the chat's read carries it and never sends. */
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
   ...managerChatReactRequestSchema.fields,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatReactParams = typeof managerChatReactParamsSchema.Type;
@@ -1169,11 +1169,12 @@ export const agentMarkReadParamsSchema = EffectSchema.Struct({
 
 export type AgentMarkReadParams = typeof agentMarkReadParamsSchema.Type;
 
-/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, or cleared where `until` is null; whether it is read stands as it was. */
+/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, on the message of it `messageId` names or on the thread as a whole, or cleared where `until` is null; whether it is read stands as it was. */
 export const agentRemindThreadParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   thread: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
@@ -1188,12 +1189,6 @@ export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 /** One agent, as the window names it to stop or to delete. */
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-/** One agent moved to another place in the same agent, as the window asks it: the agent, and the cloud or one of the member's devices (`coder-host/move.ts`). */
-export const agentMoveParamsSchema = EffectSchema.Struct({
-  ...agentStopParamsSchema.fields,
-  ...agentMoveRequestSchema.fields,
 });
 
 /** An agent's chat said shown or hidden by the window or device showing it (`agentChatHoldSchema`), or a bare warm as a build older than the hold asks. */
@@ -1504,10 +1499,13 @@ export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;
 
-/** One item's reminder set for the account for an instant, in epoch milliseconds, or canceled where `until` is null; whether it is read stands as it was. */
+/** One item's reminder set for the account for an instant, in epoch milliseconds, on the message of its thread `messageId` names or on the item as a whole, or canceled where `until` is null; whether it is read stands as it was. */
 export const agentInboxRemindParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  /** On a cancel, the instant the reminder seen came due at, which cancels that one alone, so a reminder set again since stands. */
+  dueAt: EffectSchema.optionalKey(countedNumber),
 });
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;

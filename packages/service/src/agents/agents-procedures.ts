@@ -112,7 +112,6 @@ import { archivedAgent, changedAgent } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,
-  movedAgentById,
   resumedAgentSandbox,
   rewoundAgentById,
   warmedAgent,
@@ -339,17 +338,26 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
  * The asking member's own reminder on one thread of a Manager's chat set
  * for `until`, over the thread's newest message as it stands now, so a
  * message after it ends the reminder, as an Inbox item's change does; or
- * cleared where `until` is null. Whether the thread is read is left alone.
- * A thread the member reaches no root of is refused as not found.
+ * cleared where `until` is null. It stands on the message `messageId`
+ * names, the thread's root or one of its replies, or on the thread as a
+ * whole where none is named, and the member's one reminder on the thread
+ * moves to wherever it is set last. Whether the thread is read is left
+ * alone. A thread the member reaches no root of, or a message not of it,
+ * is refused as not found.
  */
 const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   root: string,
   until: number | null,
+  messageId: string | null,
 ): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
   const thread = managerThread(agentId, root);
+
+  if (messageId !== null && !messages.some((each) => each.id === messageId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
 
   const txid =
     until === null
@@ -360,6 +368,7 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
             thread,
             new Date(until),
             new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
+            messageId,
           ),
         );
 
@@ -782,7 +791,13 @@ export function agentsProcedures(
     }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
 
-      return yield* remindedThread(userId, agent.id, input.params.thread, input.body.until);
+      return yield* remindedThread(
+        userId,
+        agent.id,
+        input.params.thread,
+        input.body.until,
+        input.body.messageId ?? null,
+      );
     }),
     /** The agent deleted for good (`agent-lifecycle.ts`), stopped for good first, by any member who reaches it. */
     delete: signedIn.delete.effect(function* ({ input, context }) {
@@ -823,13 +838,14 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    /** The agent moved to another place in the same agent (`agent-lifecycle.ts`), answered as it then stands. */
-    move: signedIn.move.effect(function* ({ input, context }) {
-      const id = yield* pathUuid(input.params.id);
-
-      return {
-        agent: yield* inSandbox(movedAgentById(writer, context.userId, id, input.body.runsOn)),
-      };
+    /**
+     * Refused for every agent, since an agent no longer moves in place: Move
+     * agents was removed, and a released build that still offers it says its
+     * own "could not be moved" on this refusal. The procedure stands until the
+     * floor passes every such build.
+     */
+    move: signedIn.move.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
     /** The agent taken back to just before one of the developer's lines (`agent-lifecycle.ts`), answered as it then stands. */
     rewind: signedIn.rewind.effect(function* ({ input, context }) {

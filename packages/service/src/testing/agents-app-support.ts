@@ -9,7 +9,6 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText } from "@repo/database/models/task-store";
 import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { conversations, messages } from "@repo/database/schemas/storage";
@@ -24,7 +23,6 @@ import {
 import { INBOX_ASK_STATUS, INBOX_IMAGE_TYPE, type InboxItem } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -173,8 +171,9 @@ const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 /** A suggestion in an agent's reply, read or sent, at its public path on the hosted oRPC router. */
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
 
-/** A member's reaction on a message of a Manager's chat, or their edit of one, at its public path on the hosted oRPC router. */
-const CHAT_MESSAGE_PATH = /^\/api\/agents\/[^/]+\/chat-messages\/[^/]+(?:\/reactions)?$/u;
+/** A member's reaction on a message of a Manager's chat, their edit of one, or their reminder on one of its threads, at its public path on the hosted oRPC router. */
+const CHAT_MESSAGE_PATH =
+  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/remind)$/u;
 
 export const RELAY = { owner: "Acme", name: "Relay" } as const;
 export const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -429,7 +428,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
@@ -709,6 +707,10 @@ export const chatReactionPath = (messageId: string) =>
 export const chatMessagePath = (messageId: string) =>
   `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}`;
 
+/** The public path of a member's reminder on this thread of a Manager's chat, by its root message's id, its agent's id named by `request`. */
+export const chatThreadRemindPath = (thread: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/remind`;
+
 export function request(
   path: string,
   bearer: string | undefined,
@@ -871,13 +873,6 @@ export const openTask = (
     });
 
     yield* saveDescriptionText(owner, task.id, SAVED);
-    // The task's workspace has Task descriptions on, so an agent started on the task is handed its description.
-    yield* setWorkspaceExperiment({
-      organizationId: task.workspaceId,
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      by: owner,
-    });
     const installation = freshInstallation();
     assert.equal(
       yield* connectWorkspaceGitHub(task.workspaceId, installation),

@@ -5,14 +5,23 @@
  * the web's `web-root.tsx` is: it builds the app's one runtime over the
  * host's layer (`compose-mobile.ts`) and hands the root what stands.
  * Nothing else in the app runs an Effect.
+ *
+ * Every fiber of it runs on `@repo/runtime`'s `budgetedScheduler`, because
+ * Effect's default yields through `setImmediate`, which React Native shims
+ * onto a microtask, so no yield of the host's ever handed the JS thread
+ * back and a sliced read held it from its first slice to its last. The
+ * desktop and the host daemon keep Effect's default, over Node's own
+ * `setImmediate`.
  */
 
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { GATE_STEP, type GateStep } from "@repo/host";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
-import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
+import { budgetedScheduler } from "@repo/runtime/effect";
+import { Effect, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
+import { LAUNCH_PHASE, type LaunchPhase, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
   type MobileHost,
@@ -30,7 +39,7 @@ import {
  */
 export type MobileHostStartOptions = Omit<
   MobileHostOptions,
-  "httpClient" | "fork" | "watchServiceCalls"
+  "httpClient" | "fork" | "watchServiceCalls" | "watchGate"
 > & {
   /** The client every service call goes out on; the device's fetch where none is given. */
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
@@ -44,9 +53,11 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-/** The host as started: what the screens read and act through, the follows they hold open, and its close, which drains it. */
-export interface StandingMobileHost extends MobileHost {
+/** The host as started: what the screens read and act through, the follows they hold open, when the account's opening beside it is over, and its close, which drains it. */
+export interface StandingMobileHost extends Omit<MobileHost, "opened"> {
   readonly follow: HostFollow;
+  /** Answers once the account's concerns have opened beside the standing host; rejects with what ended the opening, its close among it. */
+  readonly opened: Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -77,10 +88,25 @@ function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
   );
 }
 
+/** The launch phase each step of the account gate's opening reaches. */
+const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase>> = {
+  [GATE_STEP.ACCESS]: LAUNCH_PHASE.GATE_ACCESS,
+  [GATE_STEP.TASKS]: LAUNCH_PHASE.GATE_TASKS,
+  [GATE_STEP.WORKSPACES]: LAUNCH_PHASE.GATE_WORKSPACES,
+  [GATE_STEP.AGENTS]: LAUNCH_PHASE.GATE_AGENTS,
+  [GATE_STEP.OPEN]: LAUNCH_PHASE.GATE_OPEN,
+};
+
+/** Notes that the launch's account gate finished `step`, so a launch that never stood says which step it still waited on. */
+function notingGateStep(step: GateStep): void {
+  noteLaunchPhase(GATE_PHASE[step]);
+}
+
 /**
  * Composes the host and reads what stands once every composer has started
- * and the first bootstrap is in the document. A host that cannot stand
- * rejects, its runtime disposed, so the root can say so.
+ * and the first bootstrap is in the document, the account's concerns then
+ * opening beside it (`opened`). A host that cannot stand rejects, its
+ * runtime disposed, so the root can say so.
  */
 export async function startMobileHost(
   options: MobileHostStartOptions,
@@ -95,11 +121,17 @@ export async function startMobileHost(
     runtime.runFork(Effect.withErrorReporting(effect, { defectsOnly: true }));
   };
 
-  // The reporters stand beneath the host, so every fiber it forks and every act reports through them.
+  // The reporters and the scheduler stand beneath the host, so every fiber it forks and every act reports through them and yields to the event loop.
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
-      composeMobile({ ...launch, httpClient, watchServiceCalls: notingInboxRead, fork }),
-      errorReporting ?? Layer.empty,
+      composeMobile({
+        ...launch,
+        httpClient,
+        watchServiceCalls: notingInboxRead,
+        watchGate: notingGateStep,
+        fork,
+      }),
+      [errorReporting ?? Layer.empty, Layer.succeed(Scheduler.Scheduler, budgetedScheduler())],
     ),
   );
 
@@ -117,6 +149,7 @@ export async function startMobileHost(
 
     return {
       bridge: host.bridge,
+      opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
       taskListRows: host.taskListRows,

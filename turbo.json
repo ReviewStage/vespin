@@ -91,6 +91,11 @@
     // one root task whose inputs are every file the repository tracks.
     "//#lint": {
       "outputs": []
+    },
+    // Unused code across every workspace, read as one program like the lint,
+    // against the findings `knip-baseline.json` already lists.
+    "//#knip": {
+      "outputs": []
     }
   }
 }

@@ -68,6 +68,7 @@ import {
 } from "effect";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { databaseUnpooledUrl } from "../db/index.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { clockWatch, Sync, type SyncService, type SyncWatch } from "./watch.js";
 
 /** How the listener is held and proved. */
@@ -365,6 +366,7 @@ const beat = (
       yield* Metric.update(SYNC_METRIC.QUEUE_USAGE, usage);
       yield* Deferred.await(arrived);
     }).pipe(
+      Effect.tapError(logStoreFailure),
       Effect.timeoutOption(within),
       Effect.map(Option.isSome),
       Effect.orElseSucceed(() => false),
@@ -397,7 +399,11 @@ const heard = (
               ),
       }),
     ),
-  ).pipe(Effect.ignore, Effect.andThen(Effect.fail(new ListenerLost({ loss: LOSS.DROPPED }))));
+  ).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.ignore,
+    Effect.andThen(Effect.fail(new ListenerLost({ loss: LOSS.DROPPED }))),
+  );
 
 /** Proves the connection every heartbeat, giving it up the first time it does not hear itself. */
 const heartbeat = (connection: Connection) =>

@@ -28,7 +28,7 @@ import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { ROW_GONE, type RowCollection, type RowKind, rowOf, type StandingRows } from "@repo/sync";
-import { eq, type IR, isUndefined, not, or, type Ref } from "@tanstack/db";
+import { eq, type IR, inArray, isUndefined, not, or, type Ref } from "@tanstack/db";
 import type { AppInboxItems } from "./app-state.js";
 import {
   type InboxHoldings,
@@ -204,6 +204,14 @@ export function threadMessagesWhere(
   threadId: string,
 ): IR.BasicExpression<boolean> {
   return eq(message.threadId, threadId);
+}
+
+/** The filter a query of several threads reads their messages by: those on any thread `threadIds` names, run in SQLite. */
+export function threadsMessagesWhere(
+  message: Ref<ThreadMessage>,
+  threadIds: readonly string[],
+): IR.BasicExpression<boolean> {
+  return inArray(message.threadId, [...threadIds]);
 }
 
 /**

@@ -16,7 +16,6 @@ import {
   buttonStyle,
   clipped,
   disabled,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -52,6 +51,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -688,7 +688,7 @@ type PlaceRowProps = {
 
 /**
  * A place an iPad's sidebar goes to, as the panel's sidebar heads its tasks
- * with Search, Inbox, Tasks, Automations and Merge queue: its glyph, its
+ * with Search, Inbox, Tasks and Automations: its glyph, its
  * name, and what waits there. It is picked through its list, as a task's
  * row is, so the place in front stands on the list's selected fill, as
  * Mail's mailboxes stand in its sidebar.

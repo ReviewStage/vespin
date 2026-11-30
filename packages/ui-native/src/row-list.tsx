@@ -29,7 +29,6 @@ import {
   buttonStyle,
   containerRelativeFrame,
   environment,
-  font,
   foregroundStyle,
   frame,
   listRowBackground,
@@ -67,6 +66,7 @@ import {
 import { useColorScheme } from "react-native";
 import { useAnnounced, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import {
@@ -94,6 +94,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
+import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -295,7 +296,9 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
       ]}
     >
       <Spacer modifiers={[containerRelativeFrame({ axes: "vertical", count: 4, span: 3 })]} />
-      <HStack>{children}</HStack>
+      <HStack>
+        <InsidePageScroll>{children}</InsidePageScroll>
+      </HStack>
     </ZStack>
   );
 }

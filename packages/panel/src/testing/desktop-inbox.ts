@@ -125,6 +125,9 @@ export const SHOW_KEY = "app.inboxShow";
 /** Where the window's Inbox keeps whom the items it lists are addressed to. */
 export const WHOSE_KEY = "app.inboxWhose";
 
+/** Where the feed keeps the list its switch last showed (`inbox-feed.tsx`). */
+export const FEED_LIST_KEY = "app.inboxList";
+
 export const AGENT: AgentSummary = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
   taskId: TASK_ID,
@@ -565,6 +568,15 @@ function drawnByHost(drawn: (item: InboxItem) => InboxItem | undefined): void {
     if (world.main.isHeld(scope)) world.main.push(scope, { items: next });
   }
 
+  // Note that an agent's own items, on no task, are held in the account's feed alone, as a Manager's are.
+  for (const [id, items] of world.tasklessInboxes) {
+    if (!items.some((item) => drawn(item) !== undefined)) continue;
+    world.tasklessInboxes.set(
+      id,
+      items.map((item) => drawn(item) ?? item),
+    );
+  }
+
   deliverFeed();
 }
 
@@ -623,10 +635,11 @@ beforeEach(() => {
   installScrollIntoView();
   holdFrames();
   window.localStorage.clear();
-  // Note that the Inbox opens on All addressed to anyone here, so the tests of what an item shows
-  // meet settled items and a teammate's too; the tests of the scopes clear it to meet the Inbox as
-  // a fresh profile opens it.
+  // Note that the Inbox opens on All addressed to anyone here, and the feed on All, so the tests of
+  // what an item shows meet settled items and a teammate's too; the tests of the scopes and the
+  // feed's switch clear it to meet the Inbox as a fresh profile opens it.
   window.localStorage.setItem(SHOW_KEY, JSON.stringify("all"));
+  window.localStorage.setItem(FEED_LIST_KEY, JSON.stringify("all"));
   window.localStorage.setItem(WHOSE_KEY, JSON.stringify({ kind: "everyone" }));
   world.inboxes = new Map([
     [BILLING.id, [THRESHOLD, RETRY]],
@@ -796,6 +809,18 @@ const MAIN_WAITING: readonly AppInboxTask[] = [
   { taskId: BILLING.id, items: [waitingOf(THRESHOLD)] },
   { taskId: INVITES.id, items: [waitingOf(EXPIRY)] },
 ];
+
+/** The number the window's sidebar draws on its Inbox row; none where it draws none. */
+export function sidebarInboxCount(page: HTMLElement): number | undefined {
+  const row =
+    [...page.querySelectorAll<HTMLElement>(".sidebar-places .ui-nav-item")].find(
+      (each) => each.querySelector(".ui-nav-item-name")?.textContent === "Inbox",
+    ) ?? assert.fail("the sidebar draws its Inbox row");
+
+  const count = row.textContent?.match(/\d+/u)?.[0];
+
+  return count === undefined ? undefined : Number(count);
+}
 
 /** The Inbox over the two tasks, its own view real, as the tasks tab holds it, and every press that leaves it recorded, on nothing chosen or on `chosen`; or, `listUnread`, opened before the account's task list is first read; or over the tasks given; or, `room`, under the side panel itself in that room, as the tasks tab holds it while the Inbox has chosen nothing. */
 export function mount({

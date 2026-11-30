@@ -18,10 +18,10 @@ import {
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { reachAcrossRuns } from "@repo/ui/virtual-rows";
-import { useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -38,6 +38,7 @@ import { letGoOfFocus, useHomeNewTask, useListsTask, welcomed } from "./desktop-
 import { HomeStarters } from "./home-starters.js";
 import { PERSON_SECTION_FOLD, PersonBody, PersonSectionFrame } from "./person-frame.js";
 import { RecentTasks } from "./recent-tasks.js";
+import { SidebarPinnedContext } from "./sidebar-collapse.js";
 
 /**
  * desktop-home.tsx -- Home: the page the window rests on with no task open, opening on New task's composer under a greeting and saying what waits on the developer and the tasks worked on latest.
@@ -197,7 +198,14 @@ function HomeInbox({
   );
 }
 
-/** Recent: the tasks worked on latest, under a refused read's Retry where the list could not be read, which stands while Recent is folded too, and nothing where neither stands. */
+/**
+ * Recent: the tasks worked on latest, under a refused read's Retry where the
+ * list could not be read, which stands while Recent is folded too, and
+ * nothing where neither stands. Note that a list that could not be read is
+ * left to the pinned sidebar, whose My tasks says it with the same Retry,
+ * so the one failure is said once; only where no sidebar stands beside the
+ * page does Recent say it.
+ */
 function HomeRecent({
   tasks,
   room,
@@ -212,12 +220,15 @@ function HomeRecent({
   // Note that the read holds only each task's place among the latest, so a turn of an agent moving none of them draws no Recent but the row of its task (`RecentTasks`).
   const recent = useRecentTasks(tasks.workspace?.id, RECENT_COUNT[room]);
 
-  if (recent.length === 0 && !tasks.listFailed) return null;
+  const pinned = useContext(SidebarPinnedContext);
+  const saysFailure = tasks.listFailed && !pinned;
 
-  const refused = tasks.listFailed ? (
+  if (recent.length === 0 && !saysFailure) return null;
+
+  const refused = saysFailure ? (
     <div className="home-note my-tight-gap">
       <ErrorState
-        failure={unreadShown(FAILURE_SURFACE.HOME_TASKS_READ)}
+        failure={readFailedShown(FAILURE_SURFACE.HOME_TASKS_READ, tasks.listFailure)}
         onRetry={tasks.onRetryList}
       >
         {TASKS_NOT_READ}
@@ -316,9 +327,22 @@ export function DesktopHome({
   const read = useWaitingItems(tasks);
   // Note that the clock moves with the minute, so an item whose reminder comes due joins the section without a read.
   const now = useMinute();
-  const waiting = read.items.filter(({ item }) => waitsOnReaderNow(item, tasks.me, now));
+
+  const waiting = useMemo(
+    () => read.items.filter(({ item }) => waitsOnReaderNow(item, tasks.me, now)),
+    [read.items, tasks.me, now],
+  );
+
   // Note that an account that turned its Inbox off is shown no Inbox section, its agents asking in their replies.
   const inboxOn = useInboxOn();
+
+  // Note that an item landing in the Inbox above a reader scrolled down the page leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed; Recent's tasks, under it, are moved by none.
+  const newAbove = useMemo(
+    () =>
+      inboxOn ? { keys: waiting.map(({ item }) => item.id), narrowing: undefined } : undefined,
+    [inboxOn, waiting],
+  );
+
   const arriving = useArriving(tasks, read, waiting.length, inboxOn);
   const fresh = welcomed(tasks, useListsTask(undefined));
 
@@ -326,7 +350,7 @@ export function DesktopHome({
     // Note that the rows' links are written under the listed workspace, so their menus offer Copy link.
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       {/* Note that the greeting welcomes the reader back while the list is read, because an account is new but once. */}
-      <DetailPage frame={PAGE_FRAME.PAGE} title={greeting(accountName, fresh)}>
+      <DetailPage frame={PAGE_FRAME.PAGE} title={greeting(accountName, fresh)} newAbove={newAbove}>
         <HomeComposer tasks={tasks} takesFocus={takesFocus} />
         {/* Note that the box lays nothing out: it only hears the arrows its rows walk by. */}
         <div className="home-rows contents" {...roving} ref={rowsRef}>

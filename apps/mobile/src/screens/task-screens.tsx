@@ -132,13 +132,8 @@ import {
   type PlacedManager,
 } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
-import {
-  selectInboxReader,
-  selectWorkspaceExperiment,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT } from "@repo/settings";
 import {
   AGENT_ROW_STATE,
   AgentRow,
@@ -240,11 +235,7 @@ import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/fac
 import { useManagerSort } from "../agents/manager-sort.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
-import {
-  useManagersListed,
-  usePlacedManagers,
-  useWorkspaceManagers,
-} from "../agents/use-managers.js";
+import { usePlacedManagers, useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -384,7 +375,6 @@ const WORDS = {
   DONE: "Done",
   DONE_EDITING: "Done editing description",
   /** What a task's page says under Description where the task has none, rather than leaving the page blank under its headers. */
-  NO_DESCRIPTION: "No description yet",
   CREATED_BY: "Created by",
   SUB_TASKS: "Sub-tasks",
   TASK_RELATIONS: "Task relations",
@@ -759,9 +749,8 @@ function moveToEntries(
  * What a task row's long press holds one level down, in More, as Reminders
  * folds a list's rarer acts and as the row's menu held them before it took
  * the panel's order (#10104): Task relation, Move to and its repository as
- * menus, then Copy link, Open in browser, Version history where the
- * workspace's descriptions stand on, Remove parent where it has one, and
- * Follow or Unfollow. Note that they wait here so the whole menu stands
+ * menus, then Copy link, Open in browser, Version history, Remove parent
+ * where it has one, and Follow or Unfollow. Note that they wait here so the whole menu stands
  * beside its preview on an iPad and under it on an iPhone 18 Pro, where the
  * system clipped the longer menu and left the acts under the clip to a scroll
  * nothing on screen hinted at (STAG-3801).
@@ -1627,7 +1616,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(listing.workspace?.id);
-  const managersListed = useManagersListed(listing.workspace?.id);
 
   // Note that a Manager's row opens its page over the list in either window, as an agent's row on a task's page does, since the split view's detail stands a task alone.
   const open = (id: string) => {
@@ -1663,19 +1651,18 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  // Note that an empty workspace draws the system's empty view, as the Inbox's does, rather than a bare list.
-  if (treeEmpty(tree) && managers.length === 0) {
-    return notRead(read, onRefresh) ?? <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />;
-  }
+  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
+  const unread = treeEmpty(tree) && managers.length === 0 ? notRead(read, onRefresh) : undefined;
 
+  if (unread !== undefined) return unread;
+
+  // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it only once the tasks are read.
   return (
     <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
-      <TreeSections
-        listing={listing}
-        hold={hold}
-        managers={managers}
-        managersListed={managersListed}
-      />
+      <TreeSections listing={listing} hold={hold} managers={managers} />
+      {treeEmpty(tree) && read === TASKS_READ.READY ? (
+        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
+      ) : null}
     </RowList>
   );
 }
@@ -1689,13 +1676,10 @@ function TreeSections({
   listing,
   hold,
   managers,
-  managersListed,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
   readonly managers: readonly ListedAgent[];
-  /** Whether the workspace has the Managers experiment on. */
-  readonly managersListed: boolean;
 }) {
   const { tree } = listing;
   const placed = usePlacedManagers(managers, listing.workspace?.id);
@@ -1720,17 +1704,9 @@ function TreeSections({
     return task === undefined ? undefined : { position: task.pinPosition, at: task.pinnedAt ?? 0 };
   };
 
-  // Note that Managers is handed in only while it is listed, so the first group drawn is the one its groups leave unparted.
   return (
     <PartedSections>
-      {managersListed ? (
-        <ManagersSection
-          workspaceId={listing.workspace?.id}
-          listed={managersListed}
-          managers={placed.rest}
-          hold={hold}
-        />
-      ) : null}
+      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1789,27 +1765,21 @@ const NEW_MANAGER_ROUTE = "/new-manager";
  * on its header offers Sort by, as the sidebar's View options does, the
  * account's sort for the workspace, so every device lists them alike
  * (`manager-sort.ts`). It folds under
- * its header and count as the other groups do, and stands nowhere while the
- * workspace has the Managers experiment off.
+ * its header and count as the other groups do.
  */
 function ManagersSection({
   workspaceId,
-  listed,
   managers,
   hold,
 }: {
   /** The workspace whose Managers these are, whose sort the header chooses. */
   readonly workspaceId: string | undefined;
-  /** Whether the workspace has the Managers experiment on. */
-  readonly listed: boolean;
   readonly managers: readonly ListedAgent[];
   readonly hold: TreeHold;
 }) {
   const router = useRouter();
   const asking = useAgentRowAsk();
-  const sorting = useManagerSort(listed ? workspaceId : undefined);
-
-  if (!listed) return null;
+  const sorting = useManagerSort(workspaceId);
 
   const sortBy: RowSubmenu = {
     label: MANAGERS_WORDS.SORT_BY,
@@ -1888,21 +1858,14 @@ interface TaskMenuDoors extends TaskRowDoors {
   readonly askDelete: (task: TaskSummary) => void;
   /** Copies words to the pasteboard, a failure said in the failure notice with Try again (`useKeeping`). */
   readonly copyWords: (words: string) => void;
-  /** Whether the task's workspace has descriptions on, which Copy description stands by. */
-  readonly descriptions: boolean;
-  /** Opens Edit description, where the workspace's descriptions stand on; none where they stand off. */
-  readonly editDescription: ((task: TaskSummary) => void) | undefined;
+  /** Opens Edit description. */
+  readonly editDescription: (task: TaskSummary) => void;
   readonly newSubTask: (task: TaskSummary) => void;
   readonly openRelation: OpenRelation;
 }
 
-/** Version history as a task's ⋯ offers it, none where the workspace's descriptions stand off. */
-function historyActions(
-  task: TaskSummary,
-  open: ((task: TaskSummary) => void) | undefined,
-): BarMenu["actions"] {
-  if (open === undefined) return [];
-
+/** Version history as a task's ⋯ offers it. */
+function historyActions(task: TaskSummary, open: (task: TaskSummary) => void): BarMenu["actions"] {
   return [
     {
       label: VERSION_HISTORY_WORDS.TITLE,
@@ -1912,13 +1875,8 @@ function historyActions(
   ];
 }
 
-/** Edit description as a task's ⋯ offers it, none where the workspace's descriptions stand off. */
-function editActions(
-  task: TaskSummary,
-  open: ((task: TaskSummary) => void) | undefined,
-): BarMenu["actions"] {
-  if (open === undefined) return [];
-
+/** Edit description as a task's ⋯ offers it. */
+function editActions(task: TaskSummary, open: (task: TaskSummary) => void): BarMenu["actions"] {
   return [{ label: WORDS.EDIT_DESCRIPTION, symbol: GLYPH.EDIT, onPress: () => open(task) }];
 }
 
@@ -1931,15 +1889,14 @@ function moveActions(open: (() => void) | undefined): BarMenu["actions"] {
 
 /**
  * Where the task is, as a task's ⋯ leads with it: Copy, a menu of Copy
- * description and Copy link, where the workspace's descriptions stand on
- * and the description is read, else Copy link alone; then Open in browser.
+ * description and Copy link, where the description is read, else Copy link
+ * alone; then Open in browser.
  * Note that the two copies share one row, at the developer's word (Nov 26),
  * because Copy description standing as a row of its own pushed Permanently
  * delete past the ⋯'s height on an iPhone 18 Pro.
  */
 function whereEntries(
   overview: TaskOverview,
-  descriptions: boolean,
   copyWords: TaskMenuDoors["copyWords"],
 ): readonly BarMenuEntry[] {
   const { task, document } = overview;
@@ -1956,7 +1913,7 @@ function whereEntries(
     onPress: () => openOnWeb({ kind: LINK_DESTINATION.TASK, taskId: task.id }, overview.workspace),
   };
 
-  if (!descriptions || document === undefined) return [copyLink, openInBrowser];
+  if (document === undefined) return [copyLink, openInBrowser];
 
   const copy: BarMenu = {
     label: VERB.COPY,
@@ -1979,8 +1936,8 @@ function whereEntries(
  * What a task's ⋯ holds, the panel's acts in four groups set apart by the
  * system's rule, as Reminders and Mail group a list's ⋯: where the task is
  * (Copy, holding Copy description and Copy link, then Open in browser,
- * `whereEntries`); the task itself (Rename, Edit description and
- * Version history where the workspace's descriptions stand on, Move to workspace where the
+ * `whereEntries`); the task itself (Rename, Edit description,
+ * Version history, Move to workspace where the
  * reader may move it); where it stands among tasks (New sub-task, Remove
  * parent where it has one, Task relation, its section and its repository);
  * and Permanently delete, red, alone, which asks first. Its status is the
@@ -1994,7 +1951,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
     choices: [],
     actions: [],
     groups: [
-      { items: whereEntries(overview, doors.descriptions, doors.copyWords) },
+      { items: whereEntries(overview, doors.copyWords) },
       {
         items: [
           {
@@ -2076,47 +2033,24 @@ function useNewAgent(): (task: TaskSummary) => void {
   return (task) => router.push({ pathname: "/start-agent", params: { task: task.id } });
 }
 
-/** Whether a workspace's descriptions stand on, which a task's Copy description, Edit description and Version history each stand by. */
-function useDescriptionsOn(workspaceId: string | undefined): boolean {
-  const { data: descriptions = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaceExperiment(workspaceId, EXPERIMENT.DESCRIPTIONS),
-  });
-
-  return descriptions;
-}
-
-/** Opens Edit description over a task where its workspace's descriptions stand on, as the panel's description opens to edit in place; none where they stand off. */
-function useEditDescriptionDoor(
-  workspaceId: string | undefined,
-): ((task: TaskSummary) => void) | undefined {
+/** Opens Edit description over a task, as the panel's description opens to edit in place. */
+function useEditDescriptionDoor(): (task: TaskSummary) => void {
   const router = useRouter();
-
-  if (!useDescriptionsOn(workspaceId)) return undefined;
 
   return (task) => router.push({ pathname: EDIT_DESCRIPTION_ROUTE, params: { task: task.id } });
 }
 
-/** Opens a task's version history where its workspace's descriptions stand on, as the panel's Version history opens it; none where they stand off. */
-function useHistoryDoor(
-  workspaceId: string | undefined,
-): ((task: TaskSummary) => void) | undefined {
+/** Opens a task's version history, as the panel's Version history opens it. */
+function useHistoryDoor(): (task: TaskSummary) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-
-  const { data: descriptions = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaceExperiment(workspaceId, EXPERIMENT.DESCRIPTIONS),
-  });
-
-  if (!descriptions) return undefined;
 
   return (task) => router.push({ pathname: onOwnTab(HISTORY_ROUTE), params: { id: task.id } });
 }
 
 /** The doors a list's task rows open past it, opened once for the whole list rather than on each recycled row. */
-export function useTaskRowDoors(workspaceId: string | undefined): TaskRowDoors {
-  const history = useHistoryDoor(workspaceId);
+export function useTaskRowDoors(): TaskRowDoors {
+  const history = useHistoryDoor();
   const moveDoor = useMoveTaskDoor();
 
   return { history, moveDoor };
@@ -2456,10 +2390,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
   const { task, document, tasks } = overview;
 
   // Note that a related row's menu holds its task's own, as its Tasks row does, so the rows act through the same doors and writes a list's rows do, each question one raises standing by its row; they are built from what the page already holds rather than the Tasks tab's whole listing, whose tree every change made anew.
-  const { listing } = useListingAsks(
-    useRelatedRowsListing(overview),
-    useTaskRowDoors(task.workspaceId),
-  );
+  const { listing } = useListingAsks(useRelatedRowsListing(overview), useTaskRowDoors());
 
   const subTasks = subTasksOf(tasks, task.id);
   const finished = subTaskCount(task, subTasks);
@@ -3815,8 +3746,7 @@ function InlineDock({
 /**
  * A task's Overview, as the panel's phone draws it: its head, its relations,
  * its agents with New agent and the line of its threads that need you, its
- * pages, and, where its workspace has Task descriptions on, its description
- * read-only and the comment threads that stand open on it. A pull reads the
+ * pages, and its description and the comment threads that stand open on it. A pull reads the
  * task list again.
  */
 function OverviewPage({
@@ -3849,19 +3779,14 @@ function OverviewPage({
   useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
-  const { data: descriptions = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS),
-  });
-
-  const threads = useTaskComments(descriptions ? task.id : undefined);
-  const editDoor = useEditDescriptionDoor(task.workspaceId);
+  const threads = useTaskComments(task.id);
+  const editDoor = useEditDescriptionDoor();
 
   // Note that a tap on the words edits the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which a tap opens in the sheet; the door says whether it may be edited at all.
   const inPlace =
     chrome !== undefined && (document?.description.body.length ?? 0) <= INLINE_EDIT_MOST_CHARS;
 
-  const inSheet = editDoor === undefined ? undefined : () => editDoor(task);
+  const inSheet = () => editDoor(task);
 
   const related = new Set(overview.tasks.map((each) => each.id));
   // Note that an archived agent's row opens its page too, where its transcript is read and it is brought back.
@@ -3885,7 +3810,7 @@ function OverviewPage({
       <OverviewAgents overview={overview} asking={asking} />
       <OverviewArchived overview={overview} asking={asking} />
       <OverviewPages overview={overview} />
-      {drawn === DESCRIPTION_DRAWN.NONE || !descriptions ? null : !described ? (
+      {drawn === DESCRIPTION_DRAWN.NONE ? null : !described ? (
         <DescriptionReading />
       ) : overview.documentRetry !== undefined ? (
         <ListSection title={WORDS.DESCRIPTION}>
@@ -3893,30 +3818,22 @@ function OverviewPage({
         </ListSection>
       ) : document === undefined ? (
         <DescriptionReading />
-      ) : chrome !== undefined && inPlace && inSheet !== undefined ? (
+      ) : chrome !== undefined && inPlace ? (
         <InlineDescriptionSection
           overview={overview}
           body={document.description.body}
           chrome={chrome}
         />
       ) : document.description.body.trim() === "" ? (
-        inSheet === undefined ? (
-          <ListSection title={WORDS.DESCRIPTION} footer={WORDS.NO_DESCRIPTION}>
-            {null}
-          </ListSection>
-        ) : (
-          <DescriptionPrompt overview={overview} onPress={inSheet} />
-        )
+        <DescriptionPrompt overview={overview} onPress={inSheet} />
       ) : (
         <OverviewDescription
           overview={overview}
           body={document.description.body}
-          onPressBlock={inSheet === undefined ? undefined : () => inSheet()}
+          onPressBlock={inSheet}
         />
       )}
-      {described && descriptions ? (
-        <OverviewComments overview={overview} threads={threads} />
-      ) : null}
+      {described ? <OverviewComments overview={overview} threads={threads} /> : null}
     </RowList>
   );
 }
@@ -3931,7 +3848,7 @@ type TasksSearch = { readonly search: string; readonly setSearch: (search: strin
  */
 function useTasksScreen({ search, setSearch }: TasksSearch) {
   const read = useTasksListing(search);
-  const doors = useTaskRowDoors(read.workspace?.id);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
   const { refreshTasks } = useInboxActs();
   const viewMenu = useViewMenu(read);
@@ -4079,12 +3996,11 @@ function useTaskDetail(
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
   const overview = held === undefined ? undefined : { ...held, setStatus };
-  const history = useHistoryDoor(overview?.task.workspaceId);
-  const editDoor = useEditDescriptionDoor(overview?.task.workspaceId);
+  const history = useHistoryDoor();
+  const editDoor = useEditDescriptionDoor();
   const read = useTasksRead();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
-  const descriptions = useDescriptionsOn(overview?.task.workspaceId);
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
   useTaskReadOnOpen(overview?.task.id);
@@ -4121,7 +4037,6 @@ function useTaskDetail(
             taskMenu(overview, {
               askDelete,
               copyWords: keeping.copyWords,
-              descriptions,
               newSubTask,
               history,
               // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.
@@ -4257,18 +4172,10 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
   const hold = useTreeHold();
   const workspaceId = screen.listing.workspace?.id;
   const managers = useWorkspaceManagers(workspaceId);
-  const managersListed = useManagersListed(workspaceId);
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
 
   const tasks = {
-    sections: (
-      <TreeSections
-        listing={screen.listing}
-        hold={hold}
-        managers={managers}
-        managersListed={managersListed}
-      />
-    ),
+    sections: <TreeSections listing={screen.listing} hold={hold} managers={managers} />,
     opens: (id: string) => {
       if (!managers.some((agent) => agent.id === id)) return false;
 
@@ -4390,10 +4297,9 @@ export function TaskScreen() {
   const { refreshTasks } = useInboxActs();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
-  const descriptions = useDescriptionsOn(overview?.task.workspaceId);
   const read = useTasksRead();
-  const history = useHistoryDoor(overview?.task.workspaceId);
-  const editDoor = useEditDescriptionDoor(overview?.task.workspaceId);
+  const history = useHistoryDoor();
+  const editDoor = useEditDescriptionDoor();
 
   // What the page holds of its description edited in place, its section editing it, so its Done stands in the bar and what an `@` offers docks over the keyboard.
   const chrome = useInlineChrome();
@@ -4404,7 +4310,6 @@ export function TaskScreen() {
       : taskMenu(overview, {
           askDelete: deletion.askDelete,
           copyWords: keeping.copyWords,
-          descriptions,
           newSubTask,
           history,
           // Note that Edit description opens the sheet whatever the description's length, so VoiceOver, which never presses the words, has a way in; in place would stand the field in a list row that may be off the screen, where it takes no keyboard until scrolled to.

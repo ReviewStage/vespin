@@ -6,7 +6,6 @@ import {
   Host,
   HStack,
   Image,
-  ScrollView,
   Spacer,
   TextField,
   useNativeState,
@@ -16,7 +15,6 @@ import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
   background,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -32,8 +30,10 @@ import { MACHINE_ASK_DECISION, type MachineAskDecision } from "@repo/features/ma
 import { timeLeftText } from "@repo/features/time-format";
 import { type ReactNode, useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useTickingNow } from "./ticking-now.js";
 import { useColors } from "./tokens/colors.js";
@@ -230,7 +230,7 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
 function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: ReactNode }) {
   return (
     <VStack spacing={SPACE.EDGE}>
-      <ScrollView>
+      <Scroll bar={SCROLL_BAR.APART}>
         <VStack
           alignment="leading"
           spacing={SPACE.EDGE}
@@ -238,7 +238,7 @@ function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: Re
         >
           {says}
         </VStack>
-      </ScrollView>
+      </Scroll>
       <VStack spacing={SPACE.ROW}>{acts}</VStack>
     </VStack>
   );

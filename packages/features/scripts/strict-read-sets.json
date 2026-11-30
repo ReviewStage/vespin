@@ -1,0 +1,91 @@
+{
+  "agents": {
+    "pressButton": [
+      ".action.kind"
+    ],
+    "readButton": [
+      ".action.kind"
+    ]
+  },
+  "automations": {
+    "change": [
+      ".automation.action.choice.contextWindow",
+      ".automation.action.kind"
+    ],
+    "create": [
+      ".automation.action.choice.contextWindow",
+      ".automation.action.kind"
+    ],
+    "list": [
+      ".automations[].action.choice.contextWindow",
+      ".automations[].action.kind"
+    ],
+    "read": [
+      ".automation.action.choice.contextWindow",
+      ".automation.action.kind"
+    ]
+  },
+  "deviceAgents": {
+    "claimRequest": [
+      ".request.kind"
+    ]
+  },
+  "hosts": {
+    "readPairing": [
+      ".arch",
+      ".platform"
+    ]
+  },
+  "integrations": {
+    "rename": [
+      ".account.provider"
+    ]
+  },
+  "live": {
+    "automations": [
+      ".rows.automations[].action.choice.contextWindow",
+      ".rows.automations[].action.kind"
+    ],
+    "sidebar": [
+      ".rows.sections[].icon.kind"
+    ]
+  },
+  "machineCommands": {
+    "claim": [
+      ".command.action.direction",
+      ".command.action.mouse_button",
+      ".command.action.op",
+      ".command.kind"
+    ]
+  },
+  "taskSections": {
+    "list": [
+      ".sections[].icon.kind"
+    ],
+    "write": [
+      ".sections[].icon.kind"
+    ]
+  },
+  "workspaceSandboxSetup": {
+    "editRunAction": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putInstall": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRepository": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "putRunActions": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ],
+    "read": [
+      ".runActions[].actions[].availableIn",
+      ".runActions[].actions[].icon.kind"
+    ]
+  }
+}

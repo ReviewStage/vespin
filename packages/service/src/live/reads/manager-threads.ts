@@ -3,14 +3,18 @@
  *
  * The threads are those `threadsMemberIsIn` names (`inbox/manager-threads.ts`),
  * the latest active first, one past a page, before the `seq` the read names
- * where it names one; the messages are each page thread's root and latest
- * replies, the chat read's message rows (`managerChatMessageColumns`) with
- * their Manager beside them. It reads no clock, as a live read must
+ * where it names one; the messages are each page thread's root, its latest
+ * replies, and every older reply an Inbox item of its Manager is keyed by,
+ * the way a Manager's ask is kept, so a reader finds the thread an ask
+ * stands in however long ago it was asked: the chat read's message rows
+ * (`managerChatMessageColumns`) with their Manager beside them. A reader
+ * that draws the latest replies alone takes the last of them, so the older
+ * ask's rows change nothing it draws. It reads no clock, as a live read must
  * (`live-statement.ts`): a reminder comes as stored, and the reader weighs
  * it against its own.
  *
- * It is woken on the account's topic, which its marks of threads and chats,
- * an Inbox item of any of its workspaces, and its memberships name; on each
+ * It is woken on the account's topic, which its marks of threads, an Inbox
+ * item of any of its workspaces, and its memberships name; on each
  * Manager's topic it reaches, which a message, a reaction, and an Inbox
  * item or message of that Manager name; and on each of its workspaces',
  * which a Manager made there names, so the next request looks the Managers
@@ -19,11 +23,11 @@
 
 import { queryBuilder } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentReadSync,
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
@@ -39,14 +43,17 @@ import {
   MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
 } from "@repo/features/manager-threads-live";
-import { and, desc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
+import { REACTIONS_LIVE } from "../../agents/reaction-emoji.js";
 import {
   reachedManagerIds,
   THREAD_COLUMNS,
+  THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
   THREAD_ROOT,
+  threadMentionsUnreadFor,
   threadsMemberIsIn,
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
@@ -95,10 +102,12 @@ function threadsStatement(userId: string, before: string) {
         managerTitle: agentTable.title,
         managerFace: agentTable.face,
         unread: threadUnreadFor(userId),
+        mentionsUnread: threadMentionsUnreadFor(userId),
         markedUnread: sql<boolean>`coalesce(${threadRead.markedUnread}, false)`,
+        remindMessageId: outerJoined(threadRead.remindMessageId),
       },
       instants: {
-        lastActivityAt: sql<Date>`max(${reply.createdAt})`,
+        lastActivityAt: THREAD_LAST_ACTIVE,
         readThrough,
         remindAt: outerJoined(threadRead.remindAt),
         remindThrough: outerJoined(threadRead.remindThrough),
@@ -126,9 +135,23 @@ const AMONG_LATEST_REPLIES = sql`(${queryBuilder
     ),
   )}) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
-/** The roots and latest replies of the page's threads, each with its reactions, the account's own marked. */
+/** Whether an Inbox item of the message's Manager is keyed by it, the way a Manager's ask in its chat is kept. */
+const ASK_KEYED = exists(
+  queryBuilder
+    .select({ one: sql`1` })
+    .from(inboxItem)
+    .where(
+      and(
+        eq(inboxItem.agentId, managerChatMessage.agentId),
+        eq(inboxItem.key, managerChatMessage.id),
+      ),
+    ),
+);
+
+/** The roots, latest replies, and asks' replies of the page's threads, each with its reactions, the account's own marked. */
 function messagesStatement(userId: string, before: string) {
-  const { columns, instants } = managerChatMessageColumns(userId);
+  // Note that every build that asks for a member's threads came after a reaction of any kind was read, so it is given every kind.
+  const { columns, instants } = managerChatMessageColumns(userId, REACTIONS_LIVE.EVERY);
   // Note that a message stands in its thread by its own id where it is a root, else by the root it replies in.
   const inPage = sql`(${managerChatMessage.agentId}, coalesce(${managerChatMessage.threadRoot}, ${managerChatMessage.id})) in (${pageOf(userId, before)})`;
 
@@ -139,7 +162,10 @@ function messagesStatement(userId: string, before: string) {
       queryBuilder
         .select(selection)
         .from(managerChatMessage)
-        .where(and(inPage, or(isNull(managerChatMessage.threadRoot), AMONG_LATEST_REPLIES))),
+        // Note that the page bounds every row, an ask's older reply among them, so the read grows with the page alone.
+        .where(
+          and(inPage, or(isNull(managerChatMessage.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED)),
+        ),
   );
 }
 
@@ -161,7 +187,6 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     agentSync,
     memberSync,
     threadReadSync,
-    agentReadSync,
     inboxItemSync,
     taskSync,
     githubPersonalTokenSync,

@@ -43,7 +43,6 @@ import {
 } from "@repo/features/manager-face";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
 
 /** When the fixture stands, from which every instant here is counted: a fixed one, never the clock. */
@@ -444,9 +443,8 @@ const AUTOMATIONS_PLACES: ReadonlyMap<string, AutomationsPlace> = new Map<string
 const MANAGED_LISTS = new WeakMap<ListedTasksView, ListedTasksView>();
 
 /**
- * The list as an Automations profile draws it: `list` with Managers turned
- * on in its first workspace, the one the page opens on, and that
- * workspace's two Managers among the agents it carries, as the live list
+ * The list as an Automations profile draws it: `list` with its first
+ * workspace's two Managers, the one the page opens on, among the agents it carries, as the live list
  * carries a Manager on no task. The same list under any other profile.
  */
 export function automationsTasksView(profile: string, list: ListedTasksView): ListedTasksView {
@@ -454,22 +452,9 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
   const kept = MANAGED_LISTS.get(list);
 
   if (kept !== undefined) return kept;
-  const [first, ...rest] = list.workspaces;
+  const [first] = list.workspaces;
 
   if (first === undefined) return list;
-
-  const managed = {
-    ...first,
-    experiments: [
-      ...(first.experiments ?? []).filter((each) => each.experiment !== EXPERIMENT.MANAGERS),
-      {
-        experiment: EXPERIMENT.MANAGERS,
-        on: true,
-        changedBy: { id: ACCOUNT_ID, name: "Ada Lovelace" },
-        changedAt: NOW - 30 * DAY,
-      },
-    ],
-  };
 
   const managers = [
     manager(
@@ -490,7 +475,6 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
   const staged = {
     ...list,
-    workspaces: [managed, ...rest],
     taskAgents: [...(list.taskAgents ?? []), ...managers],
   };
 

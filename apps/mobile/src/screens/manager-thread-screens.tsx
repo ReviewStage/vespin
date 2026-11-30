@@ -10,6 +10,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import {
   AgentTranscript,
+  ArchivedNote,
   AskNote,
   BAR_TITLE,
   BUTTON_LOOK,
@@ -38,6 +39,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useMessageLink } from "../agents/message-link.js";
+import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import {
   useAgentMedia,
@@ -50,11 +52,16 @@ import {
   useOlderChatPages,
   useSentFiles,
   useShownAgent,
+  useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
-import { useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
-import { useChatFaces } from "../agents/use-managers.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
+import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
+import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
+import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -76,6 +83,9 @@ const CARD_TEST_IDS = {
   field: "feed-card-composer-field",
   add: "feed-card-composer-attach",
 } as const;
+
+/** The thread's own chat box standing at its foot. */
+const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 
 /** What the page says while it reads the chat, and where it could not. */
 const READ_WORDS = {
@@ -100,8 +110,11 @@ function ThreadComposer({
   note,
   inCard = false,
   replies,
+  onUnarchive,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
+  /** Brings the Manager back while it is archived, which the box's head offers over its field; none while it is not. */
+  readonly onUnarchive?: (() => void) | undefined;
   readonly note: string | undefined;
   /** The reader's replies in the thread that did not go, standing in its head over the field, where what holds the box draws none of them, as a feed card draws only the thread's messages. */
   readonly replies?: ReactNode | undefined;
@@ -113,12 +126,14 @@ function ThreadComposer({
 
   const head =
     replies === undefined &&
+    onUnarchive === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
     composer.mentions === undefined &&
     said === undefined ? undefined : (
       <>
         {replies}
+        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
         {composer.skills === undefined ? null : (
           <SkillSuggestions
             skills={composer.skills.skills}
@@ -181,9 +196,12 @@ export function ChatThreadBox({
   readonly root: string;
 }) {
   const agent = useFollowedAgent(agentId);
+  const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
   const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
+  // Note that what the reader typed in the Inbox's box while the thread's ask waited comes into this one as it takes its place, as on the thread's page.
+  useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
   // Note that the card's body draws only the thread's messages, so a reply of the reader's the service refused stands in the box's head with Retry, Edit, and Delete, by the key it went under, as the thread's page marks it.
   const sending = useCardManagerChat(agentId)?.rows?.sending;
 
@@ -211,6 +229,7 @@ export function ChatThreadBox({
       note={undefined}
       inCard
       replies={refused.length === 0 ? undefined : refused}
+      onUnarchive={onUnarchive}
     />
   );
 }
@@ -243,6 +262,7 @@ export function ManagerThread({
   const onOwnTab = useOnOwnTab();
   const agent = useFollowedAgent(id);
   const shown = useShownAgent(id);
+  const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const chatHeld = useManagerChat(id, shown?.kind === AGENT_KIND.MANAGER);
   const chatPage = chatHeld?.rows;
@@ -263,34 +283,105 @@ export function ManagerThread({
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useManagerChatRetry(id);
+  // The reader's reactions to the thread's messages, each drawn at once over the messages it reads.
+  const reacting = useChatReact(id);
   const older = useOlderChatPages(id, chatPage?.before);
   const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
 
-  const items = useMemo(
+  const chatView = useMemo(
     () =>
       chatPage === undefined
         ? undefined
-        : managerThreadItems(
-            managerChatView(chatPage.messages, messages ?? [], {
-              running,
-              sending: chatPage.sending ?? [],
-            }),
-            root,
-            messages ?? [],
-            {
-              writing: false,
-              readerId,
-              toggles,
-              now: Date.now(),
-              pullRequests: [],
-              wholePart: whole.read,
-              sending: chatPage.sending,
-              managerName: chatFaces?.managerName,
-              readerName: chatFaces?.readerName,
-              placeAddress,
-            },
-          ),
-    [chatPage, messages, running, root, readerId, toggles, whole.read, chatFaces, placeAddress],
+        : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
+            running,
+            sending: chatPage.sending ?? [],
+          }),
+    [chatPage, reacting, messages, running],
+  );
+
+  // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
+  const threadReasons = useChatThreadReasons(id, chatView);
+  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+
+  // The thread's own messages, its root and its replies, on which a Manager's ask may stand.
+  const threadIds = useMemo(
+    () =>
+      new Set(
+        (chatPage?.messages ?? [])
+          .filter((each) => each.id === root || each.threadRoot === root)
+          .map((each) => each.id),
+      ),
+    [chatPage?.messages, root],
+  );
+
+  // When the thread's newest message was written, once its root is read, which the reader's own mark of the thread is moved past as they read it here (`useManagerThreadLooks`), so the Inbox reads it read.
+  const newestAt = useMemo(() => {
+    const held = (chatPage?.messages ?? []).filter(
+      (each) => each.id === root || each.threadRoot === root,
+    );
+
+    if (!held.some((each) => each.id === root && each.threadRoot === null)) return undefined;
+
+    return Math.max(...held.map((each) => each.createdAt));
+  }, [chatPage?.messages, root]);
+
+  // Note that New is taken before the looks below move the reader's mark, as the page comes to the front.
+  const newLine = useThreadNewLine(id, root, chatView, readerId);
+
+  useManagerThreadLooks(
+    newestAt === undefined || shown?.kind !== AGENT_KIND.MANAGER ? undefined : id,
+    root,
+    newestAt,
+  );
+
+  const askLinks = useMemo(
+    () => ({ repository: agent?.repository ?? null, openLink }),
+    [agent?.repository, openLink],
+  );
+
+  // Note that each member's message on an ask's Inbox thread is laid among the thread's own, its answer's card checked at its head, and an ask waiting on another member stands held under its message, as the panel's thread draws them.
+  const askDrawing = useChatAskDrawing({
+    agentId: id,
+    thread: threadIds,
+    readerId,
+    managerName,
+    links: askLinks,
+    workspaceId: shown?.workspaceId,
+  });
+
+  const items = useMemo(
+    () =>
+      chatPage === undefined || chatView === undefined
+        ? undefined
+        : managerThreadItems(chatView, root, messages ?? [], {
+            writing: false,
+            readerId,
+            toggles,
+            now: Date.now(),
+            pullRequests: [],
+            wholePart: whole.read,
+            sending: chatPage.sending,
+            managerName: chatFaces?.managerName,
+            readerName: chatFaces?.readerName,
+            placeAddress,
+            threadReasons,
+            asks: askDrawing.asks,
+            newLine,
+          }),
+    [
+      chatPage,
+      chatView,
+      messages,
+      root,
+      readerId,
+      toggles,
+      whole.read,
+      chatFaces,
+      placeAddress,
+      threadReasons,
+      askDrawing.asks,
+      newLine,
+    ],
   );
 
   // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, as the panel's thread tab reads for it.
@@ -331,6 +422,9 @@ export function ManagerThread({
     [chatPage?.messages],
   );
 
+  // Note that a message of the thread carrying an open ask offers Resolve, as the Inbox resolves its thread.
+  const resolveOf = useChatMessageResolve(id);
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -339,6 +433,14 @@ export function ManagerThread({
     composer,
     calling: false,
     chatMessages,
+    resolveOf,
+  });
+
+  const reminders = useChatReminders({
+    agentId: id,
+    chatMessages,
+    rows: chatPage?.messages,
+    root,
   });
 
   // A reply of the reader's the service refused, marked Not delivered where it went, with Retry, Edit, and Delete, by the key it went under.
@@ -374,6 +476,14 @@ export function ManagerThread({
   // Note that while an ask on one of the thread's messages waits on the reader the box is the Inbox's, which answers it, as the panel's thread box holds it.
   const ask = useChatThreadAsk(id, threadMessages);
 
+  // Note that what the reader typed goes with the box as one takes the other's place, both ways, so a swap drops nothing typed.
+  useThreadBoxCarry(
+    id,
+    root,
+    ask === undefined ? CHAT_STANDS : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
+    composer.carry,
+  );
+
   const failed = chatHeld?.failed === true;
   const gone = chatPage !== undefined && items === undefined && older === undefined;
 
@@ -393,13 +503,9 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ThreadComposer composer={composer} note={undefined} />
+          <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
-          <InboxItemBox
-            listed={ask.listed}
-            readerId={ask.readerId}
-            agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
-          />
+          <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )
       }
     >
@@ -430,10 +536,16 @@ export function ManagerThread({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
+          onReact={reacting.react}
           undelivered={undelivered}
+          inboxReply={askDrawing.inboxReply}
+          chatAsk={askDrawing.chatAsk}
         />
       </PicturesProvider>
+      {reminders.sheet}
     </GlassDock>
   );
 }

@@ -36,7 +36,6 @@ import { INBOX_FEED } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
-import { useManagersListed } from "../agents/use-managers.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
@@ -107,7 +106,8 @@ export interface SearchFound {
  */
 export function useSearchFound(typed: string): SearchFound {
   const query = useDeferredValue(typed);
-  const listing = useTasksListing(query);
+  // Note that Search draws no tree, so its listing reads none of the tree's windows.
+  const listing = useTasksListing(query, { drawsTree: false });
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -142,18 +142,17 @@ export function useSearchFound(typed: string): SearchFound {
   );
 
   const waiting = useWaiting(workspace?.id);
-  const managersListed = useManagersListed(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
   const ranked = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
 
-    // Note that an archived agent is left out, as a task's page leaves it out of its Agents, and so is one on no task, but a Manager while the workspace lists its Managers, as the Tasks tab does.
+    // Note that an archived agent is left out, as a task's page leaves it out of its Agents, and so is one on no task but a Manager, as the Tasks tab does.
     const agents = listedAgents.filter(
       (agent) =>
         agent.archivedAt === undefined &&
-        (agent.taskId !== null || (managersListed && isManager(agent))) &&
+        (agent.taskId !== null || isManager(agent)) &&
         (workspace === undefined || agent.workspaceId === workspace.id),
     );
 
@@ -182,7 +181,6 @@ export function useSearchFound(typed: string): SearchFound {
     inboxShown,
     listedTasks,
     listedAgents,
-    managersListed,
     pullRequests,
     members.members,
     automations.rows,
@@ -259,11 +257,9 @@ export interface SearchRecent {
  */
 export function useSearchRecent(): SearchRecent {
   const kept = useRecentOpened();
-  const listing = useTasksListing("");
   const inbox = useInboxListing({ show: INBOX_SHOW.ALL, search: "" });
   const inboxShown = useInboxShown();
   const reading = useWholeListRead();
-  const workspace = listing.workspace;
 
   // Note that only the tasks and agents last opened are read, by their ids.
   const recentIds = useMemo(() => {
@@ -293,6 +289,10 @@ export function useSearchRecent(): SearchRecent {
   const listedTasks = useTaskWindow(
     reading && taskIds.length > 0 ? { kind: TASK_WINDOW.IDS, ids: taskIds } : undefined,
   );
+
+  // Note that Recent draws no tree, so its listing reads none of the tree's windows, only the agents and pull requests of the tasks it lists.
+  const listing = useTasksListing("", { drawsTree: false, shown: listedTasks });
+  const workspace = listing.workspace;
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
   const waiting = useWaiting(workspace?.id);

@@ -45,6 +45,7 @@ import {
 import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   CHATGPT_ACCESS,
   type ChatGptAccess,
@@ -283,12 +284,14 @@ const askDue = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, ring
  * read of the keys answers whatever ChatGPT and the store did.
  */
 export function readChatGptUsage(userId: string, ring: KeyRing) {
-  return Effect.ignore(askDue(userId, ring));
+  return Effect.ignore(Effect.tapError(askDue(userId, ring), logStoreFailure));
 }
 
 /** The plan's usage asked of ChatGPT now, however fresh its reading, as a reset credit spent on it moves it; never fails. */
 export function rereadPlanUsage(userId: string, ring: KeyRing, row: ProviderKeyRow) {
   return Effect.ignore(
-    Effect.flatMap(DateTime.nowAsDate, (now) => askAndKeep(userId, ring, row, now)),
+    Effect.flatMap(DateTime.nowAsDate, (now) => askAndKeep(userId, ring, row, now)).pipe(
+      Effect.tapError(logStoreFailure),
+    ),
   );
 }

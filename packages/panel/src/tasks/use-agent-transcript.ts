@@ -207,8 +207,10 @@ function leftTiming(transcript: TimedTranscript, timing: HoldTiming): void {
 /**
  * Where the time of a span ending at `endedAt` went, as the host read the
  * page it ended on: waiting on the host, the service, the host's lay, and the
- * window; none where no read of the hold's laid it, as a transcript that
- * stood already, or one the live read's rows moved last.
+ * window; and where the hold's follow opened on a newest page before it, how
+ * long that page took and how long the follow then waited before the first
+ * page past it was asked; none where no read of the hold's laid it, as a
+ * transcript that stood already, or one the live read's rows moved last.
  */
 function readSpent(
   read: AppTranscriptRead | undefined,
@@ -216,6 +218,7 @@ function readSpent(
   endedAt: number,
 ): Partial<Record<PanelSpanAttribute, number>> {
   if (read === undefined || read.askedAt < startedAt) return {};
+  const newest = read.newest;
 
   return {
     [PANEL_SPAN_ATTRIBUTE.HOST_WAIT]: read.askedAt - startedAt,
@@ -225,6 +228,12 @@ function readSpent(
     ...(read.stalledMs === undefined
       ? undefined
       : { [PANEL_SPAN_ATTRIBUTE.HOST_STALL]: read.stalledMs }),
+    ...(newest === undefined || newest.askedAt < startedAt
+      ? undefined
+      : {
+          [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: (newest.pastAskedAt ?? read.askedAt) - newest.laidAt,
+        }),
   };
 }
 

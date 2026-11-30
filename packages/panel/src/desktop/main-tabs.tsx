@@ -21,12 +21,14 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
+  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
   type ToolbarPlace,
   Tooltip,
   useMenu,
+  WORKING_MARK_MOTION,
 } from "@repo/ui";
 import {
   agentTab,
@@ -357,6 +359,8 @@ function agentTabs(input: {
             tab: draftTab(draft),
             look: look(draftTab(draft), {
               ...tabLook({ kind: TAB_KIND.DRAFT }),
+              // Note that the draft's tab draws no "+", because the strip's own "+" stands right beside it; its switcher card keeps it.
+              glyphless: true,
               labelReplayUnmasked: true,
               endMark: draftHolds && !chosen(draftTab(draft)) ? <DraftMark /> : undefined,
             }),
@@ -496,9 +500,24 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
           onSelect: () => onChoose(tab),
         };
 
+  // Note that the switcher is handed the still look, because a copy of the lap drawn on its card would take the window's one lap from the tab it names.
   useTabLook(LOOK_STRIP.COLUMN, taskId, tab, look);
 
   if (agent === undefined || look === undefined) return null;
+
+  // The shown page's chosen tab asks for the window's one lap, as the page's head; every other mark stands still.
+  const lapping =
+    chosen && shown
+      ? {
+          ...look,
+          icon: tabLook({
+            kind: TAB_KIND.AGENT,
+            name: label,
+            agent,
+            motion: WORKING_MARK_MOTION.LAP,
+          }).icon,
+        }
+      : look;
 
   const doors: TabDoors = {
     chosen,
@@ -517,7 +536,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   const drawn = {
     agent,
     agents,
-    look,
+    look: lapping,
     doors,
     shown,
     keys,
@@ -659,9 +678,13 @@ function NewAgentButton({
   );
 }
 
-/** The row the column's tabs stand in, which is its toolbar's title: the strip, what follows it, and the "+" last. */
+/**
+ * The row the column's tabs stand in, which is its toolbar's title: the strip, what follows it, and the "+" last.
+ * It is the room the toolbar leaves its tabs once its actions take theirs, which an underlined strip measures its
+ * pinned tab against (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
+ */
 function MainTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <div className="main-tabs flex items-center gap-list-gap">{children}</div>;
+  return <div className="main-tabs @container flex items-center gap-list-gap">{children}</div>;
 }
 
 /** What the task's name in its topbar opens, and the place the details' way back leads to. */
@@ -883,6 +906,7 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
+            mark={TABS_MARK.UNDERLINE}
             onMove={(from, to) => {
               const entry = strip[from];
 

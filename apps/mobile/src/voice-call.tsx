@@ -85,7 +85,7 @@ const VOICE_CALL_NOTE = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]: `The microphone is not allowed. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
   [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "The microphone could not be opened.",
   [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]:
-    "Add an OpenAI key in Settings › Agents on vespin.dev to talk with an agent.",
+    "Add an OpenAI API key in Settings › Agents on vespin.dev to talk with an agent.",
   [VOICE_CALL_FAILURE.NOT_STARTED]: "The call could not be started.",
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 } as const satisfies Record<VoiceCallFailure, string>;
@@ -405,10 +405,11 @@ export interface AgentTalk {
  * The composer of the agent `agentId`, on the task `taskId`, taking calls,
  * as the panel's box does: Talk at rest, which asks first while a call into
  * another agent stands, since that call ends, and the call's presses while
- * the call is into this agent. None while calls are not offered or the
- * agent's task is not known.
+ * the call is into this agent. A Manager on no task (`null`) is called on
+ * none, as the panel's box calls it. None while calls are not offered or the
+ * agent is not read yet (`undefined`).
  */
-export function useAgentTalk(agentId: string, taskId: string | undefined): AgentTalk {
+export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
   const voice = useVoiceCall();
   const [asking, setAsking] = useState(false);
   const { call } = voice;

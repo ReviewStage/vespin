@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type {
-  GitHubRepositoryIssueAnswer,
-  GitHubRepositoryPullRequestAnswer,
+import {
+  CALL_FAULT,
+  type GitHubRepositoryIssueAnswer,
+  type GitHubRepositoryPullRequestAnswer,
 } from "@repo/features";
 import { BROWSER_TABS_PLACE } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
@@ -17,11 +18,13 @@ import {
   DESCRIPTION_COMMENT_STATUS,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { ISSUE_STATE } from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { subTaskCount, subTasksOf } from "@repo/features/task-list-model";
 import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_SECTION_WRITE, type TaskSection } from "@repo/features/task-section-wire";
@@ -50,7 +53,7 @@ import { GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
-import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppDescriptionComments } from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
@@ -945,6 +948,54 @@ it.effect(
         [`task-rows:${INVITES}`, `task-rows:${gone}`].toSorted(),
         "each task outside the list is read once, one the service answers gone never again, and the one in it never",
       );
+    }),
+);
+
+it.effect(
+  "the tasks the Inbox names outside the list that its read carried are drawn from those rows, each with its agents, and only the rest are read",
+  () =>
+    Effect.gen(function* () {
+      const done = (id: string, name: string, number: number) => ({
+        ...task(id, name, `# ${name}`, number),
+        status: TASK_STATUS.DONE,
+      });
+
+      const billing = task(BILLING, "Billing export", "# Billing export", 20);
+      const invites = done(INVITES, "Teammate invitations", 10);
+      const ledger = "2f6e8a1c-5b3d-4e7f-9a2c-6d8b0e4f1a37";
+      const service = fakeService([billing, invites, done(ledger, "Ledger rounding", 30)]);
+      const { tasks, call, last, settled } = yield* subject(service);
+      const taskRowReads = () => service.reads.filter((read) => read.startsWith("task-rows"));
+
+      // What waits carried the invitations' rows, its one agent among them, and not the ledger's.
+      const carried = Schema.decodeUnknownSync(TASK_LIST_READ.rows)({
+        tasks: [rowOfTask(invites)],
+        agents: [agentListRow(INVITES, 1_000)],
+      });
+
+      yield* call("TASKS_REFRESH", undefined);
+      yield* tasks.inboxNamed([INVITES, ledger], carried);
+      yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
+      yield* settled;
+
+      assert.deepEqual(
+        last()
+          ?.tasks.map((each) => [each.id, each.agents?.total ?? 0])
+          .toSorted(),
+        [
+          [BILLING, 0],
+          [INVITES, 1],
+          [ledger, 0],
+        ].toSorted(),
+        "the carried task is drawn with its agent, beside the one read",
+      );
+      assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`], "only the one not carried is read");
+
+      // Every answer after hands on the same rows, which read nothing more.
+      yield* tasks.inboxNamed([INVITES, ledger], carried);
+      yield* settled;
+      assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`]);
+      assert.equal(last()?.coldReads?.count, 1, "and the read alone counts as one");
     }),
 );
 
@@ -3343,19 +3394,30 @@ it.effect(
 );
 
 it.effect(
-  "a list that could not be read says so beside what it drew and is read again, and a read refused as signed out ends the follow",
+  "a list that could not be read says so beside what it drew, with what failed beneath it, and is read again, and a read refused as signed out ends the follow",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(LIVE_NOW);
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      // A read the network cut off, as a Mac waking from sleep sends before its network is back.
+      const unanswered = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK };
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: unanswered });
       const { call, last, settled } = yield* subject(service);
 
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
       assert.equal(last()?.listStatus, TASKS_READ.FAILED);
+      // The window reports the failure under what failed beneath it, so a read that got no answer opens no issue.
+      assert.deepEqual(last()?.listFailure, unanswered);
       // A read that failed leaves whether the service answers to the network watch, since a refused read was still answered.
       assert.equal(last()?.live, undefined);
+
+      // The service's own failure on the retry takes its place, so the window reports it as the app's.
+      const errored = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 503 };
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED, cause: errored });
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* settled;
+      assert.deepEqual(last()?.listFailure, errored);
 
       service.live.list.refuse(undefined);
       yield* TestClock.adjust(Duration.seconds(5));
@@ -3365,6 +3427,7 @@ it.effect(
         issues: [],
       });
       assert.equal(last()?.listStatus, TASKS_READ.READY);
+      assert.equal(last()?.listFailure, undefined);
       assert.equal(last()?.live, HOST_LIVE.LIVE);
       assert.equal(last()?.tasks[0]?.name, "Teammate invitations, live");
 

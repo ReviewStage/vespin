@@ -177,9 +177,9 @@ node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 # ProviderMark into @repo/ui-native's assets; --check fails if one drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
 
-# The working mark's lap and a Manager's typing dots play on frames written
-# from their geometry into @repo/ui's loop-frames.css; --check fails if they
-# drifted.
+# The working mark's one lap a window and a Manager's typing dots play on
+# frames written from their geometry into @repo/ui's loop-frames.css;
+# --check fails if they drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
 # The iOS app's Manager faces are the desktop's, each character at rest and
@@ -191,6 +191,19 @@ pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-manager-faces.ts
 # @repo/features' emoji model reads; --check fails if an upgrade of
 # emojibase-data was not written through.
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/emoji-data.ts --check
+
+# Every hosted answer a client decodes reads its closed sets through
+# @repo/wire's tolerant readers (lenient-read.ts), so a word the service
+# gains never fails a released build's read; --check fails on a strict set
+# beyond scripts/strict-read-sets.json, on one in it that no longer is, and,
+# with STRICT_READ_SETS_BASE set, on one the base lacked. On GitHub Actions the
+# base is the merge commit's first parent, fetched here because the checkout
+# is shallow; a laptop sets none and skips that comparison.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${STRICT_READ_SETS_BASE:-}" ]; then
+  git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+  export STRICT_READ_SETS_BASE="$GITHUB_SHA^1"
+fi
+pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
 
 # The loopback sign-in page the desktop and the CLI serve is @repo/ui's
 # AuthPage, rendered with its sheet, face, and favicon into
@@ -542,7 +555,7 @@ fi
 # prose, comments, identifiers, user-facing words, and file names. A British
 # spelling is refused as a word or as one part of an identifier, but where the
 # name belongs to an outside spec or API (ARIA's `labelledby`, the Web Audio
-# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`) or the value is already stored or on the wire (a `"cancelled"`
+# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
 # status, the `tasks.colourCode` kind), which keeps the spelling it shipped with.
 # Migrations, the generated Codex protocol, the emoji data generated from
 # CLDR's keywords (whose "grey" a search must still find), and patches against
@@ -574,7 +587,7 @@ node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|tasks\.colourCode|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
   const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");

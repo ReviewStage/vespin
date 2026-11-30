@@ -103,7 +103,6 @@
     "./models/agent-wakeups": "./src/models/agent-wakeups.js",
     "./models/agent-chat-reads": "./src/models/agent-chat-reads.js",
     "./models/thread-reads": "./src/models/thread-reads.js",
-    "./models/manager-assignee": "./src/models/manager-assignee.js",
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",
     "./models/manager-chat-reactions": "./src/models/manager-chat-reactions.js",
     "./models/agent-sandbox-holds": "./src/models/agent-sandbox-holds.js",

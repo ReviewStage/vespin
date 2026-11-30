@@ -21,6 +21,12 @@ const FENCE_LINE = /^\s*(?:```|~~~)/u;
 /** What marks words cut short. */
 const CUT_MARK = "…";
 
+/** How many messages' plain words are kept (`plainWords`): more than every preview an Inbox mounts draws, about a screen of rows of six messages each. */
+const PLAIN_WORDS_KEPT = 1000;
+
+/** Each message's plain words by its text, the oldest read first, so a message read again is said from what was said before. */
+const plainWordsKept = new Map<string, string>();
+
 /**
  * How a description, a worker's task, or a thought is named on its card, its line,
  * and its tab: its first line of words, as plain words, since the line is
@@ -118,12 +124,27 @@ function plainLine(line: string): string {
  * its first, fences left out, joined by spaces.
  */
 export function plainWords(text: string): string {
-  return text
+  const kept = plainWordsKept.get(text);
+
+  if (kept !== undefined) return kept;
+
+  const said = text
     .split("\n")
     .filter((line) => !FENCE_LINE.test(line))
     .map(plainLine)
     .filter((line) => line.length > 0)
     .join(" ");
+
+  // Note that the words are kept by the message's text, which is what they are said from, so a row drawn again, or one whose thread came again as new objects, says them without reading the markdown anew, which on Hermes was most of an Inbox delivery's hold; the oldest kept goes once the bound is reached.
+  if (plainWordsKept.size >= PLAIN_WORDS_KEPT) {
+    const oldest = plainWordsKept.keys().next();
+
+    if (oldest.done !== true) plainWordsKept.delete(oldest.value);
+  }
+
+  plainWordsKept.set(text, said);
+
+  return said;
 }
 
 /**

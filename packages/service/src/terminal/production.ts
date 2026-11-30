@@ -32,6 +32,7 @@ import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbo
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import type { RelayDependencies } from "./relay.js";
 
 /** What the relay's dependencies answer over: the agents' image among it, which a sandbox is made again from. */
@@ -86,6 +87,7 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
       touch: (sessionId) => run(touchedAgentSandbox(agentSandboxName(sessionId))),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
         run(claimCredentialRenewal(conversationId, sandboxSessionId, now, renewedBefore)).pipe(
+          Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => false),
         ),
       renewedAt: (conversationId, sandboxSessionId) =>

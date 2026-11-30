@@ -1,5 +1,6 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { automationRunReasonSchema } from "./automation-wire.js";
+import { AUTOMATION_RUN_REASON } from "./automation-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
 /**
@@ -207,7 +208,10 @@ export const accountFailedRunSchema = EffectSchema.Struct({
   automationId: wireUuidSchema,
   automationName: EffectSchema.String,
   workspaceId: EffectSchema.String,
-  reason: EffectSchema.NullOr(automationRunReasonSchema),
+  /** A reason this build does not know reads as the agents not answering, which says only that the run did not start. */
+  reason: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(AUTOMATION_RUN_REASON), AUTOMATION_RUN_REASON.UNAVAILABLE),
+  ),
   /** Epoch milliseconds the run failed. */
   failedAt: countedNumber,
 });

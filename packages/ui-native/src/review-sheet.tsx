@@ -4,7 +4,6 @@ import { BottomSheet, Group, Host, TextField, useNativeState, VStack } from "@ex
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   background,
-  font,
   foregroundStyle,
   frame,
   padding,
@@ -15,6 +14,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useState } from "react";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { font } from "./font.js";
 import { ProblemLine } from "./problem-line.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
