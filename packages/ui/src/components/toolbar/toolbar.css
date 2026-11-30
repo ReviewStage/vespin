@@ -106,8 +106,11 @@
     align-self: center;
   }
 
-  .ui-toolbar-heading:has(> .ui-toolbar-detail)
-    > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {
+  /* The title beside a detail or a tag is cut short before either is: a
+     detail once it has given way, a tag, a capsule that may take a press,
+     never, so it is never cut to a focusable nothing. */
+  .ui-toolbar-heading:has(> :is(.ui-toolbar-tag, .ui-toolbar-detail))
+  > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {
     min-width: 0;
   }
 

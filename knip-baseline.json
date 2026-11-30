@@ -79,7 +79,7 @@
     "packages/host/src/local-queues.ts": ["LOCAL_QUEUE"],
     "packages/host/src/testing/agents-subject.ts": ["ITEMS_PARTS"],
     "packages/panel/src/billing.ts": ["billingIsLive"],
-    "packages/panel/src/desktop/automation-agent-run.tsx": ["AutomationRunStrip", "runAgentOf"],
+    "packages/panel/src/desktop/automation-agent-run.tsx": ["runAgentOf"],
     "packages/panel/src/desktop/sidebar-foot.tsx": ["AccountHeading"],
     "packages/panel/src/history-titles.ts": ["DESCRIPTION_WORDS", "THREADS_WORDS"],
     "packages/panel/src/member-rows.tsx": ["YOU_WORD"],

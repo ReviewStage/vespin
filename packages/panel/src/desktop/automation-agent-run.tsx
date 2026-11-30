@@ -47,7 +47,8 @@ import { useAutomationRuns } from "./use-automation-runs.js";
  * what fires it as its row in the Automations list does, so the two are
  * drawn alike, the task's own name last. After the name, in the same row,
  * what fired its run follows: a pull request's chip for a pull request's
- * run, as a Code review's is, the firing's glyph and words for any other,
+ * run, as a Code review's is, kept whole while the name is cut, the
+ * firing's glyph and words for any other, which give way first,
  * so the run adds no row of its own under the head; on a phone, whose title
  * row is hidden, what fired it, when, and where its agent stands, whose hint
  * is the run's line as the automation's runs panel reads it, stand on their
@@ -221,28 +222,22 @@ interface RunShown {
 }
 
 /**
- * The open task's run's words: what fired it after the task's name in its
- * title row (`AutomationRunDetail`), or, on a phone, whose head has no room
- * for them and whose title row is hidden, what fired it, when, and where its
- * agent stands on their own bar over the column (`AutomationRunStrip`), its
- * agent's status followed by its id alone, so its steps draw the bar and
- * nothing more.
+ * The open task's run's words on their own bar over the column, as a phone
+ * draws them, whose head has no room for them and whose title row is hidden:
+ * what fired the run, when, and where its agent stands
+ * (`AutomationRunStrip`), its agent's status followed by its id alone, so its
+ * steps draw the bar and nothing more.
  */
-export function TaskRunWords({
+export function TaskRunStrip({
   agents,
   agentId,
   place,
-  strip,
 }: {
   agents: TaskAgentsControl;
   agentId: string;
   place: AutomationRunPlace;
-  /** Whether they stand on their own bar, as a phone's column draws them. */
-  strip: boolean;
 }): React.JSX.Element | null {
   const status = useTaskAgent(agents, agentId)?.status;
-
-  if (!strip) return <AutomationRunDetail place={place} />;
 
   return status === undefined ? null : <AutomationRunStrip place={place} status={status} />;
 }
@@ -272,32 +267,36 @@ function RunStatus({ place, status }: RunShown): React.JSX.Element {
   );
 }
 
-/**
- * What fired the run after the task's name in its title row (the toolbar's
- * `detail`), on one line that gives way before the name does: a pull
- * request's run, as a Code review's is, as that pull request's chip, the one
- * a link to it draws in words (its state's mark and its number, hanging its
- * card), opened as such a link opens; any other run as the firing's glyph
- * and words, as the automation's runs panel says it. Where its agent stands
- * and when the run fired are left to its tab and to the runs panel.
- */
-function AutomationRunDetail({ place }: Pick<RunShown, "place">): React.JSX.Element {
-  const doors = useMentionDoors();
+/** The address of the pull request whose event fired the run, as a Code review's run is fired; none for a run no pull request fired. */
+export function runPullRequestUrl(place: AutomationRunPlace): string | undefined {
   const { firing } = place.run;
   const url = firing.kind === AUTOMATION_FIRING.GITHUB ? firing.url : undefined;
-  const pullRequest = url === undefined ? undefined : pullRequestAddressOf(url);
 
-  const chip =
-    url === undefined || pullRequest === undefined
-      ? undefined
-      : linkChip(url, `#${pullRequest.number}`, doors);
+  return url !== undefined && pullRequestAddressOf(url) !== undefined ? url : undefined;
+}
+
+/**
+ * The pull request that fired the run after the task's name in its title row
+ * (the toolbar's `tag`, which keeps its width while the name is cut): its
+ * chip, the one a link to it draws in words (its state's mark and its
+ * number, hanging its card), opened as such a link opens. Where its agent
+ * stands and when the run fired are left to its tab and to the runs panel.
+ */
+export function RunPullRequestChip({ url }: { url: string }): React.JSX.Element | null {
+  const doors = useMentionDoors();
+  const number = pullRequestAddressOf(url)?.number;
+
+  return (number === undefined ? undefined : linkChip(url, `#${number}`, doors)) ?? null;
+}
+
+/** What fired a run no pull request fired, after the task's name in its title row (the toolbar's `detail`, which gives way before the name does): the firing's glyph and words, as the automation's runs panel says it. */
+export function RunFiringWords({ place }: { place: AutomationRunPlace }): React.JSX.Element {
+  const { firing } = place.run;
 
   return (
-    chip ?? (
-      <>
-        <FiringGlyph of={firing} /> {automationFiringTitle(firing)}
-      </>
-    )
+    <>
+      <FiringGlyph of={firing} /> {automationFiringTitle(firing)}
+    </>
   );
 }
 

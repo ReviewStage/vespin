@@ -132,7 +132,10 @@ import {
   AutomationRunSteps,
   automationTrail,
   openRunAgent,
-  TaskRunWords,
+  RunFiringWords,
+  RunPullRequestChip,
+  runPullRequestUrl,
+  TaskRunStrip,
   useAutomationRunPlace,
   useTaskRun,
 } from "./automation-agent-run.js";
@@ -714,6 +717,7 @@ function DescriptionDocument({
   const run = useTaskRun(agents);
   const runAgent = run.agent;
   const runPlace = useAutomationRunPlace(runAgent);
+  const runPullRequest = runPlace === undefined ? undefined : runPullRequestUrl(runPlace);
   const { tab } = mainTabs;
 
   const home =
@@ -1665,15 +1669,15 @@ function DescriptionDocument({
                           ? undefined
                           : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
                       }
-                      // A run's task says what fired the run after its name, over every tab of the column.
+                      // A run's task says what fired the run after its name, over every tab of the column: a pull request's chip, kept whole, or the firing's words, which give way first.
+                      tag={
+                        runPullRequest === undefined ? undefined : (
+                          <RunPullRequestChip url={runPullRequest} />
+                        )
+                      }
                       detail={
-                        runPlace === undefined || runAgent === undefined ? undefined : (
-                          <TaskRunWords
-                            agents={agents}
-                            agentId={runAgent.id}
-                            place={runPlace}
-                            strip={false}
-                          />
+                        runPlace === undefined || runPullRequest !== undefined ? undefined : (
+                          <RunFiringWords place={runPlace} />
                         )
                       }
                       // A phone's head offers the task's menu and its details itself (`TaskHead`).
@@ -1771,12 +1775,7 @@ function DescriptionDocument({
                         {sidePanel.fullScreen ? null : stranded.banner}
                         {/* A phone's head has no room for the run's words and hides the title row holding them, so they stand over the column there. */}
                         {phone && runPlace !== undefined && runAgent !== undefined ? (
-                          <TaskRunWords
-                            agents={agents}
-                            agentId={runAgent.id}
-                            place={runPlace}
-                            strip
-                          />
+                          <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
                         ) : null}
                         <TaskBody>
                           <FindScope

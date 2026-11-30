@@ -169,7 +169,7 @@ const TAG = "ui-toolbar-tag flex-none";
 
 /** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is; a glyph among them stands at a control's glyph's size on their line. A detail holding a press, a chip say, never gives way, so it is never cut to a focusable nothing: the title is cut instead. */
 const DETAIL =
-  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle has-[a,button]:shrink-0";
+  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle";
 
 /** The title, in a bar title's type; its room reaches 6px left of the words, so its own hover fill and field ring, which start there, are not clipped. */
 const TITLE =
