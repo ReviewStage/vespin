@@ -125,6 +125,9 @@ export const SHOW_KEY = "app.inboxShow";
 /** Where the window's Inbox keeps whom the items it lists are addressed to. */
 export const WHOSE_KEY = "app.inboxWhose";
 
+/** Where the feed keeps the list its switch last showed (`inbox-feed.tsx`). */
+export const FEED_LIST_KEY = "app.inboxList";
+
 export const AGENT: AgentSummary = {
   id: "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21",
   taskId: TASK_ID,
@@ -632,10 +635,11 @@ beforeEach(() => {
   installScrollIntoView();
   holdFrames();
   window.localStorage.clear();
-  // Note that the Inbox opens on All addressed to anyone here, so the tests of what an item shows
-  // meet settled items and a teammate's too; the tests of the scopes clear it to meet the Inbox as
-  // a fresh profile opens it.
+  // Note that the Inbox opens on All addressed to anyone here, and the feed on All, so the tests of
+  // what an item shows meet settled items and a teammate's too; the tests of the scopes and the
+  // feed's switch clear it to meet the Inbox as a fresh profile opens it.
   window.localStorage.setItem(SHOW_KEY, JSON.stringify("all"));
+  window.localStorage.setItem(FEED_LIST_KEY, JSON.stringify("all"));
   window.localStorage.setItem(WHOSE_KEY, JSON.stringify({ kind: "everyone" }));
   world.inboxes = new Map([
     [BILLING.id, [THRESHOLD, RETRY]],

@@ -220,6 +220,8 @@ async function inbox(options: {
   const task = options.task ?? TASK;
   // The account's feed holds the task's items, which the Inbox draws from; the host holds each link's standing through every workspace.
   const signedIn = signedInAs({ id: "user-sam", email: "sam@example.com", name: "Sam Okafor" });
+  // Note that the feed lists every card here, read or not, rather than only those that need the reader.
+  window.localStorage.setItem("app.inboxList", JSON.stringify("all"));
 
   const state = {
     ...signedIn,

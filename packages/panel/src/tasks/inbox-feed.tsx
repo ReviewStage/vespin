@@ -41,16 +41,18 @@
  *
  * The order holds while the feed stands: a card read or written on in place
  * keeps its place until the Inbox is opened again, and a card new to the
- * feed, or whose reminder came due, stands first (`feedOrder`). Unreads
- * narrows it to what is unread, keeping a card read while it stands
- * (`feedUnreads`). Only the newest page of Manager threads is held
+ * feed, or whose reminder came due, stands first (`feedOrder`). The head's
+ * switch narrows it to what needs the reader (Needs you, which it opens on,
+ * the sidebar's count) or what is unread, keeping a card read or answered
+ * while the list stands, and the window keeps the list last chosen
+ * (`feedListed`, `KEPT_LIST`). Only the newest page of Manager threads is held
  * (`MANAGER_THREADS_PAGE`); older ones are not paged.
  *
  * A reader in hundreds of threads would freeze the window were every card
  * drawn at once, each with a live box, so the feed draws its cards a page at
  * a time (`FEED_PAGE`), the next as the last drawn comes within a screenful
  * of the screen, and a card's box only while the card stands near the screen
- * (`@repo/ui`'s `useNearView`). Unreads' count and Mark all as read still
+ * (`@repo/ui`'s `useNearView`). The switch's counts and Mark all as read still
  * read every card the feed holds, drawn or not, and a card a link asks for
  * is drawn however far down it stands.
  *
@@ -68,15 +70,18 @@ import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
   FEED_ENTRY,
+  FEED_LIST,
   FEED_NEED_WORDS,
   type FeedAgentFailed,
   type FeedEntry,
+  type FeedList,
   type FeedManagerThread,
   type FeedOrder,
   type FeedTaskThread,
+  feedListed,
+  feedNeedsYouCount,
   feedOrder,
   feedUnreadCount,
-  feedUnreads,
   inboxFeedEntries,
   itemMessageReminder,
   threadMessageReminder,
@@ -123,9 +128,10 @@ import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
   ChannelMessage,
+  ChoiceBar,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -152,7 +158,7 @@ import {
   ConversationLanding,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
-import { CheckCheckIcon, MailIcon } from "@repo/ui/icons";
+import { CheckCheckIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -162,7 +168,7 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { absurd } from "effect";
+import { absurd, Schema } from "effect";
 import {
   createContext,
   memo,
@@ -190,6 +196,7 @@ import {
   useTaskListRow,
   useTaskNames,
 } from "../task-list-collections.js";
+import { keptKey, useKept } from "../use-kept.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
@@ -254,17 +261,29 @@ import type { TasksControl } from "./use-tasks-tab.js";
 
 /** What the feed says, wherever it says it. */
 export const FEED_WORDS = {
-  UNREADS: "Unreads",
+  LIST: "Show",
+  NEEDS_YOU: "Needs you",
+  UNREAD: "Unread",
+  ALL: "All",
   AGENT_FAILED: "Agent failed",
   NOTHING: "Nothing here.",
   NOTHING_UNREAD: "Nothing unread.",
+  CAUGHT_UP: "You're all caught up",
+  CAUGHT_UP_LINE: "Nothing is waiting on you.",
+  SHOW_ALL: "Show all",
   READING: "Reading your inbox…",
 } as const;
 
-/** Unreads, named with how many cards are unread, as a glyph alone names it. */
-function unreadsLabel(count: number): string {
-  return count === 0 ? FEED_WORDS.UNREADS : `${FEED_WORDS.UNREADS}, ${count}`;
+/** Show unread, with how many cards are unread. */
+function showUnreadWords(count: number): string {
+  return `Show unread (${count})`;
 }
+
+/** The list the reader last chose, kept for this window's next opening; Needs you until they choose. */
+const KEPT_LIST = keptKey(
+  "app.inboxList",
+  Schema.fromJsonString(Schema.Literals(Object.values(FEED_LIST))),
+);
 
 /** How many of a thread's latest replies its card shows, as many as the threads read carries of a Manager's. */
 const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
@@ -1783,6 +1802,30 @@ export function InboxFeedSkeleton(): React.JSX.Element {
   );
 }
 
+/** Needs you, empty: the reader is caught up, with a way on to what is still unread, or to everything where nothing is. */
+function CaughtUp({
+  unread,
+  onShow,
+}: {
+  unread: number;
+  onShow: (list: FeedList) => void;
+}): React.JSX.Element {
+  return (
+    <EmptyState
+      icon={<CheckCheckIcon />}
+      title={FEED_WORDS.CAUGHT_UP}
+      replayUnmasked
+      action={
+        unread === 0
+          ? { label: FEED_WORDS.SHOW_ALL, onClick: () => onShow(FEED_LIST.ALL) }
+          : { label: showUnreadWords(unread), onClick: () => onShow(FEED_LIST.UNREAD) }
+      }
+    >
+      <ReplayUnmask>{FEED_WORDS.CAUGHT_UP_LINE}</ReplayUnmask>
+    </EmptyState>
+  );
+}
+
 /** What the Inbox shortcuts sheet names each of the feed's keys. */
 const TRIAGE_WORDS = {
   GROUP: "Inbox",
@@ -2079,9 +2122,9 @@ export interface InboxFeedProps {
   focus?: string | undefined;
   /** The workspace the Inbox lists, whose Managers' threads and agents' failures alone the feed lists, as it lists that workspace's tasks' items alone; none keeps to none. */
   workspaceId?: string | undefined;
-  /** Draws the head Unreads and Mark all as read stand in, at its end; none draws them in a row of their own over the cards. */
+  /** Draws the head the switch and Mark all as read stand in, at its end; none draws them in a row of their own over the cards. */
   head?: ((actions: ReactNode) => ReactNode) | undefined;
-  /** Whether the head is a phone's, whose corners fit glyphs alone: Unreads is a glyph toggle named with its count. */
+  /** Whether the head is a phone's, whose corners fit glyphs alone: the switch stands in a row of its own over the cards. */
   phone?: boolean | undefined;
   /** Opens a thread beside the feed, in the window's side panel; none opens it where its card's place opens. */
   onViewThread?: ((viewed: ViewedThread) => void) | undefined;
@@ -2133,7 +2176,7 @@ function OpenedFeed({
     [groups, threads, failed, readerId, now, managerId],
   );
 
-  // The order held since the feed opened, and the cards Unreads listed, each kept for the next delivery.
+  // The order held since the feed opened, and the cards the list showed, each kept for the next delivery.
   // Note that the order is held only once every read the feed draws from has landed, so a read landing late is laid in by its activity rather than standing first as new.
   const landed = !reading && !threadsPending;
   const held = useRef<FeedOrder | undefined>(undefined);
@@ -2143,30 +2186,31 @@ function OpenedFeed({
     [landed, entries],
   );
 
-  const [unreadsOnly, setUnreadsOnly] = useState(false);
-  const heldUnreads = useRef<readonly string[]>([]);
+  const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
 
-  // Note that the card a link asked for is the reader's to see though Unreads would leave it out.
+  // Note that the cards a list keeps in place are kept with that list, so a list chosen anywhere else, as in a Manager's Inbox, keeps none of another's.
+  const heldListed = useRef<{ readonly list: FeedList; readonly keys: readonly string[] }>({
+    list,
+    keys: [],
+  });
+
+  // Note that the card a link asked for is the reader's to see though the list would leave it out.
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
-  const listed = useMemo(
-    () =>
-      unreadsOnly
-        ? feedUnreads(
-            ordered.entries,
-            focusKey === undefined ? heldUnreads.current : [...heldUnreads.current, focusKey],
-          )
-        : undefined,
-    [unreadsOnly, ordered, focusKey],
-  );
+  const listed = useMemo(() => {
+    const kept = heldListed.current.list === list ? heldListed.current.keys : [];
+
+    return feedListed(ordered.entries, list, focusKey === undefined ? kept : [...kept, focusKey]);
+  }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
     held.current = landed ? ordered.order : undefined;
-    heldUnreads.current = listed?.held ?? [];
+    heldListed.current = { list, keys: listed.held };
   });
 
-  const cards = listed?.entries ?? ordered.entries;
+  const cards = listed.entries;
   const unread = feedUnreadCount(ordered.entries);
+  const needing = feedNeedsYouCount(ordered.entries);
   // The cards drawn: the first pages, and as far down as the card a link asked for, however far it stands.
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
@@ -2176,9 +2220,9 @@ function OpenedFeed({
   const drawn = cards.slice(0, Math.max(paged, focusAt + 1));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
-  const toggleUnreads = () => {
-    heldUnreads.current = [];
-    setUnreadsOnly((was) => !was);
+  const showList = (next: FeedList) => {
+    heldListed.current = { list: next, keys: [] };
+    chooseList(next);
   };
 
   // Note that Mark all as read marks every item of the feed, which the service takes to settle the reader's chat threads too, and draws each thread and agent read at once.
@@ -2202,27 +2246,36 @@ function OpenedFeed({
     }
   };
 
+  // Note that a phone's head fits glyphs alone, so its switch stands in a row of its own over the cards.
+  const listSwitch = (
+    <ReplayUnmask>
+      <ChoiceBar
+        label={FEED_WORDS.LIST}
+        items={[
+          {
+            value: FEED_LIST.NEEDS_YOU,
+            label: FEED_WORDS.NEEDS_YOU,
+            count: needing === 0 ? undefined : String(needing),
+          },
+          {
+            value: FEED_LIST.UNREAD,
+            label: FEED_WORDS.UNREAD,
+            count: unread === 0 ? undefined : String(unread),
+          },
+          { value: FEED_LIST.ALL, label: FEED_WORDS.ALL },
+        ]}
+        value={list}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        size={CHOICE_BAR_SIZE.COMPACT}
+        stretch={phone}
+        onChange={showList}
+      />
+    </ReplayUnmask>
+  );
+
   const headActions = (
     <>
-      {phone ? (
-        <IconButton
-          icon={<MailIcon />}
-          label={unreadsLabel(unread)}
-          size={BUTTON_SIZE.COMPACT}
-          pressed={unreadsOnly}
-          onClick={toggleUnreads}
-        />
-      ) : (
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          pressed={unreadsOnly}
-          trailing={unread === 0 ? undefined : String(unread)}
-          onClick={toggleUnreads}
-        >
-          {FEED_WORDS.UNREADS}
-        </Button>
-      )}
+      {phone ? null : listSwitch}
       <Tooltip label={MARK_ALL_READ}>
         <IconButton
           icon={<CheckCheckIcon />}
@@ -2264,11 +2317,11 @@ function OpenedFeed({
   const centering = useRef(false);
   const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
 
-  // Note that a card landing above the reader leaves the card they read where it stood, and says so in the pill over the feed, Unreads turned on or off counting none.
+  // Note that a card landing above the reader leaves the card they read where it stood, and says so in the pill over the feed, a list chosen counting none.
   const newAbove = useNewAbove({
     scroller: stream,
     keys: drawnKeys,
-    narrowing: unreadsOnly,
+    narrowing: list,
     holding: centering,
   });
 
@@ -2351,7 +2404,7 @@ function OpenedFeed({
         <div ref={stream} className="inbox-feed-stream min-h-0 flex-1 overflow-y-auto">
           {/* Note that under the window's head the cards open a section's gap below its hairline, as a collection page's content opens under its toolbar (`CollectionPage`). */}
           <div
-            className={`mx-auto flex w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
+            className={`mx-auto flex min-h-full w-full max-w-page-measure flex-col px-list-inset pb-list-inset ${head === undefined ? "" : "pt-section-gap"}`}
           >
             {/* Note that the Inbox's read failing is said over the cards the threads read still holds, which stand. */}
             {readFailed ? (
@@ -2365,12 +2418,15 @@ function OpenedFeed({
                 </ErrorState>
               </ReplayUnmask>
             ) : null}
+            {phone ? <div className="flex pb-section-gap">{listSwitch}</div> : null}
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
             ) : cards.length === 0 ? (
-              readFailed ? null : (
+              readFailed ? null : list === FEED_LIST.NEEDS_YOU ? (
+                <CaughtUp unread={unread} onShow={showList} />
+              ) : (
                 <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
-                  {unreadsOnly ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
+                  {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
                 </EmptyState>
               )
             ) : (
@@ -2404,7 +2460,7 @@ function OpenedFeed({
 /**
  * A Manager's page's Inbox tab as the feed narrowed to that Manager: its
  * chat's threads the reader is in, and its own Inbox items, read as its page
- * reads them (`inbox`), with Unreads and Mark all as read in a row of their
+ * reads them (`inbox`), with the switch and Mark all as read in a row of their
  * own over the cards.
  */
 export function ManagerInboxFeed({

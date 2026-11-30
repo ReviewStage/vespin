@@ -226,8 +226,9 @@ export const DesktopInbox = memo(function DesktopInbox(
 
 /**
  * The window's Inbox as one feed (`inbox-feed.tsx`), read as the list reads
- * its items (`use-inbox-listing.ts`), under the Inbox's head: Unreads and
- * Mark all as read at its end, a phone's as glyphs between its corners.
+ * its items (`use-inbox-listing.ts`), under the Inbox's head: the Needs you
+ * · Unread · All switch and Mark all as read at its end, a phone's switch in
+ * a row of its own over the cards.
  */
 function FeedInbox({
   tasks,
