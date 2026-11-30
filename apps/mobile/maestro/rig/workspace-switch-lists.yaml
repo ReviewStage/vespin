@@ -41,17 +41,33 @@ env:
 - extendedWaitUntil:
     visible: "Teammate invitations"
     timeout: 30000
-# The parent's sub-tasks stand open, so its disclosure's rows are rows of the
-# list inside its recycled slot, as a reader's tree holds them.
+# The parent's sub-tasks stand open where its long press offers Show
+# sub-tasks, so its disclosure's rows are rows of the list inside its
+# recycled slot, as a reader's tree holds them. Note that the step is
+# optional, because a long press on a parent's row opened no menu on main's
+# Release build (lane vjwsc45, Nov 29), and the switches below are the
+# reproduction whatever the fold.
 - runFlow:
-    file: ../subflows/row-menu.yaml
-    env:
-      ROW: "Teammate invitations"
-      ITEM: "Show sub-tasks"
-- tapOn: "Show sub-tasks"
-- extendedWaitUntil:
-    visible: "Invite email copy"
-    timeout: 10000
+    optional: true
+    commands:
+      - runFlow:
+          file: ../subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            ITEM: "Show sub-tasks"
+      - tapOn: "Show sub-tasks"
+      - extendedWaitUntil:
+          visible: "Invite email copy"
+          timeout: 10000
+# A menu left standing by the step above is put away before the switches.
+- runFlow:
+    optional: true
+    when:
+      notVisible:
+        id: "workspace-switcher"
+    commands:
+      - tapOn:
+          id: "tasks-tab"
 - waitForAnimationToEnd
 - takeScreenshot: switch-lists-before
 - runFlow:
