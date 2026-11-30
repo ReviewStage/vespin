@@ -1866,7 +1866,7 @@ function cardElement(lines: HTMLElement | null, key: string): HTMLElement | unde
   );
 }
 
-/** Marks an entry unread again, as its card's own Mark as unread does. */
+/** Marks an entry unread again, as its card's own Mark as unread does: an item by its mark, a Manager's thread from its latest message; an agent that failed keeps no such mark. */
 function unreadEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   acts: FeedActs,
@@ -1876,17 +1876,21 @@ function unreadEntry(
       void acts.marks.onMark(entry.item, true, { quiet: true });
 
       return;
-    case FEED_ENTRY.MANAGER_THREAD:
+    case FEED_ENTRY.MANAGER_THREAD: {
+      // Note that a thread is marked unread from a message, as its card's own Mark as unread is, here its latest, since a mark from none leaves it as it stands.
+      const latest = entry.thread.replies.at(-1) ?? entry.thread.root;
       acts.markAgent({
         agentId: entry.thread.agentId,
         readMark: READ_MARK.UNREAD,
         thread: entry.thread.rootId,
+        unreadFrom: { messageId: latest.id, sentAt: latest.createdAt },
       });
 
       return;
-    case FEED_ENTRY.AGENT_FAILED:
-      acts.markAgent({ agentId: entry.agent.id, readMark: READ_MARK.UNREAD });
+    }
 
+    // Note that an agent's failure keeps no mark that unread could set, so U leaves a read one as it stands.
+    case FEED_ENTRY.AGENT_FAILED:
       return;
     default:
       absurd(entry);
