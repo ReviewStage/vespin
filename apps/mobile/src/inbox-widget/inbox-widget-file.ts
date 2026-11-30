@@ -98,8 +98,14 @@ export function forgetInboxWidget(): void {
   }
 }
 
-/** Moves the snapshot kept once a background push says the thread `itemId` settled, with the push's badge; nothing before one is kept. */
+/**
+ * Moves the snapshot kept once a background push says the thread `itemId`
+ * settled, with the push's badge; nothing before one is kept. Note that a
+ * move still waiting for an idle moment is kept first, so the settle lands
+ * on it rather than the older snapshot being written over the settle.
+ */
 export function settleInboxWidget(itemId: string, badge: number | undefined): void {
+  keepWaiting();
   const file = readAppGroupFile(APP_GROUP_FILE.INBOX_WIDGET);
   const snapshot = file === undefined ? undefined : inboxWidgetSnapshotOf(file);
 
