@@ -724,7 +724,8 @@ test.each([
     await settle();
     const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
     await vi.waitFor(() => assert.ok(openOptions(tab)[1], "the ask's options"));
-    act(() => openOptions(tab)[1]?.focus());
+    const held = openOptions(tab)[1];
+    act(() => held?.focus());
 
     // Note that a reader's Escape out of a control blurs it to nothing, as leaving it this way does.
     if (left) act(() => openOptions(tab)[1]?.blur());
@@ -744,6 +745,8 @@ test.each([
       log.querySelector("form.inbox-answer")?.contains(moved) === true,
       "the ask's box moved into the log whole",
     );
+    // Note that the box is moved, never drawn anew, so what it holds (a dictation running in its field among it) lives on.
+    assert.ok(moved === held, "the box's controls are the ones drawn before the move");
     assert.ok(
       (document.activeElement === moved) === !left,
       "the option holds the keyboard as it did",

@@ -547,7 +547,7 @@ export function ChatThreadBox({
   if (asks === undefined || asking === undefined) return chatBox;
 
   return (
-    <CarriedFocus at={askAt}>
+    <MovingBox at={askAt}>
       <AskBox
         key={asking.item.id}
         asks={asks}
@@ -557,82 +557,73 @@ export function ChatThreadBox({
         replyScope={replyScope}
         inThread={inThread}
       />
-    </CarriedFocus>
+    </MovingBox>
   );
 }
 
-/** What can take the keyboard in a box, in the order it stands, a roving set's items included whatever their tab stop. */
-const BOX_FOCUSABLE = 'button, input, textarea, [contenteditable="true"], [tabindex]';
-
-/** The controls drawn in `within` that take the keyboard, in order. */
-function focusablesIn(within: HTMLElement | null): HTMLElement[] {
-  return within === null ? [] : [...within.querySelectorAll<HTMLElement>(BOX_FOCUSABLE)];
-}
-
 /**
- * Draws `children` at `at`, through a portal so they stay the caller's own
- * child (its context, its keys), or in place where `at` is none, and
- * nowhere while it is null. Note that a move draws them anew, so the
- * control that held the keyboard as the move began hands it to its twin
- * where it lands, where nothing took it meanwhile.
+ * Draws `children` at `at`, in place where `at` is none, and nowhere while
+ * it is null. Note that they are drawn once, through a portal into one box
+ * of their own that a move carries from place to place, so nothing in them
+ * is drawn anew as they move: a dictation running in the field goes on.
+ * The control that held the keyboard as the move began takes it back where
+ * it lands, where nothing took it meanwhile, since leaving the document
+ * blurs it.
  */
-function CarriedFocus({
+function MovingBox({
   at,
   children,
 }: {
   at: HTMLElement | null | undefined;
   children: ReactNode;
 }): ReactNode {
-  const wrap = useRef<HTMLDivElement>(null);
-  // The control last focused, and its place among the box's.
-  const held = useRef<{ element: HTMLElement; at: number } | undefined>(undefined);
-  // Where the box stood as last drawn, and the place of the control that held the keyboard as it moved from there.
-  const drawnAt = useRef(at);
-  const carried = useRef<number | undefined>(undefined);
+  const [box] = useState(() => {
+    const made = document.createElement("div");
+    made.className = "min-w-0";
 
-  // Note that the move is read as it is drawn, before the controls it moves are dropped, so a control the reader left, by Escape or otherwise, is never focused again.
+    return made;
+  });
+
+  // Where the box stands while `at` is none.
+  const foot = useRef<HTMLDivElement>(null);
+  // Where the box stood as last drawn, and the control that held the keyboard as it moved from there.
+  const drawnAt = useRef(at);
+  const carried = useRef<HTMLElement | undefined>(undefined);
+
+  // Note that the move is read as it is drawn, before it blurs the control it carries, so a control the reader left, by Escape or otherwise, is never focused again.
   if (drawnAt.current !== at) {
     drawnAt.current = at;
-    const was = held.current;
+    const held = document.activeElement;
 
     // Note that a move through the moment the log's place is not yet drawn keeps the control it carries until one lands.
-    if (
-      carried.current === undefined &&
-      was !== undefined &&
-      was.element === document.activeElement
-    ) {
-      carried.current = was.at;
+    if (carried.current === undefined && held instanceof HTMLElement && box.contains(held)) {
+      carried.current = held;
     }
   }
 
   useLayoutEffect(() => {
-    const place = carried.current;
-    const twin = place === undefined ? undefined : focusablesIn(wrap.current)[place];
+    const place = at ?? foot.current;
 
-    if (twin === undefined) return;
+    if (place === null) return;
+    if (box.parentElement !== place) place.append(box);
+    const was = carried.current;
+
+    if (was === undefined) return;
     carried.current = undefined;
     const holder = document.activeElement;
 
     // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
     if (holder !== null && holder !== document.body && holder.isConnected) return;
-    twin.focus();
-  }, [at]);
+    if (was.isConnected) was.focus();
+  }, [at, box]);
 
-  const onFocusCapture = (event: React.FocusEvent) => {
-    const { target } = event;
-    const place = target instanceof HTMLElement ? focusablesIn(wrap.current).indexOf(target) : -1;
+  // Note that the box leaves with the ask, wherever it stands.
+  useLayoutEffect(() => () => box.remove(), [box]);
 
-    held.current =
-      target instanceof HTMLElement && place !== -1 ? { element: target, at: place } : undefined;
-  };
-
-  if (at === null) return null;
-
-  const box = (
-    <div ref={wrap} className="min-w-0" onFocusCapture={onFocusCapture}>
-      {children}
-    </div>
+  return (
+    <>
+      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {createPortal(children, box)}
+    </>
   );
-
-  return at === undefined ? box : createPortal(box, at);
 }
