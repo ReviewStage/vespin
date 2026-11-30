@@ -27,10 +27,11 @@
  * its full ink.
  *
  * A message others answered in its thread says so under its words
- * (`ThreadReplies`) as Slack's thread bar does: a bordered, rounded row
- * across the column, the whole of it one press that opens the thread, with
- * the faces of who answered, how many replies in the accent's ink, when the
- * last came, and a › at its end. Where the thread needs the reader or holds
+ * (`ThreadReplies`) as Slack's thread bar does: a row across the column,
+ * the whole of it one press that opens the thread, quiet at rest (the faces
+ * of who answered and how many replies in the accent's ink, as a line), and
+ * under the pointer or the keyboard a rounded, bordered bar that also says
+ * when the last reply came, with a › at its end. Where the thread needs the reader or holds
  * an ask, the bar says why after the count (`mark`, a `MetaReason`):
  * in the attention ink while it needs them ("2 replies · Asked you"), so a
  * thread asking them is told from one that does not, and muted once
@@ -63,6 +64,15 @@ import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js"
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
+
+/**
+ * What of a thread bar stands only while it is pointed at, focused by the
+ * keyboard, or its thread is open: when the last reply came and the ›, as
+ * Slack's bar shows them. Note that they fade rather than leave, so the bar
+ * keeps its height and a screen reader still hears the last reply's time.
+ */
+const SHOWN_ON_HOVER =
+  "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100 group-data-[open]/thread-bar:opacity-100";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
 const REPLIER_FACES = 3;
@@ -173,8 +183,9 @@ export function ChannelMessage({
 
 /**
  * A thread's summary under the message it answers, drawn as Slack's thread
- * bar: one bordered, rounded row across the message's column that opens the
- * thread (`onOpen`) wherever it is pressed. It holds up to three of the
+ * bar: one row across the message's column that opens the thread (`onOpen`)
+ * wherever it is pressed, quiet at rest and outlined while pointed at or
+ * focused. It holds up to three of the
  * repliers' faces (`faces`), how many replies there are in the accent's ink,
  * or Reply in thread before anyone answered, where the thread's ask stands
  * (`mark`), when it was last answered (`lastAt`), and a › at its end.
@@ -201,7 +212,7 @@ export function ThreadReplies({
   return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-border bg-ground px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border-strong data-[open]:border-border-strong data-[open]:bg-muted"
+      className="ui-thread-replies group/thread-bar -mx-ui-8 flex min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground data-[open]:border-border data-[open]:bg-muted"
       data-open={open ? "" : undefined}
       aria-expanded={open}
       onClick={onOpen}
@@ -229,13 +240,13 @@ export function ThreadReplies({
           )}
         </span>
         {lastAt === undefined ? null : (
-          <OneLine className="ui-thread-replies-last min-w-0 grow basis-0">
+          <OneLine className={`ui-thread-replies-last min-w-0 grow basis-0 ${SHOWN_ON_HOVER}`}>
             {CHAT_THREAD_WORDS.LAST_REPLY}{" "}
             <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
           </OneLine>
         )}
       </span>
-      <span className="flex flex-none items-center" aria-hidden>
+      <span className={`flex flex-none items-center ${SHOWN_ON_HOVER}`} aria-hidden>
         <ChevronRightIcon />
       </span>
     </ButtonPrimitive>
