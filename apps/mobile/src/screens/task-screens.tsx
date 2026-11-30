@@ -1694,14 +1694,45 @@ function notRead(
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
 
-/** Whether the tree lists no task at all. */
-function treeEmpty(tree: TaskTree): boolean {
+/** The tree's groups, in the order the list draws them. */
+function treeGroups(tree: TaskTree) {
   return [
     ...(tree.pinned === undefined ? [] : [tree.pinned]),
     ...(tree.following === undefined ? [] : [tree.following]),
     ...tree.sections,
     ...tree.tasks,
-  ].every((group) => group.rows.length === 0);
+  ];
+}
+
+/**
+ * The tasks the tree draws, by id, in the order it draws them: the rows of
+ * each group not folded shut, My tasks' sections and groups none while My
+ * tasks stands folded, and a sub-task only under a parent opened, as
+ * `TreeSections` and `FoldedRows` draw them, so a task a fold hides counts
+ * no new row.
+ */
+function shownTaskIds(tree: TaskTree, hold: TreeHold): readonly string[] {
+  const underMyTasks = new Set([...tree.sections, ...tree.tasks]);
+
+  return treeGroups(tree)
+    .filter((group) => !(group.title !== undefined && hold.folded(group)))
+    .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
+    .flatMap((group) => {
+      // Note that a row stands where each row above it at a shallower depth, its parents, stands open.
+      const open: boolean[] = [];
+
+      return group.rows.flatMap((row) => {
+        const shown = row.depth === 0 || open[row.depth - 1] === true;
+        open[row.depth] = shown && hold.opened.has(row.task.id);
+
+        return shown ? [row.task.id] : [];
+      });
+    });
+}
+
+/** Whether the tree lists no task at all. */
+function treeEmpty(tree: TaskTree): boolean {
+  return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
 type TasksTreeProps = {
@@ -1740,6 +1771,16 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const found = listing.found;
 
+  // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
+  const newAbove = useMemo(
+    () => ({
+      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+      shown: shownTaskIds(tree, hold),
+      narrowing: [listing.workspace?.id],
+    }),
+    [tree, hold, listing.workspace?.id],
+  );
+
   if (search.trim() !== "") {
     if (found.length === 0) {
       // Note that the list found nothing says so only once the service's search of the words typed has answered too, since a task past the list comes only with it.
@@ -1773,7 +1814,13 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it only once the tasks are read.
   return (
-    <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
+    <RowList
+      look={look}
+      selected={selected}
+      onSelect={open}
+      onRefresh={onRefresh}
+      newAbove={newAbove}
+    >
       <TreeSections listing={listing} hold={hold} managers={managers} />
       {treeEmpty(tree) && read === TASKS_READ.READY ? (
         <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
