@@ -470,6 +470,7 @@ export function runSendToUser(
         ? {
             ...answer,
             ask: { id: posted.thread.id, key: posted.thread.key, status: posted.thread.status },
+            ...(posted.note === undefined ? undefined : { note: posted.note }),
           }
         : { ...answer, ask_refused: posted.reason };
 
