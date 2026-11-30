@@ -1675,17 +1675,16 @@ function ManagerThreadCard({
       </AgentPicturesProvider>
       {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}
       {manager === undefined || !near ? null : (
-        <ReplyBoxPart>
-          <ManagerThreadBox
-            agent={manager}
-            control={agents}
-            shown={false}
-            root={thread.rootId}
-            messages={messages}
-            replyScope={scope}
-            landed={landed}
-          />
-        </ReplyBoxPart>
+        // Note that the box marks its composer alone as the card's box part, the reader's replies on their way standing over it as messages do.
+        <ManagerThreadBox
+          agent={manager}
+          control={agents}
+          shown={false}
+          root={thread.rootId}
+          messages={messages}
+          replyScope={scope}
+          landed={landed}
+        />
       )}
     </ManagerAsksProvider>
   );

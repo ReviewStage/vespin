@@ -1903,25 +1903,28 @@ export function ManagerThreadBox({
                 />,
               ],
         )}
-        <ChatThreadBox
-          messages={messages}
-          shown={false}
-          agent={agent}
-          replyScope={replyScope}
-          inThread={chatBox.composer.sendWords}
-          chatBox={chatBox.dock({
-            box: threadReplyBox(chatBox.box),
-            approvalsWaiting: chatBox.approvals.waiting,
-            transcript: THREAD_USAGE,
-            queue: undefined,
-            wording: THREAD_BOX_WORDS,
-            talks: false,
-            inThread: true,
-            replyScope,
-            // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
-            takesFocus: false,
-          })}
-        />
+        {/* Note that the composer alone is marked as its card's box part, so the feed holds the reader's place on it while a reply on its way above it lands as its message (`useNewAbove`). */}
+        <div data-place-part="box">
+          <ChatThreadBox
+            messages={messages}
+            shown={false}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={chatBox.composer.sendWords}
+            chatBox={chatBox.dock({
+              box: threadReplyBox(chatBox.box),
+              approvalsWaiting: chatBox.approvals.waiting,
+              transcript: THREAD_USAGE,
+              queue: undefined,
+              wording: THREAD_BOX_WORDS,
+              talks: false,
+              inThread: true,
+              replyScope,
+              // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
+              takesFocus: false,
+            })}
+          />
+        </div>
       </UndeliveredLines>
     </AgentPicturesProvider>
   );
