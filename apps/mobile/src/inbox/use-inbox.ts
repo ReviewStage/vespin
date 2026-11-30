@@ -968,9 +968,11 @@ export function useInboxActs(): {
         const clientKey = randomUUID();
         // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place. An item whose agent hears its close (`needsReply`, every ask) offers none, since the service never takes back what the agent was told.
         const undoable = !item.needsReply;
+
         const withdraw = undoable
           ? settled([{ item, key: clientKey }], SETTLE.RESOLVE)
           : () => undefined;
+
         let sends = 0;
         void write(
           () => {
