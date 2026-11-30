@@ -1,0 +1,44 @@
+-- jrec10865v2: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 17aa4d2ca5
+== bundle PJjrec10865v2 base 17aa4d2ca59
+  built 17aa4d2ca59 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 17aa4d2ca5 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  17aa4d2ca5-open-v2 recorder on CE9E34B9-693F-475C-8AC7-308952029222: Note: No display specified. Defaulting to display: 2CD6F9E4-354E-4A84-BC17-54B52DA51848 (screenID: 1, name: LCD) Recording started 
+17aa4d2ca5-open-v2: fails 0 shots 2 
+  17aa4d2ca5-open-v2 recording: 12673541 bytes
+  17aa4d2ca5-open-v2 middle frame at 65.34s of 130.6s: SSIM against the home screen 0.959266
+  17aa4d2ca5-open-v2 middle frame looks like the home screen (or could not be read); kept unshrunk as full-17aa4d2ca5-open-v2.mov.keep
+== bundle PJjrec10865v2m base 8a677d46192
+  built 8a677d46192 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 8a677d4619 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  main-8a677d4619-open-v2 recorder on CE9E34B9-693F-475C-8AC7-308952029222: Note: No display specified. Defaulting to display: BCFD5731-E6F9-40D8-8777-157DC94CAE83 (screenID: 1, name: LCD) Recording started 
+main-8a677d4619-open-v2: fails 1 shots 1 Assert that "The invite page" is visible... FAILED
+  main-8a677d4619-open-v2 recording: 13098230 bytes
+  main-8a677d4619-open-v2 middle frame at 56.11s of 112.2s: SSIM against the home screen 0.961471
+  main-8a677d4619-open-v2 middle frame looks like the home screen (or could not be read); kept unshrunk as full-main-8a677d4619-open-v2.mov.keep
+  main-8a677d4619-descpic-v2 recorder on CE9E34B9-693F-475C-8AC7-308952029222: Note: No display specified. Defaulting to display: FA2A7A62-EAE7-4FE0-BB8D-4C5026E15C30 (screenID: 1, name: LCD) Recording started 
+main-8a677d4619-descpic-v2: fails 0 shots 1 
+  main-8a677d4619-descpic-v2 recording: 43612218 bytes
+  main-8a677d4619-descpic-v2 middle frame at 45.99s of 91.99s: SSIM against the home screen 0.962260
+  main-8a677d4619-descpic-v2 middle frame looks like the home screen (or could not be read); kept unshrunk as full-main-8a677d4619-descpic-v2.mov.keep
+== bundle PJjrec10865v2f base 1d8538efe9d
+  built 1d8538efe9d base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 1d8538efe9 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift ); built over kept base Vmain21.app (natsrc 17aa4d2ca5), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  b2b3229f82-descpic-v2 recorder on CE9E34B9-693F-475C-8AC7-308952029222: Note: No display specified. Defaulting to display: 7B7E720B-217B-48BF-ACCB-C292283B78F8 (screenID: 1, name: LCD) Recording started 
+b2b3229f82-descpic-v2: fails 0 shots 1 
+  b2b3229f82-descpic-v2 recording: 36573132 bytes
+  b2b3229f82-descpic-v2 middle frame at 44.53s of 89.07s: SSIM against the home screen 0.954790
+  b2b3229f82-descpic-v2 middle frame looks like the home screen (or could not be read); kept unshrunk as full-b2b3229f82-descpic-v2.mov.keep
+PAIRS (a7405ae5 10:00, recordings only, -v2): open: fix 17aa4d2ca5 vs before main 8a677d4619; descpic: #10979 b2b3229f82 merged with main 8a677d4619 vs main 8a677d4619
