@@ -27,7 +27,7 @@ const ROW_LETTER = {
 export const NO_LINE = 0;
 
 /** What stands between a thread row's title and its detail in its words, which the view draws as two lines. */
-export const THREAD_PARTS = "\u001f";
+const THREAD_PARTS = "\u001f";
 
 /** What a thread row says where it stands on no line the diff shows, before its detail. */
 const UNPLACED_WORDS = "On a line this diff doesn't show";
