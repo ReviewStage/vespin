@@ -875,6 +875,11 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
   assert.deepEqual(viewer(), ["After", "3 of 4"]);
   key("ArrowRight");
   assert.deepEqual(viewer(), ["mine.png", "4 of 4"]);
+  assert.equal(
+    document.querySelector('[role="dialog"] h2')?.textContent,
+    "mine.png",
+    "a member's file is titled by its own name",
+  );
   key("ArrowRight");
   assert.deepEqual(viewer(), ["older.png", "1 of 4"]);
   key("ArrowRight");
