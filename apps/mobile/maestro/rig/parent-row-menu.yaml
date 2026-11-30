@@ -1,0 +1,48 @@
+# parent-row-menu.yaml -- a sub-task parent's long press opens its menu, Show sub-tasks among its acts, as a plain task's long press opens its own.
+#
+# It lives under maestro/rig/ rather than maestro/, so the screenshot run,
+# which runs every flow at maestro/'s top, never runs it. It probes whether
+# the menu of a row standing as a SwiftUI disclosure's label (`RowDisclosure`)
+# opens at all, since lane vjwsc45 (Nov 29) saw a long press on Teammate
+# invitations open nothing. Launch checklist, a task with no sub-tasks, is
+# the control: its menu is the one tasks.yaml opens.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Teammate invitations"
+    timeout: 30000
+# The control: a task with no sub-tasks opens its menu.
+- runFlow:
+    file: ../subflows/row-menu.yaml
+    env:
+      ROW: "Launch checklist"
+      ITEM: "Status"
+- takeScreenshot: parent-row-menu-control
+- runFlow:
+    file: ../subflows/dismiss.yaml
+- waitForAnimationToEnd
+# The parent: its long press opens a menu holding Show sub-tasks.
+- runFlow:
+    file: ../subflows/row-menu.yaml
+    env:
+      ROW: "Teammate invitations"
+      ITEM: "Show sub-tasks"
+- takeScreenshot: parent-row-menu-parent
+- tapOn: "Show sub-tasks"
+- extendedWaitUntil:
+    visible: "Invite email copy"
+    timeout: 10000
+- takeScreenshot: parent-row-menu-opened
