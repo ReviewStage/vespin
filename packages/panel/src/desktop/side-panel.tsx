@@ -1716,7 +1716,11 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet={holder === SIDE_PANEL_HOLDER.TASK}
-        mark={holder === SIDE_PANEL_HOLDER.TASK ? TABS_MARK.UNDERLINE : undefined}
+        // Note that only a task's panel beside its conversation shares the agents' row and its hairline, so full
+        // screen, its row its own, it keeps the pill.
+        mark={
+          holder === SIDE_PANEL_HOLDER.TASK && !panel.fullScreen ? TABS_MARK.UNDERLINE : undefined
+        }
         onMove={(from, to) => {
           const entry = strip[from];
 
