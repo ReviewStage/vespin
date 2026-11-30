@@ -1,4 +1,4 @@
-// skill-edit.tsx -- Settings' Create skill and Edit skill, the panel's form drawn natively: a skill's name, its description, whether agents use it on their own, and its instructions, which a paste fills in, then whom it is for and Create, or Save.
+// skill-edit.tsx -- Settings' Create skill and Edit skill, the panel's form drawn natively: a box for an npx skills command or GitHub link and its Fill, then a skill's name, its description, whether agents use it on their own, and its instructions, which a pasted SKILL.md fills in, then whom it is for and Create, or Save.
 
 import type {
   InstalledSkillContent,
@@ -18,6 +18,7 @@ import {
   DRAFT_STATE,
   draftState,
   dropsLine,
+  fillable,
   filledFrom,
   formOfInstalled,
   formSendable,
@@ -50,6 +51,7 @@ import {
   ToggleRow,
   TRY_AGAIN_WORDS,
   useColors,
+  WORDS_LOOK,
   WordsField,
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
@@ -73,6 +75,7 @@ const SKILL_READ_QUERY = "skill-read";
 
 /** The names a flow finds the fields by. */
 const TEST_IDS = {
+  SOURCE: "skill-source",
   NAME: "skill-name",
   DESCRIPTION: "skill-description",
   INSTRUCTIONS: "skill-instructions",
@@ -97,13 +100,6 @@ function draftView(
   if (drafted.isError) return UNANSWERED;
 
   return drafted.data;
-}
-
-/** The lines said under the instructions, each its own paragraph; none where none is said. */
-function joinedLines(lines: readonly (string | undefined)[]): string | undefined {
-  const said = lines.filter((line) => line !== undefined);
-
-  return said.length === 0 ? undefined : said.join("\n\n");
 }
 
 /** The skill the host holds of the workspace's, by id, as a `select`; none until read or where it is gone. */
@@ -192,10 +188,11 @@ function EditSkill({
 /**
  * Create skill, or Edit skill filled from the skill, as the panel's form
  * draws them: Name, Description, Allow agents to use this skill
- * automatically, and Instructions. Instructions going from empty to a
- * pasted SKILL.md fill every field; to a GitHub source, the service drafts
- * it, a source of several skills listing them to pick one, and a draft that
- * left a skill's scripts out says so. Preview in the bar draws the
+ * automatically, and Instructions, under a box for an npx skills command
+ * or GitHub link whose Fill asks the service to draft it, a source of
+ * several skills listing them under it to pick one, and a draft that left
+ * a skill's scripts out saying so. Instructions going from empty to a
+ * pasted SKILL.md fill every field. Preview in the bar draws the
  * instructions as Markdown. Whom it is for stands at the head where the
  * workspace is shared; Create, or Save, in the bar sends the form, buzzing
  * and going back to Skills, a refusal said under the instructions. Back
@@ -221,6 +218,7 @@ function SkillForms({
   );
 
   const [scope, setScope] = useState<InstalledSkillScope>(INSTALLED_SKILL_SCOPE.PERSONAL);
+  const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
   const [previewing, setPreviewing] = useState(false);
@@ -281,7 +279,12 @@ function SkillForms({
     }
 
     setForm({ ...form, instructions: next });
-    setDrafting(asked.kind === INSTRUCTIONS_CHANGE.SOURCE ? { text: next } : undefined);
+  };
+
+  const fill = () => {
+    if (!fillable(source) || sending) return;
+    setNote(undefined);
+    setDrafting({ text: source.trim() });
   };
 
   const send = () => {
@@ -323,20 +326,15 @@ function SkillForms({
     });
   };
 
-  // The words under Instructions: a refusal, a draft's wait or failure, the scripts a draft left out, or what saving drops.
-  const draftLine =
+  // The words under the source box: a draft's wait or failure, else the scripts a draft left out.
+  const sourceFooter =
     state !== undefined && state.kind !== DRAFT_STATE.CHOOSE && state.kind !== DRAFT_STATE.FILLED
       ? state.line
-      : undefined;
+      : leftOutLine(leftOut);
 
-  // Note that what saving drops stands beside what a draft left out, since a paste over a skill with files still drops them.
+  // The words under Instructions: a refusal, else what saving drops, which stands whatever a draft filled in.
   const instructionsFooter =
-    note ??
-    draftLine ??
-    joinedLines([
-      leftOutLine(leftOut),
-      editing === undefined ? undefined : dropsLine(editing.content),
-    ]);
+    note ?? (editing === undefined ? undefined : dropsLine(editing.content));
 
   const choosing =
     state?.kind === DRAFT_STATE.CHOOSE ? (
@@ -348,13 +346,34 @@ function SkillForms({
             hint: skill.description,
           }))}
           picked={undefined}
-          onPick={(skill) => setDrafting({ text: drafting?.text ?? form.instructions, skill })}
+          onPick={(skill) => setDrafting({ text: drafting?.text ?? source.trim(), skill })}
         />
       </ListSection>
     ) : null;
 
   const fields = (
     <SettingsForm>
+      <ListSection title={SKILLS_LINE.SOURCE} footer={sourceFooter}>
+        <WordsField
+          placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
+          label={SKILLS_LINE.SOURCE}
+          words={source}
+          onWords={setSource}
+          testId={TEST_IDS.SOURCE}
+          disabled={sending}
+          look={WORDS_LOOK.LINE}
+          verbatim
+        />
+        <ActionRow
+          label={state?.kind === DRAFT_STATE.READING ? SKILLS_LINE.READING : SKILLS_LINE.FILL}
+          disabled={!fillable(source) || sending || state?.kind === DRAFT_STATE.READING}
+          onPress={fill}
+        />
+        {state?.kind === DRAFT_STATE.FAILED && state.retries ? (
+          <ActionRow label={TRY_AGAIN_WORDS} onPress={() => void drafted.refetch()} />
+        ) : null}
+      </ListSection>
+      {choosing}
       <ListSection title={SKILLS_LINE.NAME} footer={nameProblem(form)}>
         <WordsField
           placeholder={SKILLS_LINE.NAME}
@@ -393,11 +412,7 @@ function SkillForms({
           disabled={sending}
           verbatim
         />
-        {state?.kind === DRAFT_STATE.FAILED && state.retries ? (
-          <ActionRow label={TRY_AGAIN_WORDS} onPress={() => void drafted.refetch()} />
-        ) : null}
       </ListSection>
-      {choosing}
     </SettingsForm>
   );
 

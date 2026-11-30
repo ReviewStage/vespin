@@ -1,9 +1,9 @@
-# settings-skill-create.yaml -- Settings › Skills' New skill on the Inbox fixture: a GitHub source pasted into the empty Instructions, its skills listed to pick one, the one picked filling the form and saying its scripts are left out, and Create going back to Skills; then a SKILL.md pasted, filling every field.
+# settings-skill-create.yaml -- Settings › Skills' New skill on the Inbox fixture: a GitHub source typed in the box at the form's head and filled, its skills listed to pick one, the one picked filling the form and saying its scripts are left out, and Create going back to Skills; then a SKILL.md pasted into Instructions, filling every field.
 #
 # Launched on the host's Inbox fixture, which drafts a paste and takes a
 # create as the service would, though no repository is reached
-# (`@repo/host/fixture-inbox`). Each paste goes through the clipboard, so
-# the field hears it as one change, as a person's paste is.
+# (`@repo/host/fixture-inbox`). The SKILL.md goes through the clipboard, so
+# Instructions hears it as one change, as a person's paste is.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -25,10 +25,10 @@ appId: dev.vespin.ios
 - tapOn: "New skill"
 - waitForAnimationToEnd
 - assertVisible: "Create skill"
-- setClipboard: "acme/agent-skills"
 - tapOn:
-    id: "skill-instructions"
-- pasteText
+    id: "skill-source"
+- inputText: "npx skills add acme/agent-skills"
+- tapOn: "Fill"
 - extendedWaitUntil:
     visible: "frontend-design.*"
     timeout: 5000
