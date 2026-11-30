@@ -45,7 +45,12 @@ import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
+import {
+  CopyWordsSwiftMenu,
+  MessageWords,
+  PictureOriginProvider,
+  PictureSetProvider,
+} from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
 import { Markdown, type MarkdownVideo, type MarkdownWordPicture, Picture } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
@@ -657,22 +662,25 @@ export function MessageBody({
           <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
         ),
       )}
+      {/* Note that the words are selected in place where the message's menu offers Select text (`MessageWords`), and stand as drawn everywhere else. */}
       {message.words.trim() === "" ? null : (
-        <Markdown
-          words={message.words}
-          repository={drawing.repository}
-          githubWords={drawing.githubWords}
-          onOpenLink={drawing.onOpenLink}
-          typed={message.typed}
-          pictureSource={drawing.pictureSource}
-          pictureSize={drawing.pictureSize}
-          onRetryPicture={drawing.onRetryPicture}
-          videoAt={drawing.videoAt}
-          linkStanding={drawing.linkStanding}
-          wordPictures={message.wordPictures}
-          wordPicture={message.wordPicture}
-          width={width}
-        />
+        <MessageWords>
+          <Markdown
+            words={message.words}
+            repository={drawing.repository}
+            githubWords={drawing.githubWords}
+            onOpenLink={drawing.onOpenLink}
+            typed={message.typed}
+            pictureSource={drawing.pictureSource}
+            pictureSize={drawing.pictureSize}
+            onRetryPicture={drawing.onRetryPicture}
+            videoAt={drawing.videoAt}
+            linkStanding={drawing.linkStanding}
+            wordPictures={message.wordPictures}
+            wordPicture={message.wordPicture}
+            width={width}
+          />
+        </MessageWords>
       )}
     </View>,
   );

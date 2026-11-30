@@ -77,7 +77,7 @@ import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
+import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import {
   useInboxActs,
@@ -95,7 +95,14 @@ import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
-import { heldChatAsk, type RowFiles, type RowMessageLinks, rowMessageParts } from "./inbox-ask.js";
+import {
+  heldChatAsk,
+  openAskMedia,
+  type RowFiles,
+  type RowMessageLinks,
+  rowItem,
+  rowMessageParts,
+} from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
@@ -692,12 +699,45 @@ function ManagerThreadCard({
       asks.map(({ item }) => {
         const read = inboxThreadMessages({ ...item, thread: item.digest.tail }, name, readerId);
 
-        return { item, thread: read, itemId: item.id, media: messagesMedia(read) };
+        // Note that an ask held for another member reads its options' media too, which its held card draws.
+        return {
+          item,
+          thread: read,
+          itemId: item.id,
+          media: [...messagesMedia(read), ...openAskMedia(rowItem(item))],
+        };
       }),
     [asks, name, readerId],
   );
 
-  const filesOf = useThreadsMedia(askThreads);
+  // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
+  const pending = useCallback(
+    (itemId: string, attachmentId: string) =>
+      pendingThreadFile(
+        itemId,
+        attachmentId,
+        asks.find(({ item }) => item.id === itemId)?.item.digest.tail,
+      ),
+    [asks],
+  );
+
+  const filesOf = useThreadsMedia(askThreads, pending);
+  const openPage = useOpenOptionPage(place?.workspaceId, doors.drawing.onOpenLink);
+
+  // An ask's item's files as its lines and its held card read them, under the ask's own item, since the card's pictures are the Manager's.
+  const askFiles = (itemId: string): RowFiles => ({
+    files: filesOf(itemId),
+    openElsewhere: () => openThreadOnWeb({ taskId: undefined, itemId }),
+    scope: (drawn) => (
+      <PicturesProvider
+        owner={PICTURE_OWNER.INBOX}
+        ownerId={itemId}
+        kind={PRODUCT_PICTURE_KIND.INBOX}
+      >
+        {drawn}
+      </PicturesProvider>
+    ),
+  });
 
   // Note that a mark goes as the panel's feed sends it, on the thread alone, saying so where it did not go.
   const mark = (
@@ -732,19 +772,7 @@ function ManagerThreadCard({
         markUnread: () => inboxActs.mark(item, true),
         reminds: false,
         links: askLinks,
-        files: {
-          files: filesOf(item.id),
-          openElsewhere: () => openThreadOnWeb({ taskId: undefined, itemId: item.id }),
-          scope: (drawn) => (
-            <PicturesProvider
-              owner={PICTURE_OWNER.INBOX}
-              ownerId={item.id}
-              kind={PRODUCT_PICTURE_KIND.INBOX}
-            >
-              {drawn}
-            </PicturesProvider>
-          ),
-        },
+        files: askFiles(item.id),
       }).map((message) => [message.id, message] as const),
     ),
   );
@@ -789,7 +817,10 @@ function ManagerThreadCard({
 
     const held =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? heldChatAsk(askOn.get(line.message.id), readerId, askLinks)
+        ? heldChatAsk(askOn.get(line.message.id), readerId, askLinks, (itemId) => ({
+            files: askFiles(itemId),
+            openPage,
+          }))
         : undefined;
 
     // Note that a chat line wears the thread's reminder mark, and an Inbox line its item's, as the item's card marks it.

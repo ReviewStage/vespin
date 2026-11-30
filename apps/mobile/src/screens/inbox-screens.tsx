@@ -166,6 +166,7 @@ import {
   carriedSize,
   messageFiles,
   messagesMedia,
+  useOpenOptionPage,
   useOpenThreadOnWeb,
 } from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
@@ -1389,21 +1390,13 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+
   // What the open ask's option media is drawn from and opened by, in the box's head.
   const askDoors: OptionMediaDoors = {
     source: sourceOf,
     retry,
-    openPage: (page) =>
-      openLink(
-        linkOf(
-          {
-            kind: LINK_DESTINATION.PAGE,
-            taskId: page.place.taskId,
-            pageId: page.pageId,
-          },
-          workspaceStep,
-        ),
-      ),
+    openPage: openOptionPage,
     openLink,
     openVideoElsewhere: openOnWeb,
     repository: holderRepository(holder),

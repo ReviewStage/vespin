@@ -50,6 +50,7 @@ import {
   INBOX_STATUS,
   type InboxField,
   type InboxItem,
+  type InboxMessage,
   type InboxOption,
   type InboxOptionMedia,
   type InboxOptionPage,
@@ -453,6 +454,7 @@ function SettledAskCard({
   draft,
   title,
   links,
+  doors,
 }: {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
@@ -460,13 +462,19 @@ function SettledAskCard({
   readonly title: string;
   /** What a link or a chip in an option's or a step's words opens with, as the open card's. */
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  /** What its options' media is drawn from and opened by, where the card stands for an ask still open whose message draws its media no other way, as one held for another member; none where the message draws its media itself. */
+  readonly doors?: OptionMediaDoors | undefined;
 }): ReactNode {
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
   if (ask.type === INBOX_ASK.DECIDE) {
     return (
       <ChoiceList
-        choices={ask.options.map((option) => ({ label: option.label, detail: option.detail }))}
+        choices={ask.options.map((option) =>
+          doors === undefined
+            ? { label: option.label, detail: option.detail }
+            : cardChoice(option, doors),
+        )}
         recommended={recommendedLabels(ask)}
         picked={draft.choices}
         multiple={ask.multiple === true}
@@ -556,15 +564,18 @@ export interface RowFiles {
  * ask's card at its head with its picks checked (`answeredParts`). Note that
  * the latest answer is stamped, and its card read, by the ask its whole
  * thread holds (`digest.answeredAsk`), since its ask may stand before the
- * tail the row carries.
+ * tail the row carries; `read` is the messages `thread` was read from, the
+ * row's tail, or the whole thread where a page read it.
  */
 export function rowMessageParts(
   item: InboxRow,
   thread: readonly InboxThreadMessage[],
   links: RowMessageLinks,
   files: RowFiles,
+  read: readonly InboxMessage[] = item.digest.tail,
 ): readonly { readonly message: InboxThreadMessage; readonly parts: MessageParts }[] {
-  const { tail, answeredAsk } = item.digest;
+  const { answeredAsk } = item.digest;
+  const tail = read;
   const latest = tail.at(-1);
   const askedId = latest?.answers?.ask;
 
@@ -609,18 +620,48 @@ export function heldChatAsk(
   row: InboxRow | undefined,
   readerId: string | undefined,
   links: RowMessageLinks,
+  media: ((itemId: string) => HeldAskMedia) | undefined,
 ): ReactNode {
   if (row === undefined) return undefined;
-  const ask = chatAskOf({ ...row, thread: inboxThreadOfRow(row.digest, undefined) }, readerId);
+  const ask = chatAskOf(rowItem(row), readerId);
 
   if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
+  const held = media?.(row.id);
+
+  // Note that the options' media stands on the held card, read under the ask's own item, since the chat's message draws none of it.
+  const doors: OptionMediaDoors | undefined =
+    held === undefined
+      ? undefined
+      : {
+          source: held.files.files.sourceOf,
+          retry: held.files.files.retry,
+          openPage: held.openPage,
+          openLink: links.openLink,
+          openVideoElsewhere: held.files.openElsewhere,
+          repository: links.repository,
+        };
+
+  const card = (
+    <HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} doors={doors} />
+  );
 
   return (
     <HeldAsk
-      card={<HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} />}
+      card={held?.files.scope === undefined ? card : held.files.scope(card)}
       waiting={waitingOnWords(ask.waitsOn.name)}
     />
   );
+}
+
+/** What a held ask's options' media is read from: its item's files, and what opens a page an option names. */
+export interface HeldAskMedia {
+  readonly files: RowFiles;
+  readonly openPage: OptionMediaDoors["openPage"];
+}
+
+/** A row's item, its thread as much as its digest carries, as a read of its ask takes it. */
+export function rowItem(row: InboxRow): InboxItem {
+  return { ...row, thread: inboxThreadOfRow(row.digest, undefined) };
 }
 
 /** A withdrawn or replaced ask on its own message, stepped back with nothing picked, as the panel's `HeldAsk`. */
@@ -628,14 +669,23 @@ export function HeldAskCard({
   ask,
   title,
   links,
+  doors,
 }: {
   readonly ask: InboxKnownAsk;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  /** What its options' media is drawn from, as `SettledAskCard` takes it. */
+  readonly doors?: OptionMediaDoors | undefined;
 }) {
   return (
     <SteppedBack>
-      <SettledAskCard ask={ask} draft={EMPTY_INBOX_DRAFT} title={title} links={links} />
+      <SettledAskCard
+        ask={ask}
+        draft={EMPTY_INBOX_DRAFT}
+        title={title}
+        links={links}
+        doors={doors}
+      />
     </SteppedBack>
   );
 }

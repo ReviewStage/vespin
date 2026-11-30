@@ -1,14 +1,24 @@
 // use-chat-ask-drawing.tsx -- what a Manager's chat and its threads' pages draw of the asks its messages carry, as the classic Inbox draws them: an ask waiting on another member held under its message with whom it waits on, and on a thread's page each member's message on an ask's Inbox thread laid among the thread's own, its answer's card checked at its head.
 
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
+import { inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
 import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { ChatInboxReply, MessageParts } from "@repo/ui-native";
 import { type ReactNode, useCallback, useMemo } from "react";
-import { messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
+import { useThreadsMessages } from "../inbox/inbox-rows.js";
+import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { useThreadsMedia } from "../inbox/use-inbox.js";
-import { heldChatAsk, type RowMessageLinks, rowMessageParts } from "../screens/inbox-ask.js";
+import { pendingThreadFile } from "../inbox/use-thread-answer.js";
+import {
+  heldChatAsk,
+  openAskMedia,
+  type RowFiles,
+  type RowMessageLinks,
+  rowItem,
+  rowMessageParts,
+} from "../screens/inbox-ask.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useManagerAskRows } from "./use-chat-thread-ask.js";
 
@@ -52,62 +62,97 @@ export function useChatAskDrawing({
 }): ChatAskDrawing {
   const rows = useManagerAskRows(agentId);
 
-  // Each ask of the thread, with its messages as its row's tail holds them and the files they draw.
-  const asked = useMemo(
+  // The thread's asks, by their items, whose Inbox threads it lays among its own messages, each read whole where the phone keeps it, so an answer stays laid in however many messages came after it.
+  const threadAsks = useMemo(
     () =>
-      [...rows].flatMap(([messageId, item]) => {
-        if (thread === undefined || !thread.has(messageId)) return [];
-
-        const read = inboxThreadMessages(
-          { ...item, thread: item.digest.tail },
-          managerName,
-          readerId,
-        );
-
-        return [
-          { item, thread: item.digest.tail, read, itemId: item.id, media: messagesMedia(read) },
-        ];
-      }),
-    [rows, thread, managerName, readerId],
+      thread === undefined
+        ? []
+        : [...rows].flatMap(([messageId, item]) => (thread.has(messageId) ? [item] : [])),
+    [rows, thread],
   );
 
-  const filesOf = useThreadsMedia(asked);
+  const kept = useThreadsMessages(useMemo(() => threadAsks.map(({ id }) => id), [threadAsks]));
+
+  // Each ask's files the page draws: its laid-in messages' on its thread, and an ask held for another member's options' media, in the chat and the thread alike.
+  const asked = useMemo(() => {
+    const laid = threadAsks.map((item) => {
+      const messages = inboxThreadOfRow(item.digest, kept.get(item.id));
+      const read = inboxThreadMessages({ ...item, thread: messages }, managerName, readerId);
+
+      return { item, messages, read, itemId: item.id, media: messagesMedia(read) };
+    });
+
+    const laidIds = new Set(laid.map(({ itemId }) => itemId));
+
+    const held = [...rows.values()].flatMap((item) => {
+      const options = openAskMedia(rowItem(item));
+
+      return options.length === 0 ? [] : [{ itemId: item.id, media: options }];
+    });
+
+    return {
+      laid,
+      threads: [
+        ...laid.map(({ itemId, media }) => ({
+          itemId,
+          media: [...media, ...(held.find((each) => each.itemId === itemId)?.media ?? [])],
+        })),
+        ...held.filter(({ itemId }) => !laidIds.has(itemId)),
+      ],
+    };
+  }, [threadAsks, kept, rows, managerName, readerId]);
+
+  // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it, as its thread draws them.
+  const pending = useCallback(
+    (itemId: string, attachmentId: string) =>
+      pendingThreadFile(
+        itemId,
+        attachmentId,
+        asked.laid.find((each) => each.itemId === itemId)?.messages,
+      ),
+    [asked],
+  );
+
+  const filesOf = useThreadsMedia(asked.threads, pending);
 
   // Note that a video the system's player cannot read opens its ask's Inbox thread on vespin.dev in Safari, which plays it, as the thread's own page does.
   const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
+  const openPage = useOpenOptionPage(workspaceId, links.openLink);
 
-  const openItem = useCallback(
-    (itemId: string) => openThreadOnWeb({ taskId: undefined, itemId }),
-    [openThreadOnWeb],
+  const rowFiles = useCallback(
+    (itemId: string): RowFiles => ({
+      files: filesOf(itemId),
+      openElsewhere: () => openThreadOnWeb({ taskId: undefined, itemId }),
+      scope: (drawn) => (
+        <PicturesProvider
+          owner={PICTURE_OWNER.INBOX}
+          ownerId={itemId}
+          kind={PRODUCT_PICTURE_KIND.INBOX}
+        >
+          {drawn}
+        </PicturesProvider>
+      ),
+    }),
+    [filesOf, openThreadOnWeb],
   );
 
   const replies = useMemo(
     () =>
       new Map(
-        asked.flatMap(({ item, read }) =>
-          rowMessageParts(item, read, links, {
-            files: filesOf(item.id),
-            openElsewhere: () => openItem(item.id),
-            scope: (drawn) => (
-              <PicturesProvider
-                owner={PICTURE_OWNER.INBOX}
-                ownerId={item.id}
-                kind={PRODUCT_PICTURE_KIND.INBOX}
-              >
-                {drawn}
-              </PicturesProvider>
-            ),
-          }).map(({ message, parts }) => [message.id, parts] as const),
+        asked.laid.flatMap(({ item, read, messages }) =>
+          rowMessageParts(item, read, links, rowFiles(item.id), messages).map(
+            ({ message, parts }) => [message.id, parts] as const,
+          ),
         ),
       ),
-    [asked, links, filesOf, openItem],
+    [asked, links, rowFiles],
   );
 
   const asks = useMemo(
     () =>
       thread === undefined
         ? undefined
-        : asked.map(({ item, thread: tail }) => ({ item, thread: tail })),
+        : asked.laid.map(({ item, messages }) => ({ item, thread: messages })),
     [asked, thread],
   );
 
@@ -117,8 +162,12 @@ export function useChatAskDrawing({
   );
 
   const chatAsk = useCallback(
-    (messageId: string) => heldChatAsk(rows.get(messageId), readerId, links),
-    [rows, readerId, links],
+    (messageId: string) =>
+      heldChatAsk(rows.get(messageId), readerId, links, (itemId) => ({
+        files: rowFiles(itemId),
+        openPage,
+      })),
+    [rows, readerId, links, rowFiles, openPage],
   );
 
   return { asks, inboxReply, chatAsk };

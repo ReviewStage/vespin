@@ -6,6 +6,7 @@ import {
   type InboxMessageMedia,
   type InboxThreadMessage,
 } from "@repo/features/inbox-list-model";
+import type { InboxOptionPage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -151,5 +152,27 @@ export function useOpenThreadOnWeb(
       );
     },
     [workspaceId, workspaces],
+  );
+}
+
+/** Opens a page an ask's option names, by its task and its id, through the workspace `workspaceId` it stands in, where the app draws it or in Safari (`openLink`). */
+export function useOpenOptionPage(
+  workspaceId: string | undefined,
+  openLink: (address: string) => void,
+): (page: InboxOptionPage) => void {
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+
+  return useCallback(
+    (page: InboxOptionPage) => {
+      if (workspaceId === undefined) return;
+
+      openLink(
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
+          linkWorkspaceStep(workspaceId, workspaces ?? []),
+        ),
+      );
+    },
+    [workspaceId, workspaces, openLink],
   );
 }
