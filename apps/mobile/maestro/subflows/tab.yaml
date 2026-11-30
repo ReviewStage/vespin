@@ -85,10 +85,16 @@ env:
           id: "place-row"
           text: "${TAB}"
 # A window wide enough stands its sidebar beside the list, the place's row
-# among the names on screen, so there the row is picked as it stands.
+# among the names on screen, so there the row is picked as it stands. Note
+# that it too is left alone once the place stands, by its bar's identifier,
+# because after the pick above an upright sidebar stood a moment more in the
+# tree, so its row was pressed again as the sidebar went (vj11224's managers
+# lane).
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        id: "${TAB}"
       visible:
         id: "place-row"
         text: "${TAB}"
