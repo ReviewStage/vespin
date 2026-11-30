@@ -1,0 +1,12 @@
+-- jn4frames: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 62f6a0541b
+== bundle PJjn4frames base 62f6a0541b0
+  built 62f6a0541b0 base app Vmain24.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+seed-1x 1x seed: rc 0 | app-ready {"launch_ms":1801.5637077093124,"process_ms":3906.3115104436874,"local_ms":409.1657907962799,"started_ms":411.17687475681305,"screens_ms":875.1447497606277,"inbox_ms":437.87070775032043,"active_ms":301.6102077960968,"first_rows":"kept"}
+n4-1x recording 1x: 111391 bytes | app-ready {"launch_ms":977.6275831460953,"process_ms":3519.1212354898453,"local_ms":488.08983314037323,"started_ms":491.53258311748505,"inbox_ms":527.3684581518173,"active_ms":332.7608331441879,"first_rows":"kept"}
+seed-3x 3x seed: rc 0 | app-ready {"launch_ms":3218.1902490854263,"process_ms":5619.389223694801,"local_ms":419.04849910736084,"started_ms":421.41795814037323,"screens_ms":809.9674581289291,"inbox_ms":448.8059160709381,"active_ms":304.76404106616974,"first_rows":"kept"}
+n4-3x recording 3x: 134514 bytes | app-ready {"launch_ms":822.624040722847,"process_ms":3021.161638379097,"local_ms":441.56833279132843,"started_ms":443.95987474918365,"inbox_ms":471.58720779418945,"active_ms":327.4642907381058,"first_rows":"kept"}
