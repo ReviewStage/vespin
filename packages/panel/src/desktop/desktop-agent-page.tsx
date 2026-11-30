@@ -123,6 +123,7 @@ import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import { ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
+import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
@@ -187,7 +188,7 @@ const MANAGER_VIEW = {
 
 type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
 
-/** A Manager's page's tabs, in their row's order, each its glyph before its name, its Inbox counting the threads that stand open, none at nothing, as the sidebar's counts leave theirs out. */
+/** A Manager's page's tabs, in their row's order, each its glyph before its name, its Inbox counting `open` (the cards that need the reader where the feed draws it, else the threads that stand open), none at nothing, as the sidebar's counts leave theirs out. */
 function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
@@ -690,7 +691,20 @@ function OwnAgentPage({
   );
 
   const ids = useId();
-  const openThreads = inbox.board.open.filter((item) => item.agentId === agent.id).length;
+
+  // Note that the feed's tab counts the cards it lists under Needs you, as the sidebar's Inbox counts them, and the classic list's the threads that stand open.
+  const needsYou = useManagerNeedsYouCount({
+    on: manager && feedOn,
+    readerId: tasks.me,
+    inbox,
+    holder,
+    managerId: agent.id,
+  });
+
+  const openThreads = feedOn
+    ? needsYou
+    : inbox.board.open.filter((item) => item.agentId === agent.id).length;
+
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
 
