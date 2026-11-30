@@ -665,7 +665,7 @@ private struct HoldsPlaceProbe: UIViewRepresentable {
   }
 }
 
-/// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it.
+/// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it, though it still reports its lead and scrolls to its top as asked.
 private let provenMajorVersion = 27
 
 private final class HoldsPlaceView: UIView {
@@ -704,9 +704,14 @@ private final class HoldsPlaceView: UIView {
     watch()
   }
 
-  /// Watches the list's collection view, where it isn't watched already: only on the iOS it was proven on, and only where exactly one collection view stands beside the probe, so a view tree SwiftUI draws otherwise is left as the system scrolls it.
+  /// Whether the offset may be moved to hold the reader's row: only on the iOS the hold was proven on.
+  private var holds: Bool {
+    ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion
+  }
+
+  /// Watches the list's collection view, where it isn't watched already: only where exactly one collection view stands beside the probe, so a view tree SwiftUI draws otherwise is left as the system scrolls it; on the proven iOS where it holds, and on any where it reports or is asked to scroll to the top, which move nothing as rows land.
   func watch() {
-    guard window != nil, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion else { return }
+    guard window != nil, holds || onLead != nil else { return }
     let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
     guard found.count == 1, let found = found.first else { return }
     if found === list { return }
@@ -749,7 +754,7 @@ private final class HoldsPlaceView: UIView {
   /// there, so nothing marks it again until the reader scrolls.
   private func hold() {
     // Note that a list under the reader's finger, or still gliding from it, is theirs to move, so the offset stands as the system has it.
-    guard !moving, let list, let anchor, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    guard holds, !moving, let list, let anchor, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     let top = topOffset(of: list)
     guard list.contentOffset.y > top + 0.5, let path = list.indexPath(for: anchor),
       let placed = list.collectionViewLayout.layoutAttributesForItem(at: path)
@@ -760,6 +765,8 @@ private final class HoldsPlaceView: UIView {
     moving = true
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
+    // Note that the kept row now stands at another index, which the move's own offset change went unheard for.
+    tell(list)
     NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
   }
 }

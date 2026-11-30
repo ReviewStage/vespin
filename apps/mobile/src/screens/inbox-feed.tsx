@@ -106,7 +106,7 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import { useWrite } from "../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   heldChatAsk,
   openAskMedia,
@@ -1206,13 +1206,27 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
 
   return useCallback(
     (entry: PhoneFeedEntry) => {
+      // Note that a Manager thread's marks share one subject, its root, so a Try again of an older mark never undoes a later one.
       const markAgent = (
         marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
-      ) =>
-        void write(() => hostActs[ACT_KIND.AGENTS_MARK_READ](marked), {
-          refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined),
+      ) => {
+        const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+
+        const refused = (answer: Awaited<ReturnType<typeof send>>) =>
+          "failure" in answer ? MARK_REFUSED : undefined;
+
+        if (marked.thread === undefined) {
+          void write(send, { refused, retry: true });
+
+          return;
+        }
+
+        void write(send, {
+          refused,
           retry: true,
+          subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
         });
+      };
 
       const read = () => {
         acts.markAll(itemsOf(entry));

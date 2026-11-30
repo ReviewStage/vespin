@@ -1118,14 +1118,19 @@ export function useInboxActs(): {
                   : undefined,
             retry: () => pending.length > 0,
             went: BUZZ.SUCCESS,
-            done: () =>
+            // Note that the Undo takes back only the closes the service can, never one whose agent heard it (`needsReply`, every ask), while the note still counts every close that went.
+            done: () => {
+              const undoable = taken.filter(({ item }) => !item.needsReply);
+
+              if (undoable.length === 0) return;
               settled(
-                taken,
+                undoable,
                 SETTLE.RESOLVE,
                 taken.length === keyed.length
                   ? undefined
                   : closedNote(taken.length, keyed.length - taken.length),
-              ),
+              );
+            },
           },
         );
       },
