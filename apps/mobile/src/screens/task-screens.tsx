@@ -1772,11 +1772,13 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   if (unread !== undefined) return unread;
 
-  // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it.
+  // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it only once the tasks are read.
   return (
     <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
       <TreeSections listing={listing} hold={hold} managers={managers} />
-      {treeEmpty(tree) ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
+      {treeEmpty(tree) && read === TASKS_READ.READY ? (
+        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
+      ) : null}
     </RowList>
   );
 }
