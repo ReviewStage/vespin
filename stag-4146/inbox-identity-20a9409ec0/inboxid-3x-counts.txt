@@ -1,0 +1,19 @@
+9 count names over 24 seconds; minutes from 1796041898
+minute 0 (0-60 s after the idle stamp): max keptRows:rewrittenSame in one second 0
+  keptRows:sameObject 7662
+  inboxRow:compared 186
+  inboxRow:moved:item 186
+  inboxRow:moved:taskId 186
+  inboxRow:moved:taskName 186
+  inboxRow:moved:taskStatus 103
+  keptRows:answers 6
+  keptRows:moved 6
+minute 1 (60-120 s after the idle stamp): max keptRows:rewrittenSame in one second 0
+  keptRows:sameObject 5108
+  inboxRow:compared 124
+  inboxRow:moved:item 124
+  inboxRow:moved:taskId 124
+  inboxRow:moved:taskName 124
+  inboxRow:moved:taskStatus 67
+  keptRows:answers 4
+  keptRows:moved 4
