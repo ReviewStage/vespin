@@ -3,10 +3,12 @@ import {
   type AgentChatSendAnswerView,
   type AgentChatSendParams,
   type AgentTranscriptOlderAnswer,
+  agentChatSendAnswerViewSchema,
   type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
+  type ManagerChatRefusal,
   type ManagerChatSending,
   type ManagerChatUnsendParams,
 } from "@repo/features/agent-view";
@@ -19,7 +21,7 @@ import {
   withEditPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { Clock, Effect, Option, Schema, type Scope } from "effect";
+import { Clock, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import { type AppManagerChat, type AppManagerChats, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
@@ -44,12 +46,21 @@ import { pushLive } from "./live-push.js";
  * sent (`sending`), whether or not the chat is held, until a row written
  * under the key it went under stands in the chat's messages, which lets it go
  * in the draw the row lands in, whether the read brings the row before the
- * send answers or after. One the service
+ * send answers or after. A send the service leaves unanswered is sent again
+ * before it answers (`unanswered-resend.ts`), so it stands on its way
+ * meanwhile. One the service
  * refused stands marked with why until it is sent again under its key,
  * which draws it on its way again, or let go (`unsend`). Note that the
- * messages on their way are kept for the account that sent them, in this
- * process alone, and a sign-out lets them all go, since the next account
- * signed in may reach the same chat but never another's words that did not go.
+ * messages on their way are kept for the account that sent them, and a
+ * sign-out lets them all go, since the next account signed in may reach the
+ * same chat but never another's words that did not go. The signed-in
+ * account's are also kept on disk, in its local database beside its refused
+ * agent messages (`local-queues.ts`), each as refused (`keptSends`), so a
+ * relaunch draws one the host quit on while it went as Not sent where it
+ * went, rather than losing it: all of each but the facts of its failure,
+ * which no window draws. One carrying files is kept in memory alone, since
+ * its files' bytes stay out of the database and it would go again without
+ * them.
  *
  * A reaction the reader gives a message, or takes off it, is written into
  * the chat held as the service takes it (`reacting`), as a read would
@@ -106,7 +117,7 @@ type ChatReact = (params: ManagerChatReactParams) => Effect.Effect<ManagerChatRe
 /** A member's edit of their own message of a Manager's chat, as the service is asked it. */
 type ChatEdit = (params: ManagerChatEditParams) => Effect.Effect<ManagerChatEditAnswerView>;
 
-/** The held chats, the read of an older page of one laid on them, and the reader's messages on their way to one drawn over it. */
+/** The held chats, the read of an older page of one laid on them, and the reader's messages on their way to one drawn over it, kept on disk as they move. */
 export type HeldManagerChats = HeldSlice<string> &
   HeldRows<string, AppManagerChat> & {
     /** Reads the page of `agentId`'s chat before `before` and lays it past the messages held where they still end there: whether it landed, or why it was not read. */
@@ -119,9 +130,69 @@ export type HeldManagerChats = HeldSlice<string> &
     readonly reacting: (react: ChatReact) => ChatReact;
     /** `edit` written into the chat held as the words it gives the message, marked edited, once the service takes it. */
     readonly editing: (edit: ChatEdit) => ChatEdit;
+    /** The signed-in account's messages on their way, each as the local database keeps it, refused. */
+    readonly keptSends: () => readonly unknown[];
+    /** Each moving of the messages on their way, which has the database keep them again. */
+    readonly sendsMoved: Stream.Stream<void>;
+    /** `account`'s messages as the database kept them laid back, refused, where none under their key stands; an entry that is no chat message's left alone. */
+    readonly sendsRestored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
   };
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_CHAT_READ.rows);
+
+/**
+ * A message on its way to a Manager's chat as the local database keeps it,
+ * beside the refused agent messages (`agent-queue-writes.ts`), under a key of
+ * its own, so neither reads the other's: its chat, its words, and why it did
+ * not go, but its sender, who is the store's account, and the facts of its
+ * failure.
+ */
+const keptSendSchema = Schema.Struct({
+  managerChat: Schema.Struct({
+    agentId: Schema.String,
+    clientKey: Schema.String,
+    text: Schema.String,
+    sentAt: Schema.Number,
+    threadRoot: Schema.optionalKey(Schema.String),
+    broadcast: Schema.optionalKey(Schema.Literal(true)),
+    refused: agentChatSendAnswerViewSchema,
+  }),
+});
+
+type KeptSend = typeof keptSendSchema.Type;
+
+const decodeKeptSend = Schema.decodeUnknownOption(keptSendSchema);
+const encodeKeptSend = Schema.encodeSync(keptSendSchema);
+
+/** What a message on its way is kept refused as: why the service refused it, or unanswered, since one still going as the host quits never went for all it knows. */
+const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
+/** `message` to `agentId`'s chat as the database keeps it; none for one carrying files. */
+function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
+  const { clientKey, text, sentAt, threadRoot, broadcast, attachments, refused = UNSENT } = message;
+
+  if (attachments !== undefined && attachments.length > 0) return undefined;
+  const { cause: _cause, ...why } = refused;
+
+  return {
+    managerChat: {
+      agentId,
+      clientKey,
+      text,
+      sentAt,
+      ...(threadRoot === undefined ? undefined : { threadRoot }),
+      ...(broadcast === undefined ? undefined : { broadcast }),
+      refused: why,
+    },
+  };
+}
+
+/** The message the database kept, sent by `sentBy`, by its chat's agent; none where it keeps no refusal. */
+function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending] | undefined {
+  const { agentId, refused, ...message } = kept.managerChat;
+
+  return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
+}
 
 /** A refusal that names nothing the account reaches, after which the read is followed no longer. */
 function goneAfter(failure: string): boolean {
@@ -241,17 +312,27 @@ export function heldManagerChats(
   return Effect.gen(function* () {
     /** The reader's messages on their way to each chat, by the agent's id, oldest sent first. */
     const sendings = new Map<string, readonly ManagerChatSending[]>();
+    const moves = yield* PubSub.unbounded<void>();
+
+    /** `agentId`'s messages on their way as `sending`, told as a move where they moved. */
+    const sendingsAre = (agentId: string, sending: readonly ManagerChatSending[]) => {
+      if (sending === sendings.get(agentId) || (sending.length === 0 && !sendings.has(agentId))) {
+        return;
+      }
+
+      if (sending.length === 0) sendings.delete(agentId);
+      else sendings.set(agentId, sending);
+      PubSub.publishUnsafe(moves, undefined);
+    };
 
     /** `chat` with the messages on their way to it, each whose row it holds, by the key it went under, let go. */
     const drawn = (agentId: string, chat: ManagerChatPageView): AppManagerChat => {
       const landed = new Set(chat.messages.map((message) => message.clientKey));
 
-      const sending = (sendings.get(agentId) ?? []).filter(
-        (message) => !landed.has(message.clientKey),
-      );
+      const was = sendings.get(agentId) ?? [];
+      const sending = was.filter((message) => !landed.has(message.clientKey));
 
-      if (sending.length === 0) sendings.delete(agentId);
-      else sendings.set(agentId, sending);
+      sendingsAre(agentId, sending.length === was.length ? was : sending);
       const { messages, before } = chat;
       const page = before === undefined ? { messages } : { messages, before };
 
@@ -275,7 +356,7 @@ export function heldManagerChats(
     };
 
     const draw = (agentId: string, message: ManagerChatSending) => {
-      sendings.set(agentId, withSending(sendings.get(agentId) ?? [], message));
+      sendingsAre(agentId, withSending(sendings.get(agentId) ?? [], message));
       redraw(agentId);
     };
 
@@ -315,7 +396,7 @@ export function heldManagerChats(
       (send: ChatSend): ChatSend =>
       (params) =>
         Effect.gen(function* () {
-          const { agentId, clientKey, text, attachments, threadRoot } = params;
+          const { agentId, clientKey, text, attachments, threadRoot, broadcast } = params;
           const sentBy = dependencies.accountId();
 
           const message: ManagerChatSending = {
@@ -323,12 +404,20 @@ export function heldManagerChats(
             text,
             ...(attachments === undefined ? undefined : { attachments }),
             ...(threadRoot === undefined ? undefined : { threadRoot }),
+            // Note that only a reply in a thread keeps its broadcast, as the service keeps it only there.
+            ...(threadRoot !== undefined && broadcast === true ? { broadcast } : undefined),
             sentAt: dependencies.now(),
             ...(sentBy === undefined ? undefined : { sentBy }),
           };
 
           draw(agentId, message);
-          const answer = yield* send(params);
+
+          // Note that a send cut off while it waited to go again stands Not sent, so its line never stands on its way for good.
+          const answer = yield* Effect.onInterrupt(send(params), () =>
+            Effect.sync(() =>
+              draw(agentId, { ...message, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } }),
+            ),
+          );
 
           // Note that a message the service took stands on its way until its row lands, which may be before this answer or after.
           if ("failure" in answer) draw(agentId, { ...message, refused: answer });
@@ -342,7 +431,7 @@ export function heldManagerChats(
           (message) => message.clientKey !== clientKey || message.refused === undefined,
         );
 
-        sendings.set(agentId, kept);
+        sendingsAre(agentId, kept);
         redraw(agentId);
       });
 
@@ -376,12 +465,55 @@ export function heldManagerChats(
           return answer;
         });
 
-    // Note that a sign-out lets every message on its way go with the chats, since they are the signed-out account's words.
+    const keptSends = () => {
+      const reader = dependencies.accountId();
+
+      return [...sendings].flatMap(([agentId, messages]) =>
+        messages.flatMap((message) => {
+          const kept = message.sentBy === reader ? keptSendOf(agentId, message) : undefined;
+
+          return kept === undefined ? [] : [encodeKeptSend(kept)];
+        }),
+      );
+    };
+
+    // Note that one sent since the host started stands as it is, since it is the newer word.
+    const sendsRestored = (account: string, kept: readonly unknown[]) =>
+      Effect.sync(() => {
+        for (const entry of kept) {
+          // Note that an entry of the refused agent messages', or one a build of another shape kept, reads as none and is left alone.
+          const decoded = decodeKeptSend(entry);
+          const read = Option.isNone(decoded) ? undefined : sendOfKept(decoded.value, account);
+
+          if (read === undefined) continue;
+          const [agentId, message] = read;
+          const was = sendings.get(agentId) ?? [];
+
+          if (was.some((each) => each.clientKey === message.clientKey)) continue;
+          draw(agentId, message);
+        }
+      });
+
+    // Note that a sign-out lets every message on its way go with the chats, since they are the signed-out account's words, and its database with them.
     const end = Effect.andThen(
-      Effect.sync(() => sendings.clear()),
+      Effect.sync(() => {
+        sendings.clear();
+        PubSub.publishUnsafe(moves, undefined);
+      }),
       slice.end,
     );
 
-    return { ...slice, end, older, sending, unsend, reacting, editing };
+    return {
+      ...slice,
+      end,
+      older,
+      sending,
+      unsend,
+      reacting,
+      editing,
+      keptSends,
+      sendsMoved: Stream.fromPubSub(moves),
+      sendsRestored,
+    };
   });
 }

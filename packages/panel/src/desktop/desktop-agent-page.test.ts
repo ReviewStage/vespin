@@ -61,10 +61,16 @@ import {
   fakeActsAnswer,
 } from "../testing/app-bridge.js";
 import { handHostReads, handInboxItems, handState, holdPages } from "../testing/app-state.js";
-import { editorBundleLanded, installEditorLayout, typeInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  typeInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
-import { ACME, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
+import { ACME, menuItem, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
+import { pointerCross } from "../testing/pointer-cross.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -569,6 +575,65 @@ test("a Manager's page on a phone stands on its chat, a message's thread summed 
   assert.equal(page.querySelector("[role='tablist']"), null, "no row of views stands");
 });
 
+test("a Manager's chat says Asked you after the summary of a thread whose ask waits on the reader, and nothing after a plain thread's", async () => {
+  const reader = { userId: "user-reader", name: "Dana Reyes" };
+
+  const asking = {
+    ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d05", "Cut it?", 10),
+    key: "c3d4e5f6",
+    waitsOn: reader,
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said(asking.key, 4, "Tagging now?", "b2c3d4e5"),
+              said("b2c3d4e5", 3, "Cut the release?", null),
+              said("reply", 2, "The web app's.", "first"),
+              said("first", 1, "On it.", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [asking] } } });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    me: reader.userId,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  // Each thread's summary, and the mark beside it where one stands.
+  const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
+    summary.textContent,
+    summary.nextElementSibling?.textContent ?? null,
+  ]);
+
+  assert.deepEqual(summaries, [
+    ["1 reply", null],
+    ["1 reply", "·Asked you"],
+  ]);
+});
+
 /** Opens the thread of the message under `container` that sums it, from that summary. */
 async function openThread(container: HTMLElement): Promise<void> {
   const summary =
@@ -773,13 +838,14 @@ const CHAT_ASKING = {
 
 /**
  * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
- * the reader having picked Yes and pressed Send in the thread's box, each
- * message to the Inbox answered by `messageInbox`: the thread and what was
- * sent.
+ * each message to the Inbox answered by `messageInbox` and each to the chat
+ * by `chatAnswer`, else left on its way: the thread, its Inbox box, and what
+ * was sent to the Inbox.
  */
-async function answerChatAsk(
-  messageInbox: () => Promise<AgentInboxMessagedView>,
-): Promise<{ thread: Element; messaged: readonly AgentInboxMessageParams[] }> {
+async function openChatAsk(
+  messageInbox: () => Promise<AgentInboxMessagedView> = () => new Promise(() => undefined),
+  chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
+): Promise<{ thread: Element; box: Element; messaged: readonly AgentInboxMessageParams[] }> {
   const root = "a1b2c3d4";
   pushedTranscripts(() => [
     { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
@@ -807,6 +873,13 @@ async function answerChatAsk(
   });
 
   const messaged: AgentInboxMessageParams[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      return request.kind === ACT_KIND.AGENTS_CHAT_SEND ? chatAnswer : previous(request);
+    },
+  });
 
   const agents = taskAgentsOf(
     agentsControl({
@@ -826,12 +899,32 @@ async function answerChatAsk(
   const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
   const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the Inbox's box stands");
 
-  const yes =
-    [...box.querySelectorAll<HTMLElement>("button")].find(
-      (button) => button.textContent === "Yes",
-    ) ?? assert.fail("the box holds the ask's options");
+  return { thread, box, messaged };
+}
 
-  act(() => yes.click());
+/**
+ * `openChatAsk`'s thread, the reader having picked Yes, or typed `words`
+ * without picking, and pressed Send in the thread's box: the thread and what
+ * was sent to the Inbox.
+ */
+async function answerChatAsk(
+  messageInbox: () => Promise<AgentInboxMessagedView>,
+  words?: string,
+  chatAnswer?: Promise<FakeActAnswer>,
+): Promise<{ thread: Element; messaged: readonly AgentInboxMessageParams[] }> {
+  const { thread, box, messaged } = await openChatAsk(messageInbox, chatAnswer);
+
+  if (words === undefined) {
+    const yes =
+      [...box.querySelectorAll<HTMLElement>("button")].find(
+        (button) => button.textContent === "Yes",
+      ) ?? assert.fail("the box holds the ask's options");
+
+    act(() => yes.click());
+  } else {
+    typeInComposer(box, words);
+  }
+
   await settleQueries();
 
   const send =
@@ -853,10 +946,73 @@ test("a Manager's open ask keyed by the id of a reply in its chat stands in that
   );
 });
 
+test("words that answer nothing, sent from a Manager's thread while its ask waits, that the host never hears come back into the ask's box", async () => {
+  const { thread } = await answerChatAsk(
+    () => new Promise(() => undefined),
+    "Hold on, checking the changelog first.",
+    Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "The window closed." }),
+  );
+
+  const box = thread.querySelector("form.inbox-answer") ?? assert.fail("the ask still waits");
+  await vi.waitFor(() =>
+    assert.equal(composerEditor(box).textContent, "Hold on, checking the changelog first."),
+  );
+});
+
 test("an answer to a Manager's ask in its chat's thread that did not go stands over the box, Not delivered", async () => {
   const { thread } = await answerChatAsk(() =>
     Promise.resolve({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
   );
 
-  assert.match(thread.querySelector("[data-chat-ask-sends]")?.textContent ?? "", /Not delivered/u);
+  const notDelivered = [...thread.querySelectorAll(".ui-channel-message")].find((row) =>
+    row.querySelector('button[aria-label="Not delivered"]'),
+  );
+
+  assert.ok(notDelivered, "the answer stands as the reader's message, Not delivered");
+  assert.ok(
+    notDelivered.compareDocumentPosition(
+      thread.querySelector("form.inbox-answer") ?? assert.fail("the box"),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "over the box",
+  );
+});
+
+test("a Manager's open ask in its chat's thread is resolved without an answer as the Inbox resolves one: from the menu of the message it stands on, and from the × over its controls, which closes its item at the revision shown", async () => {
+  const closed: { itemId: string; revision: number }[] = [];
+  const previous = fakeActsAnswer();
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind !== ACT_KIND.AGENTS_INBOX_CLOSE) return previous(request);
+      const { itemId, revision } = request.payload;
+      closed.push({ itemId, revision });
+
+      return new Promise(() => undefined);
+    },
+  });
+
+  const { thread, box } = await openChatAsk();
+
+  const asking =
+    thread.querySelector(`[data-message-id="${CHAT_ASKING.key}"]`) ??
+    assert.fail("the message the ask stands on");
+
+  pointerCross(document.body, asking);
+
+  const more =
+    asking.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
+    assert.fail("the message's bar opens its menu");
+
+  act(() => more.click());
+  menuItem("Resolve");
+  act(() => more.click());
+
+  const close =
+    box.querySelector<HTMLButtonElement>('button[aria-label="Resolve"]') ??
+    assert.fail("the ask's controls stand under Resolve's ×");
+
+  act(() => close.click());
+  await settleQueries();
+
+  assert.deepEqual(closed, [{ itemId: CHAT_ASKING.id, revision: CHAT_ASKING.revision }]);
 });

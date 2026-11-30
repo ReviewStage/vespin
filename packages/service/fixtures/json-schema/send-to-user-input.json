@@ -15,7 +15,7 @@
     },
     "reply_broadcast": {
       "type": "boolean",
-      "description": "Also post the reply to the chat."
+      "description": "Also post this thread reply to the chat's root; only for an outcome everyone in the chat must see."
     },
     "ask": {
       "anyOf": [

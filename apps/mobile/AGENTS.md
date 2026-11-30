@@ -227,7 +227,7 @@ an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
 controller, so a tab root's large title collapses and a bar's search field
-tucks away over the list's scroll edge as the list scrolls. A row's long press menu, its preview, and its swipes are SwiftUI's own,
+tucks away over the list's scroll edge as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
 none of their views. A view handed a modifier the build does not register draws as it

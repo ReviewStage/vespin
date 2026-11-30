@@ -819,6 +819,7 @@ export function ListRow({
   describedAs,
   unreadWords,
   place,
+  placeKey,
 }: {
   /** A mark before the title (an avatar, a status's glyph), drawn as decoration. */
   leading?: ReactNode;
@@ -929,6 +930,8 @@ export function ListRow({
   unreadWords?: string | undefined;
   /** Where the row stands in a run drawing only the rows near the view (`VirtualRows`'s `listItems`), which its item wears; none in a list drawing every row. */
   place?: VirtualRowPlace | undefined;
+  /** The row's key in a list drawing every row whose rows land above the reader, as a page's runs do, which its item wears for the page keeping the reader's place (`useNewAbove`); none otherwise. */
+  placeKey?: string | undefined;
 }): React.JSX.Element {
   // The press hands the row's ref its element, and the link menu the address it opens.
   const linkAddress = useLinkAddress(linkHref);
@@ -1337,6 +1340,7 @@ export function ListRow({
         data-end={end === null ? undefined : "true"}
         data-end-apart={apart ? "true" : undefined}
         data-attachments={said(attachments) ? "true" : undefined}
+        data-place-key={placeKey}
         onKeyDown={rowMenu.onKeyDown}
         {...withContextMenu(rowMenu.doors, {})}
         // Note that the row stands where its run places it (`VirtualRows`), its depth's own property beside that.

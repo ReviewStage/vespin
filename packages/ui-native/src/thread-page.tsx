@@ -1,15 +1,7 @@
 // thread-page.tsx -- an Inbox thread: its path small in the bar, a menu of what it opens, its title as the page's heading, then each message flat, its writer's face or tile, name and time in SwiftUI and its words, pictures, videos, sound clips, and files in React Native views.
 
-import {
-  Button,
-  HStack,
-  Image,
-  ScrollView,
-  Spacer,
-  Toolbar,
-  ToolbarItem,
-  VStack,
-} from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Spacer, Toolbar, ToolbarItem, VStack } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   Animation,
   accessibilityAddTraits,
@@ -19,9 +11,9 @@ import {
   accessibilityIdentifier,
   accessibilityLabel,
   animation,
+  background,
   buttonStyle,
   defaultScrollAnchorForRole,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -30,6 +22,7 @@ import {
   scrollDismissesKeyboard,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -43,6 +36,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { FileChip } from "./file-chip.js";
+import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
@@ -54,6 +48,7 @@ import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { PendingTag } from "./pull-request-page.js";
 import type { LongPressGroup } from "./row-menu-model.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
@@ -64,7 +59,7 @@ import {
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -199,6 +194,8 @@ export type ThreadMessage = {
   readonly edited?: boolean | undefined;
   /** What its long press menu holds after Copy message, such as Add reaction; none where it offers nothing more. */
   readonly menu?: readonly LongPressGroup[] | undefined;
+  /** Whether the reader's reminder on its thread stands on it and came due, which stands it on the attention tint with Reminder over it, as the panel's message does. */
+  readonly reminded?: boolean | undefined;
 };
 
 /** A line of what happened to a thread: who did it, what they did in the panel's words, when, and an agent's why for a withdrawn ask. */
@@ -390,6 +387,29 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
 const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
 /** A sent answer's stamp under its writer's name, where its words start: its mark and its words, in the row line's style. */
+/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, where its words start. */
+function ReminderLine() {
+  const colors = useColors();
+
+  return (
+    <HStack
+      spacing={GLYPH_GAP.COMPACT}
+      modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
+    >
+      <Image
+        {...glyphImage(GLYPH.TIME)}
+        size={MARK_SIZE.GLYPH - 2}
+        color={colors.TEXT_MUTED}
+        modifiers={[accessibilityHidden()]}
+      />
+      <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
+        {REMIND_WORDS.DUE}
+      </Text>
+      <Spacer />
+    </HStack>
+  );
+}
+
 function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["stamp"]> }) {
   const colors = useColors();
 
@@ -640,15 +660,25 @@ export function MessageView({
       <VStack
         alignment="leading"
         spacing={SPACE.TIGHT}
-        modifiers={
-          head
+        modifiers={[
+          ...(head
             ? []
             : [
                 accessibilityElement("contain"),
                 accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
+              ]),
+          ...(message.reminded === true
+            ? [
+                padding({ vertical: SPACE.TIGHT }),
+                background(
+                  colors.ATTENTION_TINT,
+                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.BLOCK }),
+                ),
               ]
-        }
+            : []),
+        ]}
       >
+        {message.reminded === true ? <ReminderLine /> : null}
         {head ? (
           <HStack modifiers={[padding({ horizontal: SPACE.EDGE })]}>
             {writer.onOpen === undefined ? (
@@ -803,7 +833,8 @@ export function ThreadPage(props: ThreadPageProps) {
     <PictureSetProvider>
       <Toolbar>
         <VStack spacing={0}>
-          <ScrollView
+          <Scroll
+            bar={SCROLL_BAR.APART}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
@@ -870,7 +901,7 @@ export function ThreadPage(props: ThreadPageProps) {
                 </HStack>
               )}
             </VStack>
-          </ScrollView>
+          </Scroll>
           {foot}
         </VStack>
         <BarContent>

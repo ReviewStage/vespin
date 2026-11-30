@@ -63,6 +63,7 @@ import { INBOX_STATUS, type InboxItem, inboxWaitsOn } from "@repo/features/inbox
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -135,7 +136,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Predicate } from "effect";
+import { Equal, Predicate, Struct } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   createContext,
@@ -180,6 +181,7 @@ import {
   useThreadAnswer,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
+import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAsk } from "../notification-ask.js";
@@ -190,6 +192,7 @@ import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns } from "../split-columns.js";
 import {
   SPLIT_TAB,
@@ -392,6 +395,7 @@ function InboxRows({
       scopes={scopes}
       empty={empty}
       onChooseStart={onChooseStart}
+      holdsRows
     >
       {runs === undefined ? (
         <InboxItemRows
@@ -641,9 +645,37 @@ function InboxRowView({
   );
 }
 
-// Note that a row's props keep their identity while its thread stands, because
-// a delivery to the Inbox otherwise draws every row again and holds the JS thread.
-const InboxRow = memo(InboxRowView);
+/** The props a row compares by what they hold rather than which object they are (`sameInboxRow`): its thread's item and the Manager's face, which a delivery can hand back anew unmoved. */
+const READ_FOR_WHAT_IT_HOLDS: ReadonlySet<string> = new Set(["item", "managerFace"]);
+
+/**
+ * Whether a row draws the same from `one` as from `other`: every prop the
+ * same object, but its thread's item and its Manager's face, each the same
+ * object or one that reads the same (`Equal.equals`, Effect's structural
+ * equality). Note that the item is read
+ * for what it holds rather than which object it is, because a delivery can
+ * hand back a thread that did not move as a new object, which drew every
+ * row again and parsed each preview anew on every delivery (vjprofb3's
+ * holds at 1×).
+ */
+function sameInboxRow(
+  one: InboxRowActs & InboxRowThread,
+  other: InboxRowActs & InboxRowThread,
+): boolean {
+  const keys = Struct.keys(one);
+
+  return (
+    keys.length === Struct.keys(other).length &&
+    keys.every(
+      (key) =>
+        one[key] === other[key] ||
+        (READ_FOR_WHAT_IT_HOLDS.has(key) && Equal.equals(one[key], other[key])),
+    )
+  );
+}
+
+// Note that a row draws again only as its thread or what it reads of the list moves, because a delivery to the Inbox otherwise draws every row again and holds the JS thread.
+const InboxRow = memo(InboxRowView, sameInboxRow);
 
 /**
  * What the list stands where it lists nothing: that the account's feed is
@@ -1186,6 +1218,8 @@ function ThreadDetail({
   });
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  // Note that a press on a message's writer opens their page, the agent's or a member's, as the panel's writer opens theirs.
+  const writerOpen = useWriterOpen();
 
   // Whether this thread still stands, so a start that answers after the reader left it opens nothing over where they went.
   const shown = useRef(false);
@@ -1288,17 +1322,6 @@ function ThreadDetail({
     ],
   };
 
-  // Note that a press on a message's writer opens their page, the agent's or a member's, as the panel's writer opens theirs; a member no account names opens nothing.
-  const writerOpen = (writer: (typeof messages)[number]["writer"]) => {
-    const { userId } = writer;
-
-    if (writer.agent) return openAgent.onPress;
-
-    if (userId === undefined) return undefined;
-
-    return () => router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.PERSON, userId })));
-  };
-
   const messageWords = useMemo(() => messages.map((message) => message.words), [messages]);
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
@@ -1338,7 +1361,7 @@ function ThreadDetail({
         picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
         harness: message.writer.agent ? harness : undefined,
         manager: message.writer.agent ? writerManager : undefined,
-        onOpen: writerOpen(message.writer),
+        onOpen: writerOpen(item.agentId, message.writer),
       },
       stamp:
         message.stamp === undefined || answered?.stamped === false
@@ -1624,6 +1647,29 @@ type InboxHeld = {
   readonly setUnreadsOnly: (on: boolean) => void;
 };
 
+/**
+ * Lets the launch's splash go once the Inbox it landed on drew its first read
+ * (`holdSplashForLanding`): rows, the feed's answer or its failure, or, where
+ * the phone keeps the Inbox on disk, its reading state over a kept read that
+ * held none; or as the Inbox goes before it drew, taken away by a guard or
+ * turned off, so the splash never waits on a list no longer standing. Note
+ * that the document's own items, which the Inbox reads before the host says
+ * it keeps them, are no first read: they stand empty at once.
+ */
+function useInboxLandingDrawn(listed: boolean, feed: InboxFeed, read: boolean): void {
+  const { data: stored = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => state[LIVE_READ.INBOX_ITEMS].stored === true,
+  });
+
+  const drawn = listed || feed !== INBOX_FEED.READING || (stored && read);
+
+  useEffect(() => {
+    if (drawn) releaseSplashForLanding();
+  }, [drawn]);
+  useEffect(() => releaseSplashForLanding, []);
+}
+
 /** What the list screens share: the scope and its pills, the search, the listing under both, and the acts on it. */
 function useInboxScreen(
   { agent, search, setSearch, remind, scope }: InboxHeld,
@@ -1651,6 +1697,7 @@ function useInboxScreen(
 
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
   useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(listing.listed.length > 0, listing.feed, listing.read);
   const acts = useInboxActs();
   const scopes = scopePills(show, choose, listing.counts);
   const selecting = useInboxChoosing();
@@ -2048,6 +2095,7 @@ function useInboxFeedScreen(held: InboxHeld) {
   const hostActs = useHostActs();
 
   useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(shown.entries.length > 0, shown.feed, shown.read);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -2146,9 +2194,10 @@ function feedView(
       entries={shown.entries}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
-      remind={held.remind}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
+      unreadsOnly={held.unreadsOnly}
+      messageMenu={held.remind.messageMenu}
       empty={
         shown.entries.length === 0 ? (
           <FeedEmpty screen={screen} unreadsOnly={held.unreadsOnly} />

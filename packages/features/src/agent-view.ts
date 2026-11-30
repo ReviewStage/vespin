@@ -857,6 +857,8 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   /** The root of the thread it replies in, where it does, which a page draws it on its way in; none for a message of the chat itself. */
   readonly threadRoot?: string;
+  /** Whether a reply in a thread was sent to the chat's top too (`broadcast`), which Retry sends again; none for one that was not. */
+  readonly broadcast?: true;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
   /** Why the service did not take it, where it did not; none while it is on its way. */
@@ -871,11 +873,12 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
-/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, and the reaction as the service takes it (`managerChatReactRequestSchema`). */
+/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, the reaction as the service takes it (`managerChatReactRequestSchema`), and its emoji, which the host draws it by until the chat's read carries it and never sends. */
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
   ...managerChatReactRequestSchema.fields,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatReactParams = typeof managerChatReactParamsSchema.Type;
@@ -1169,11 +1172,12 @@ export const agentMarkReadParamsSchema = EffectSchema.Struct({
 
 export type AgentMarkReadParams = typeof agentMarkReadParamsSchema.Type;
 
-/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, or cleared where `until` is null; whether it is read stands as it was. */
+/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, on the message of it `messageId` names or on the thread as a whole, or cleared where `until` is null; whether it is read stands as it was. */
 export const agentRemindThreadParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   thread: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
@@ -1504,10 +1508,11 @@ export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;
 
-/** One item's reminder set for the account for an instant, in epoch milliseconds, or canceled where `until` is null; whether it is read stands as it was. */
+/** One item's reminder set for the account for an instant, in epoch milliseconds, on the message of its thread `messageId` names or on the item as a whole, or canceled where `until` is null; whether it is read stands as it was. */
 export const agentInboxRemindParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;

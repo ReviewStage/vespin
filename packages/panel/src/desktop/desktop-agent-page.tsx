@@ -117,6 +117,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
@@ -634,7 +635,9 @@ function OwnAgentPage({
   const holder = useOwnAgentHolder(agent, agents);
   const { open: openItems, settled: settledItems } = inbox.board;
 
-  // The Manager's asks by the chat message each stands on, which its chat and threads draw and answer.
+  const resolveAsk = useInboxResolver();
+
+  // The Manager's asks by the chat message each stands on, which its chat and threads draw, answer, and resolve.
   const asks: ManagerAsks = useMemo(
     () => ({
       byMessage: chatAsksByMessage([...openItems, ...settledItems], agent.id),
@@ -642,8 +645,9 @@ function OwnAgentPage({
       agents,
       readerId: tasks.me,
       workspaceId: agent.workspaceId,
+      onResolve: resolveAsk,
     }),
-    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId],
+    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId, resolveAsk],
   );
 
   const views = useTabViews();

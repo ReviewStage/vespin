@@ -24,9 +24,10 @@
  * foot, its answers under it, since the work it stands in is a press away. A
  * message the reader sends goes to the chat (`agents.chat.send`) and stands
  * drawn at its end from the moment it is sent, as the host draws it on its
- * way, until its row lands; one refused stands marked, with Retry, Edit, and
- * Delete, as any of the agent box's lines does. Each message may be given
- * the reader's 👍 or 👎 from its actions, and wears the reactions it was
+ * way, until its row lands; one refused stands faded, "Not sent" under it
+ * with Retry and Delete in words, as a team channel marks one
+ * (`NotSentLine`). Each message may be given
+ * the reader's 👍, 👎, or any emoji from its actions, and wears the reactions it was
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
@@ -48,11 +49,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import {
-  AGENT_STATUS,
-  type AgentSummary,
-  type AgentTranscriptMessage,
-} from "@repo/features/agent-wire";
+import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
@@ -73,6 +70,8 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ChannelMessage,
+  type ChannelRepliedTo,
+  Checkbox,
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
@@ -89,6 +88,7 @@ import {
 } from "@repo/ui/conversation";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
+import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -120,7 +120,7 @@ import {
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
-import { type AgentBox, useAgentBox } from "./agent-box.js";
+import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
 import { AgentEndRow } from "./agent-end-row.js";
@@ -145,37 +145,27 @@ import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
-import { useChatMessageMenu } from "./chat-message-menu.js";
-import { type ChatWorkToggle, WorkMessageAction } from "./chat-work.js";
+import { useChatMessageActions } from "./chat-message-actions.js";
+import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { CopyMessageAction } from "./copy-message.js";
-import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
-import {
-  type ChatEdit,
-  ChatEditField,
-  EditChatMessageAction,
-  useChatEdit,
-} from "./manager-chat-edit.js";
+import { ChatMessageAsk, ChatThreadBox, useMessageResolve } from "./manager-chat-ask.js";
+import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
-import {
-  type ChatReact,
-  ChatReactions,
-  ReactMessageActions,
-  useChatReact,
-} from "./manager-chat-reactions.js";
+import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
-  ThreadReplyAction,
+  ThreadAskRule,
   ThreadSummary,
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { useMoveToCloud } from "./move-agent.js";
-import { SentMessage } from "./skill-chip.js";
+import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
+import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { UndeliveredLines, UndeliveredMark, useSentLineMarks } from "./undelivered-mark.js";
+import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
 import {
   fileUrl,
   type MessageSender,
@@ -200,11 +190,9 @@ interface ChatDoors {
   readonly manager: ChatManagerLook;
   readonly readerId: string | undefined;
   readonly delegation: DelegationDoors;
-  /** The transcript's lines by their ids, which a person's message opens for writing again by its line (`lineId`). */
-  readonly lines: ReadonlyMap<string, AgentTranscriptMessage>;
   /** The chat's threads, which its rows open; none in a thread's own tab, whose rows open no thread, nor where nothing beside the chat shows a thread. */
   readonly thread?: ChatThreadDoors | undefined;
-  /** Gives a message the reader's 👍 or 👎, or takes it off. */
+  /** Gives a message the reader's reaction of any emoji, or takes it off. */
   readonly react: ChatReact;
   /** The reader's edit of their own messages: which stands open, and its presses. */
   readonly edit: ChatEdit;
@@ -219,11 +207,10 @@ interface ChatThreadDoors {
   readonly onOpen: (root: string) => void;
 }
 
-/** What a row offers of its thread: Reply in thread beside its Copy, and the summary of its replies under it; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
+/** What a row offers of its thread: the summary of its replies under it, and the press its actions' Reply in thread opens it by; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
 interface RowThread {
-  readonly action: ReactNode;
   readonly summary: ReactNode;
-  /** Opens the thread, which its menu's Reply in thread presses; none in a thread's tab. */
+  /** Opens the thread, which its actions' Reply in thread presses; none in a thread's tab. */
   readonly onOpen: (() => void) | undefined;
   /** Whether this message's thread stands open beside the chat. */
   readonly open: boolean;
@@ -232,16 +219,17 @@ interface RowThread {
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
   const { thread } = doors;
 
-  if (thread === undefined) return { action: null, summary: null, onOpen: undefined, open: false };
+  if (thread === undefined) return { summary: null, onOpen: undefined, open: false };
   const root = message.threadRoot ?? message.id;
   const onOpen = () => thread.onOpen(root);
 
   return {
     onOpen,
     open: thread.open === root,
-    action: <ThreadReplyAction onOpen={onOpen} />,
     summary: (
       <ThreadSummary
+        agentId={doors.agentId}
+        root={root}
         replies={thread.replies.get(root)}
         face={doors.manager.face}
         open={thread.open === root}
@@ -249,6 +237,15 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
+}
+
+/** The thread a reply drawn at the chat's top answers, as its row says it over its words, which opens it; none for any other message, or where nothing beside the chat opens a thread. */
+function repliedToOf(line: ManagerChatLine, thread: RowThread): ChannelRepliedTo | undefined {
+  const { repliedTo } = line;
+
+  if (repliedTo === undefined || thread.onOpen === undefined) return undefined;
+
+  return { excerpt: repliedTo.excerpt, onOpen: thread.onOpen };
 }
 
 /** The place a message of the chat is linked by: under its Manager, by the chat's own id for it, as a transcript's message is (`message-links.tsx`), whether it stands in the chat or in a thread. */
@@ -359,11 +356,10 @@ function ManagerGreeting({
 
 /**
  * One of the Manager's messages: its words in a bubble at the column's left,
- * under its name where it opens its run, beside its face, with Reply in
- * thread and Copy beside it and in its menu, and Mark as unread in its menu
- * where the chat offers it; Show work there too where it is the
- * first the Manager sent in a turn that did work, which opens the turn's
- * work under it; its files over the words; when it was sent under the run's
+ * under its name where it opens its run, beside its face, with the actions
+ * every message of the chat offers (`useChatMessageActions`), Show work in
+ * its menu where it is the first the Manager sent in a turn that did work,
+ * which opens the turn's work under it; its files over the words; when it was sent under the run's
  * last.
  */
 function ManagerMessage({
@@ -382,8 +378,18 @@ function ManagerMessage({
   const link = chatMessagePlace(doors, message.id);
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, workToggle, link, onMarkUnread);
-  const workAction = workToggle === undefined ? null : <WorkMessageAction toggle={workToggle} />;
+  const resolve = useMessageResolve(message.id);
+
+  const actions = useChatMessageActions({
+    message,
+    react: doors.react,
+    onThread: thread.onOpen,
+    link,
+    onMarkUnread,
+    work: workToggle,
+    resolve,
+  });
+
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
   const finding = useFindOpen();
   const workDrawn = work !== null && (toggle.shown || finding);
@@ -394,7 +400,6 @@ function ManagerMessage({
   // Note that the Manager's pictures kept with their size stand as the set it showed, as the transcript draws a shown set.
   const shown = shownOf(message);
   const files = fileChipsOf(message, shown);
-  const reactions = <ReactMessageActions message={message} react={doors.react} />;
 
   return (
     <>
@@ -405,30 +410,10 @@ function ManagerMessage({
         at={sentTime(message.createdAt)}
         continues={!place.opens}
         open={thread.open}
-        contextMenu={menu.contextMenu}
-        actions={
-          // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its work alone.
-          message.text === "" ? (
-            <>
-              {reactions}
-              {thread.action}
-              {workAction}
-            </>
-          ) : (
-            <CopyMessageAction
-              words={message.text}
-              // Note that a turn's journal stands under the turn's own id, which its Copy link names it by; a Manager's chat offers no rewind, as a channel takes nothing back.
-              messageId={place.closes && message.turnId !== null ? message.turnId : undefined}
-              lead={
-                <>
-                  {reactions}
-                  {thread.action}
-                  {workAction}
-                </>
-              }
-            />
-          )
-        }
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        actions={actions.bar}
+        repliedTo={repliedToOf(line, thread)}
         under={
           <>
             {shown.length === 0 && files.length === 0 ? null : (
@@ -449,9 +434,14 @@ function ManagerMessage({
           </>
         }
       >
-        {message.text === "" ? null : <TranscriptWords text={message.text} />}
+        {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
+        {message.text === "" ? null : (
+          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+            <TranscriptWords text={message.text} />
+          </div>
+        )}
       </ChannelMessage>
-      {menu.menu}
+      {actions.menu}
     </>
   );
 }
@@ -460,10 +450,9 @@ function ManagerMessage({
  * A person's message: the reader's own in a bubble at the column's right,
  * and anyone else's at its left, under their name where it opens their run
  * and beside their picture, each of which opens their page as their name
- * does wherever the window names them (`ActorRef`), its files over the words, Reply in thread and
- * Copy beside it and in its menu, as every message of the chat offers them, Mark as unread in
- * its menu where the chat offers it, and when it
- * was sent under the run's last. The reader's own offers Edit beside them,
+ * does wherever the window names them (`ActorRef`), its files over the words, the actions
+ * every message of the chat offers (`useChatMessageActions`), and when it
+ * was sent under the run's last. The reader's own offers Edit in its menu,
  * which opens its words in a box where they stand; one edited says so after
  * its words.
  */
@@ -478,17 +467,9 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   );
 
   const files = fileChipsOf(message, NONE_SHOWN);
-  const lineId = own ? (message.lineId ?? undefined) : undefined;
-  const ownLine = lineId === undefined ? undefined : doors.lines.get(lineId);
-  const thread = threadOf(message, doors);
-  const link = chatMessagePlace(doors, message.id);
-  const { markUnread } = doors;
-  const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
-  const menu = useChatMessageMenu(message.text, thread.onOpen, undefined, link, onMarkUnread);
-  const reactions = <ReactMessageActions message={message} react={doors.react} />;
   const { edit } = doors;
-
-  const editAction = own ? <EditChatMessageAction onEdit={() => edit.onOpen(message.id)} /> : null;
+  const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
+  const name = <ActorRef actor={sender} nameOnly byName />;
 
   // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
   if (own && edit.editing === message.id) {
@@ -497,8 +478,8 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
         {(body) => (
           <ChannelMessage
             messageId={message.id}
-            avatar={<ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />}
-            name={<ActorRef actor={sender} nameOnly byName />}
+            avatar={avatar}
+            name={name}
             at={sentTime(message.createdAt)}
             continues={!place.opens}
           >
@@ -516,59 +497,82 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
     );
   }
 
+  // Note that the row is drawn inside its sent message, so its Copy reads the files its words name and carries them, as the words draw them.
+  return (
+    <SentMessage files={files} words={message.text}>
+      {(body) => (
+        <PersonMessageRow
+          line={line}
+          doors={doors}
+          own={own}
+          avatar={avatar}
+          name={name}
+          body={body}
+        />
+      )}
+    </SentMessage>
+  );
+}
+
+/** A person's message as its row, under its sent message's files: its words and files, the actions every message of the chat offers, Edit among them on the reader's own, and its reactions and thread under it. */
+function PersonMessageRow({
+  line,
+  doors,
+  own,
+  avatar,
+  name,
+  body,
+}: {
+  line: ManagerChatLine;
+  doors: ChatDoors;
+  own: boolean;
+  avatar: ReactNode;
+  name: ReactNode;
+  body: SentMessageBody;
+}): ReactNode {
+  const { message, place } = line;
+  const thread = threadOf(message, doors);
+  const { markUnread, edit } = doors;
+
+  const actions = useChatMessageActions({
+    message,
+    react: doors.react,
+    onThread: thread.onOpen,
+    link: chatMessagePlace(doors, message.id),
+    onEdit: own ? () => edit.onOpen(message.id) : undefined,
+    onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+  });
+
   return (
     <>
-      <SentMessage files={files} words={message.text}>
-        {(body) => (
-          <ChannelMessage
-            messageId={message.id}
-            avatar={<ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />}
-            name={<ActorRef actor={sender} nameOnly byName />}
-            at={sentTime(message.createdAt)}
-            continues={!place.opens}
-            open={thread.open}
-            contextMenu={menu.contextMenu}
-            edited={message.editedAt !== null}
-            actions={
-              // Note that a message of files alone has no words to copy, so it offers its reactions, its thread, and its Edit alone.
-              message.text === "" ? (
-                <>
-                  {reactions}
-                  {thread.action}
-                  {editAction}
-                </>
-              ) : (
-                <CopyMessageAction
-                  words={message.text}
-                  messageId={ownLine === undefined ? undefined : lineId}
-                  lead={
-                    <>
-                      {reactions}
-                      {thread.action}
-                      {editAction}
-                    </>
-                  }
-                />
-              )
-            }
-            under={
-              <>
-                <ChatReactions message={message} react={doors.react} />
-                {thread.summary}
-              </>
-            }
-          >
-            {body.files}
-            {body.words}
-          </ChannelMessage>
-        )}
-      </SentMessage>
-      {menu.menu}
+      <ChannelMessage
+        messageId={message.id}
+        avatar={avatar}
+        name={name}
+        at={sentTime(message.createdAt)}
+        continues={!place.opens}
+        open={thread.open}
+        contextMenu={actions.contextMenu}
+        held={actions.held}
+        edited={message.editedAt !== null}
+        actions={actions.bar}
+        repliedTo={repliedToOf(line, thread)}
+        under={
+          <>
+            <ChatReactions message={message} react={doors.react} />
+            {thread.summary}
+          </>
+        }
+      >
+        {body.files}
+        {body.words}
+      </ChannelMessage>
+      {actions.menu}
     </>
   );
 }
 
-/** One of the reader's messages on its way to the chat, or refused: their row in the run it will stand in once sent, under their name where it opens one, its files over its words, or with its mark where it did not go. */
+/** One of the reader's messages on its way to the chat, or refused: their row in the run it will stand in once sent, under their name where it opens one, its files over its words, or faded over the line saying it was not sent. */
 function SendingLine({
   line,
   place,
@@ -596,7 +600,8 @@ function SendingLine({
             name={name}
             at={refused ? sentTime(line.sentAt) : undefined}
             continues={!place.opens}
-            under={refused ? <UndeliveredMark messageId={line.id} /> : undefined}
+            faded={refused}
+            under={refused ? <NotSentLine messageId={line.id} /> : undefined}
           >
             {body.files}
             {body.words}
@@ -875,13 +880,19 @@ function useManagerChatBox({
 
   const read = useQuery(managerChatQuery(agent.id));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
-  const { mutate: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
+  const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const chat = read.data;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
   // Note that the chat is sent no file's id, so the window keeps which bytes each message's files are under itself, for its Retry.
   const sentFiles = useRef<SentFiles>(new Map());
+  // Note that a thread's box asks whether a reply stands at the chat's top too, cleared as each goes, as Slack's Also send to channel; a Retry sends it as it first went.
+  const [alsoSend, setAlsoSend] = useState(false);
+  const alsoSending = useRef(alsoSend);
+  alsoSending.current = alsoSend;
+  const going = useRef(chat?.sending);
+  going.current = chat?.sending;
   const queryClient = useQueryClient();
 
   /** Keeps a message's files by the ids this window holds their bytes under, as the host keeps a message to the agent's. */
@@ -908,14 +919,34 @@ function useManagerChatBox({
   const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
 
-    return sendChat({
-      agentId,
-      text: message.text,
-      clientKey: message.clientKey,
-      ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
-      ...(message.retry === undefined ? undefined : { retry: message.retry }),
-      ...(thread === undefined ? undefined : { threadRoot: thread }),
-    } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
+    // Note that a send under a key the host already holds is a Retry, which goes to the chat too only as the reply first went, kept across a reload; any other reads the box and clears it.
+    const kept = going.current?.find((each) => each.clientKey === message.clientKey);
+
+    const broadcast =
+      thread !== undefined && (kept === undefined ? alsoSending.current : kept.broadcast === true);
+
+    if (kept === undefined) setAlsoSend(false);
+
+    // Note that a reply the host never heard comes back into the box, so its Also send to chat comes back with it.
+    const heardOf = <Answer,>(sent: Promise<Answer>): Promise<Answer> =>
+      kept === undefined && broadcast
+        ? sent.catch((cause: unknown) => {
+            setAlsoSend(true);
+            throw cause;
+          })
+        : sent;
+
+    return heardOf(
+      sendChat({
+        agentId,
+        text: message.text,
+        clientKey: message.clientKey,
+        ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
+        ...(message.retry === undefined ? undefined : { retry: message.retry }),
+        ...(thread === undefined ? undefined : { threadRoot: thread }),
+        ...(broadcast ? { broadcast: true } : undefined),
+      } satisfies AgentChatSendParams),
+    ).then((answer): AgentActAnswer => {
       if ("failure" in answer) return answer;
       // Note that the box reads the answer as a message's: its agent, its transaction, and whether the service queued it, the id the chat holds it under being the host's to draw it by.
       const { agent: sent, txid, queued } = answer;
@@ -968,6 +999,7 @@ function useManagerChatBox({
   });
 
   const marks = useSentLineMarks(composer, ends.unarchive !== undefined);
+  const { door: replyDoor, reply: replyThroughBox } = useBoxReplyDoor();
 
   const boxOpen = boxTakesWords({
     archived: ends.unarchive !== undefined,
@@ -995,11 +1027,6 @@ function useManagerChatBox({
     [control.models, onOpenTarget, cards],
   );
 
-  const lines = useMemo(
-    () => new Map(transcript.messages.map((line) => [line.id, line])),
-    [transcript.messages],
-  );
-
   const react = useChatReact(agent.id);
 
   // Note that the edit box reads what the chat's own box reads, so it offers the same lists and dictation.
@@ -1012,8 +1039,8 @@ function useManagerChatBox({
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, lines, react, edit }),
-    [agent.id, manager, control.me, delegation, lines, react, edit],
+    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, react, edit }),
+    [agent.id, manager, control.me, delegation, react, edit],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */
@@ -1038,29 +1065,51 @@ function useManagerChatBox({
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
     readonly talks?: boolean | undefined;
+    /** Whether the box replies in one of the chat's threads, which keeps its field while the Manager stands archived, as the Inbox's box does; not the chat's own box. */
+    readonly inThread?: boolean | undefined;
+    /** The thread's words the box stands Reply over, quoting them in, once they are drawn; none for the chat's own box, or while the thread's log is not drawn yet, since Reply listens on the words as it mounts. */
+    readonly replyScope?: RefObject<HTMLElement | null> | undefined;
+    readonly takesFocus?: boolean | undefined;
   }) => (
-    <AgentComposerDock
-      agent={agent}
-      box={wiring.box}
-      composer={composer}
-      transcript={wiring.transcript}
-      approvalsWaiting={wiring.approvalsWaiting}
-      onStop={() => control.onStop(agent.id)}
-      onUnarchive={ends.unarchive}
-      continuedNote={ends.continuedNote}
-      cards={cards}
-      keywords={control.keywords}
-      skills={control.readSkills}
-      closedRemedy={ends.closedRemedy}
-      onMoveToCloud={moveToCloud}
-      queue={wiring.queue}
-      place={{ owner: undefined, route: callRoute, pictures, computerApps }}
-      wording={wiring.wording}
-      talks={wiring.talks}
-    />
+    <>
+      <AgentComposerDock
+        agent={agent}
+        box={wiring.box}
+        composer={composer}
+        transcript={wiring.transcript}
+        approvalsWaiting={wiring.approvalsWaiting}
+        onStop={() => control.onStop(agent.id)}
+        onUnarchive={ends.unarchive}
+        continuedNote={ends.continuedNote}
+        cards={cards}
+        keywords={control.keywords}
+        skills={control.readSkills}
+        closedRemedy={ends.closedRemedy}
+        onMoveToCloud={moveToCloud}
+        queue={wiring.queue}
+        place={{ owner: undefined, route: callRoute, pictures, computerApps }}
+        wording={wiring.wording}
+        talks={wiring.talks}
+        takesFocus={wiring.takesFocus}
+        archivedField={wiring.inThread === true}
+        replyDoor={wiring.replyScope === undefined ? undefined : replyDoor}
+      />
+      {/* Note that Reply over the thread stands while the box takes words, archived or not, and never once another agent continued the Manager. */}
+      {wiring.replyScope === undefined || ends.continuedNote !== undefined ? null : (
+        <ReplyToSelection scope={wiring.replyScope} onReply={replyThroughBox} />
+      )}
+    </>
+  );
+
+  /** What stands after a thread's box's +: Also send to chat, which posts the reply at the chat's top too. */
+  const alsoSendTools = (): ReactNode => (
+    <Checkbox checked={alsoSend} onChange={setAlsoSend}>
+      <ReplayUnmask>{THREAD_WORDS.ALSO_SEND}</ReplayUnmask>
+    </Checkbox>
   );
 
   return {
+    alsoSendTools,
     transcript,
     read,
     chat,
@@ -1392,30 +1441,6 @@ const THREAD_USAGE = {
   context: undefined,
 } as const;
 
-/** No chip after a thread's +. */
-const NO_TOOLS = (): null => null;
-
-/**
- * The Manager's box as a thread's reply draws it: what acts on the Manager
- * itself rather than on one reply stands in the chat's own box alone. Note
- * that a reply steers whatever turn runs, so Stop and the model chip, with
- * its cost and permission mode, are the turn's; `/clear` starts the
- * Manager's session afresh; its MCP servers are switched for its next turn;
- * and the chips after the + say and move where the Manager runs and what
- * it forwards. With no servers to switch, the + attaches files at once.
- */
-function threadBoxOf(box: AgentBox): AgentBox {
-  return {
-    ...box,
-    stoppable: false,
-    model: undefined,
-    mode: undefined,
-    onClear: undefined,
-    servers: undefined,
-    tools: NO_TOOLS,
-  };
-}
-
 /** What a thread's tab says once the message it stood on is gone from the chat. */
 const THREAD_GONE_WORDS = THREAD_WORDS.GONE;
 
@@ -1432,7 +1457,7 @@ const THREAD_BOX_WORDS: ComposerWords = {
  * that counts them, the reader's on their way after them, and the chat's
  * own composer at its foot, which sends the reader's words and files to the
  * chat as a reply in the thread. Note that the box leaves out what acts on
- * the Manager itself rather than on the reply (`threadBoxOf`): Stop, the
+ * the Manager itself rather than on the reply (`threadReplyBox`): Stop, the
  * queue, the model chip with its cost and permission mode, `/clear`, the
  * MCP servers, and the Cloud and Ports chips; and Talk, since a call's lines
  * land in the chat rather than the thread.
@@ -1529,7 +1554,8 @@ export function ManagerThreadTab({
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
 
-    if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
+    if (row.kind === CHAT_ROW.RULE)
+      return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
     if (row.kind === CHAT_ROW.GREETING) return null;
 
@@ -1537,6 +1563,9 @@ export function ManagerThreadTab({
   };
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
+  // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
+  const logDrawn = !read.isError && chat !== undefined && !lacksRoot && rootLine !== undefined;
+
   const log = read.isError ? (
     <TranscriptReadFailed
       failedWith={read.error}
@@ -1590,13 +1619,16 @@ export function ManagerThreadTab({
               shown={shown}
               agent={agent}
               replyScope={list}
+              inThread={composer.sendWords}
               chatBox={chatBox.dock({
-                box: threadBoxOf(box),
+                box: threadReplyBox(box, chatBox.alsoSendTools),
                 approvalsWaiting: chatBox.approvals.waiting,
                 transcript: THREAD_USAGE,
                 queue: undefined,
                 wording: THREAD_BOX_WORDS,
                 talks: false,
+                inThread: true,
+                replyScope: logDrawn ? list : undefined,
               })}
             />
           </AgentTabFoot>
@@ -1609,11 +1641,11 @@ export function ManagerThreadTab({
 /**
  * A Manager thread's box away from its chat, as the Inbox feed's card draws
  * it under the thread's latest replies (`inbox-feed.tsx`): the thread's own
- * box (`threadBoxOf`), the chat's composer replying in the thread, or the
+ * box (`threadReplyBox`), the chat's composer replying in the thread, or the
  * Inbox's box while an ask of the thread waits on the reader
  * (`ChatThreadBox`), so a reply or an answer there is the thread tab's. Its
  * replies on their way and refused stand over it as the tab stands them,
- * with Retry, Edit, and Delete (`SendingLine`). It reads
+ * faded over "Not sent" with Retry and Delete (`SendingLine`). It reads
  * no transcript while `shown` is off, since a card draws no turn's work.
  */
 export function ManagerThreadBox({
@@ -1646,7 +1678,7 @@ export function ManagerThreadBox({
   return (
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
-        {/* Note that the reader's replies on their way and refused stand over the box, with Retry, Edit, and Delete, as the thread's tab stands them after its replies. */}
+        {/* Note that the reader's replies on their way and refused stand over the box, a refused one with Retry and Delete, as the thread's tab stands them after its replies. */}
         {chatBox.composer.sent.map((line) => (
           <SendingLine
             key={line.clientKey}
@@ -1660,13 +1692,18 @@ export function ManagerThreadBox({
           shown={false}
           agent={agent}
           replyScope={replyScope}
+          inThread={chatBox.composer.sendWords}
           chatBox={chatBox.dock({
-            box: threadBoxOf(chatBox.box),
+            box: threadReplyBox(chatBox.box, chatBox.alsoSendTools),
             approvalsWaiting: chatBox.approvals.waiting,
             transcript: THREAD_USAGE,
             queue: undefined,
             wording: THREAD_BOX_WORDS,
             talks: false,
+            inThread: true,
+            replyScope,
+            // Note that a card's box never takes the caret as it mounts near the screen, since the feed's keys step its cards.
+            takesFocus: false,
           })}
         />
       </UndeliveredLines>

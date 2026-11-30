@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import {
   CALL_STANDING,
   CARD_LEAD,
+  chatCardPictures,
   drawnCallIds,
   managerChatItems,
   managerThreadItems,
@@ -1673,13 +1674,14 @@ describe("managerChatItems", () => {
     ]);
   });
 
-  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way", () => {
+  it("stands a thread's replies on its own page, the channel summing them under the message they answer: the root alone, a rule counting them, the replies, and the reader's reply on its way; a reply also sent to the chat standing at the channel's top under its root's words, and saying so in its thread", () => {
     const rows = [
       row("r2", 4, {
         authorKind: MANAGER_CHAT_AUTHOR.AGENT,
         authorName: "Pat",
         text: "Done.",
         threadRoot: "q1",
+        broadcast: true,
       }),
       row("r1", 3, {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -1726,11 +1728,12 @@ describe("managerChatItems", () => {
     // Note that a message of what the Manager showed alone still stands as a line, which sums its thread's replies.
     expect(
       channel.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
-    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped."]);
+    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped.", "Done."]);
     expect(channel[0]).toMatchObject({ thread: { root: "p1", replies: 1, words: "1 reply" } });
     expect(channel[2]).toMatchObject({
       thread: { root: "q1", replies: 2, words: "2 replies" },
     });
+    expect(channel[3]).toMatchObject({ repliedTo: { root: "q1", excerpt: "Shipped." } });
     expect(
       channel[2]?.kind === TRANSCRIPT_ITEM.SAID
         ? channel[2].thread?.repliers.map((sender) => sender.name)
@@ -1738,6 +1741,13 @@ describe("managerChatItems", () => {
     ).toEqual(["Grace", "Pat"]);
 
     const thread = managerThreadItems(view, "q1", [], reading);
+
+    // Note that the reply also sent to the chat says so under its words in its thread.
+    expect(
+      thread?.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.alsoSent === true ? [item.words] : [],
+      ),
+    ).toEqual(["Done."]);
 
     expect(
       thread?.map((item) =>
@@ -1759,6 +1769,51 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+  });
+
+  it("says each thread's reason after its summary and over its replies, and beside Reply in thread on a root asking before anyone answered", () => {
+    const rows = [
+      row("r1", 2, {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: "u1",
+        authorName: "Ada",
+        text: "Which one?",
+        threadRoot: "q1",
+      }),
+      row("q1", 1, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ship it?" }),
+      row("a1", 0, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Cut the release?" }),
+    ];
+
+    const view = managerChatView(rows, [], { running: undefined, sending: [] });
+    const asked = { words: "Asked you", needsReader: true };
+    const answered = { words: "Answered", needsReader: false };
+
+    const reading = {
+      writing: false,
+      readerId: "u1",
+      toggles: NO_TOGGLES,
+      now: 3 * minute,
+      pullRequests: [],
+      threadReasons: new Map([
+        ["a1", asked],
+        ["q1", answered],
+      ]),
+    };
+
+    const summaries = managerChatItems(view, [], reading).flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.SAID ? [[item.thread?.words, item.thread?.reason]] : [],
+    );
+
+    expect(summaries).toEqual([
+      ["Reply in thread", asked],
+      ["1 reply", answered],
+    ]);
+
+    const rule = managerThreadItems(view, "q1", [], reading)?.find(
+      (item) => item.kind === TRANSCRIPT_ITEM.RULE,
+    );
+
+    expect(rule).toMatchObject({ words: "1 reply", reason: answered });
   });
 
   it("folds a finished turn's work over the Manager's message that opens it, under the Manager's head, saying how long it worked, and opens it on the work", () => {
@@ -1929,6 +1984,30 @@ describe("managerChatItems", () => {
     expect(opened.filter((item) => item.kind === TRANSCRIPT_ITEM.THOUGHT)).toMatchObject([
       { preview: "What finished.", open: false },
       { preview: "What runs now.", open: true, words: "What runs now." },
+    ]);
+  });
+});
+
+describe("chatCardPictures", () => {
+  it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
+    const pictures = chatCardPictures([
+      {
+        id: "shot",
+        mediaType: "image/png",
+        caption: "Before, light",
+        width: 1170,
+        height: 2532,
+      },
+      { id: "kept-unnamed", mediaType: "image/jpeg" },
+      { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
+      { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+      { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
+    ]);
+
+    expect(pictures.map(({ source, alt, size }) => ({ source, alt, size }))).toEqual([
+      { source: { pictureId: "shot" }, alt: "Before, light", size: { width: 1170, height: 2532 } },
+      { source: { pictureId: "kept-unnamed" }, alt: "Picture", size: undefined },
+      { source: { url: "data:image/png;base64,AA==" }, alt: "sketch.png", size: undefined },
     ]);
   });
 });

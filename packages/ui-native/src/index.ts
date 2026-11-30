@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -114,6 +114,8 @@ export {
   wordsHandedBack,
 } from "./composer.js";
 
+export { ComposerCheck } from "./composer-check.js";
+
 export {
   type AttachedPicture,
   AttachedPictures,
@@ -136,7 +138,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips } from "./dock-chips.js";
+export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -175,7 +177,6 @@ export {
 } from "./feed-card.js";
 
 export {
-  earlierRepliesWords,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
@@ -231,7 +232,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -281,9 +282,9 @@ export {
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
-export { managerFaceMenu } from "./manager-face-menu.js";
-
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
+
+export { recentFaces } from "./manager-face-picker-model.js";
 
 export {
   DiffExcerpt,
@@ -314,6 +315,18 @@ export {
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
 
+export {
+  MENTION_PICK,
+  type MentionPick,
+  type MentionPlaceRows,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type SharedAgentMention,
+  type SharedThreadMention,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
+
 export { MergeQueueRow } from "./merge-queue-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -324,6 +337,9 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
+  SpeedRow,
+  type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
@@ -383,7 +399,9 @@ export {
 export {
   BotTag,
   githubFace,
+  type HeadPicker,
   type HeadReviewer,
+  type HeadStack,
   MarkRow,
   MergeActRow,
   type MergeMethodChoice,
@@ -397,6 +415,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export { ReviewSheet } from "./review-sheet.js";
 
 export {
   FOOTER_TONE,
@@ -616,6 +636,9 @@ export {
 } from "./transcript.js";
 
 export {
+  type ChatCardPicture,
+  type ChatPictureSource,
+  chatCardPictures,
   delegatedWorker,
   drawnCallIds,
   type EndPress,

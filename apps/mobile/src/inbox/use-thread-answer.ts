@@ -41,9 +41,11 @@ import type { AgentAttachment } from "@repo/features/agent-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
 import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
+  type DraftEnd,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
+  inboxDraftCarried,
   inboxMissing,
   inboxThreadSend,
   withChoice,
@@ -102,6 +104,7 @@ import { actRefusalSentence } from "@repo/host/contract";
 import {
   BUZZ,
   buzz,
+  type HeldValue,
   heldValue,
   NOTICE_KIND,
   useFailureNotices,
@@ -132,6 +135,8 @@ interface ThreadHeld {
   readonly pressed?: InboxPushPress;
   /** Whether the box's next send starts a new thread with the thread's agent rather than replying. */
   readonly asNew?: boolean;
+  /** Whether the box's next plain reply on a Manager's ask goes to the chat's top too (`broadcast`), as its Also send to chat ticks it; let go once a reply goes. */
+  readonly alsoSend?: boolean;
   /** The key the last thread start went under, its words and its pictures, which a start of the same words and pictures goes under again, so a retry starts one thread. */
   readonly started?: {
     readonly key: string;
@@ -188,6 +193,11 @@ function unreadableWords(label: string): string {
   return `Write a number in ${label}.`;
 }
 
+/** Whether the draft holds no words and no pictures. */
+function emptyDraft(draft: InboxDraft): boolean {
+  return draft.note.trim() === "" && draft.attachments.length === 0;
+}
+
 /** Whether two starts carry the same pictures, each by its name and bytes, in the same order. */
 function samePictures(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
   return (
@@ -202,11 +212,19 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  /** Whether it goes to the Manager's chat's top too, which only a plain reply does. */
+  readonly broadcast?: true | undefined;
 }
 
 /** The words a reply is known by, which the same reply sent again after Edit is known by too, so it goes under the same key. */
-function sentWords({ text, attachments, answers }: ReplySent): string {
-  return JSON.stringify([text, attachments.map(({ name, data }) => [name, data]), answers]);
+function sentWords({ text, attachments, answers, broadcast }: ReplySent): string {
+  // Note that whether it went to the chat's top too is part of it, so one Edit sends there after all goes under a key of its own, which the service would take as the same reply again under the old one.
+  return JSON.stringify([
+    text,
+    attachments.map(({ name, data }) => [name, data]),
+    answers,
+    broadcast === true,
+  ]);
 }
 
 /** Whether a refusal the act threw is the host's or the service's, said in a sentence, rather than a send no answer came back for. */
@@ -234,8 +252,43 @@ function pressedDraft(
 
 /* ----- The store ----- */
 
-/** Every thread the app holds something of, by its item's id. */
-const threads = heldValue<ReadonlyMap<string, ThreadHeld>>(new Map());
+/**
+ * Every thread the app holds something of, by its item's id, each held on
+ * its own, so a key typed in one thread's box tells only the screens that
+ * read that thread's holding, and of them only those whose selected field
+ * moved, the composer reading the draft alone.
+ */
+const threads = new Map<string, HeldValue<ThreadHeld>>();
+
+/** What a list row draws of a thread: the sends it has out and the replies the service took. */
+interface ThreadSends {
+  readonly sending: ThreadHeld["sending"];
+  readonly taken: ReadonlySet<string>;
+}
+
+/**
+ * The sends out on every thread with one out, by its item's id, which the
+ * lists and the counts read (`useSendsDrawn`, `useSendsDrawnOnRows`). Note
+ * that it moves only as a send does, never as a draft's words do, so a key
+ * typed in a reply draws no list or count again.
+ */
+const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
+
+/** The thread's own holding, held from nothing the first time it is asked for. */
+function heldOf(itemId: string): HeldValue<ThreadHeld> {
+  const kept = threads.get(itemId);
+
+  if (kept !== undefined) return kept;
+  const made = heldValue(NOTHING_HELD);
+  threads.set(itemId, made);
+
+  return made;
+}
+
+/** What the app holds of the thread now. */
+function heldNow(itemId: string): ThreadHeld {
+  return threads.get(itemId)?.read() ?? NOTHING_HELD;
+}
 
 /** A file a reply sent from the phone on `itemId` carries, by its attachment, as the thread draws it from the reply's own bytes, before a read carries the reply and after, under the attachment `thread` names it by; none for any other. */
 export function pendingThreadFile(
@@ -243,7 +296,7 @@ export function pendingThreadFile(
   attachmentId: string,
   thread: readonly InboxMessage[] | undefined,
 ): InboxHeldFile | undefined {
-  const sending = threads.read().get(itemId)?.sending.values() ?? [];
+  const sending = heldNow(itemId).sending.values();
 
   // Note that a reply that did not go draws its pictures from the bytes it still holds, as one on its way does.
   const undelivered = undeliveredOnItem(itemId).map(
@@ -259,10 +312,61 @@ export function pendingThreadFile(
   return inboxSendingFile([...sending, ...undelivered], attachmentId, thread);
 }
 
-/** The store with the thread's holding changed as `change` says. */
+/** The store with the thread's holding changed as `change` says, and its sends, where they moved, told to the lists. */
 function hold(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
-  const held = threads.read();
-  threads.set(new Map(held).set(itemId, change(held.get(itemId) ?? NOTHING_HELD)));
+  const thread = heldOf(itemId);
+  const was = thread.read();
+  const next = change(was);
+  thread.set(next);
+
+  if (next.sending === was.sending && next.taken === was.taken) return;
+  const out = sends.read();
+
+  // Note that a thread with nothing out stands in no list's sends, so the lists draw their reads as they stand while no send is out anywhere.
+  if (next.sending.size === 0) {
+    if (!out.has(itemId)) return;
+    const rest = new Map(out);
+    rest.delete(itemId);
+    sends.set(rest);
+
+    return;
+  }
+
+  sends.set(new Map(out).set(itemId, { sending: next.sending, taken: next.taken ?? NONE_TAKEN }));
+}
+
+/**
+ * The thread `itemId`'s box as a swap carries a draft in and out of it
+ * (`carryDraft`): its words and files taken off its draft, an ask's picks
+ * staying, and room for carried ones while it holds none of its own.
+ */
+export function threadDraftEnd(itemId: string): DraftEnd {
+  const draftOf = () => heldNow(itemId).draft;
+
+  return {
+    room: () => inboxDraftCarried(draftOf()) === undefined,
+    take: () => {
+      const carried = inboxDraftCarried(draftOf());
+
+      if (carried === undefined) return undefined;
+      // Note that Also send to chat goes with the words it was ticked for, so a swap never changes where the reply goes.
+      const alsoSend = heldNow(itemId).alsoSend === true;
+
+      hold(itemId, (was) => ({
+        ...was,
+        draft: { ...was.draft, note: "", attachments: [] },
+        alsoSend: false,
+      }));
+
+      return alsoSend ? { ...carried, alsoSend } : carried;
+    },
+    lay: (carried) =>
+      hold(itemId, (was) => ({
+        ...was,
+        draft: { ...was.draft, note: carried.words, attachments: carried.files },
+        alsoSend: carried.alsoSend === true,
+      })),
+  };
 }
 
 /**
@@ -276,7 +380,7 @@ function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]):
   const carried = items.filter(
     (item) =>
       item.status !== INBOX_STATUS.OPEN &&
-      [...(threads.read().get(item.id)?.sending.values() ?? [])].some(
+      [...(sends.read().get(item.id)?.sending.values() ?? [])].some(
         (sending) => sending.kind === INBOX_SENDING.CLOSE,
       ),
   );
@@ -293,7 +397,7 @@ function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]):
 
 /** The store with the thread's closes let go, as its Undo asks, so the thread is drawn as the host draws the take-back rather than closed by a send taken back. */
 function letGoCloses(itemId: string): void {
-  if (!threads.read().has(itemId)) return;
+  if (!threads.has(itemId)) return;
   hold(itemId, (was) => ({
     ...was,
     sending: new Map(
@@ -334,7 +438,7 @@ function useReader(): InboxReader | undefined {
 export function useSendsDrawnOnRows<Group extends { readonly items: readonly InboxRow[] }>(
   groups: readonly Group[],
 ): readonly Group[] {
-  const store = useHeldValue(threads);
+  const store = useHeldValue(sends);
   const reader = useReader();
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
@@ -353,14 +457,9 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
         items: group.items.map((row) => {
           const held = store.get(row.id);
 
-          return held === undefined || held.sending.size === 0
+          return held === undefined
             ? row
-            : inboxRowSendingDrawn(
-                row,
-                [...held.sending.values()],
-                held.taken ?? NONE_TAKEN,
-                reader,
-              );
+            : inboxRowSendingDrawn(row, [...held.sending.values()], held.taken, reader);
         }),
       };
     });
@@ -375,7 +474,7 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
 export function useSendsDrawn<Group extends { readonly items: readonly InboxItem[] }>(
   groups: readonly Group[],
 ): readonly Group[] {
-  const store = useHeldValue(threads);
+  const store = useHeldValue(sends);
   const reader = useReader();
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
@@ -395,7 +494,7 @@ export function useSendsDrawn<Group extends { readonly items: readonly InboxItem
         items: group.items.map((item) => {
           const sending = store.get(item.id)?.sending;
 
-          return sending === undefined || sending.size === 0
+          return sending === undefined
             ? item
             : inboxSendingDrawn(item, [...sending.values()], reader);
         }),
@@ -416,18 +515,21 @@ export interface UndeliveredShown {
 export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const reader = useReader();
   const all = useUndelivered(reader?.userId);
-  const held = useHeldValue(threads, (store) => store.get(item.id));
+  // Note that only the thread's sends and its start out are read, so a key typed in its box never draws the thread's page again.
+  const thread = heldOf(item.id);
+  const sending = useHeldValue(thread, (held) => held.sending);
+  const startOut = useHeldValue(thread, (held) => held.startOut);
 
   return useMemo(() => {
     const out = (key: string) =>
-      held?.sending.has(key) === true ||
-      held?.startOut === key ||
+      sending.has(key) ||
+      startOut === key ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
-  }, [item, all, held, reader]);
+  }, [item, all, sending, startOut, reader]);
 }
 
 /* ----- Undo ----- */
@@ -509,26 +611,41 @@ export function useSettleUndo(): (
 
 /* ----- The thread's box ----- */
 
-/** A thread's box as its screen draws and presses it. */
-export interface ThreadAnswer {
+/** What a box draws of the draft it holds: the draft, and whether its Send stands lit and reads Got it. */
+export interface ThreadDraftShown {
   readonly draft: InboxDraft;
+  /** Whether Send stands lit with no words typed: the draft holds an answer to send, or a number whose words a press says read as none. */
+  readonly answerReady: boolean;
+  /** Whether the box's Send reads Got it, as the panel's does: a notice open, asking nothing, that opening did not settle (`acknowledgedOnOpen`), the box empty, and no Got it out, so a press takes it away at once until the host draws the thread settled. */
+  readonly nods: boolean;
+}
+
+/**
+ * A thread's box as its screen presses it. Note that it holds no draft: the
+ * composer reads that itself (`useThreadDraft`), so a key typed in the box
+ * draws the box again and never the screen around it.
+ */
+export interface ThreadAnswer {
+  /** The thread's item's id, whose draft the box reads. */
+  readonly itemId: string;
+  /** What a box holding `draft` draws (`useThreadDraft`). */
+  readonly shownWith: (draft: InboxDraft) => Omit<ThreadDraftShown, "draft">;
   /** Sets the draft, or changes it from the one the box holds now, which a change that lands later, such as the photo picker's, reads rather than the draft it was opened on. */
   readonly onDraft: (draft: InboxDraft | ((now: InboxDraft) => InboxDraft)) => void;
   /** What the box's last send said where it did not go: what the answer lacks, or the refusal. */
   readonly note: string | undefined;
-  /** Whether Send stands lit with no words typed: the draft holds an answer to send, or a number whose words a press says read as none. */
-  readonly answerReady: boolean;
   /** Sends what the draft holds, or the draft given, such as one Mark done was just pressed on; or says what it lacks. Answers whether it sent. */
   readonly send: (pressed?: InboxDraft) => boolean;
   /** Resolves the thread without an answer, with Undo once it went. */
   readonly resolve: () => void;
-  /** Whether the box's Send reads Got it, as the panel's does: a notice open, asking nothing, that opening did not settle (`acknowledgedOnOpen`), the box empty, and no Got it out, so a press takes it away at once until the host draws the thread settled. */
-  readonly nods: boolean;
   /** Settles the notice with Got it, messaging nobody, with Undo once it went; the empty box's Send. */
   readonly acknowledge: () => void;
   /** Whether the box's next send starts a new thread with the thread's agent, as the panel's "Send as a new thread to" asks. */
   readonly asNew: boolean;
   readonly setAsNew: (asNew: boolean) => void;
+  /** Whether the box's next plain reply goes to the Manager's chat's top too, which its Also send to chat ticks, and its change. */
+  readonly alsoSend: boolean;
+  readonly setAlsoSend: (alsoSend: boolean) => void;
   /**
    * The box's Send, on the words it took out of the field: a new thread's
    * start where the box starts one, Got it where the box holds nothing to
@@ -576,8 +693,13 @@ export function useThreadAnswer(
   const settled = useSettleUndo();
   const { item } = listed;
   const itemId = item.id;
-  const store = useHeldValue(threads);
-  const { draft, note, asNew = false, nodding } = store.get(itemId) ?? NOTHING_HELD;
+  // Note that each field the box's acts read is selected on its own, and the draft never, so a key typed in the box draws none of them again.
+  const holding = heldOf(itemId);
+  const note = useHeldValue(holding, (held) => held.note);
+  const asNew = useHeldValue(holding, (held) => held.asNew === true);
+  const alsoSend = useHeldValue(holding, (held) => held.alsoSend === true);
+  const nodding = useHeldValue(holding, (held) => held.nodding);
+  const notified = useHeldValue(holding, (held) => held.pressed);
   const thread = item.thread ?? [];
   // Note that a thread whose kept messages are still being read stands with only the messages its row carries, so nothing that answers among them goes until they load.
   const reading = listed.reading === true;
@@ -600,8 +722,7 @@ export function useThreadAnswer(
       sending.delete(key);
 
       // Note that pictures attached since count as typed, so a refusal never takes them off.
-      const typed =
-        was.draft.note.trim() === "" && was.draft.attachments.length === 0 ? sent : was.draft;
+      const typed = emptyDraft(was.draft) ? sent : was.draft;
 
       return { ...was, draft: typed, sending, note: words };
     });
@@ -646,6 +767,7 @@ export function useThreadAnswer(
       files: sent.attachments.length,
       answers: sent.answers,
       revision: sent.revision,
+      broadcast: sent.broadcast,
       at,
     };
 
@@ -658,6 +780,7 @@ export function useThreadAnswer(
           ...(sent.attachments.length === 0 ? undefined : { attachments: [...sent.attachments] }),
           ...(sent.answers === undefined ? undefined : { answers: sent.answers }),
           ...(sent.revision === undefined ? undefined : { revision: sent.revision }),
+          ...(sent.broadcast === true ? { broadcast: true } : undefined),
           clientKey: key,
         }).then(
           (answer) => {
@@ -687,7 +810,7 @@ export function useThreadAnswer(
   const send = (pressed?: InboxDraft) => {
     // Note that a send pressed before the thread's messages load holds the box as it stands, since its ask, and what an answer to it must fill, stand among them.
     if (reading) return false;
-    const sending = pressed ?? draft;
+    const sending = pressed ?? heldNow(itemId).draft;
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {
@@ -710,12 +833,24 @@ export function useThreadAnswer(
       return false;
     }
 
-    const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
+    // Note that only a plain reply goes to the chat's top too, never one carrying an answer, as the service keeps it only there.
+    const broadcast = heldNow(itemId).alsoSend === true && message.answers === undefined;
+
+    const sent = {
+      ...message,
+      revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
+      ...(broadcast ? { broadcast: true as const } : undefined),
+    };
+
     // Note that the reply Edit took back, sent again as it was, goes under the key it went under, so one that landed unheard is taken once.
-    const edited = threads.read().get(itemId)?.edited;
+    const edited = heldNow(itemId).edited;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
     // Note that the box lets go of what it sent at once and never takes it back.
-    hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+    hold(itemId, ({ edited: _sent, ...was }) => ({
+      ...was,
+      draft: EMPTY_INBOX_DRAFT,
+      alsoSend: false,
+    }));
     sendReply(sent, key, Date.now());
 
     return true;
@@ -723,6 +858,7 @@ export function useThreadAnswer(
 
   const resolve = () => {
     const key = randomUUID();
+    const draft = heldNow(itemId).draft;
     hold(itemId, (was) => ({
       ...was,
       note: undefined,
@@ -755,11 +891,11 @@ export function useThreadAnswer(
 
   // Got it nods at the revision drawn, so an agent's change since is never settled unseen; one settled first by someone else is passed over quietly, with no Undo, since what was asked already stands. Note that a nod sent on opening buzzes nothing and offers no Undo, as the panel's open nod does, since no person pressed for it.
   const nod = (opened: boolean) => {
-    if (threads.read().get(itemId)?.nodding !== undefined) return;
+    if (heldNow(itemId).nodding !== undefined) return;
     const key = randomUUID();
     let taken = false;
     // Note that a Got it's refusal and its letting go touch the box only while the Got it out is still this one.
-    const ours = () => threads.read().get(itemId)?.nodding === key;
+    const ours = () => heldNow(itemId).nodding === key;
     hold(itemId, (was) => ({ ...was, note: undefined, nodding: key }));
     // Note that a pressed Got it says so with its Undo at once, withdrawn where it did not go or someone else settled the thread first.
     const withdraw = opened ? () => undefined : settled([{ item, key }], SETTLE.ACKNOWLEDGE);
@@ -797,7 +933,6 @@ export function useThreadAnswer(
 
   const acknowledge = () => nod(false);
   const settlesOnOpen = acknowledgedOnOpen(inboxRowOf(item), readerId);
-  const empty = draft.note.trim() === "" && draft.attachments.length === 0;
 
   // Opening the reader's own notice acknowledges it, once for each revision shown, as the panel's open does.
   const noddedOn = useRef<{ readonly id: string; readonly revision: number } | undefined>(
@@ -813,11 +948,16 @@ export function useThreadAnswer(
     noddedOn.current = { id: itemId, revision: item.revision };
 
     // Note that a notice opened while its box holds a draft is left waiting until it is opened again, so a box emptied of its draft never settles it under the reader's hands.
-    if (settlesOnOpen && empty) nod(true);
+    if (settlesOnOpen && emptyDraft(heldNow(itemId).draft)) nod(true);
   }, [itemId, item.revision, readerId, reading, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(
     (on: boolean) => hold(itemId, (was) => ({ ...was, asNew: on, note: undefined })),
+    [itemId],
+  );
+
+  const setAlsoSend = useCallback(
+    (on: boolean) => hold(itemId, (was) => ({ ...was, alsoSend: on })),
     [itemId],
   );
 
@@ -880,8 +1020,7 @@ export function useThreadAnswer(
       starting.delete(itemId);
       hold(itemId, ({ startOut: _out, ...was }) => was);
 
-      if (!went || startedId === undefined || threads.read().get(itemId)?.started?.key !== key)
-        return;
+      if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
       hold(itemId, ({ started: _sent, ...was }) => ({ ...was, asNew: false }));
       onStarted?.(startedId);
     });
@@ -894,7 +1033,7 @@ export function useThreadAnswer(
     if (text === "" || starting.has(itemId)) return false;
     // The pictures the box holds go as the new thread's first message's, as the panel's start carries its files.
     const { attachments } = sending;
-    const before = threads.read().get(itemId)?.started;
+    const before = heldNow(itemId).started;
 
     const key =
       before?.words === text && samePictures(before.attachments, attachments)
@@ -913,15 +1052,14 @@ export function useThreadAnswer(
     nodding === undefined &&
     awaitsNod(inboxRowOf(item)) &&
     (glance || !settlesOnOpen) &&
-    held.note.trim() === "" &&
-    held.attachments.length === 0;
+    emptyDraft(held);
 
   // Note that the draft is read from the store as it stands at the press, which a send before it already emptied, rather than as the render pressed in held it, so a second press that reaches the box with the first sends nothing again.
   const sendTyped = (typed: string): boolean => {
-    const now = threads.read().get(itemId);
-    const sending = { ...(now?.draft ?? EMPTY_INBOX_DRAFT), note: typed };
+    const now = heldNow(itemId);
+    const sending = { ...now.draft, note: typed };
 
-    if (now?.asNew === true) return start(sending);
+    if (now.asNew === true) return start(sending);
 
     if (nodsOn(sending)) {
       acknowledge();
@@ -951,7 +1089,7 @@ export function useThreadAnswer(
       return;
     }
 
-    if (threads.read().get(itemId)?.sending.has(key) === true) return;
+    if (heldNow(itemId).sending.has(key)) return;
     sendReply(line, key, line.at);
   };
 
@@ -966,6 +1104,8 @@ export function useThreadAnswer(
       ...was,
       draft: undeliveredTakenBack(was.draft, went),
       note: undefined,
+      // Note that a reply sent to the chat too comes back with Also send to chat ticked, so sending it again sends it there again.
+      alsoSend: line.broadcast === true,
       ...(line.startsThread === true
         ? { asNew: true, started: { key, words: line.text, attachments: line.attachments } }
         : { edited: { key, words: sentWords(line) } }),
@@ -973,31 +1113,41 @@ export function useThreadAnswer(
   };
 
   // A notification's action held for this thread, taken once and sent as though pressed here, once its messages are read, since the ask it answers stands among them.
-  const pressed = store.get(itemId)?.pressed;
   useEffect(() => {
-    if (pressed === undefined || reading || glance) return;
+    if (notified === undefined || reading || glance) return;
     hold(itemId, ({ pressed: _taken, ...was }) => was);
-    const sending = pressedDraft(thread, pressed);
+    const sending = pressedDraft(thread, notified);
 
     if (sending !== undefined) send(sending);
-  }, [pressed, reading, glance]);
+  }, [notified, reading, glance]);
 
   return {
-    draft,
+    itemId,
+    shownWith: (held) => ({
+      // Note that a number whose words read as none lights Send too, so its press says why the answer is held back rather than standing dimmed with no word.
+      answerReady:
+        unreadableNumber(thread, held) !== undefined || inboxThreadSend(thread, held) !== undefined,
+      nods: nodsOn(held),
+    }),
     onDraft,
     note,
-    // Note that a number whose words read as none lights Send too, so its press says why the answer is held back rather than standing dimmed with no word.
-    answerReady:
-      unreadableNumber(thread, draft) !== undefined || inboxThreadSend(thread, draft) !== undefined,
     send,
     resolve,
-    nods: nodsOn(draft),
     acknowledge,
     asNew,
     setAsNew,
+    alsoSend,
+    setAlsoSend,
     sendTyped,
     retryUndelivered,
     editUndelivered,
     deleteUndelivered: dropUndelivered,
   };
+}
+
+/** The draft on `answer`'s box and what the box draws of it, read by the box alone, so a key typed in it draws the box again and nothing around it. */
+export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {
+  const draft = useHeldValue(heldOf(answer.itemId), (held) => held.draft);
+
+  return { draft, ...answer.shownWith(draft) };
 }

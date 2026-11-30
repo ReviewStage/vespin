@@ -398,6 +398,7 @@ const READ = {
   markedUnread: qualified(inboxItemRead, inboxItemRead.markedUnread),
   remindAt: qualified(inboxItemRead, inboxItemRead.remindAt),
   remindThrough: qualified(inboxItemRead, inboxItemRead.remindThrough),
+  remindMessageId: qualified(inboxItemRead, inboxItemRead.remindMessageId),
 };
 
 /**
@@ -419,6 +420,9 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
   return sql<boolean>`coalesce((select ${READ.markedUnread} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId}), false)`;
 }
 
+/** Whether the reader's marker holds a reminder no change of the item ended (`remindAtFor`), inside a read of their marker. */
+const REMINDER_STANDS = sql`coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT})`;
+
 /**
  * When the reader's reminder on the item comes due, as their marker holds
  * it, while the item has not changed since they set it; null where they
@@ -431,7 +435,14 @@ function markedUnreadFor(readerId: string): SQL<boolean> {
  * database for a while.
  */
 function remindAtFor(readerId: string): SQL<Date | null> {
-  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and coalesce(${READ.remindThrough} >= ${ITEM_UPDATED_AT}, not ${READ.markedUnread} and ${READ.readThrough} >= ${ITEM_UPDATED_AT}))`;
+  return sql<Date | null>`(select ${READ.remindAt} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
+}
+
+/** The message of the item's thread the reader's reminder stands on, while it stands as `remindAtFor` reads it; null where it stands on the item as a whole or none stands. */
+function remindMessageIdFor(readerId: string): SQL<string | null> {
+  return sql<
+    string | null
+  >`(select ${READ.remindMessageId} from ${inboxItemRead} where ${READ.itemId} = ${ITEM_ID} and ${READ.userId} = ${readerId} and ${REMINDER_STANDS})`;
 }
 
 /** `remindAtFor` in epoch milliseconds, as the wire carries an instant; null where the reader set no reminder on the item. */
@@ -491,6 +502,7 @@ function inboxColumns(readerId: string) {
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
     remindAt: remindAtMillisFor(readerId),
+    remindMessageId: remindMessageIdFor(readerId),
   };
 }
 
@@ -610,6 +622,7 @@ const InboxRowSchema = Schema.Struct({
   unread: Schema.Boolean,
   markedUnread: Schema.Boolean,
   remindAt: Schema.NullOr(Schema.Number),
+  remindMessageId: Schema.NullOr(Schema.String),
 });
 
 type InboxRow = typeof InboxRowSchema.Type;
@@ -657,6 +670,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.remindAt === null
         ? undefined
         : { remindAt: row.remindAt, snoozedUntil: row.remindAt }),
+      ...(row.remindMessageId === null ? undefined : { remindMessageId: row.remindMessageId }),
     },
     answerKey: row.answerKey,
   };
@@ -1054,8 +1068,9 @@ const findAnsweringMessage = SqlSchema.findOneOption({
  * before the instant was kept keeps its last change as that instant first,
  * because the change is what a read took it for until now.
  */
-const touchItem = SqlSchema.void({
+const touchItem = SqlSchema.findOneOption({
   Request: Schema.Struct({ itemId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ txid: Schema.String }),
   execute: ({ itemId, now }) =>
     Database.use((db) =>
       db
@@ -1064,7 +1079,8 @@ const touchItem = SqlSchema.void({
           settledAt: sql`case when ${SETTLED} then coalesce(${inboxItem.settledAt}, ${inboxItem.updatedAt}) end`,
           updatedAt: now,
         })
-        .where(eq(inboxItem.id, itemId)),
+        .where(eq(inboxItem.id, itemId))
+        .returning({ txid: CURRENT_TXID }),
     ),
 });
 
@@ -1552,6 +1568,20 @@ const findTasksWithItems = SqlSchema.findAll({
 });
 
 /**
+ * The tasks the account's read of what waits names, as a select of their
+ * ids: every task holding an item the account may read, as its `tasks`
+ * statement groups them (`accountInboxLiveStatements`), which the read
+ * carries the list's rows of where the live list holds them not.
+ */
+export function accountInboxTaskIds(userId: string): SQL {
+  return queryBuilder
+    .select({ taskId: inboxItem.taskId })
+    .from(inboxItem)
+    .where(and(isNotNull(inboxItem.taskId), itemVisibleTo(userId)))
+    .getSQL();
+}
+
+/**
  * What waits on the developer across the account, written for Neon Realtime:
  * the same rows, joins, and rule of who may read them as `accountWaitingItems`
  * and `accountInboxTasks`, each item unread or not for the account as they say it, each
@@ -1801,6 +1831,7 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
         openAskMessageId: inboxItem.openAskMessageId,
         unread: unreadFor(readerId),
         markedUnread: markedUnreadFor(readerId),
+        remindMessageId: remindMessageIdFor(readerId),
       },
       instants: {
         postedAt: inboxItem.postedAt,
@@ -2070,6 +2101,7 @@ function stampsAndItemsOf(
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
         messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
+        remindMessageId: remindMessageIdFor(userId),
       },
       instants: { updatedAt: inboxItem.updatedAt, ...liveReminderFor(userId) },
     },
@@ -2540,16 +2572,19 @@ const upsertUnread = SqlSchema.findOneOption({
  * unread by no one, which reads the item as having none does
  * (`unreadFor`). A change after it ends the reminder (`remindAtFor`). A
  * reminder canceled is none, so the item stands where it stood before it
- * was set, never as come due.
+ * was set, never as come due. A reminder set on a message of the item's
+ * thread names it, and one set on a message of no such thread writes
+ * nothing, as an item the account does not reach does.
  */
 const upsertReminder = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
     itemId: Schema.String,
     until: Schema.NullOr(Schema.Date),
+    messageId: Schema.NullOr(Schema.String),
   }),
   Result: MarkedSchema,
-  execute: ({ userId, itemId, until }) =>
+  execute: ({ userId, itemId, until, messageId }) =>
     Database.use((db) =>
       db
         .insert(inboxItemRead)
@@ -2566,15 +2601,27 @@ const upsertReminder = SqlSchema.findOneOption({
                 ? sql<Date | null>`null::timestamptz`
                 : sql<Date | null>`${inboxItem.updatedAt}`
               ).as(inboxItemRead.remindThrough.name),
+              remindMessageId: sql<string | null>`${messageId}::text`.as(
+                inboxItemRead.remindMessageId.name,
+              ),
             })
             .from(inboxItem)
-            .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
+            .where(
+              and(
+                eq(inboxItem.id, itemId),
+                itemVisibleTo(userId),
+                messageId === null
+                  ? undefined
+                  : sql`exists (select 1 from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID} and ${qualified(inboxMessage, inboxMessage.id)}::text = ${messageId})`,
+              ),
+            ),
         )
         .onConflictDoUpdate({
           target: [inboxItemRead.itemId, inboxItemRead.userId],
           set: {
             remindAt: excluded(inboxItemRead.remindAt),
             remindThrough: excluded(inboxItemRead.remindThrough),
+            remindMessageId: excluded(inboxItemRead.remindMessageId),
           },
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
@@ -3361,8 +3408,18 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
 }
 
 /** Whether the item is open, an ask not answered or a notice not acknowledged, waits on the reader, and is not its agent's turn (`AGENTS_TURN`): what a to-do count counts, and what puts the reader in the Manager chat thread an item is keyed by (`manager-threads.ts`). */
-export function waitingOnReader(userId: string): SQL<boolean> {
+function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
+/**
+ * Whether the item waits on the reader or was answered by them, however it
+ * now stands: what keeps the reader in the Manager chat thread an ask is
+ * keyed by once it is answered (`manager-threads.ts`). Note that it puts
+ * the reader in the thread alone; what waits on them is `waitingOnReader`'s.
+ */
+export function askedOrAnsweredBy(userId: string): SQL<boolean> {
+  return sql<boolean>`(${WAITS_ON} = ${userId} or ${inboxItem.answeredBy} = ${userId})`;
 }
 
 /** The item, with the key its answer was taken under; nothing for one of a workspace the account is not in. */
@@ -3505,20 +3562,30 @@ export function markInboxItemUnread(
 }
 
 /**
- * The item's reminder set for the member for `until`, or canceled
- * where `until` is null, leaving whether it is read alone; the transaction that
- * wrote it and whether the item is unread for them, or false where the
- * account reaches no such item. Another member's marker is never touched.
+ * The item's reminder set for the member for `until`, on the message of
+ * its thread `messageId` names or on the item as a whole where none is
+ * named, or canceled where `until` is null, leaving whether it is read
+ * alone; the transaction that wrote it and whether the item is unread for
+ * them, or false where the account reaches no such item, or its thread
+ * holds no such message. The member's one reminder on the item moves to
+ * wherever it is set last. Another member's marker is never touched.
  */
 export function remindInboxItem(
   userId: string,
   itemId: string,
   until: Date | null,
+  messageId: string | null = null,
 ): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
   const request = { userId, itemId };
 
   return Effect.gen(function* () {
-    const marked = yield* markerFound(yield* upsertReminder({ ...request, until }), request);
+    // Note that a reminder canceled stands on no message, whichever one the caller named.
+    const on = until === null ? null : messageId;
+    const written = yield* upsertReminder({ ...request, until, messageId: on });
+
+    // Note that a message of no thread of the item writes nothing, which reads as no such item rather than a reminder already standing.
+    if (Option.isNone(written) && on !== null) return false;
+    const marked = yield* markerFound(written, request);
 
     if (marked === false) return false;
     const read = yield* findReaderUnread(request);
@@ -4145,10 +4212,11 @@ export const INBOX_MESSAGE_OUTCOME = {
 
 type InboxMessageOutcome = (typeof INBOX_MESSAGE_OUTCOME)[keyof typeof INBOX_MESSAGE_OUTCOME];
 
-/** What a message came to: the item as it then stands, and what this write did. */
+/** What a message came to: the item as it then stands, what this write did, and the transaction it wrote the message in; none where it wrote nothing. */
 export interface InboxMessageWritten {
   readonly item: InboxItem;
   readonly outcome: InboxMessageOutcome;
+  readonly txid?: string;
 }
 
 const KeyedMessageSchema = Schema.Struct({
@@ -4232,6 +4300,43 @@ function sameMessage(
 }
 
 /**
+ * The rest of a message's write once its row stands: its files in the order
+ * given, the item's last change moved to now, and, for a member's, the item
+ * read for them and the notice they were shown settled. It answers the
+ * transaction it wrote in, which the item's touch names.
+ */
+function wroteMessage(
+  itemId: string,
+  messageId: string,
+  files: readonly MessageFile[],
+  member:
+    | Extract<InboxMessageWriter, { readonly author: typeof INBOX_MESSAGE_AUTHOR.MEMBER }>
+    | undefined,
+  now: Date,
+): InboxStoreEffect<string | undefined> {
+  return Effect.gen(function* () {
+    const scope = yield* itemScope({ itemId });
+    yield* writeMessageFiles(
+      files.map((file, position) => ({ ...scope, itemId, messageId, ...file, position, now })),
+    );
+    const touched = yield* touchItem({ itemId, now });
+
+    if (member !== undefined) {
+      // A member's own message leaves the item read for them, and unread for every other member.
+      yield* upsertRead({ userId: member.userId, itemId });
+      // Their words on the notice they were shown are their nod to it, as Got it is.
+      const { userId, clientKey: answerKey, revision } = member;
+
+      if (revision !== undefined) {
+        yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
+      }
+    }
+
+    return Option.getOrUndefined(touched)?.txid;
+  });
+}
+
+/**
  * The message written on the item's thread, the item standing open or
  * settled, with the files it carried in the order given, and the item's
  * last change moved to now, all in one write: the item's status, answer,
@@ -4242,7 +4347,9 @@ function sameMessage(
  * with other words or files, is refused as the key reused, so the thread
  * never names one message while the agent hears another. A member's
  * message marks the item read for them in the same write. The item comes
- * back as the reader named reads it: the member, or the agent's starter.
+ * back as the reader named reads it: the member, or the agent's starter,
+ * with the transaction the message was written in, which a window following
+ * the item's reads waits for before it lets go of the message it drew.
  * The caller has read the item as the writer may reach it, so the
  * item named is one that stands.
  */
@@ -4272,31 +4379,11 @@ function writeInboxMessage(
           now,
         });
 
-        if (Option.isSome(written)) {
-          const scope = yield* itemScope({ itemId });
-          yield* writeMessageFiles(
-            files.map((file, position) => ({
-              ...scope,
-              itemId,
-              messageId: written.value.id,
-              ...file,
-              position,
-              now,
-            })),
-          );
-          yield* touchItem({ itemId, now });
-
-          if (member !== undefined) {
-            // A member's own message leaves the item read for them, and unread for every other member.
-            yield* upsertRead({ userId: member.userId, itemId });
-            // Their words on the notice they were shown are their nod to it, as Got it is.
-            const { userId, clientKey: answerKey, revision } = member;
-
-            if (revision !== undefined) {
-              yield* acknowledgeNotice({ userId, itemId, revision, answerKey, now });
-            }
-          }
-        }
+        // Note that the transaction's id is named only where the message was written, since a repeat wrote nothing to wait for.
+        const txid = yield* Option.match(written, {
+          onNone: () => Effect.succeed(undefined),
+          onSome: (message) => wroteMessage(itemId, message.id, files, member, now),
+        });
 
         const outcome = Option.isSome(written)
           ? INBOX_MESSAGE_OUTCOME.WRITTEN
@@ -4307,6 +4394,7 @@ function writeInboxMessage(
         return Option.map(found, (row) => ({
           item: storedItem(row, member?.userId).item,
           outcome,
+          ...(txid === undefined ? undefined : { txid }),
         }));
       }),
     ),

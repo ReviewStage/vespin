@@ -98,6 +98,7 @@ import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
 import { NAV_ITEMS_EXAMPLE } from "./examples/nav-items";
 import { NESTED_ROWS_EXAMPLE } from "./examples/nested-rows";
+import { NEW_ABOVE_EXAMPLE } from "./examples/new-above";
 import { NOTE_LINES_EXAMPLE } from "./examples/note-lines";
 import { ONE_LINE_EXAMPLE } from "./examples/one-line";
 import { OVER_PANES_EXAMPLE } from "./examples/over-panes";
@@ -121,6 +122,7 @@ import { PROGRESS_RINGS_EXAMPLE } from "./examples/progress-rings";
 import { PROSE_EXAMPLE } from "./examples/prose";
 import { PROVIDER_BUTTONS_EXAMPLE } from "./examples/provider-buttons";
 import { PUBLIC_PAGE_EXAMPLE } from "./examples/public-page";
+import { REACTION_PICKER_EXAMPLE } from "./examples/reaction-picker";
 import { READABLE_CONTROLS_EXAMPLE } from "./examples/readable-controls";
 import { RECT_FLOAT_EXAMPLE } from "./examples/rect-float";
 import { REMOTE_SURFACE_EXAMPLE } from "./examples/remote-surface";
@@ -290,6 +292,7 @@ export const EXAMPLES: readonly Example[] = [
   ICON_PICKER_EXAMPLE,
   ICON_PICKER_GLYPHS_EXAMPLE,
   MANAGER_FACE_PICKER_EXAMPLE,
+  REACTION_PICKER_EXAMPLE,
   SELECTION_EXAMPLE,
   ROVING_KEYS_EXAMPLE,
   MENU_EXAMPLE,
@@ -358,6 +361,7 @@ export const EXAMPLES: readonly Example[] = [
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
+  NEW_ABOVE_EXAMPLE,
   LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
   PANE_PINS_EXAMPLE,

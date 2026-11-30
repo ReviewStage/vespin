@@ -1,3 +1,4 @@
+import { REVIEW_EVENT_WORDS, REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
 import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_BOUNDS,
@@ -50,11 +51,11 @@ import { TaskMentions } from "./task-mentions.js";
  */
 
 /** What submitting says, where GitHub publishes the review. */
-const LEAD = "Submitted on GitHub as you.";
+const LEAD = REVIEW_SUBMIT_WORDS.LEAD;
 
 /** The press's and the panel's words on a pull request. */
 const REVIEW_WORDS: ReviewWords = {
-  open: "Review",
+  open: REVIEW_SUBMIT_WORDS.REVIEW,
   openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
   title: REVIEW_PANEL_WORDS.TITLE,
   lead: (count) =>
@@ -80,15 +81,18 @@ const DISCARD_QUESTION: DialogQuestion = {
 
 /** What the review may say, in the order GitHub's own review box offers it. */
 const EVENT_OPTIONS = [
-  { value: REVIEW_EVENT.COMMENT, label: "Comment" },
-  { value: REVIEW_EVENT.APPROVE, label: "Approve" },
-  { value: REVIEW_EVENT.REQUEST_CHANGES, label: "Request changes" },
+  { value: REVIEW_EVENT.COMMENT, label: REVIEW_EVENT_WORDS[REVIEW_EVENT.COMMENT] },
+  { value: REVIEW_EVENT.APPROVE, label: REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE] },
+  {
+    value: REVIEW_EVENT.REQUEST_CHANGES,
+    label: REVIEW_EVENT_WORDS[REVIEW_EVENT.REQUEST_CHANGES],
+  },
 ] as const satisfies readonly ChoiceOption<ReviewEvent>[];
 
 /** The field's prompt, by what the review says: changes asked for want their summary. */
 function placeholderOf(event: ReviewEvent): string {
   return event === REVIEW_EVENT.REQUEST_CHANGES
-    ? "Summarize the requested changes"
+    ? REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER
     : "Leave a summary comment (optional)";
 }
 

@@ -2,7 +2,6 @@
 
 import { HStack, VStack } from "@expo/ui/swift-ui";
 import {
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -19,6 +18,7 @@ import {
 } from "@repo/features/changed-files";
 import type { ReactElement } from "react";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { lineCount, lineCountInk } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
 import { UnreadDot } from "./marks.js";

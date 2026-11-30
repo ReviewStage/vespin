@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -15,6 +15,7 @@ const MODIFIER = {
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
   SIDE_MARGINS: "vespinSideMargins",
+  HOLDS_PLACE: "vespinHoldsPlace",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -60,6 +61,10 @@ export function barSubtitle(
     titleMark: titleMark?.asset ?? "",
     // Mail's gap between a row's mark and its words.
     titleGap: ROW_INSET.GUTTER,
+    titleEmoji: titleMark?.emoji?.emoji ?? "",
+    titleEmojiFill: titleMark?.emoji?.fill ?? "",
+    titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
+    titleEmojiEdge: titleMark?.emoji?.edge ?? "",
     runs: inked.map((run) =>
       run.ink === undefined ? { text: run.words } : { text: run.words, color: run.ink },
     ),
@@ -69,8 +74,20 @@ export function barSubtitle(
 /** A run of a stack bar's subtitle: its words, and the ink they take where they take one of their own, the subtitle's own gray elsewhere. */
 export type InkedWords = { readonly words: string; readonly ink?: string | undefined };
 
-/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads. */
-export type BarTitleMark = { readonly title: string; readonly asset: string };
+/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads; an emoji on its disc in the picture's place where one is given, such as a Manager's emoji face. */
+export type BarTitleMark = {
+  readonly title: string;
+  readonly asset: string;
+  readonly emoji?:
+    | {
+        readonly emoji: string;
+        readonly fill: string;
+        readonly fillDark: string;
+        /** The hairline the disc stands inside in the light alone. */
+        readonly edge: string;
+      }
+    | undefined;
+};
 
 /**
  * A list the native stack's bar follows as it scrolls, so a tab root's large
@@ -88,6 +105,19 @@ export function stackScrollEdge(): ModifierConfig {
 /** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */
 export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
+}
+
+/**
+ * A list whose rows stand still on the screen as rows land above them, as
+ * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
+ * scrolled to its very top, a new row shows there as before. Note that it is
+ * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
+ * but never a `List`, and it leaves the list as the system scrolls it under
+ * the reader's finger, on an iOS it was not proven on, or where it finds no
+ * one collection view.
+ */
+export function holdsPlace(): ModifierConfig {
+  return createModifier(MODIFIER.HOLDS_PLACE, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

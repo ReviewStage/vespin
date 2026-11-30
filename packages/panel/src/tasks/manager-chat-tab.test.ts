@@ -29,10 +29,12 @@ import { act, createElement, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { copyingInto, fakeAppPlatform } from "../testing/app-platform.js";
 import { handMembers, handState } from "../testing/app-state.js";
 import {
   editorBundleLanded,
@@ -56,7 +58,9 @@ import { ThreadDoorsProvider } from "./manager-chat-threads.js";
  * the left, each sender named over their run; an ended turn's work a press
  * away from the Manager's first message of the turn, and found by ⌘F; a call the Manager holds for an answer standing at the chat's
  * foot with its answers; Retry sending a refused message again with its
- * files; a 👍 drawn under its message from its press until its ask settles; and a thread opening beside the chat, as the page's side panel
+ * files; a 👍 drawn under its message from its press until its ask settles; each message's
+ * bar over its corner, whose Copy link copies its link and whose ⋯ opens the menu its
+ * right-click does; and a thread opening beside the chat, as the page's side panel
  * opens it, its box the chat's own composer replying in it; and New over
  * the first message after the reader's mark, which Mark as unread moves
  * back and holds there as the page closes. Synthetic words.
@@ -83,6 +87,15 @@ const MANAGER: AgentSummary = {
   brief: AGENT_BRIEF.BLANK,
   startedBy: DEAN,
 };
+
+/** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+function pressWords(scope: Element, words: string): void {
+  const button =
+    [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
+    assert.fail(`no ${words} to press`);
+
+  button.click();
+}
 
 /** One message of the chat, by its id and `seq`, from a person or the Manager, sent a second after the one before it. */
 function row(
@@ -177,6 +190,8 @@ async function drawChat(
     readonly reactAnswer?: Promise<FakeActAnswer>;
     /** The message whose Mark as unread the service refuses, by its id. */
     readonly unreadRefused?: string;
+    /** The workspace the page writes its links under, by slug; none where it hands down none. */
+    readonly linkedUnder?: string;
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -277,15 +292,19 @@ async function drawChat(
             workspace: { id: "workspace-acme", memberCount: 2 },
             readerId: DEAN.userId,
             children: createElement(
-              FindScope,
-              { active: held.findable === true, subject: { agent: manager.id } },
-              createElement(ChatBesideThread, {
-                agent: manager,
-                control,
-                opened: held.opened,
-                alone: held.alone === true,
-              }),
-              createElement(ToastHost),
+              LinkWorkspaceProvider,
+              { value: held.linkedUnder },
+              createElement(
+                FindScope,
+                { active: held.findable === true, subject: { agent: manager.id } },
+                createElement(ChatBesideThread, {
+                  agent: manager,
+                  control,
+                  opened: held.opened,
+                  alone: held.alone === true,
+                }),
+                createElement(ToastHost),
+              ),
             ),
           }),
         ),
@@ -381,7 +400,7 @@ test("each message is a row under its sender's name where their run opens, a tea
   assert.deepEqual(threads, ["first"]);
 });
 
-test("a message's menu, a right-click or a long press, leads with Reply in thread, which opens its thread beside the chat", async () => {
+test("a message's menu, a right-click or a long press, leads with its reactions, then Reply in thread, which opens its thread beside the chat", async () => {
   const { container } = await drawChat([row("first", 1, "On it.")]);
 
   const words =
@@ -398,14 +417,141 @@ test("a message's menu, a right-click or a long press, leads with Reply in threa
   const items = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")];
   assert.deepEqual(
     items.map((item) => item.textContent),
-    ["Reply in thread", "Copy", "Mark as unread"],
+    ["👍Thumbs up", "👎Thumbs down", "Add reaction", "Reply in thread", "Copy", "Mark as unread"],
   );
 
-  act(() => items[0]?.click());
+  act(() => items.find((item) => item.textContent === "Reply in thread")?.click());
   await settleQueries();
 
   assert.ok(container.querySelector("[data-thread-tab]"), "the thread opens beside the chat");
 });
+
+/** The ⋯ over a message's corner, which opens its menu. */
+function messageMore(message: Element): HTMLButtonElement {
+  return (
+    message.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
+    assert.fail("the message's ⋯ stands")
+  );
+}
+
+test("a message's bar offers its reactions, Reply in thread, Copy link, which copies the message's link, Mark as unread, which marks the chat unread from it, Edit on the reader's own alone, and a ⋯ opening the menu its right-click opens", async () => {
+  const copied: string[] = [];
+  const restore = fakeAppPlatform(copyingInto(copied));
+
+  const { container, marks } = await drawChat(
+    [row("first", 1, "On it."), row("mine", 2, "Thanks.", DEAN)],
+    { linkedUnder: "acme" },
+  );
+
+  const message =
+    container.querySelector('[data-message-id="first"]') ?? assert.fail("the message stands");
+
+  pointerCross(document.body, message);
+
+  const bar = message.querySelector(".ui-channel-message-actions") ?? assert.fail("its bar stands");
+
+  const labels = (scope: Element) =>
+    [...scope.querySelectorAll("button")].map((each) => each.getAttribute("aria-label"));
+
+  assert.deepEqual(labels(bar), [
+    "Thumbs up",
+    "Thumbs down",
+    "Add reaction",
+    "Reply in thread",
+    "Copy link",
+    "Mark as unread",
+    "Message actions",
+  ]);
+
+  await act(async () => button(bar, "Copy link").click());
+  assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
+
+  const items = () =>
+    [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].map(
+      (item) => item.textContent,
+    );
+
+  act(() => messageMore(message).click());
+  const fromMore = items();
+  act(() => messageMore(message).click());
+
+  act(() => {
+    message
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+      );
+  });
+  assert.deepEqual(fromMore, items());
+  assert.deepEqual(fromMore.slice(0, 6), [
+    "👍Thumbs up",
+    "👎Thumbs down",
+    "Add reaction",
+    "Reply in thread",
+    "Copy",
+    "Copy link",
+  ]);
+
+  await act(async () => button(bar, "Mark as unread").click());
+  await settleQueries();
+  assert.deepEqual(marks.at(-1)?.unreadFrom, { messageId: "first", sentAt: 1_000 });
+
+  const mine =
+    container.querySelector('[data-message-id="mine"]') ?? assert.fail("the reader's message");
+
+  pointerCross(document.body, mine);
+  assert.deepEqual(labels(mine.querySelector(".ui-channel-message-actions") ?? mine).slice(-2), [
+    "Edit",
+    "Message actions",
+  ]);
+  restore();
+});
+
+test("a person's message copied from its menu carries the picture its words name, as a copy out of a box does", async () => {
+  const written: { readonly html: string; readonly text: string }[] = [];
+
+  const restore = fakeAppPlatform({
+    copyRich: (rich) => {
+      written.push(rich);
+
+      return Promise.resolve();
+    },
+  });
+
+  const { container } = await drawChat([
+    {
+      ...row("look", 1, "Look at [Picture 1]", CHARLES),
+      attachments: [
+        { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AAAA" },
+      ],
+    },
+  ]);
+
+  const words =
+    container.querySelector('[data-message-id="look"] .ui-channel-message-words') ??
+    assert.fail("the message stands");
+
+  act(() => {
+    words.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+    );
+  });
+  await act(async () => menuItem("Copy").click());
+  await settleQueries();
+
+  const [copied] = written;
+  assert.equal(copied?.text, "Look at [Picture 1]");
+  assert.ok(copied?.html.includes("data:image/png;base64,AAAA"), "the picture rides along");
+  restore();
+});
+
+/** The button in `scope` named `label`. */
+function button(scope: Element, label: string): HTMLButtonElement {
+  return (
+    scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+    assert.fail(`${label} stands`)
+  );
+}
 
 /** The words of the row New stands over, none where it stands nowhere. */
 function newOver(container: Element): string | null | undefined {
@@ -588,9 +734,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
     },
   );
 
-  assert.equal(
-    container.querySelector('button[aria-label="Not delivered"]'),
-    null,
+  assert.ok(
+    !(container.textContent ?? "").includes("Not sent"),
     "a reply refused in a thread stands in its thread, not at the chat's end",
   );
 
@@ -605,12 +750,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
   const thread =
     container.querySelector("[data-thread-tab]") ?? assert.fail("the thread opens beside the chat");
 
-  const mark =
-    thread.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused reply wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  assert.match(thread.textContent ?? "", /Not sent/u, "the refused reply says it was not sent");
+  await act(async () => pressWords(thread, "Retry"));
   await settleQueries();
 
   assert.deepEqual(threads, ["first"]);
@@ -627,7 +768,7 @@ test("a thread whose message is gone from the chat, its start read, says so rath
   assert.match(thread.textContent ?? "", /This thread is no longer in the chat\./u);
 });
 
-test("an ended turn's work is offered as Show work beside the Manager's first message of the turn and in its menu, which opens it under the message and folds it again", async () => {
+test("an ended turn's work is offered as Show work in the menu of the Manager's first message of the turn, its ⋯'s and its right-click's alike, which opens it under the message and folds it again", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "What first?", DEAN),
@@ -665,19 +806,19 @@ test("an ended turn's work is offered as Show work beside the Manager's first me
   assert.equal(first.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
 
   pointerCross(document.body, then);
+  act(() => messageMore(then).click());
   assert.equal(
-    then.querySelector('button[aria-label="Show work"]'),
-    null,
+    [...document.querySelectorAll("[role='menuitem']")].find(
+      (item) => item.textContent === "Show work",
+    ),
+    undefined,
     "only the turn's first message offers its work",
   );
+  act(() => messageMore(then).click());
 
   pointerCross(then, first);
-
-  const show =
-    first.querySelector<HTMLButtonElement>('button[aria-label="Show work"]') ??
-    assert.fail("Show work stands beside the message");
-
-  await act(async () => show.click());
+  act(() => messageMore(first).click());
+  await act(async () => menuItem("Show work").click());
   await settleQueries();
 
   const bubble =
@@ -772,10 +913,8 @@ test("⌘F finds words in an ended turn's work while it stands closed, deep in a
 
   const told = container.querySelector('[data-message-id="told"]') ?? assert.fail("the message");
   pointerCross(document.body, told);
-  assert.ok(
-    told.querySelector('button[aria-label="Hide work"]'),
-    "its press now folds the work away, as once Show work opened it",
-  );
+  act(() => messageMore(told).click());
+  assert.ok(menuItem("Hide work"), "its menu now folds the work away, as once Show work opened it");
 });
 
 test("a 👍 pressed beside a message stands under it at once as the reader's, and goes once the service refuses it, saying so", async () => {
@@ -816,6 +955,53 @@ test("a 👍 pressed beside a message stands under it at once as the reader's, a
   await settleQueries();
   assert.deepEqual(reactions(), []);
   assert.deepEqual(standingToastWords(), [CHAT_REACTION_REFUSED_WORDS]);
+});
+
+test("an emoji picked from a message's Add reaction is given by the name Slack gives it and stands under the message at once", async () => {
+  const { promise: reactAnswer } = Promise.withResolvers<FakeActAnswer>();
+  const { container, reacted } = await drawChat([row("told", 1, "Shipped.")], { reactAnswer });
+  const message = container.querySelector('[data-message-id="told"]');
+  assert.ok(message, "the message is drawn");
+  pointerCross(document.body, message);
+
+  const add =
+    message.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]') ??
+    assert.fail("Add reaction stands beside the message");
+
+  await act(async () => add.click());
+
+  const search =
+    document.querySelector<HTMLInputElement>('input[aria-label="Search emoji"]') ??
+    assert.fail("the picker's search stands");
+
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setValue?.call(search, "🎉");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Note that the emoji is matched by its label read back rather than in a selector, which jsdom's engine misreads past the Basic Multilingual Plane.
+  const typed =
+    [...document.querySelectorAll<HTMLButtonElement>("fieldset button")].find(
+      (choice) => choice.getAttribute("aria-label") === "🎉",
+    ) ?? assert.fail("the emoji typed is offered");
+
+  await act(async () => typed.click());
+  await vi.waitFor(() => assert.equal(reacted.length, 1));
+  await settleQueries();
+
+  assert.deepEqual(reacted, [
+    { agentId: MANAGER.id, messageId: "told", kind: "tada", reacted: true, emoji: "🎉" },
+  ]);
+
+  assert.deepEqual(
+    [...message.querySelectorAll(".ui-reactions button")].map((chip) => [
+      chip.textContent,
+      chip.getAttribute("aria-label"),
+    ]),
+    [["🎉1", "You reacted with :tada:"]],
+  );
 });
 
 test("a chat longer than its first page asks once for the page before it as it opens, and one that did not answer offers Retry", async () => {
@@ -942,12 +1128,7 @@ test("Retry on a refused message whose file ids this window no longer keeps send
     ],
   });
 
-  const mark =
-    container.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused message wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  await act(async () => pressWords(container, "Retry"));
   await settleQueries();
 
   assert.deepEqual(sent, ["Here is the invite mock."]);

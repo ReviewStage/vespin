@@ -14,6 +14,7 @@ import Constants from "expo-constants";
 import { type NativeStackNavigationProp, useNavigation } from "expo-router";
 import { useLayoutEffect, useState } from "react";
 import { AppState } from "react-native";
+import type { AgentBodyAtFirst } from "./agents/use-agent.js";
 import { useHostCount } from "./host/host-provider.js";
 import { picksBetween } from "./row-picks.js";
 import { lastTouchBetween } from "./taps.js";
@@ -66,6 +67,17 @@ function openLed({ from, to }: LedWindow): OpenLed | undefined {
   };
 }
 
+/** What `open:drawn` says of an agent's page's body as it first drew: whether it was held, and how many chat and transcript messages it held, each on a rung, where it held any. */
+function bodyCounted({ held, chatMessages, transcriptMessages }: AgentBodyAtFirst) {
+  return {
+    transcript: held ? PRODUCT_PAGE_DATA.HELD : PRODUCT_PAGE_DATA.READ,
+    ...(chatMessages === undefined ? undefined : { chat_messages: productLoadCount(chatMessages) }),
+    ...(transcriptMessages === undefined
+      ? undefined
+      : { transcript_messages: productLoadCount(transcriptMessages) }),
+  };
+}
+
 /** How long the long tasks in `tasks` held the JS thread between `from` and `to`, each clipped to that span. */
 function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: number): number {
   return tasks.reduce((held, task) => {
@@ -88,7 +100,11 @@ function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: numbe
  * stretch of 50 ms or more with no chance to yield) that fell in that span,
  * such as the host's work ahead of the push; and whether the page's own
  * thread, task, or agent was held as it first drew (`held`) or still to be
- * read. Beside them, for an open a list's row picked, the taps that led to
+ * read, and, for a page that names one (`body`), whether what it draws
+ * as its body, an agent's transcript or a Manager's chat, was held or still
+ * to be read from the service (`transcript`), and how many of a Manager's
+ * chat messages and of the transcript's messages it held, each on a rung
+ * of `productLoadCount`, never what any of them says. Beside them, for an open a list's row picked, the taps that led to
  * it (`openLed`): from the touch that got through to the first render, and
  * how many picks reached JavaScript. Note that the slide's
  * first frame falls between the push's start and its standing, once UIKit
@@ -98,11 +114,16 @@ function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: numbe
  * the app left the front, since its time would hold a wait nobody sat
  * through.
  */
-export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boolean): void {
+export function useOpenDrawnCount(
+  surface: ProductSurface | undefined,
+  held: boolean,
+  body?: AgentBodyAtFirst,
+): void {
   const count = useHostCount();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
   const [renderedAt] = useState(() => performance.now());
   const [heldAtFirst] = useState(held);
+  const [bodyAtFirst] = useState(body);
 
   const [ledWindow] = useState(
     (): LedWindow => ({ from: Math.max(lastOpenAt, renderedAt - LED_WITHIN_MS), to: renderedAt }),
@@ -145,6 +166,7 @@ export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boo
         open_order: order,
         busy_ms: productOpenMilliseconds(busy),
         page_data: heldAtFirst ? PRODUCT_PAGE_DATA.HELD : PRODUCT_PAGE_DATA.READ,
+        ...(bodyAtFirst === undefined ? undefined : bodyCounted(bodyAtFirst)),
         ...openLed(ledWindow),
         ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       });
@@ -155,5 +177,5 @@ export function useOpenDrawnCount(surface: ProductSurface | undefined, held: boo
       stopStart();
       stopEnd();
     };
-  }, [count, navigation, surface, renderedAt, heldAtFirst, ledWindow]);
+  }, [count, navigation, surface, renderedAt, heldAtFirst, bodyAtFirst, ledWindow]);
 }

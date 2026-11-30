@@ -114,10 +114,30 @@ env:
 # Assignee; Unpin on a pinned task and More, which holds the rarer acts;
 # and Permanently delete, the whole menu standing beside the preview on an
 # iPad (STAG-3801).
-- scrollUntilVisible:
-    element: "Weekly digest email"
-    direction: UP
-- waitForAnimationToEnd
+# Note that on an iPhone the digest's row is scrolled to the middle of the
+# window and let settle by the subflow that centers it, because a scroll up
+# stops once the row peeks in under the bar and Pinned's header pinned
+# beneath it, where the swipe below opened nothing and the tap meant to
+# close it fell on the header and folded Pinned, so the row menu below found
+# no row. An iPad, whose swipe is left out, reaches the row through
+# `row-menu.yaml`, which draws its list column itself.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Weekly digest email"
+            DIRECTION: UP
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Weekly digest email"
+          direction: UP
+      - waitForAnimationToEnd
 # A swipe from the leading edge reveals Unpin, which a full swipe would
 # press at once, so the flow swipes partway across the digest's row, and a
 # tap on the row's own words closes it unpressed. Note that the swipe starts
@@ -369,29 +389,17 @@ env:
 # Its status chip opens the menu of statuses, the one it stands at checked,
 # and a pick says at once on the chip. Its priority and assignee chips open
 # theirs the same way; a tap off a menu closes it.
-# Note that the page is scrolled up to the status chip itself, and on an
-# iPad a step further, because a scroll up stops once its element peeks in,
-# and there "Created by" peeked in under the floating bar with the chips
-# above it, out of sight.
+# Note that the page is scrolled up to the status chip itself by the
+# subflow that centers and settles it, on every device, because a scroll up
+# stops once its element peeks in, where on an iPad "Created by" peeked in
+# under the floating bar with the chips above it, out of sight, and a tap
+# on a list still gliding only stops it and opens no menu.
 - runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Status, .*"
-            DIRECTION: UP
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: "Status, .*"
-            DIRECTION: UP
-            BESIDE: "true"
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Status, .*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
 - tapOn: "Todo"

@@ -59,6 +59,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Result, Schema } from "effect";
@@ -304,6 +305,9 @@ const liveAnswerOf = (
         userId,
         repositoryless: ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE,
         taskless,
+        outside: "",
+        liveSince: String(readAt - TASK_LIVE_WINDOW_MILLIS),
+        outsideCarried: "",
       }),
     );
 
@@ -1740,6 +1744,63 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's read state", (i
           "an outsider reaches no item",
         );
         assert.equal(yield* remindInboxItem(agent.userId, randomUUID(), ahead), false);
+      }),
+  );
+
+  it.effect(
+    "a reminder set on a message of the item's thread names it to its member alone, whom a teammate's own reminder leaves as it stands, a message of another item is refused, and setting it on the item as a whole names none",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const id = yield* postedId(agent, SETTINGS.key);
+        const other = yield* postedId(agent, "other");
+        const taskId = agent.taskId ?? "";
+        const ahead = new Date("2999-01-01T09:00:00Z");
+
+        const itemFor = (userId: string, itemId: string) =>
+          Effect.map(taskInboxItems(userId, taskId), (items) =>
+            items.find((item) => item.id === itemId),
+          );
+
+        const messageOf = (itemId: string) =>
+          Effect.map(itemFor(agent.userId, itemId), (item) => item?.thread?.[0]?.id ?? "");
+
+        const reminderOf = (userId: string) =>
+          Effect.map(itemFor(userId, id), (item) => [item?.remindAt, item?.remindMessageId]);
+
+        const message = yield* messageOf(id);
+        const otherMessage = yield* messageOf(other);
+
+        yield* remindInboxItem(agent.userId, id, ahead, message);
+        const onMessage = yield* reminderOf(agent.userId);
+        const teammates = yield* reminderOf(teammate);
+        const refused = yield* remindInboxItem(agent.userId, id, ahead, otherMessage);
+        const afterRefused = yield* reminderOf(agent.userId);
+        yield* remindInboxItem(teammate, id, ahead);
+        const afterTeammate = yield* reminderOf(agent.userId);
+
+        yield* remindInboxItem(agent.userId, id, ahead);
+
+        assert.deepEqual(
+          [
+            onMessage,
+            teammates,
+            refused,
+            afterRefused,
+            afterTeammate,
+            yield* reminderOf(agent.userId),
+          ],
+          [
+            [ahead.getTime(), message],
+            [undefined, undefined],
+            false,
+            [ahead.getTime(), message],
+            [ahead.getTime(), message],
+            [ahead.getTime(), undefined],
+          ],
+        );
       }),
   );
 

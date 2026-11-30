@@ -152,8 +152,10 @@ import {
   appsDockMediaIds,
   useAgentDock,
 } from "../agents/agent-dock.js";
+import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
+  useAgentBodyHeldAtFirst,
   useAgentMedia,
   useAgentPullRequests,
   useAgentTranscript,
@@ -182,6 +184,10 @@ import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
+import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
+import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
+import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -864,7 +870,8 @@ export function AgentScreen() {
   }>();
 
   const listed = useAgentRow(id || undefined);
-  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined);
+  const body = useAgentBodyHeldAtFirst(id, listed && listed.kind === AGENT_KIND.MANAGER);
+  useOpenDrawnCount(PRODUCT_SURFACE.AGENT, listed !== undefined, body);
 
   return (
     <AgentConversation
@@ -1017,6 +1024,8 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = chatHeld?.rows;
+  // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
+  const reacting = useChatReact(id);
 
   // The calls the agent holds for the member's answer, whose folds stand open so their rows draw them; a subagent's call has no row of its own.
   const pending = agent?.pendingApprovals;
@@ -1036,13 +1045,16 @@ const AgentConversation = memo(function AgentConversation({
   const chatView = useMemo(
     () =>
       chat && chatPage !== undefined
-        ? managerChatView(chatPage.messages, messages ?? [], {
+        ? managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
           })
         : undefined,
-    [chat, chatPage, messages, running],
+    [chat, chatPage, reacting, messages, running],
   );
+
+  // Note that each thread's summary says why it needs the reader, as the panel's chat says it.
+  const threadReasons = useChatThreadReasons(id, chatView);
 
   // Note that a Manager's chat is its rows alone, with the work of each turn a press away, read from the transcript held beside it.
   const chatItems = useMemo(
@@ -1062,6 +1074,7 @@ const AgentConversation = memo(function AgentConversation({
             readerName: chatFaces?.readerName,
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
+            threadReasons,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1084,6 +1097,7 @@ const AgentConversation = memo(function AgentConversation({
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
+      threadReasons,
     ],
   );
 
@@ -1340,6 +1354,7 @@ const AgentConversation = memo(function AgentConversation({
   // Whether Archive's or Permanently delete's question stands over the page.
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [facePicking, setFacePicking] = useState(false);
   const deleteQuestion = actions.deleteQuestion(title);
 
   // An agent archived or deleted gives way to where its own stack opened it from, or to the Tasks list it stands in where it was opened first, as from a launch or a notification; nothing moves once the reader has left its page.
@@ -1391,6 +1406,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatPage?.messages],
   );
 
+  // Note that a Manager's message carrying an open ask offers Resolve, as the Inbox resolves its thread.
+  const resolveOf = useChatMessageResolve(chat ? id : undefined);
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -1400,7 +1418,10 @@ const AgentConversation = memo(function AgentConversation({
     calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
     chatMessages,
     markUnread: chatMark.markUnread,
+    resolveOf,
   });
+
+  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.
@@ -1585,8 +1606,11 @@ const AgentConversation = memo(function AgentConversation({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
           onOpenChatThread={chat ? openChatThread : undefined}
+          onReact={chat ? reacting.react : undefined}
           // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
           onOpenWorker={chat ? undefined : openWorker}
           onOpenThread={openThread}
@@ -1619,6 +1643,7 @@ const AgentConversation = memo(function AgentConversation({
       {resetCredit.ask}
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
+      {reminders.sheet}
       <ConfirmAsk
         title={actions.archiveAsk.question.title}
         message={actions.archiveAsk.question.message}
@@ -1644,6 +1669,12 @@ const AgentConversation = memo(function AgentConversation({
           actions.remove(leave);
         }}
         onDismiss={() => setDeleting(false)}
+      />
+      <FaceSheet
+        face={agent?.face}
+        presented={facePicking}
+        onDismiss={() => setFacePicking(false)}
+        onPick={actions.changeFace}
       />
     </>
   );
@@ -1704,6 +1735,16 @@ const AgentConversation = memo(function AgentConversation({
                     chat
                       ? { label: MENU_WORDS.SETTINGS, symbol: GLYPH.OPTIONS, onPress: openSettings }
                       : { label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename },
+                    // Note that a Manager's face is changed beside its Settings, as the panel's menu offers Change face, its picker over the page; none while it is archived.
+                    ...(chat && !archived && agent.face !== undefined
+                      ? [
+                          {
+                            label: CHANGE_FACE,
+                            symbol: GLYPH.CHANGE_FACE,
+                            onPress: () => setFacePicking(true),
+                          },
+                        ]
+                      : []),
                     ...(barActs
                       ? []
                       : [

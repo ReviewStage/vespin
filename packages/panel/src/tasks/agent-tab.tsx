@@ -120,7 +120,6 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import { turnLinesOf } from "@repo/features/turn-files";
 import {
   CALL_KIND,
   CALL_WORDS,
@@ -372,6 +371,7 @@ import {
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
+import { turnLinesOf } from "./turn-lines.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
   UndeliveredLines,

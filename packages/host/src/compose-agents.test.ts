@@ -896,6 +896,25 @@ it.effect(
 );
 
 it.effect(
+  "a message sent while the agent's machine boots that the service did not answer stands in its queue alone while it waits to go again, never refused beside it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, answerMessage } = yield* queueFollowed(undefined, {
+        phase: BOOT_PHASE.STARTING,
+        since: NOW,
+      });
+
+      const from = held().length;
+      answerMessage(OFFLINE);
+      const sent = yield* Effect.forkChild(acts.AGENTS_MESSAGE(SENT));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(placesIn(placesOf(held, from, SENT.text)), ["queued"]);
+      yield* Fiber.interrupt(sent);
+    }),
+);
+
+it.effect(
   "a message sent to an agent just made, before its transcript's first page says it boots, stands in its queue too",
   () =>
     Effect.gen(function* () {
@@ -1000,6 +1019,36 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a message the service did not answer stands on its way, never refused, and is sent again under its key once the service answers",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, answerMessage, asked } = yield* queueFollowed();
+      answerMessage(OFFLINE);
+      const going = yield* Effect.forkChild(acts.AGENTS_MESSAGE(SENT));
+      yield* settled;
+      assert.deepEqual(
+        (held().at(-1)?.sending ?? []).map((each) => [each.clientKey, each.refused]),
+        [[SENT_KEY, undefined]],
+      );
+
+      answerMessage({ agent: AGENT });
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(yield* Fiber.join(going), { agent: AGENT });
+      assert.deepEqual(
+        asked.filter((ask) => ask.startsWith("message:")),
+        [
+          `message:${AGENT_ID}:${SENT_KEY}:${SENT.text}`,
+          `message:${AGENT_ID}:${SENT_KEY}:${SENT.text}`,
+        ],
+      );
+      assert.ok(
+        (held().at(-1)?.sending ?? []).every((each) => each.refused === undefined),
+        "the line goes on standing on its way until its row lands",
+      );
+    }),
+);
+
 /** The platform a local database stands on here: Node's SQLite over a disk of the test's own. */
 const localPlatform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
@@ -1064,6 +1113,35 @@ it.effect(
         (after.held().at(-1)?.sending ?? []).map((message) => message.comment),
         [comment],
       );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "two messages sent to an agent while the service does not answer are both drawn refused where they went after a relaunch, the second though it waited its turn behind the first",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const before = yield* queueFollowed();
+      const first = yield* signedInLocal(stateRoot, before);
+
+      const second = {
+        ...SENT,
+        text: "Then ship it",
+        clientKey: "c5d6e7f8-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+      };
+
+      before.answerMessage(OFFLINE);
+      yield* Effect.forkChild(before.acts.AGENTS_MESSAGE(SENT));
+      yield* Effect.forkChild(before.acts.AGENTS_MESSAGE(second));
+      yield* settled;
+      yield* first.quit;
+
+      const after = yield* queueFollowed();
+      yield* (yield* signedInLocal(stateRoot, after)).quit;
+      assert.deepEqual(refusedDrawn(after), [
+        SENT_REFUSED,
+        { text: second.text, clientKey: second.clientKey, failure: AGENT_CALL_FAILURE.UNANSWERED },
+      ]);
     }).pipe(Effect.provide(localPlatform)),
 );
 
@@ -2071,13 +2149,24 @@ it.effect(
         readMark: READ_MARK.READ,
         thread: root.id,
       });
-      yield* acts.AGENTS_REMIND_THREAD({ agentId: AGENT_ID, thread: root.id, until: NOW + 60_000 });
+      yield* acts.AGENTS_REMIND_THREAD({
+        agentId: AGENT_ID,
+        thread: root.id,
+        until: NOW + 60_000,
+        messageId: reply.id,
+      });
 
       assert.deepEqual(
-        [drawn()?.unread, drawn()?.readThrough, drawn()?.remindAt, drawn()?.remindThrough],
-        [false, NOW, NOW + 60_000, 2],
+        [
+          drawn()?.unread,
+          drawn()?.readThrough,
+          drawn()?.remindAt,
+          drawn()?.remindThrough,
+          drawn()?.remindMessageId,
+        ],
+        [false, NOW, NOW + 60_000, 2, reply.id],
       );
-      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}`));
+      assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}:${reply.id}`));
     }),
 );
 
@@ -2201,6 +2290,98 @@ it.effect(
       yield* acts.AGENTS_CHAT_UNSEND({ agentId: AGENT_ID, clientKey: "send-2" });
       assert.equal(sendingOf(managerChats().at(-1)), undefined);
     }),
+);
+
+it.effect(
+  "a message to a Manager's chat the service did not answer stands on its way until it is sent again under its key, and stands Not sent only once ten minutes pass unanswered",
+  () =>
+    Effect.gen(function* () {
+      const { acts, live, managerChats, answerChat, asked } = yield* subject();
+      const sendingOf = () => managerChats().at(-1)?.[AGENT_ID]?.rows?.sending;
+
+      live.managerChat.set({ messages: chatRows(3, 1) });
+      yield* acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      answerChat(OFFLINE);
+
+      const going = yield* Effect.forkChild(
+        acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, text: "Ship it.", clientKey: "send-1" }),
+      );
+
+      yield* settled;
+      assert.deepEqual(sendingOf(), [
+        { clientKey: "send-1", text: "Ship it.", sentAt: NOW, sentBy: "user-dana" },
+      ]);
+
+      answerChat({ agent: AGENT, messageId: "a1b2c3d4" });
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(yield* Fiber.join(going), { agent: AGENT, messageId: "a1b2c3d4" });
+      assert.deepEqual(
+        asked.filter((ask) => ask.startsWith("chatSend:")),
+        [`chatSend:${AGENT_ID}:send-1:Ship it.`, `chatSend:${AGENT_ID}:send-1:Ship it.`],
+      );
+
+      // Unanswered all the while, it is still on its way at nine minutes, and Not sent past ten.
+      answerChat(OFFLINE);
+
+      const lost = yield* Effect.forkChild(
+        acts.AGENTS_CHAT_SEND({ agentId: AGENT_ID, text: "Again.", clientKey: "send-2" }),
+      );
+
+      for (let step = 0; step < 18; step += 1) yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(
+        sendingOf()?.map((each) => each.refused),
+        [undefined, undefined],
+      );
+
+      for (let step = 0; step < 4; step += 1) yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(yield* Fiber.join(lost), OFFLINE);
+      assert.deepEqual(
+        sendingOf()?.flatMap((each) => (each.clientKey === "send-2" ? [each.refused] : [])),
+        [OFFLINE],
+      );
+    }),
+);
+
+it.effect(
+  "a message to a Manager's chat still on its way as the host quits is drawn Not sent where it went after a relaunch, from the account's local database",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const before = yield* subject();
+      const first = yield* signedInLocal(stateRoot, before);
+      before.answerChat(OFFLINE);
+
+      yield* Effect.forkChild(
+        before.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          text: "Ship it.",
+          clientKey: "send-1",
+          threadRoot: "c0ffee00",
+          broadcast: true,
+        }),
+      );
+
+      yield* settled;
+      yield* first.quit;
+
+      const after = yield* subject();
+      yield* (yield* signedInLocal(stateRoot, after)).quit;
+      after.live.managerChat.set({ messages: chatRows(3, 1) });
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(after.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending, [
+        {
+          clientKey: "send-1",
+          text: "Ship it.",
+          sentAt: NOW,
+          threadRoot: "c0ffee00",
+          broadcast: true,
+          sentBy: "user-dana",
+          refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+        },
+      ]);
+    }).pipe(Effect.provide(localPlatform)),
 );
 
 it.effect(

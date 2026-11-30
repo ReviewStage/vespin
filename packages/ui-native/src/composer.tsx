@@ -23,7 +23,6 @@ import {
   buttonStyle,
   clipped,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -53,6 +52,7 @@ import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
+import { font } from "./font.js";
 import {
   BAR_EDGE,
   BAR_FOOT_GAP,
@@ -127,13 +127,17 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
+/** How far a disabled Send fades, the desktop's own disabled fade (`--ui-disabled-opacity`). */
+const DISABLED_OPACITY = 0.5;
+
 /**
- * Send with nothing it can send: the same round, in its place, under the
- * system's own disabled state, as the desktop's send stands unpressable
- * while its box is empty, so nothing beside it moves as the first word is
- * typed and VoiceOver hears it dimmed. Note that its mark takes the
- * system's disabled ink rather than the ground, since the ground's white on
- * the system's disabled fill all but vanished on the composer's light glass.
+ * Send with nothing it can send: the same round, in its place, faded as the
+ * desktop's send fades while its box is empty, so nothing beside it moves as
+ * the first word is typed. It stands under the system's disabled state, so
+ * it takes no press and VoiceOver hears it dimmed. Note that its circle is
+ * drawn as the ink rather than left to the prominent style, since that
+ * style's disabled fill vanished on the composer's light glass, leaving a
+ * faint arrow alone (Nov 29, 2026).
  */
 function DisabledSend() {
   const colors = useColors();
@@ -143,10 +147,12 @@ function DisabledSend() {
   return (
     <Button
       modifiers={[
-        buttonStyle("borderedProminent"),
-        SwiftModifiers.buttonBorderShape("circle"),
-        tint(colors.TEXT),
+        buttonStyle("plain"),
+        foregroundStyle(colors.GROUND),
+        frame({ width: round, height: round }),
+        SwiftModifiers.background(colors.TEXT, SwiftModifiers.shapes.circle()),
         ...roundFrame(round),
+        SwiftModifiers.opacity(DISABLED_OPACITY),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
       ]}
@@ -287,6 +293,8 @@ type ComposerProps = {
   readonly stopping?: boolean | undefined;
   /** What stands over the field inside the same glass: the pictures attached, and what a send that did not go said. */
   readonly head?: ReactNode;
+  /** SwiftUI standing under the field inside the same glass, such as a Manager thread's Also send to chat (`ComposerCheck`), under a box's row where the box has one; nothing where none is given. */
+  readonly foot?: ReactNode;
   /** SwiftUI standing over the composer in a glass of its own, as the panel stands an agent's queue over its box: the messages queued behind the turn. Where none is given, the row standing there holds the dock's Jump to latest alone while its content offers it (`DockChips`). */
   readonly above?: ReactNode;
   /** A queued message's words being edited in the field: Send stands as Save, and, where it may steer, held it offers Steer, as the panel's held Send steers an edit. */
@@ -1308,7 +1316,16 @@ export function Composer(props: ComposerProps) {
     <GlassBar
       head={props.head}
       heads={props.pills !== undefined}
-      foot={box ? <ComposerRow props={props} parts={parts} /> : undefined}
+      foot={
+        box ? (
+          <>
+            <ComposerRow props={props} parts={parts} />
+            {props.foot}
+          </>
+        ) : (
+          props.foot
+        )
+      }
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
@@ -1330,7 +1347,9 @@ export function ComposerFoot(props: ComposerProps) {
 /**
  * The same composer standing inside a block of a SwiftUI list, such as an
  * Inbox feed card's foot: the column's glass pill, at the width its block
- * gives it, with no margin of its own, since the block sets it in.
+ * gives it, with no margin of its own, since the block sets it in, and its
+ * head standing whole, however long an ask it holds, since the list scrolls
+ * it (`BarHead`'s `inPlace`).
  */
 export function ComposerInCard(props: ComposerProps) {
   return <GlassComposer props={props} margin={false} />;
@@ -1360,10 +1379,11 @@ function GlassComposer({
     <VStack spacing={SPACE.TIGHT * 2}>
       {props.above ?? null}
       <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
-        {props.head === undefined ? null : <BarHead>{props.head}</BarHead>}
+        {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
           <FieldLine props={props} parts={parts} />
           {box ? <ComposerRow props={props} parts={parts} /> : null}
+          {props.foot ?? null}
         </VStack>
       </VStack>
     </VStack>

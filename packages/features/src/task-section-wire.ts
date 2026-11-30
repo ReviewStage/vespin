@@ -1,4 +1,5 @@
-import { Schema as EffectSchema, SchemaTransformation } from "effect";
+import { optionalReadingUnknown } from "@repo/wire";
+import { Schema as EffectSchema } from "effect";
 import { emojiSchema } from "./emoji-wire.js";
 import { glyphSchema } from "./glyph-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
@@ -112,26 +113,17 @@ export const taskSectionIconSchema = EffectSchema.Union([emojiIconSchema, glyphI
 export type TaskSectionIcon = typeof taskSectionIconSchema.Type;
 
 /**
- * A section's icon as an answer reads it. Note that a glyph's color is read
- * as text and one off the palette reads as none, so the glyph wears the
- * text's own, because a color a newer service added would otherwise fail
- * the section and the whole read it stands in. A write still takes only
- * `taskSectionIconSchema`.
+ * A section's icon as an answer reads it. Note that a glyph's color off the
+ * palette reads as none, so the glyph wears the text's own, because a color
+ * a newer service added would otherwise fail the section and the whole read
+ * it stands in. A write still takes only `taskSectionIconSchema`.
  */
 const taskSectionIconReadSchema = EffectSchema.Union([
   emojiIconSchema,
   EffectSchema.Struct({
     ...glyphIconSchema.fields,
-    color: EffectSchema.optionalKey(EffectSchema.String),
-  }).pipe(
-    EffectSchema.decodeTo(
-      glyphIconSchema,
-      SchemaTransformation.transform({
-        decode: ({ color, ...icon }) => (isIconColor(color) ? { ...icon, color } : icon),
-        encode: (icon) => icon,
-      }),
-    ),
-  ),
+    color: optionalReadingUnknown(iconColorSchema),
+  }),
 ]);
 
 /**
@@ -204,6 +196,11 @@ export type AgentSectionEntry = typeof agentSectionEntrySchema.Type;
 
 /** The account's sections and the tasks and agents in them (GET, and every PUT's answer). */
 export const taskSectionsAnswerSchema = EffectSchema.Struct({
+  /**
+   * Note that a section's icon kind reads strictly, because a rename sends
+   * back the icon it read, so a kind this build read as another would be
+   * saved over the one it did not know.
+   */
   sections: EffectSchema.Array(taskSectionSchema),
   entries: EffectSchema.Array(taskSectionEntrySchema),
   agentEntries: EffectSchema.Array(agentSectionEntrySchema),

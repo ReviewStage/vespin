@@ -2,24 +2,9 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
-import {
-  choiceOn,
-  effortFor,
-  effortsOf,
-  FAST_WORD,
-  modelIdAtSpeed,
-  SPEED_LABEL,
-  SPEED_WORD,
-  speedsOffered,
-} from "@repo/features/model-effort";
-import {
-  type CatalogModel,
-  MODEL_SPEED,
-  type ModelChoice,
-  type ModelSpeed,
-  modelSpeedOf,
-  standardModelIdOf,
-} from "@repo/features/models-wire";
+import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
+import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
+import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -53,6 +38,8 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  SpeedRow,
+  type SpeedRowChoice,
   ToggleRow,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
@@ -111,36 +98,6 @@ function modeSymbol(field: AppSettingField, token: string) {
 /** What the platform offers, which a platform feature's row stands on. */
 const selectCapabilities = (state: AppStateSnapshot) => state.run.capabilities;
 
-/**
- * The choice a move to another catalog id sends: the effort the default
- * runs where the model lists it, else the nearest it lists, and the window
- * the default runs on where the model offers two (`choiceOn`), as the
- * panel's Agents page carries them; none where the model lists no effort.
- */
-function choiceAt(
-  catalog: readonly CatalogModel[],
-  model: string,
-  current: ModelChoice,
-): ModelChoice | undefined {
-  const effort = effortFor(effortsOf(catalog, model), current.effort);
-
-  return effort === undefined
-    ? undefined
-    : choiceOn(catalog, { model, effort }, current.contextWindow);
-}
-
-/** The choice a pick of a model sends: the model at the speed the default runs where the catalog offers it, else its standard version. */
-function modelPicked(
-  catalog: readonly CatalogModel[],
-  standardId: string,
-  current: ModelChoice,
-): ModelChoice | undefined {
-  const speed = modelSpeedOf(current.model);
-  const kept = speedsOffered(catalog, standardId).includes(speed) ? speed : MODEL_SPEED.STANDARD;
-
-  return choiceAt(catalog, modelIdAtSpeed(standardId, kept), current);
-}
-
 export default function AgentsScreen() {
   const acts = useHostActs();
   const removal = useAgentKeyRemoval();
@@ -158,9 +115,7 @@ export default function AgentsScreen() {
   const [settingRounds, setSettingRounds] =
     useState<ReadonlyMap<AppSettingField, number>>(NO_ROUNDS);
 
-  const standard = current === undefined ? undefined : standardModelIdOf(current.model);
-  const speeds = standard === undefined ? [] : speedsOffered(catalog, standard);
-  const speed = current === undefined ? MODEL_SPEED.STANDARD : modelSpeedOf(current.model);
+  const standard = current === undefined ? undefined : readModelChoice(catalog, current.model).base;
 
   const view: SettingsRowsInput | undefined =
     settings === undefined
@@ -197,11 +152,20 @@ export default function AgentsScreen() {
 
   const atSpeed = (next: ModelSpeed) => {
     const now = latest();
+    const nowOffer = now === undefined ? undefined : speedOffer(catalog, now.model);
 
     // Note that the speed is compared with the newest choice sent, not the one drawn, so a second speed picked before the first is drawn still goes.
-    if (now === undefined || modelSpeedOf(now.model) === next) return;
-    choose(choiceAt(catalog, modelIdAtSpeed(standardModelIdOf(now.model), next), now));
+    if (now === undefined || nowOffer === undefined || nowOffer.speed === next) return;
+    choose(choiceAtModel(catalog, nowOffer.idAt(next), now));
   };
+
+  // Note that a model with no fast version stands Fast grayed out with why, as the panel's Fast row rests.
+  const read = current === undefined ? undefined : speedRead(catalog, current.model);
+
+  const speedRow: SpeedRowChoice | undefined =
+    read === undefined || "resting" in read
+      ? read
+      : { speeds: read.speeds, picked: read.speed, onPick: atSpeed };
 
   const store = (field: AppSettingField, token: string) => {
     if (view === undefined) return;
@@ -300,8 +264,8 @@ export default function AgentsScreen() {
                     onPick={(id) => {
                       const now = latest();
 
-                      if (now !== undefined && id !== standardModelIdOf(now.model)) {
-                        choose(modelPicked(catalog, id, now));
+                      if (now !== undefined && id !== readModelChoice(catalog, now.model).base) {
+                        choose(choiceAtModel(catalog, pickedModelId(catalog, id, now.model), now));
                       }
                     }}
                   />
@@ -328,25 +292,7 @@ export default function AgentsScreen() {
                       }}
                     />
                   )}
-                  {/* Note that a model with only a fast version beside its standard one is switched, as the panel's Fast row is, and one with more speeds is picked among them. */}
-                  {speeds.length === 2 && speeds.includes(MODEL_SPEED.FAST) ? (
-                    <ToggleRow
-                      label={FAST_WORD}
-                      on={speed === MODEL_SPEED.FAST}
-                      onChange={(on) => atSpeed(on ? MODEL_SPEED.FAST : MODEL_SPEED.STANDARD)}
-                    />
-                  ) : speeds.length > 2 ? (
-                    <MenuPickRow
-                      label={SPEED_LABEL}
-                      options={speeds.map((each) => ({ id: each, label: SPEED_WORD[each] }))}
-                      picked={speed}
-                      onPick={(picked) => {
-                        const next = speeds.find((each) => each === picked);
-
-                        if (next !== undefined) atSpeed(next);
-                      }}
-                    />
-                  ) : null}
+                  {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
                 </Fragment>
               )}
               {newAgentRows.map(pickRow)}

@@ -8,11 +8,13 @@ import {
   HoverCard,
   HoverCardHead,
   OneLine,
+  SKELETON_KIND,
+  Skeleton,
   Tooltip,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
-import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
+import { TILE_SIZE, WorkspaceTile, WorkspaceTileSkeleton } from "./workspace-tile.js";
 
 /**
  * workspace-ref.tsx -- a workspace named wherever the window names one: its tile, its photo or its letter, and its name beside it, at a line's, a row's, or the sidebar head's size.
@@ -70,7 +72,39 @@ const TILE_OF_SIZE = {
   [WORKSPACE_REF_SIZE.HEAD]: TILE_SIZE.SIDEBAR,
 } as const;
 
+/** How wide the head's name stands while no workspace is read: a short name's length, since the name's seat shrinks to what it holds. */
+const HEAD_NAME_SKELETON_WIDTH = "96px";
+
 type NamedWorkspace = Pick<Workspace, "id" | "name" | "photoVersion" | "pictureUrl">;
+
+/**
+ * The box a ref stands its tile and its name in at `size`, a block's gap
+ * apart where a line hangs under the name. Note that the head fills its row,
+ * so its chevron stands at the row's end.
+ */
+function RefBox({
+  size,
+  lined,
+  children,
+}: {
+  size: WorkspaceRefSize;
+  lined: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      className={cn(
+        "workspace-ref inline-flex min-w-0 max-w-full items-center",
+        size === WORKSPACE_REF_SIZE.INLINE ? "align-baseline" : "align-middle",
+        lined ? "gap-block-gap" : GAP_OF_SIZE[size],
+        size === WORKSPACE_REF_SIZE.HEAD && "flex-1",
+      )}
+      data-size={size}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** A workspace's card: its tile at a card's size, its name, and who shares it. */
 export function WorkspaceCard({
@@ -130,17 +164,8 @@ export function WorkspaceRef({
     </ReplayMask>
   );
 
-  // Note that the head fills its row, so its chevron stands at the row's end.
   const ref = (
-    <span
-      className={cn(
-        "workspace-ref inline-flex min-w-0 max-w-full items-center",
-        size === WORKSPACE_REF_SIZE.INLINE ? "align-baseline" : "align-middle",
-        line === undefined ? GAP_OF_SIZE[size] : "gap-block-gap",
-        size === WORKSPACE_REF_SIZE.HEAD && "flex-1",
-      )}
-      data-size={size}
-    >
+    <RefBox size={size} lined={line !== undefined}>
       <ReplayMask>
         <CornerDot shown={marked} tone={CORNER_DOT_TONE.ATTENTION} place={CORNER_DOT_PLACE.CUTOUT}>
           <WorkspaceTile workspace={workspace} size={TILE_OF_SIZE[size]} />
@@ -156,7 +181,7 @@ export function WorkspaceRef({
           </span>
         </span>
       )}
-    </span>
+    </RefBox>
   );
 
   if (card === undefined) return ref;
@@ -165,5 +190,19 @@ export function WorkspaceRef({
     <Tooltip label={workspace.name} card={card}>
       {ref}
     </Tooltip>
+  );
+}
+
+/**
+ * The sidebar head's ref while no workspace is read: the head's tile as a
+ * block and a bone where its name stands, at the head's gap, so the head
+ * holds the workspace's place without naming one it has not read.
+ */
+export function WorkspaceRefSkeleton(): React.JSX.Element {
+  return (
+    <RefBox size={WORKSPACE_REF_SIZE.HEAD} lined={false}>
+      <WorkspaceTileSkeleton size={TILE_OF_SIZE[WORKSPACE_REF_SIZE.HEAD]} />
+      <Skeleton kind={SKELETON_KIND.LINE} width={HEAD_NAME_SKELETON_WIDTH} />
+    </RefBox>
   );
 }

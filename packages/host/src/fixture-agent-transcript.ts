@@ -52,6 +52,9 @@ const KEPT = {
 /** The recording the fixture's agent showed, by the id the service kept it under, which a rig run may serve over HTTP (`-mediaOrigin`). */
 export const FIXTURE_RECORDING_ID = KEPT.RECORDING;
 
+/** The invite dialog's still the fixture's agent showed, by the id the service kept it under, which any agent's pictures serve in a fixture run (`fixtureAgentPicture`). */
+export const FIXTURE_DIALOG_PICTURE_ID = KEPT.DIALOG;
+
 /** The mail app the digest agent reads its draft in on the reader's Mac, as the Mac names it. */
 const MAIL_APP = { name: "Mail", bundleId: "com.apple.mail" } as const;
 

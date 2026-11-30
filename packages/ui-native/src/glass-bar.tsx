@@ -1,6 +1,6 @@
 // glass-bar.tsx -- the Liquid Glass bar a composer stands in at a screen's foot, and the dock that pins it there above the keyboard.
 
-import { Host, HStack, ScrollView, VStack } from "@expo/ui/swift-ui";
+import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
   defaultScrollAnchorForRole,
   frame,
@@ -28,6 +28,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
@@ -161,16 +162,25 @@ export const BAR_GLASS: readonly ModifierConfig[] = [
  * docks on, and with the keyboard up on the folded iPhone Duo a share of the
  * whole window left the transcript a line or two.
  */
-export function BarHead({ children }: { readonly children: ReactNode }) {
+export function BarHead({
+  children,
+  inPlace = true,
+}: {
+  readonly children: ReactNode;
+  /** Whether it scrolls in place past its share; a head standing inside a list that scrolls, such as a feed card's box, stands whole instead, the list scrolling it, since a scroll of its own caught the swipes that scroll the list. */
+  readonly inPlace?: boolean | undefined;
+}) {
   const { height: window } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
   const [tall, setTall] = useState(0);
-  const most = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
+  const share = Math.round(Math.max(0, window - keyboard) * HEAD_SHARE);
+  const most = inPlace ? share : Number.POSITIVE_INFINITY;
   const scrolls = tall > most;
 
   // Note that the head is always the same scroll view, its height its words' own up to the share and no taller, scrolling only past it, because swapping a plain stack for a scroll view as the head crossed the share remounted what it holds: a field in it, such as an ask's, lost the keyboard the moment the keyboard's rise shrank the share.
   return (
-    <ScrollView
+    <Scroll
+      bar={SCROLL_BAR.APART}
       modifiers={[
         // Note that the scroll view stands as tall as its words, measured, and no taller than the share. Its modifiers keep one shape whatever the height, a frame with a height always set, since `@expo/ui` wraps each modifier in its own view and SwiftUI's frame takes another branch without a height: either change drew the head anew and let a focused field go of the keyboard.
         frame({ height: Math.min(tall, most) }),
@@ -185,7 +195,7 @@ export function BarHead({ children }: { readonly children: ReactNode }) {
       >
         {children}
       </VStack>
-    </ScrollView>
+    </Scroll>
   );
 }
 
@@ -228,6 +238,26 @@ function DockedFoot({
     >
       <View onLayout={onLayout}>{children}</View>
     </SafeAreaView>
+  );
+}
+
+/**
+ * What a dock with no bar of its own pins at its foot: its SwiftUI alone,
+ * such as the dock's Jump to latest in a row of its own, standing in the
+ * screen's bottom safe area as a bar does, and nothing while it holds
+ * nothing. Note that a foot holding nothing still tells its dock how tall it
+ * stands, since content waiting on its dock's room, as a transcript opening
+ * at its end does, would otherwise wait for good.
+ */
+export function DockedRow({ children }: { readonly children: ReactNode }) {
+  return (
+    <DockedFoot unsized={-1}>
+      {children === undefined ? null : (
+        <Host matchContents={{ vertical: true }} style={styles.content}>
+          {children}
+        </Host>
+      )}
+    </DockedFoot>
   );
 }
 

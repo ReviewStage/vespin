@@ -25,6 +25,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { Effect, Option } from "effect";
+import { logStoreFailure } from "../http/store-failure.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 
 /** The files of the member's own comments in a thread since it was last handed over, in the order written. */
@@ -63,6 +64,7 @@ function attachmentOf(userId: string, taskId: string, file: DescriptionCommentFi
     );
   }).pipe(
     // Note that a file the store cannot read now is left out, so the words still go.
+    Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(Option.none<AgentAttachment>())),
   );
 }

@@ -64,6 +64,35 @@ export interface AgentBox {
   readonly place: (narrow: boolean) => ReactNode;
 }
 
+/** No chip after a thread's +. */
+const NO_TOOLS = (): null => null;
+
+/**
+ * The box as a reply in a Manager's thread draws it, its chat's own box and
+ * the Inbox's holding an ask alike: what acts on the Manager itself rather
+ * than on one reply stands in the chat's own box alone. Note that a reply
+ * steers whatever turn runs, so Stop and the model chip, with its cost and
+ * permission mode, are the turn's; `/clear` starts the Manager's session
+ * afresh; its MCP servers are switched for its next turn; and the chips
+ * after the + say and move where the Manager runs and what it forwards.
+ * With no servers to switch, the + attaches files at once. What stands
+ * after the + is the thread's own (`tools`), as its Also send to chat.
+ */
+export function threadReplyBox(
+  box: AgentBox,
+  tools: (narrow: boolean) => ReactNode = NO_TOOLS,
+): AgentBox {
+  return {
+    ...box,
+    stoppable: false,
+    model: undefined,
+    mode: undefined,
+    onClear: undefined,
+    servers: undefined,
+    tools,
+  };
+}
+
 /**
  * The box of the agent `agentId`, as above, from its row as the reader's
  * list holds it; an agent whose row is not read yet, as an Inbox item's may

@@ -84,13 +84,6 @@ export function feedCardBody<Message extends Weighed>(
   };
 }
 
-/** What a card's fold of its earlier replies says: "1 earlier reply", "12 earlier replies", or "Earlier replies" where the read does not say how many. */
-export function earlierRepliesWords(count: number | undefined): string {
-  if (count === undefined) return "Earlier replies";
-
-  return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
-}
-
 /** What a card's foot stands: its reply press, which draws no field, or its thread's own box, live. */
 export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
 

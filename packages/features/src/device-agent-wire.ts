@@ -1,3 +1,4 @@
+import { arrayReadingKnown, itemKind } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -449,16 +450,15 @@ export const deviceAgentLaunchSecretsSchema = EffectSchema.Struct({
 export type DeviceAgentLaunchSecrets = typeof deviceAgentLaunchSecretsSchema.Type;
 
 /**
- * A line's kind as the device reads it: one of `DEVICE_AGENT_LINE_KIND`, or
- * a kind a newer service added, which the follower settles without acting
- * on, so one line it does not know never fails the read of every line after.
+ * A line's kind as the device reads it: any word, one of
+ * `DEVICE_AGENT_LINE_KIND` or a kind a newer service added, which the
+ * follower settles without acting on, so one line it does not know never
+ * fails the read of every line after.
  */
-const lineKind = EffectSchema.Union([
-  EffectSchema.Literals(Object.values(DEVICE_AGENT_LINE_KIND)),
-  EffectSchema.String,
-]);
+const lineKind = EffectSchema.String;
 
-const requestKind = EffectSchema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND));
+/** A request's kind; a list leaves out a request of a kind this build does not know, which it never claims. */
+const requestKind = itemKind(EffectSchema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND)));
 
 /** One line as the Mac lists it: its id, its agent, its place in the order, its kind, and its payload, which its kind's schema reads. */
 const deviceAgentLineSchema = EffectSchema.Struct({
@@ -703,7 +703,8 @@ export const deviceAgentLineClaimAnswerSchema = EffectSchema.Struct({
 
 /** The requests waiting for this Mac, oldest first, none where none came while the read was held; nothing claimed. */
 export const deviceAgentRequestsAnswerSchema = EffectSchema.Struct({
-  requests: EffectSchema.Array(deviceAgentRequestSchema),
+  /** A request of a kind this build does not know is left out, so it is never claimed. */
+  requests: arrayReadingKnown(deviceAgentRequestSchema),
 });
 
 /** A request claimed for this Mac; `not-found` where another claim took it or its caller withdrew it. */

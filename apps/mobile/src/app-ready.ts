@@ -20,15 +20,18 @@ import { File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
+import { crashReportsModule } from "./crash-reports-module.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
   type LaunchPhase,
   launchDelivered,
   launchPhaseMs,
+  launchPhasesReached,
   launchStood,
   sinceLaunch,
 } from "./launch-phases.js";
@@ -67,6 +70,30 @@ let stopWatching: () => void = () => undefined;
 /** Where a busy-account launch also writes its `app:ready` rungs, beside the answers it was served, for the rig to read. */
 const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
 
+/** Where a busy-account launch writes each phase as it reaches it, in milliseconds since its start, for the rig to read (`scripts/busy-account.sh`): the Inbox's catch-up stages among them, which come after `app:ready` counts where the kept rows drew first. */
+const RIG_STAGES_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/launch-stages.json`;
+
+// Note that the phases are written again as each is reached rather than once, so a stage reached after the launch counted still reaches the rig.
+if (launchBusyAccount()) {
+  hearLaunchPhases(() => {
+    new File(RIG_STAGES_FILE).writeSync(JSON.stringify(launchPhasesReached()));
+  });
+}
+
+/**
+ * When React Native's own start was, in epoch milliseconds, from one reading
+ * of the wall clock taken beside the monotonic time since that start, as this
+ * module is first evaluated; none where the runtime keeps no start. Note that
+ * it's read once, early, rather than when the launch counts, because a step
+ * of the wall clock in between would otherwise pass straight into a time
+ * measured from the process's start.
+ */
+const LAUNCH_STARTED_AT = (() => {
+  const since = sinceLaunch();
+
+  return since === undefined ? undefined : Date.now() - since;
+})();
+
 /** The build number this build was released as (`CFBundleVersion`), which a rung of the launch is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
 
@@ -74,8 +101,9 @@ const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
  * The launch's stages between its local copy and its Inbox's first grouping,
  * each on the rung `rung` gives where it was reached: the kept collections
  * opened, the document first telling the Inbox kept, the kept rows first
- * read, and the first Inbox items read sent and answered, so both counts say
- * whether a slow Inbox waited on the disk, the host, or the service.
+ * read, the first Inbox items read sent and answered, and each step of the
+ * account gate's opening ended, so both counts say whether a slow Inbox
+ * waited on the disk, the host, the service, or a gate step that never ended.
  */
 function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
   const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
@@ -83,6 +111,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
   const keptRows = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_ROWS));
   const inboxSent = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_SENT));
   const inboxAnswered = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_ANSWERED));
+  const gateAccess = rung(launchPhaseMs(LAUNCH_PHASE.GATE_ACCESS));
+  const gateTasks = rung(launchPhaseMs(LAUNCH_PHASE.GATE_TASKS));
+  const gateWorkspaces = rung(launchPhaseMs(LAUNCH_PHASE.GATE_WORKSPACES));
+  const gateAgents = rung(launchPhaseMs(LAUNCH_PHASE.GATE_AGENTS));
+  const gateOpen = rung(launchPhaseMs(LAUNCH_PHASE.GATE_OPEN));
 
   return {
     ...(kept === undefined ? undefined : { kept_seconds: kept }),
@@ -90,6 +123,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
     ...(keptRows === undefined ? undefined : { kept_rows_seconds: keptRows }),
     ...(inboxSent === undefined ? undefined : { inbox_sent_seconds: inboxSent }),
     ...(inboxAnswered === undefined ? undefined : { inbox_answered_seconds: inboxAnswered }),
+    ...(gateAccess === undefined ? undefined : { gate_access_seconds: gateAccess }),
+    ...(gateTasks === undefined ? undefined : { gate_tasks_seconds: gateTasks }),
+    ...(gateWorkspaces === undefined ? undefined : { gate_workspaces_seconds: gateWorkspaces }),
+    ...(gateAgents === undefined ? undefined : { gate_agents_seconds: gateAgents }),
+    ...(gateOpen === undefined ? undefined : { gate_open_seconds: gateOpen }),
   };
 }
 
@@ -124,6 +162,28 @@ function workspacesReadOf(state: AppStateSnapshot): ProductReadState {
   if (workspacesStatus === TASKS_READ.READY) return PRODUCT_READ_STATE.ANSWERED;
 
   return workspaces.length > 0 ? PRODUCT_READ_STATE.KEPT : PRODUCT_READ_STATE.OUT;
+}
+
+/**
+ * How long after this process started a moment `ms` after React Native's own
+ * start was, in milliseconds; none where the process's start can't be read,
+ * as in a build whose native half predates `processStartedAt`. Note that
+ * React Native marks its start just before Hermes runs the bundle
+ * (`sinceLaunch`), seconds into a cold launch a person already waited
+ * through, so the kernel's start of the process is added in front of it.
+ */
+function sinceProcessStart(ms: number): number | undefined {
+  const startedAt = LAUNCH_STARTED_AT;
+
+  try {
+    const processAt = crashReportsModule.processStartedAt();
+
+    return startedAt === undefined || processAt === null
+      ? undefined
+      : ms + Math.max(0, startedAt - processAt);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -260,6 +320,10 @@ export function useAppReadyCount(shown: boolean): void {
 
     const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
 
+    // Note that a launch that waited in front is also timed from its process's start, which React Native's own start comes seconds after.
+    const fromProcess =
+      after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
+
     // Note that only a launch that waited in front ends its trace, since one timed from the front or a sign-in waited from elsewhere.
     if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
 
@@ -268,6 +332,7 @@ export function useAppReadyCount(shown: boolean): void {
       new File(RIG_READY_FILE).writeSync(
         JSON.stringify({
           launch_ms: elapsed,
+          process_ms: fromProcess,
           local_ms: local,
           started_ms: started,
           screens_ms: screens,
@@ -280,6 +345,9 @@ export function useAppReadyCount(shown: boolean): void {
 
     count(PRODUCT_SURFACE_EVENT.APP_READY, {
       launch_seconds: productLaunchSeconds(elapsed),
+      ...(fromProcess === undefined
+        ? undefined
+        : { process_seconds: productLaunchSeconds(fromProcess) }),
       ...(evaluated === undefined
         ? undefined
         : { evaluated_seconds: productLaunchSeconds(evaluated) }),

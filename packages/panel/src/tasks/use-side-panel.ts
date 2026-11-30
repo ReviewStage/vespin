@@ -40,6 +40,7 @@ import {
   ofPullRequest,
   withPullRequest,
 } from "./by-pull-request.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabExpands, stripTabKept, stripTabPin, TAB_PIN } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
@@ -591,6 +592,8 @@ export interface SidePanelControl {
   open: boolean;
   /** The stop the panel belongs to: a task or an Inbox item, two items of one task being two stops; none while no task stands. */
   stop: string | undefined;
+  /** Whether the panel stands beside the window's Inbox feed, drawing the threads its cards open (`OpenTask.threads`), so the Inbox's step holds it as an Inbox item's does (`places/window-history.ts`). */
+  besideFeed: boolean;
   /** Whether the toggle or ⌘T asked, with nothing to show, for the "+" menu, which hangs from the toggle rather than an empty panel. */
   toggleAsked: boolean;
   /** Whether the open panel fills the work column in the document's place: asked for, or the only way a narrow room holds it. */
@@ -2798,6 +2801,7 @@ export function useSidePanel(
   return {
     open: shown,
     stop,
+    besideFeed: task.threads === true,
     tabs,
     strip,
     order: orderOn(state, place),

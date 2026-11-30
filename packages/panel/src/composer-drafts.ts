@@ -1,5 +1,6 @@
 import { type AgentAttachment, DIFF_SIDE } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_SCOPE } from "@repo/features/description-comment-wire";
+import { unescapedMarkers, writtenMarkers } from "@repo/features/file-marker";
 import {
   INBOX_REPLY,
   INBOX_STATUS,
@@ -12,7 +13,7 @@ import { type DraftSuggestion, draftSuggestionSchema } from "@repo/features/sugg
 import { createRest, type Rest } from "@repo/ui";
 import { EXCESS_KEYS } from "@repo/wire";
 import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
-import { Duration, Equal, Option, Schema } from "effect";
+import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
 import type { BoxWords } from "./tasks/box-words.js";
@@ -560,16 +561,33 @@ function storeLater(owner: Owner): void {
  * The owner's drafts as storage holds them, the files beside them as this
  * window holds them, since storage holds none, with a draft of files alone
  * this window's own; each draft unchanged is the very one `held` holds.
+ * Note that a marker another window wrote escaped into words, which it does
+ * of a file it does not hold, is read as the marker of the file of that name
+ * this window holds there where this window's words name that file and
+ * storage's no longer do, because its box would otherwise lay the marker in
+ * as words and let the file go (`use-attached-files.ts`'s `follow`); a marker
+ * typed as words here beside its file's chip stays words.
  */
 function readBeside(owner: Owner, held: readonly KeptDraft[]): readonly KeptDraft[] {
   const read = readDrafts(owner).map((kept) => {
     const was = held.find((each) => Equal.equals(each.place, kept.place));
 
     if (was === undefined) return kept;
+    // The files whose chips this window's words hold and storage's words no longer name, escaped there.
+    const standing = new Set(writtenMarkers(kept.text).map((marker) => marker.name));
+    const chipped = new Set(writtenMarkers(was.text).map((marker) => marker.name));
 
-    return Equal.equals({ ...was, attachments: [] }, kept)
+    const names = new Set(
+      was.attachments
+        .map((file) => file.name)
+        .filter((name) => chipped.has(name) && !standing.has(name)),
+    );
+
+    const theirs = names.size === 0 ? kept : { ...kept, text: unescapedMarkers(kept.text, names) };
+
+    return Equal.equals({ ...was, attachments: [] }, theirs)
       ? was
-      : { ...kept, attachments: was.attachments };
+      : { ...theirs, attachments: was.attachments };
   });
 
   // Note that files storage has no word of stay as a draft of files alone, even where another
@@ -1211,8 +1229,7 @@ const BESIDE_WORDS: Readonly<Record<BesideWords, true>> = {
 /** Whether two drafts hold the very same but for their words, each field by identity, as a change through `update` keeps every field it does not set. */
 function sameBesideWords(one: Draft, other: Draft): boolean {
   if (one === other) return true;
-  // SAFETY: `BESIDE_WORDS` is typed as a record of exactly the fields beside the words, so its keys are those fields.
-  const fields = Object.keys(BESIDE_WORDS) as BesideWords[];
+  const fields = EffectRecord.keys(BESIDE_WORDS);
 
   return fields.every((field) => one[field] === other[field]);
 }

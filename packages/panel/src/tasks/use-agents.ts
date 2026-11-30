@@ -1358,7 +1358,7 @@ export function useAgents(input: {
   const { mutateAsync: sendStop } = useMutationCalls(actMutation(ACT_KIND.AGENTS_STOP));
   const sendSuggestion = useSuggestionSender();
   const { mutateAsync: sendRewind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_REWIND));
-  const { mutate: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
+  const { mutateAsync: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
   const { mutateAsync: sendClear } = useMutationCalls(actMutation(ACT_KIND.AGENTS_CLEAR));
   const { mutateAsync: sendMove } = useMutationCalls(actMutation(ACT_KIND.AGENTS_MOVE));
 

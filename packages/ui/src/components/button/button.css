@@ -90,6 +90,14 @@
     --ui-button-ink: var(--ui-color-on-accent);
   }
 
+  /* Attention, what came for the reader while they read elsewhere, such as
+     "3 new": the attention mark's fill, so it stands out of what it floats
+     over. */
+  .ui-button[data-variant="attention"] {
+    --ui-button-fill: var(--ui-color-attention-fill);
+    --ui-button-ink: var(--ui-color-on-attention);
+  }
+
   .ui-button[data-variant="danger"] {
     --ui-button-fill: var(--ui-color-danger-fill);
     --ui-button-ink: var(--ui-color-on-danger);
@@ -235,10 +243,13 @@
     }
   }
 
-  /* A button that goes to the page on show reads in the full ink, as one
-     under the pointer does, without a fill: the page is where it stands,
-     not a state it holds. */
-  .ui-button:is([data-variant="quiet"], [data-variant="outline"])[aria-current="page"] {
+  /* A button that goes to the page on show, or to the part of one in view,
+     reads in the full ink, as one under the pointer does, without a fill:
+     the page is where it stands, not a state it holds. */
+  .ui-button:is([data-variant="quiet"], [data-variant="outline"]):is(
+    [aria-current="page"],
+    [aria-current="true"]
+  ) {
     --ui-button-ink: var(--ui-color-text);
   }
 
@@ -295,18 +306,20 @@
   }
 
   @media (hover: hover) {
-    .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):hover:not(
-        :disabled,
-        [aria-disabled="true"]
-      ) {
+    .ui-button:is(
+        [data-variant="primary"],
+        [data-variant="attention"],
+        [data-variant="danger"]:not([aria-pressed])
+      ):hover:not(:disabled, [aria-disabled="true"]) {
       filter: brightness(1.1);
     }
   }
 
-  .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):active:not(
-    :disabled,
-    [aria-disabled="true"]
-  ) {
+  .ui-button:is(
+    [data-variant="primary"],
+    [data-variant="attention"],
+    [data-variant="danger"]:not([aria-pressed])
+  ):active:not(:disabled, [aria-disabled="true"]) {
     filter: brightness(0.92);
   }
 

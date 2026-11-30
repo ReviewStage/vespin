@@ -540,8 +540,14 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
   const own = useInboxGroupsRead(undefined, reach);
   const keyed = useInboxThreadRowRead(id, reach);
+
   // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
-  const keyedHolds = keyed.listed.some((group) => group.items.some((item) => item.id === id));
+  const keyedHolds = useMemo(
+    () =>
+      id !== undefined && keyed.listed.some((group) => group.items.some((item) => item.id === id)),
+    [keyed.listed, id],
+  );
+
   const read = !own.read && keyedHolds ? keyed : own;
   const wholeRead = useInboxWholeGroupsIn(undefined, reach);
   const messages = useThreadMessages(id);
@@ -550,23 +556,23 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
 
   // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with the messages its row carries until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
-  const threaded = useMemo(
-    () =>
-      !stored
-        ? wholeRead
-        : read.listed.flatMap((group) => {
-            const row = group.items.find((item) => item.id === id);
-            const fed = read.groups.some((each) => each.items.some((item) => item.id === id));
+  // Note that whether the feed holds the thread is read once per delivery, never once for each group it scans, which searched every item of the Inbox again for every group, O(groups × items) on every delivery; and that no thread named reads nothing, as the menu bar asks while no thread stands in front.
+  const threaded = useMemo(() => {
+    if (!stored) return wholeRead;
 
-            if (row === undefined) return [];
+    if (id === undefined) return NO_HOME_GROUPS;
+    const fed = read.groups.some((each) => each.items.some((item) => item.id === id));
 
-            if (!fed && olderWhole !== undefined)
-              return [{ holder: group.holder, items: [olderWhole] }];
+    return read.listed.flatMap((group) => {
+      const row = group.items.find((item) => item.id === id);
 
-            return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
-          }),
-    [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
-  );
+      if (row === undefined) return [];
+
+      if (!fed && olderWhole !== undefined) return [{ holder: group.holder, items: [olderWhole] }];
+
+      return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
+    });
+  }, [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole]);
 
   const sent = useSendsDrawn(threaded);
 
@@ -835,8 +841,8 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 export function useInboxActs(): {
   /** Marks a thread read or unread, a notice marked read acknowledged too. */
   readonly mark: (item: InboxRow, unread: boolean) => void;
-  /** Sets the thread's reminder for an instant, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
-  readonly remind: (itemId: string, until: number | null) => void;
+  /** Sets the thread's reminder for an instant, on its message `messageId` or on the thread as a whole, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
+  readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   /** Resolves an open thread against the revision its row drew, as the thread's own Resolve does, buzzing as it lands or is refused, and offering Undo once it went. */
   readonly resolve: (item: InboxFields) => void;
   /** Marks every thread given that is unread as read, and acknowledges the notices among them. */
@@ -936,18 +942,26 @@ export function useInboxActs(): {
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
         });
       },
-      remind: (itemId, until) => {
-        write(() => acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId, until }), {
-          refused: (answer) =>
-            "failure" in answer
-              ? until === null
-                ? REMIND_REFUSED.CLEAR
-                : REMIND_REFUSED.SET
-              : undefined,
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
-          went: BUZZ.SUCCESS,
-        });
+      remind: (itemId, until, messageId) => {
+        const on = until === null ? undefined : messageId;
+
+        write(
+          () =>
+            acts[ACT_KIND.AGENTS_INBOX_REMIND](
+              on === undefined ? { itemId, until } : { itemId, until, messageId: on },
+            ),
+          {
+            refused: (answer) =>
+              "failure" in answer
+                ? until === null
+                  ? REMIND_REFUSED.CLEAR
+                  : REMIND_REFUSED.SET
+                : undefined,
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.

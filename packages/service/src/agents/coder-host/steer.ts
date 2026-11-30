@@ -179,7 +179,8 @@ export interface SteerLine {
 
 /**
  * A member's line as a message of a Manager's chat: the id the service
- * minted for it, and the root of the thread it replies in. The line is
+ * minted for it, the root of the thread it replies in, and whether that
+ * reply stands at the chat's top too (`broadcast`). The line is
  * written as any other, its words plain, and the chat's message beside it
  * in its transaction; the model reads its header (`chatHeader`), composed
  * as the harness is handed the line, and as it is handed again from the
@@ -188,6 +189,11 @@ export interface SteerLine {
 export interface SteerChat {
   readonly id: string;
   readonly threadRoot: string | null;
+  readonly broadcast?: boolean;
+  /** The message's words where they are not the line's: a reply on an ask's Inbox thread keeps the member's words, without the lead that names the ask to the agent. */
+  readonly text?: string | undefined;
+  /** The Inbox message whose words it carries, which a reader drawing that thread beside the chat skips. */
+  readonly inboxMessageId?: string | undefined;
 }
 
 /** Another coding agent as the row of a line it sends keeps it: by its name, id, and model. */
@@ -706,9 +712,12 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
       : {
           id: line.chat.id,
           inReplyTo: line.chat.threadRoot,
+          broadcast: line.chat.broadcast === true,
           agentId: agent.id,
           userId: author.userId,
           authorName: author.name,
+          text: line.chat.text,
+          inboxMessageId: line.chat.inboxMessageId,
         };
 
   const heading = headingOf(

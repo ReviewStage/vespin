@@ -199,6 +199,9 @@ function Buttons(): React.JSX.Element {
           <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE}>
             Retry
           </Button>
+          <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.ATTENTION}>
+            3 new
+          </Button>
           <Button size={BUTTON_SIZE.COMPACT} disabled>
             Unavailable
           </Button>

@@ -15,6 +15,7 @@
 
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  type Agent,
   readAgent,
   readVisibleAgent,
   readVisibleAgentWorkspace,
@@ -50,6 +51,7 @@ import {
   agentInboxPast,
   taskInboxPast,
 } from "../agents/coder-host/inbox-page.js";
+import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { deploymentTitleModel } from "../agents/coder-host/model.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -614,6 +616,33 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
+ * The chat message a member's plain reply on the item's thread is too,
+ * where the item is a Manager's ask on a message of its chat
+ * (`inboxReplyChat`): the reply as the item's read holds it, found by the
+ * key it was sent under; none where the read holds no such message.
+ */
+function replyChatOf(
+  userId: string,
+  agent: Agent,
+  item: InboxItem,
+  reply: {
+    readonly text: string;
+    readonly clientKey: string;
+    readonly broadcast?: boolean | undefined;
+  },
+) {
+  const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
+
+  return written === undefined
+    ? Effect.succeed(undefined)
+    : inboxReplyChat(userId, agent, item.key, {
+        text: reply.text,
+        inboxMessageId: written.id,
+        broadcast: reply.broadcast === true,
+      });
+}
+
+/**
  * Writes a member's message on the thread of one item of the account's
  * workspaces, open or settled, whichever member started its agent, and
  * answers with the item as it then stands. The message is written first,
@@ -635,7 +664,10 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
  * nothing again, so its item keeps the message. A message that carries the
  * answer to the thread's open ask is the reply that answers it, as
  * `answeredByReply` takes one; one without is a plain reply, which never
- * answers, even while an ask stands open.
+ * answers, even while an ask stands open. A plain reply on a Manager's ask
+ * that stands on a message of its chat is written in that message's thread
+ * too, beside its one line (`replyChatOf`), so the chat draws it in order on
+ * every client, and the Manager hears it once.
  *
  * Exported for a caller with no request of its own: our Slack route
  * (`slack/slack-agent-starts.ts`), which posts a member's reply in the Slack
@@ -653,9 +685,11 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
     readonly answers?: InboxAnswers | undefined;
     readonly revision?: number | undefined;
+    /** Whether a plain reply on a Manager's ask in its chat also stands at the chat's top. */
+    readonly broadcast?: boolean | undefined;
   },
 ) {
-  const { text, clientKey, attachments, answers, revision } = asked;
+  const { text, clientKey, attachments, answers, revision, broadcast } = asked;
 
   if (answers !== undefined) {
     return yield* answeredByReply(writer, userId, itemId, {
@@ -671,7 +705,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Option.isNone(posted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { item, outcome } = posted.value;
+  const { item, outcome, txid } = posted.value;
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -689,12 +723,14 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
+    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey, broadcast });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
+      ...(chat === undefined ? undefined : { chat }),
     });
   });
 
@@ -718,7 +754,8 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
   }
 
-  return { item };
+  // Note that the reply answers the transaction it was written in, so a window following the item holds the reply it drew until each read carries it, never letting an older read take it back.
+  return txid === undefined ? { item } : { item, txid };
 });
 
 /**
@@ -827,14 +864,15 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, or ended where none is: its id and read state, or not found where they reach no such item. */
+/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
+  messageId: string | null = null,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until)),
+    remindInboxItem(userId, itemId, until === null ? null : new Date(until), messageId),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -849,7 +887,7 @@ const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until);
+  return yield* remindAsMember(userId, itemId, input.body.until, input.body.messageId ?? null);
 });
 
 /**
@@ -910,7 +948,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      const { text, clientKey, attachments = [], answers, revision } = input.body;
+      const { text, clientKey, attachments = [], answers, revision, broadcast } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
         text,
@@ -918,6 +956,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         attachments,
         answers,
         revision,
+        broadcast,
       });
     }),
     start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({

@@ -274,7 +274,7 @@ import { useTaskListView } from "./task-list-view.js";
 import { ChosenTasksContext, useTasksSelection } from "./tasks-selection.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
 import { useRunRowDrag } from "./use-row-drag.js";
-import { WorkspaceSwitcher } from "./workspace-switcher.js";
+import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 /**
  * What the sidebar leaves the work column beside it, in CSS pixels: the
@@ -3090,6 +3090,17 @@ function SidebarColumn({
     </>
   );
 
+  // Note that a list that could not be read is said under My tasks while it is folded too, since Home leaves the failure to the pinned sidebar and its Retry must never be folded away.
+  const listUnread = tasks.listFailed ? (
+    <ErrorState
+      failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+      onRetry={tasks.onRetryList}
+      placement={ERROR_STATE_PLACEMENT.ROWS}
+    >
+      Your tasks could not be read.
+    </ErrorState>
+  ) : null;
+
   return (
     <PanePin
       ref={overlay.ref}
@@ -3109,7 +3120,7 @@ function SidebarColumn({
       <SidebarWalk walked={drawn} listed={listed} onOpen={openTask} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {/* The workspace heads the sidebar once one is read, as everything under it is that
-          workspace's; the app's own head stands until then. A phone heads it as it heads
+          workspace's; its skeleton stands until then, and the app's own head while signed out. A phone heads it as it heads
           every place, the workspace's tile opening its workspaces and account (`phone-account.tsx`). */}
       {phone ? (
         <PhoneHead
@@ -3152,8 +3163,14 @@ function SidebarColumn({
           newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
           admin={{ onOpen: chosen(openAdmin), onPreload: preloadAdmin }}
         />
+      ) : tasks.signedIn ? (
+        // A signed-in account's head holds its workspace's place until the workspace is read, never naming the app as though it were one.
+        <WorkspaceSwitcherSkeleton
+          tasks={tasks}
+          newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
+        />
       ) : (
-        // New task stands at the app's head until a workspace's row takes it, so it is never out of reach.
+        // New task stands at the app's head while signed out, so it is never out of reach.
         <ProductIdentity
           end={<NewTaskButton tasks={tasks} home={homeComposer} onNewTask={chosen(newTask)} />}
         />
@@ -3260,8 +3277,11 @@ function SidebarColumn({
                         )
                       }
                       standing={
-                        tasksHeaded.some(currentTask) || standingManagers.length > 0 ? (
+                        listUnread !== null ||
+                        tasksHeaded.some(currentTask) ||
+                        standingManagers.length > 0 ? (
                           <>
+                            {listUnread}
                             {standingManagers.length === 0 ? null : (
                               <ManagerRows
                                 managers={standingManagers}
@@ -3349,15 +3369,7 @@ function SidebarColumn({
                           </NoteLine>
                         ) : null}
                         {/* Note that the line says nothing while the app is offline, since the Offline mark says why (`ServiceReachedByWindow`). */}
-                        {tasks.listFailed ? (
-                          <ErrorState
-                            failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
-                            onRetry={tasks.onRetryList}
-                            placement={ERROR_STATE_PLACEMENT.ROWS}
-                          >
-                            Your tasks could not be read.
-                          </ErrorState>
-                        ) : null}
+                        {listUnread}
                         {/* The list is empty before its first read lands, so that it
             holds none says nothing until the service has answered. */}
                         {tasks.signedIn && unlisted && !tasks.listRead && !tasks.listFailed ? (

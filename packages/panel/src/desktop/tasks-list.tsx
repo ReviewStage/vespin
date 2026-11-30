@@ -1039,9 +1039,14 @@ export function TasksList({
   const scroller = useRef<HTMLDivElement | null>(null);
 
   // Every open group's tasks, in the order drawn down the page, those its run leaves undrawn among them; a folded group's are not drawn.
-  const order = groups.flatMap((group) =>
-    folds.folded(group.head) ? [] : group.tasks.map(taskIdOf),
+  const order = useMemo(
+    () => groups.flatMap((group) => (folds.folded(group.head) ? [] : group.tasks.map(taskIdOf))),
+    [groups, folds],
   );
+
+  // Note that a task landing above a reader scrolled down the list leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed, a change of what the list shows or how it groups counting none.
+  const narrowing = useMemo(() => ({ filter, display }), [filter, display]);
+  const newAbove = useMemo(() => ({ keys: order, narrowing }), [order, narrowing]);
 
   const runs = useVirtualRuns();
   // Note that the runs draw only the rows near the view, and every row while a find bar stands open over the page.
@@ -1092,6 +1097,7 @@ export function TasksList({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      newAbove={newAbove}
       label={TASKS}
       toolbar={frame.toolbar}
       scrollRef={scroller}

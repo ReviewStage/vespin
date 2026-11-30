@@ -17,9 +17,16 @@
  * is the service's words in their name (`app_words`), which no chat holds
  * as theirs, naming the message and its words before and after
  * (`chatEditLine`), so the Manager answers it in the chat as any message.
+ *
+ * A member's plain reply on the Inbox thread of an ask that stands on a
+ * message of the chat is a message of that message's thread too
+ * (`inboxReplyChat`): its line is the Inbox's, which names the ask to the
+ * Manager, so the door hands the steer the chat message it is, holding the
+ * member's words alone and the Inbox message it carries.
  */
 
 import { randomBytes } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type ManagerChatMessage,
@@ -32,6 +39,7 @@ import { isPersonChatMetadata } from "@repo/features/transcript-lines";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import type { SteerChat, SteerLine } from "./steer.js";
 
 /** What a line naming no channel is written as: the member's typed ask. */
@@ -100,7 +108,8 @@ function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): 
 
 /**
  * The chat message a line to the agent is, as the writer writes it beside
- * the line: a fresh id, in the thread the send names; none for an agent
+ * the line: a fresh id, in the thread the send names, standing at the
+ * chat's top too where a reply is sent there (`broadcast`); none for an agent
  * that is no Manager, which keeps no chat, or a line that is no person's
  * own words.
  */
@@ -109,13 +118,55 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   line: Pick<SteerLine, "sender" | "metadata" | "adopts">,
   threadRoot?: string,
+  broadcast?: boolean,
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
+  const root = yield* threadRootOf(userId, agent.id, threadRoot);
 
   const chat: SteerChat = {
     id: mintedChatId(),
-    threadRoot: yield* threadRootOf(userId, agent.id, threadRoot),
+    threadRoot: root,
+    broadcast: root !== null && broadcast === true,
   };
 
   return chat;
 });
+
+/**
+ * The chat message a member's plain reply on the Inbox thread of a Manager's
+ * ask is too, where the ask stands on a message of its chat (`chat_send`'s
+ * `ask`, whose item's key is that message's id): a fresh id in that
+ * message's thread, holding the member's words and the Inbox message they
+ * were written as, which a reader drawing that thread beside the chat skips,
+ * standing at the chat's top too where the member sent it there.
+ * It is written beside the reply's one line, so the chat's thread holds the
+ * reply on every client and the Manager hears it once. None for an agent
+ * that is no Manager, an item under a key of its own, which names no
+ * message of the chat, or a chat that cannot be read, logged, since the
+ * words reach the Manager all the same.
+ */
+export function inboxReplyChat(
+  userId: string,
+  agent: Agent,
+  key: string,
+  reply: { readonly text: string; readonly inboxMessageId: string; readonly broadcast?: boolean },
+): Effect.Effect<SteerChat | undefined, never, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
+
+  return readManagerChatMessage(userId, agent.id, key).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => undefined,
+        onSome: (asked): SteerChat => ({
+          id: mintedChatId(),
+          threadRoot: asked.threadRoot ?? asked.id,
+          text: reply.text,
+          inboxMessageId: reply.inboxMessageId,
+          broadcast: reply.broadcast === true,
+        }),
+      }),
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+}

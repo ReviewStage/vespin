@@ -34,7 +34,7 @@ catalogs:
     '@fontsource-variable/geist':
       specifier: 5.3.0
       version: 5.3.0
-    '@fontsource-variable/jetbrains-mono':
+    '@fontsource-variable/geist-mono':
       specifier: 5.3.0
       version: 5.3.0
     '@modelcontextprotocol/client':
@@ -281,7 +281,7 @@ patchedDependencies:
     hash: 829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f
     path: patches/@better-auth__oauth-provider@1.7.7.patch
   '@expo/ui@58.0.27':
-    hash: 4c37d394b39a29db3b3596b6916e1f104d7f591811f48617c4bf6558dce0fd9e
+    hash: 3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac
     path: patches/@expo__ui@58.0.27.patch
   '@formatjs/intl-datetimeformat@8.0.3':
     hash: ddd32fe0cc9cd77bb14c3af653413f7150d95e939ceeecb00e671b4515c5cb63
@@ -290,7 +290,7 @@ patchedDependencies:
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
     path: patches/@sentry__browser@11.8.0.patch
   '@shopify/flash-list@2.3.2':
-    hash: 3488672c9dbaab8f6cd534299b0c8348b244572ee3c9f69bb67df5a4d4e89cbf
+    hash: ee4c4d73f1e7f8f68eb985a652d0aa81368aaddc3f4ee95cdfd754503b8ab039
     path: patches/@shopify__flash-list@2.3.2.patch
   '@tanstack/db@1.0.0-rc.1.5':
     hash: aedfc14cba2dc65a1d37d22cadf0cf3e6c487dd23050853daeda2e8677d40c3f
@@ -317,7 +317,7 @@ patchedDependencies:
     hash: 3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c
     path: patches/expo-symbols@58.0.4.patch
   react-native-screens@4.30.1:
-    hash: 713575c3a02c0180c74b066f1b7162fdd19c0c37b2872f9254fb41cde0dd2e32
+    hash: dc6825e4ffb251e241f2d682ba1ee48413a2f5a88b2054893fb38cccc86db191
     path: patches/react-native-screens@4.30.1.patch
 
 importers:
@@ -363,7 +363,7 @@ importers:
       '@fontsource-variable/geist':
         specifier: 'catalog:'
         version: 5.3.0
-      '@fontsource-variable/jetbrains-mono':
+      '@fontsource-variable/geist-mono':
         specifier: 'catalog:'
         version: 5.3.0
       '@repo/features':
@@ -483,6 +483,12 @@ importers:
       '@electron/osx-sign':
         specifier: 1.3.3
         version: 1.3.3
+      '@fontsource-variable/geist':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/geist-mono':
+        specifier: 'catalog:'
+        version: 5.3.0
       '@repo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -660,12 +666,18 @@ importers:
       '@config-plugins/react-native-webrtc':
         specifier: 15.0.2
         version: 15.0.2(expo@58.0.23)
+      '@expo-google-fonts/geist':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/geist-mono':
+        specifier: 0.4.3
+        version: 0.4.3
       '@expo/plist':
         specifier: 0.10.1
         version: 0.10.1
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=4c37d394b39a29db3b3596b6916e1f104d7f591811f48617c4bf6558dce0fd9e)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@formatjs/intl-datetimeformat':
         specifier: 8.0.3
         version: 8.0.3(patch_hash=ddd32fe0cc9cd77bb14c3af653413f7150d95e939ceeecb00e671b4515c5cb63)
@@ -747,6 +759,9 @@ importers:
       expo-file-system:
         specifier: 58.0.13
         version: 58.0.13(expo@58.0.23)(react-native@0.88.1)
+      expo-font:
+        specifier: 58.0.11
+        version: 58.0.11(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       expo-haptics:
         specifier: 'catalog:'
         version: 58.0.7(expo@58.0.23)
@@ -809,7 +824,7 @@ importers:
         version: 5.11.1(react-native@0.88.1)(react@19.3.0)
       react-native-screens:
         specifier: 'catalog:'
-        version: 4.30.1(patch_hash=713575c3a02c0180c74b066f1b7162fdd19c0c37b2872f9254fb41cde0dd2e32)(react-native@0.88.1)(react@19.3.0)
+        version: 4.30.1(patch_hash=dc6825e4ffb251e241f2d682ba1ee48413a2f5a88b2054893fb38cccc86db191)(react-native@0.88.1)(react@19.3.0)
       react-native-webrtc:
         specifier: 155.0.1
         version: 155.0.1(react-native@0.88.1)
@@ -856,7 +871,7 @@ importers:
       '@fontsource-variable/geist':
         specifier: 'catalog:'
         version: 5.3.0
-      '@fontsource-variable/jetbrains-mono':
+      '@fontsource-variable/geist-mono':
         specifier: 'catalog:'
         version: 5.3.0
       '@repo/agent-runner':
@@ -865,6 +880,9 @@ importers:
       '@repo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@repo/credentials':
+        specifier: workspace:*
+        version: link:../../packages/credentials
       '@repo/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -1902,7 +1920,7 @@ importers:
     dependencies:
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=4c37d394b39a29db3b3596b6916e1f104d7f591811f48617c4bf6558dce0fd9e)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@repo/features':
         specifier: workspace:*
         version: link:../features
@@ -1914,7 +1932,7 @@ importers:
         version: link:../wire
       '@shopify/flash-list':
         specifier: 2.3.2
-        version: 2.3.2(patch_hash=3488672c9dbaab8f6cd534299b0c8348b244572ee3c9f69bb67df5a4d4e89cbf)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
+        version: 2.3.2(patch_hash=ee4c4d73f1e7f8f68eb985a652d0aa81368aaddc3f4ee95cdfd754503b8ab039)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -3358,6 +3376,12 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@expo-google-fonts/geist-mono@0.4.3':
+    resolution: {integrity: sha512-gjnwv1QOG4meZpMhrLjTIPC/+lhyNu8EcXa2eJPVbPrYvguVjCfBq+Ezq6cWKWW8ung6fqb2TjvuTalE6lqlnw==}
+
+  '@expo-google-fonts/geist@0.4.2':
+    resolution: {integrity: sha512-cTsqJRQrvK5EniTVwH7UDK18RFf9Bc6yxciAuM936aViQ+eR6j3mLEI2rQkJXz5JP9kwtn8tHJviDyZ0ulH6oA==}
+
   '@expo-google-fonts/material-symbols@0.4.53':
     resolution: {integrity: sha512-SgCSm8rUYvwy+5ABvwlV/h7xbJkWAsenChSKlUwMLVyEw/QoUon055QixCOtGCjrSRWqFGDvR0ghVa5nA2OkIg==}
 
@@ -3610,11 +3634,11 @@ packages:
   '@fontsource-variable/bricolage-grotesque@5.3.0':
     resolution: {integrity: sha512-TLi9Q4hJjS2UvoTMRSS2nHu6c4R56lAw60NR9QYtVRCHn0XtsFpiEhNffZ8Glsoxu6wEEwLKBP8lb94J52PNBA==}
 
+  '@fontsource-variable/geist-mono@5.3.0':
+    resolution: {integrity: sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw==}
+
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
-
-  '@fontsource-variable/jetbrains-mono@5.3.0':
-    resolution: {integrity: sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==}
 
   '@formatjs/bigdecimal@0.2.10':
     resolution: {integrity: sha512-npIs6UARNOg5amJY5UOVsd6HUQQfzYjet0sa0SWIqzsnVhxLSpaIx2DjoIVrr/vqmjURjvroeW6dItjfy3Uf8A==}
@@ -12430,6 +12454,10 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.4.0
 
+  '@expo-google-fonts/geist-mono@0.4.3': {}
+
+  '@expo-google-fonts/geist@0.4.2': {}
+
   '@expo-google-fonts/material-symbols@0.4.53': {}
 
   '@expo/cli@58.1.19(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-constants@58.0.15)(expo-font@58.0.11)(expo-router@58.0.30)(expo@58.0.23)(react-dom@19.2.8)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)':
@@ -12835,7 +12863,7 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/ui@58.0.27(patch_hash=4c37d394b39a29db3b3596b6916e1f104d7f591811f48617c4bf6558dce0fd9e)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
+  '@expo/ui@58.0.27(patch_hash=3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
       react: 19.3.0
@@ -12875,9 +12903,9 @@ snapshots:
 
   '@fontsource-variable/bricolage-grotesque@5.3.0': {}
 
-  '@fontsource-variable/geist@5.3.0': {}
+  '@fontsource-variable/geist-mono@5.3.0': {}
 
-  '@fontsource-variable/jetbrains-mono@5.3.0': {}
+  '@fontsource-variable/geist@5.3.0': {}
 
   '@formatjs/bigdecimal@0.2.10': {}
 
@@ -14668,7 +14696,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.1.0': {}
 
-  '@shopify/flash-list@2.3.2(patch_hash=3488672c9dbaab8f6cd534299b0c8348b244572ee3c9f69bb67df5a4d4e89cbf)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
+  '@shopify/flash-list@2.3.2(patch_hash=ee4c4d73f1e7f8f68eb985a652d0aa81368aaddc3f4ee95cdfd754503b8ab039)(@babel/runtime@7.29.10)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.10
       react: 19.3.0
@@ -17089,12 +17117,12 @@ snapshots:
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
       react-native-drawer-layout: 4.2.12(react-native-gesture-handler@3.5.0)(react-native-reanimated@4.7.1)(react-native@0.88.1)(react@19.3.0)
       react-native-safe-area-context: 5.11.1(react-native@0.88.1)(react@19.3.0)
-      react-native-screens: 4.30.1(patch_hash=713575c3a02c0180c74b066f1b7162fdd19c0c37b2872f9254fb41cde0dd2e32)(react-native@0.88.1)(react@19.3.0)
+      react-native-screens: 4.30.1(patch_hash=dc6825e4ffb251e241f2d682ba1ee48413a2f5a88b2054893fb38cccc86db191)(react-native@0.88.1)(react@19.3.0)
       server-only: 0.0.1
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
     optionalDependencies:
-      '@expo/ui': 58.0.27(patch_hash=4c37d394b39a29db3b3596b6916e1f104d7f591811f48617c4bf6558dce0fd9e)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@expo/ui': 58.0.27(patch_hash=3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-symbols: 58.0.4(patch_hash=3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c)(expo-font@58.0.11)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
       react-native-gesture-handler: 3.5.0(react-native@0.88.1)(react@19.3.0)
@@ -19656,7 +19684,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1)(@types/react@19.3.0)(react@19.3.0)
 
-  react-native-screens@4.30.1(patch_hash=713575c3a02c0180c74b066f1b7162fdd19c0c37b2872f9254fb41cde0dd2e32)(react-native@0.88.1)(react@19.3.0):
+  react-native-screens@4.30.1(patch_hash=dc6825e4ffb251e241f2d682ba1ee48413a2f5a88b2054893fb38cccc86db191)(react-native@0.88.1)(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-freeze: 1.0.4(react@19.3.0)

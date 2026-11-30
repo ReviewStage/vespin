@@ -88,7 +88,8 @@
  * as a deleted task is, as far as the window last saw that task's strip.
  *
  * The side panel belongs to the stop it was opened at, a task, an agent's
- * page, or an Inbox item, so each such step holds it: the tab it shows, or
+ * page, an Inbox item, or the Inbox feed, whose cards' View thread opens
+ * their threads beside it, so each such step holds it: the tab it shows, or
  * shut (`null`), which a step taken before the panel was known holds as
  * none. Going to a step stands the panel as the step held it, a tab since
  * closed opened again. One press is one step: a page, a file, or a pull
@@ -167,6 +168,7 @@ import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
+import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useSurfaceOpen } from "../use-surface-open.js";
 import type { VersionHistoryRoute } from "../version-history-route.js";
@@ -953,6 +955,8 @@ export function useWindowHistory(input: {
   const inboxOpen = input.inbox.open;
   // The item chosen in the Inbox, whose side panel its step holds beside its address.
   const inboxChosen = input.inbox.chosen;
+  // Whether the side panel stands beside the Inbox feed, whose step holds it as an item's does, an item chosen or none.
+  const besideFeed = tasks.sidePanel.besideFeed;
   const panelOpen = tasks.sidePanel.open;
   const panelTab = panelOpen ? tasks.sidePanel.tab : undefined;
   // The strips are the open task's, which is the one bound for once it has opened and its agents are read, so a task on its way holds no tab of the one before it.
@@ -1055,8 +1059,9 @@ export function useWindowHistory(input: {
     if (homeBound) return undefined;
 
     if (routedAddress !== undefined) {
-      // Note that an Inbox item's step holds the side panel beside it, as a task's does, which no address says.
-      const side = inboxOpen && inboxChosen !== undefined ? sideHeld : undefined;
+      // Note that an Inbox item's step holds the side panel beside it, as a task's does, which no address says, and so does
+      // the feed's, so a thread its View thread opens is a step of its own.
+      const side = inboxOpen && (inboxChosen !== undefined || besideFeed) ? sideHeld : undefined;
 
       return side === undefined
         ? routedPlace(routedAddress)
@@ -1100,6 +1105,7 @@ export function useWindowHistory(input: {
     sideHeld,
     inboxOpen,
     inboxChosen,
+    besideFeed,
     linkedStands,
     openNow,
   ]);
@@ -1139,7 +1145,18 @@ export function useWindowHistory(input: {
     return { ...untitled, title: unnamed ? label : { ...label, panes } };
   }, [untitled, titleLabel, titleDetail, titleColumn, titleSide]);
 
+  // A tab the feed's step holds, asked for while the side panel stood elsewhere, which it shows once it stands beside the feed.
+  const [feedAsked, setFeedAsked] = useState<SidePanelTab | undefined>(undefined);
+  const chooseBesideFeed = tasks.sidePanel.onChoose;
+  useEffect(() => {
+    if (feedAsked === undefined || !besideFeed) return;
+    setFeedAsked(undefined);
+    chooseBesideFeed(feedAsked);
+  }, [feedAsked, besideFeed, chooseBesideFeed]);
+
   const stand = (to: Place) => {
+    setFeedAsked(undefined);
+
     // Note that a routed place is the router's to draw, which follows its history to it by itself, and a task's step stands
     // the task it holds, with its tabs, as the host binds it; the Board, a person's page, and the Automations pages stand
     // over the plan's place as they always have, so whatever stood in it gives way, as opening any of them has it.
@@ -1155,8 +1172,18 @@ export function useWindowHistory(input: {
     // An Inbox item's step stands the side panel beside it as it stood, on the item's own task.
     const { itemId } = placeParamsOf(matches);
     const chosen = itemId === undefined ? undefined : inbox.choiceOf(itemId);
+    const holder = chosen === undefined ? undefined : choiceHolder(chosen);
+
+    // Note that the feed's step with nothing chosen stands on no task, so its thread is shown on the panel beside it, the panel's own place.
+    if (holder === undefined && itemId === undefined && to.side != null) {
+      if (tasks.sidePanel.besideFeed) tasks.sidePanel.onChoose(to.side);
+      else setFeedAsked(to.side);
+
+      return;
+    }
+
     // Note that the panel's stop is the item standing, as `standSide` shuts it on the stop standing alone.
-    standSide(chosen === undefined ? undefined : choiceHolder(chosen), itemId, to.side);
+    standSide(holder, itemId, to.side);
   };
 
   // The task a step holds, with the tabs its panes showed; its task is asked for as the window arrives on its place (`place-binding.ts`).

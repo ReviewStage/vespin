@@ -1731,6 +1731,14 @@ body,
 .manager-thread-pane .agent-tab-foot .agent-composer {
   padding-inline: var(--content-inset);
 }
+
+/* A card of the Inbox feed (`inbox-feed.tsx`) stands its box on the same
+   edge, the card's own inset its messages stand on, so the box adds no
+   room of its own and spans the messages' width, from the sender's face to
+   the end of the words. */
+.inbox-feed-cards .agent-composer {
+  padding-inline: 0;
+}
 /* The apps an agent is using float at the right edge of that same column,
    and across it in a narrow foot (`tasks.css`). */
 .desktop-agent .agent-computer-float,

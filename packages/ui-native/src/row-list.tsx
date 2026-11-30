@@ -29,7 +29,6 @@ import {
   buttonStyle,
   containerRelativeFrame,
   environment,
-  font,
   foregroundStyle,
   frame,
   listRowBackground,
@@ -67,9 +66,17 @@ import {
 import { useColorScheme } from "react-native";
 import { useAnnounced, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
-import { dropLink, headerMenu, rowHeard, sideMargins, stackScrollEdge } from "./interactions.js";
+import {
+  dropLink,
+  headerMenu,
+  holdsPlace,
+  rowHeard,
+  sideMargins,
+  stackScrollEdge,
+} from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import type { LongPressGroup } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
@@ -87,6 +94,7 @@ import {
   RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
+import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -218,6 +226,8 @@ type RowListProps = {
    * Mail's starts Select. None for a list with no Select mode.
    */
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
+  /** Whether its rows stand still on the screen as rows land above them (`holdsPlace`), for a list that grows at its top while it is read, such as the Inbox. */
+  readonly holdsRows?: boolean | undefined;
   readonly children: ReactNode;
 };
 
@@ -286,7 +296,9 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
       ]}
     >
       <Spacer modifiers={[containerRelativeFrame({ axes: "vertical", count: 4, span: 3 })]} />
-      <HStack>{children}</HStack>
+      <HStack>
+        <InsidePageScroll>{children}</InsidePageScroll>
+      </HStack>
     </ZStack>
   );
 }
@@ -347,6 +359,7 @@ export function RowList({
   narrowing,
   empty,
   onChooseStart,
+  holdsRows = false,
   children,
 }: RowListProps) {
   const colors = useColors();
@@ -453,6 +466,7 @@ export function RowList({
         scrollDismissesKeyboard("immediately"),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
+        ...(holdsRows ? [holdsPlace()] : []),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
         // Note that a ticked check is what the reader chose, so Select mode tints it copper, as Mail's checks take its accent, where the screen's ink drew a pale disc in dark.
         ...(choosing === undefined ? [] : [tint(colors.ACCENT)]),

@@ -180,6 +180,8 @@ export const GLYPH = {
   PULL_REQUEST_CLOSED: lucide(LUCIDE_SYMBOL.GIT_PULL_REQUEST_CLOSED),
   MERGED: lucide(LUCIDE_SYMBOL.GIT_MERGE),
   BRANCH: lucide(LUCIDE_SYMBOL.GIT_BRANCH),
+  /** A pull request's stack, as the panel's Stack chip leads with Lucide's Layers. */
+  STACK: lucide(LUCIDE_SYMBOL.LAYERS),
   // An ask and where it stands.
   DECIDE: lucide(LUCIDE_SYMBOL.SPLIT),
   DO: lucide(LUCIDE_SYMBOL.SQUARE_CHECK),
@@ -261,6 +263,8 @@ export const GLYPH = {
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   MOVE_UP: system("arrow.up"),
   MOVE_DOWN: system("arrow.down"),
+  // The way up a feed to the entries that landed above the reader, as its "↑ 3 new" says.
+  NEW_ABOVE: system("arrow.up"),
   ADD_SECTION: system("folder.badge.plus"),
   REMOVE_FROM_SECTION: system("folder.badge.minus"),
   /** A Manager, as the desktop's Managers head wears it (`GLYPH.MANAGER`). */

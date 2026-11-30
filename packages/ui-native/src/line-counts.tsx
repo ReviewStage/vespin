@@ -4,7 +4,6 @@ import { HStack } from "@expo/ui/swift-ui";
 import {
   accessibilityElement,
   accessibilityLabel,
-  font,
   foregroundStyle,
   lineLimit,
   monospacedDigit,
@@ -15,6 +14,7 @@ import {
   type ChangesTally,
   changesRuns,
 } from "@repo/features/changed-files";
+import { font } from "./font.js";
 import type { InkedWords } from "./interactions.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";

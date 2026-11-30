@@ -446,6 +446,8 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         "automations",
         "failedRuns",
         "items",
+        "outsideAgents",
+        "outsideTasks",
         "taskless",
         "tasks",
       ]);
@@ -1125,18 +1127,26 @@ it.layer(getTestDB())("a held live read's looks", (it) => {
       }),
   );
 
-  it.effect(
-    "a part added to the read answers released desktops at once: the account inbox is held for one that sends where the parts it keeps stand",
-    () =>
+  // As each released build sends it: its schema keeps the parts it knew and strips those it never did.
+  it.effect.each([
+    { build: "v0.22.0", stripped: ["agents", "outsideTasks", "outsideAgents"] },
+    {
+      build: "a build before the tasks outside the list",
+      stripped: ["outsideTasks", "outsideAgents"],
+    },
+  ])(
+    "a part added to the read answers released builds at once: the account inbox is held for $build, which sends where the parts it keeps stand",
+    ({ stripped }) =>
       Effect.gen(function* () {
         const dana = yield* openUser;
         const first = yield* askTask({ bearer: dana });
 
-        const { agents: _, ...kept } = Schema.decodeUnknownSync(ACCOUNT_INBOX_READ.answer)(
-          first.body,
-        ).queries;
+        const kept = Object.fromEntries(
+          Object.entries(
+            Schema.decodeUnknownSync(ACCOUNT_INBOX_READ.answer)(first.body).queries,
+          ).filter(([part]) => !stripped.includes(part)),
+        );
 
-        // As v0.22.0 sends it: its schema keeps five parts and strips `agents`, which it never knew.
         const after = liveDigestOf(kept);
         assert.ok(after !== undefined);
 
@@ -2373,7 +2383,6 @@ const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,

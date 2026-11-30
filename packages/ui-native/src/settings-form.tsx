@@ -26,7 +26,6 @@ import {
   background,
   buttonStyle,
   disabled,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -52,6 +51,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
@@ -533,8 +533,8 @@ const ROW_PICTURE_SIDE = 28;
 
 /**
  * A row a press opens a picker from, as the panel's well opens its icon
- * picker: its words, then at its end what stands picked as its picture of
- * the asset catalog, such as a Manager's face, or `detail`'s muted words
+ * picker: its words, then at its end what stands picked as its picture,
+ * such as a Manager's face, or `detail`'s muted words
  * while nothing does, and the chevron. It is heard as its words, then what
  * stands.
  */
@@ -547,8 +547,8 @@ export function PictureRow({
   testId,
 }: {
   readonly label: string;
-  /** The picture of what stands picked; none while nothing does. */
-  readonly picture?: string | undefined;
+  /** The picture of what stands picked, drawn at the side it is handed; none while nothing does. */
+  readonly picture?: ((side: number) => ReactElement) | undefined;
   /** What stands picked, in words, such as "Blue planet". */
   readonly heard?: string | undefined;
   /** What the row says at its end while nothing stands picked. */
@@ -573,10 +573,7 @@ export function PictureRow({
                 <Text modifiers={[foregroundStyle(VALUE_INK)]}>{detail}</Text>
               )
             ) : (
-              <Image
-                assetName={picture}
-                modifiers={[resizable(), frame({ width: side, height: side })]}
-              />
+              picture(side)
             )
           }
         />
