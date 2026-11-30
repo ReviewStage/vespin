@@ -198,8 +198,7 @@ env:
                 start: "20%, 45%"
                 end: "20%, 18%"
                 duration: 1000
-- tapOn:
-    id: "switcher-settings"
+- tapOn: "Settings(, .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-settings
@@ -213,8 +212,7 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- tapOn: "Settings(, .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - tapOn:
@@ -236,8 +234,7 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- tapOn: "Settings(, .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
@@ -257,8 +254,7 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- tapOn: "Settings(, .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
