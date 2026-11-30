@@ -4,7 +4,7 @@
  * A Manager is an agent of kind `manager` on no task (`WorkspaceWhere`),
  * started by the account that asks, which owns it: it stands in the
  * workspace the request names, which that account must be a member of, and
- * works in the repositories it names, the first its checkout. Its name is
+ * works in the repositories it names, the first its checkout, or in none. Its name is
  * its title from the start, so no model is asked to name it. It starts
  * blank, handed nothing, so making it opens no session and sends no line:
  * its creator's first words open its first turn, and its instructions
@@ -51,7 +51,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     taskId: null,
     workspaceId,
-    repository,
+    repository: repository ?? null,
     extraRepositories,
     prompt: undefined,
     blank: true,

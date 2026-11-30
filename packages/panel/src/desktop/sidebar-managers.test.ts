@@ -20,6 +20,7 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
@@ -694,7 +695,8 @@ function newManagerTask({
  */
 async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnRequest) {
   handState({});
-  handHostReads({
+
+  const reads = handHostReads({
     models: {
       rows: {
         models: [
@@ -713,7 +715,13 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     }),
   });
 
-  const created: { idempotencyKey: string; name: string; runsOn: unknown }[] = [];
+  const created: {
+    idempotencyKey: string;
+    name: string;
+    runsOn: unknown;
+    repositories: readonly string[];
+  }[] = [];
+
   fakeActPort({
     ...fakeActPortCalls(),
     [ACT_KIND.AGENTS_CREATE_MANAGER]: (request) => {
@@ -773,7 +781,7 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     });
   };
 
-  return { created, draw, button, press, name };
+  return { created, reads, draw, button, press, name };
 }
 
 test("a Create sent again after an edit is a request of its own, under a key of its own", async () => {
@@ -792,6 +800,49 @@ test("a Create sent again after an edit is a request of its own, under a key of 
     ["Alpha", "Beta"],
   );
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
+});
+
+test("with no repository to default to, Create asks for one or No repository, even once the repositories are read, and No repository makes a Manager in none", async () => {
+  const { created, reads, press, name } = await mountNewManager(
+    newManagerTask({ repositoriesIn: () => ({ ...NO_REPOSITORIES, recent: [] }) }),
+  );
+
+  press("New Manager");
+  name("Alpha");
+  // The host lays the repositories the workspace's GitHub reaches: none.
+  act(() =>
+    reads.deliverRepositoryLists({
+      [EVERY_WORKSPACE]: {
+        rows: {
+          installed: true,
+          repositories: [],
+          installationUrl: "https://github.com/apps/vespin",
+        },
+      },
+    }),
+  );
+  await settleQueries();
+  press("Create Manager");
+  await vi.waitFor(() =>
+    assert.ok(
+      document.body.textContent?.includes("Choose a repository for the Manager, or No repository."),
+    ),
+  );
+  assert.equal(created.length, 0, "a default of none makes no Manager on its own");
+
+  // Note that the chip asks for the pick rather than reading No repository before one is made.
+  press("Choose a repository");
+
+  const none = [
+    ...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="dialog"] *'),
+  ].find((each) => each.textContent === "No repository" && each.children.length === 0);
+
+  assert.ok(none, "the chip's menu offers No repository");
+  act(() => none.click());
+  press("Create Manager");
+  await vi.waitFor(() => assert.equal(created.length, 1));
+
+  assert.deepEqual(created[0]?.repositories, []);
 });
 
 test("where the last pick is a device, Create waits on the read of the devices New Manager asks as it opens, and stands once that read lands", async () => {

@@ -57,7 +57,6 @@ const CREATE_MANAGER_REFUSAL = {
     "Not made: pass a name, and optionally a face, repositories as owner/name, a model with its " +
     "effort, and a message; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
-  NO_REPOSITORY: "Not made: you work in no repository to hand it, so name its repositories.",
   NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
@@ -166,11 +165,10 @@ export function runCreateManager(
       // The Manager is the asking member's, as one they made at New Manager would be.
       const asker = yield* askingMember(call.caller);
 
-      const [first, ...rest] =
+      // Note that a Manager left to work in the caller's repositories works in none where the caller works in none.
+      const repositories =
         made.repositories ??
         (yield* readAgentRepositories(calling.userId, calling.id)).map((each) => each.repository);
-
-      if (first === undefined) return agentToolRejected(CREATE_MANAGER_REFUSAL.NO_REPOSITORY);
 
       const named =
         made.model === undefined || made.effort === undefined
@@ -186,7 +184,7 @@ export function runCreateManager(
         idempotencyKey: call.clientKey,
         workspaceId: workspace.value,
         name: made.name,
-        repositories: [first, ...rest],
+        repositories,
         runsOn: { machine: AGENT_MACHINE.VERCEL },
         model: choice.success.model,
         effort: choice.success.effort,
