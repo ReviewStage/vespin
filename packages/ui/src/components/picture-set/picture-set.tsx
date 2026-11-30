@@ -102,10 +102,13 @@ const FAILED_RETRY =
  * A tile's frame, filling the tile's room at the picture's shape, what stands
  * in for the picture centered in it: a gone one's words, inset, a file's long
  * name wrapping rather than running out of the frame, or a failed one's glyph
- * and Retry.
+ * and Retry. Note that its height is its shape's alone (`min-h-0`), because a
+ * box sized by its shape grows to fit what it holds, and a video's player
+ * stands 150 pixels tall until its first frame is read, which stood a
+ * thumbnail taller for a moment and moved everything under it.
  */
 const FRAME =
-  "ui-picture-set-frame grid w-full place-items-center aspect-picture text-muted-foreground [&>.ui-picture-stand-in]:p-ui-8";
+  "ui-picture-set-frame grid min-h-0 w-full place-items-center aspect-picture text-muted-foreground [&>.ui-picture-stand-in]:p-ui-8";
 
 /**
  * A tile's room in the row: a few grow by their shape from a common height,
