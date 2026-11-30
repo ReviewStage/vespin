@@ -2229,8 +2229,16 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
 
-  const open = (id: string) =>
+  // Note that a thread opened from the feed is handed the feed's own threads in their order, so its steps go only where the list chosen goes, never to the classic list's scope.
+  const open = (id: string) => {
+    handedOrders.set(
+      id,
+      screen.shown.entries.flatMap((entry) =>
+        entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [],
+      ),
+    );
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
+  };
 
   return (
     <>
@@ -2301,16 +2309,24 @@ function useThreadSteps(id: string): ThreadSteps {
   const { show } = useInboxScope();
   const { whose } = useInboxWhose();
   const { pinnedFirst } = useInboxPinnedFirst();
-  // Note that the steps read the app's one read of the Inbox, never one of their own for the thread opened, so opening a thread reads nothing more; a thread the list's scope never shows has no steps but those it was handed.
-  const listing = useInboxListing({ show, search: "", pinnedFirst, whose });
   const [handed] = useState(() => handedOrders.get(id));
+  const ordered = handed?.includes(id) === true;
+
+  // Note that the steps read the app's one read of the Inbox, never one of their own for the thread opened, so opening a thread reads nothing more; a thread the list's scope never shows has no steps but those it was handed.
+  // Note too that a thread handed its order lists only what asks for attention, whose rows it never reads, so a thread opened under All never lays out the whole Inbox again beside the list under it.
+  const listing = useInboxListing({
+    show: ordered ? INBOX_SHOW.NEEDS_ME : show,
+    search: "",
+    pinnedFirst,
+    whose,
+  });
 
   // Note that the hand-off is taken once, so a later open of this thread with none handed, such as from a notification, never finds a stale one.
   useEffect(() => {
     handedOrders.delete(id);
   }, [id]);
 
-  const order = handed?.includes(id) ? handed : listing.shown.map(({ item }) => item.id);
+  const order = ordered && handed !== undefined ? handed : listing.shown.map(({ item }) => item.id);
 
   const at = order.indexOf(id);
 
