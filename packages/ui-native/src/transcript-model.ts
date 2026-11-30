@@ -122,6 +122,7 @@ import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   type ManagerChatReactionCount,
+  sendingChatAttachments,
 } from "@repo/features/manager-chat-live";
 import {
   CHAT_NEW_WORDS,
@@ -496,6 +497,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       /** The files the line carried that are no picture, such as a PDF, drawn under its words as their chips; none where it carried none. */
       readonly files?: readonly SaidFile[] | undefined;
+      /** What a Manager's message showed and kept, its pictures, recordings, and sound clips, drawn over its words as the panel's chat draws them; none for any other line. */
+      readonly shown?: readonly ShownMedia[] | undefined;
       /** Who sent it, where the reader did not. */
       readonly sender: string | undefined;
       /** Where a press on the sender's name opens, as the panel's sender line opens it; none where it opens nothing. */
@@ -2665,7 +2668,7 @@ function chatLineItems(
   }
 
   const work = chatWork(line, view, reading);
-  // Note that what the Manager showed and kept stands as the set's pictures under its words, and any file it carried as its bytes stands on its bubble, as a person's would.
+  // Note that what the Manager showed and kept stands over its words, as the panel's chat stands it, and any file it carried as its bytes stands on its bubble, as a person's would.
   const media = chatShownMedia(message.attachments.filter(keptChatFile));
   const carried = message.attachments.filter((file) => !keptChatFile(file));
 
@@ -2674,23 +2677,13 @@ function chatLineItems(
     {
       ...said,
       ...chatSaidFiles(message.text, carried),
+      shown: media.length === 0 ? undefined : media,
       sender: undefined,
       received: true,
       manager: true,
       by: undefined,
       workShown: work.shown,
     },
-    ...(media.length === 0
-      ? []
-      : [
-          {
-            ...base,
-            place: pieceOf(base.place, TRANSCRIPT_PIECE.MEDIA),
-            kind: TRANSCRIPT_ITEM.MEDIA,
-            media,
-            workShown: work.shown,
-          },
-        ]),
     ...work.items,
   ];
 }
@@ -2713,6 +2706,8 @@ function chatSendingItems(
       depth: 0,
       kind: TRANSCRIPT_ITEM.SAID,
       words: line.text,
+      // Note that a line on its way carries its files' bytes, so its pictures stand as they will once its row lands, never its marker's words.
+      ...chatSaidFiles(line.text, sendingChatAttachments(line.attachments)),
       sender: undefined,
       channel: { name: reading.readerName ?? "", manager: false, userId: reading.readerId },
       received: false,
@@ -3144,9 +3139,12 @@ export function shownPictureIds(items: readonly TranscriptItem[]): readonly stri
     }
 
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-        ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-      );
+      return [
+        ...pictures(item.shown ?? []),
+        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
+          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
+        ),
+      ];
     }
 
     return [];
@@ -3160,6 +3158,8 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
 
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return recordings(item.media);
+
+    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(item.shown ?? []);
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
@@ -3177,9 +3177,12 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
 
     // Note that a picture a sent line kept by its id is read as the agent's shown ones are, through the same door.
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-        ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-      );
+      return [
+        ...keptIds(item.shown ?? []),
+        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
+          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
+        ),
+      ];
     }
 
     return [];

@@ -40,7 +40,7 @@ import {
   chatAskOf,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -572,7 +572,7 @@ function goingIn(sent: ManagerChatSending, root: string): boolean {
   return sent.threadRoot === root && sent.refused === undefined;
 }
 
-/** A reply of the reader's on its way as the message its row will be: theirs, at when it was sent, under the key it went under, its files left to the row. */
+/** A reply of the reader's on its way as the message its row will be: theirs, at when it was sent, under the key it went under, carrying its files' bytes, so its pictures stand as they will once it lands. */
 function sendingMessage(
   sent: ManagerChatSending,
   agentId: string,
@@ -588,7 +588,7 @@ function sendingMessage(
     authorUserId: readerId ?? null,
     authorName: (readerId === undefined ? undefined : memberOf(readerId)?.name) ?? "",
     text: sent.text,
-    attachments: [],
+    attachments: sendingChatAttachments(sent.attachments),
     threadRoot: sent.threadRoot ?? null,
     broadcast: false,
     turnId: null,

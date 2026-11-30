@@ -1603,7 +1603,13 @@ describe("managerChatItems", () => {
     ];
 
     const sending = [
-      { clientKey: "k1", text: "One more thing.", sentAt: 16 * minute, sentBy: "u1" },
+      {
+        clientKey: "k1",
+        text: "One more thing.",
+        attachments: [{ name: "Picture 1", mediaType: "image/png" as const, data: "iVBORw0KGgo=" }],
+        sentAt: 16 * minute,
+        sentBy: "u1",
+      },
     ];
 
     const items = managerChatItems(managerChatView(rows, [], { running: undefined, sending }), [], {
@@ -1631,15 +1637,20 @@ describe("managerChatItems", () => {
       ["Fix the login.", "Pat", false, false],
       ["On it.", "Pat", true, false],
       ["", "Pat", true, true],
-      [TRANSCRIPT_ITEM.MEDIA, [["shot", "Picture"]]],
       ["And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
       ["One more thing.", "Ada", false, false],
       [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
-    expect(items[5]).toMatchObject({
+    // Note that what the Manager showed stands on its own line, over its words, as the panel's chat stands it.
+    expect(items[3]).toMatchObject({ shown: [{ id: "shot", label: "Picture" }] });
+    expect(items[4]).toMatchObject({
       pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],
       files: [{ name: "notes.txt", base64: "YQpi", size: "2 lines" }],
+    });
+    // Note that a line on its way draws its picture from the bytes it carries, before its row lands.
+    expect(items[6]).toMatchObject({
+      pictures: [{ name: "Picture 1", url: "data:image/png;base64,iVBORw0KGgo=" }],
     });
   });
 
@@ -1729,14 +1740,14 @@ describe("managerChatItems", () => {
     // Note that a message of what the Manager showed alone still stands as a line, which sums its thread's replies.
     expect(
       channel.map((item) => (item.kind === TRANSCRIPT_ITEM.SAID ? item.words : item.kind)),
-    ).toEqual(["", TRANSCRIPT_ITEM.MEDIA, "Shipped."]);
+    ).toEqual(["", "Shipped."]);
     expect(channel[0]).toMatchObject({ thread: { root: "p1", replies: 1, words: "1 reply" } });
-    expect(channel[2]).toMatchObject({
+    expect(channel[1]).toMatchObject({
       thread: { root: "q1", replies: 2, words: "2 replies" },
     });
     expect(
-      channel[2]?.kind === TRANSCRIPT_ITEM.SAID
-        ? channel[2].thread?.repliers.map((sender) => sender.name)
+      channel[1]?.kind === TRANSCRIPT_ITEM.SAID
+        ? channel[1].thread?.repliers.map((sender) => sender.name)
         : undefined,
     ).toEqual(["Grace", "Pat"]);
 

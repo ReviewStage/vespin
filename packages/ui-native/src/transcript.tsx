@@ -568,6 +568,49 @@ function InboxReplyBody({
 }
 
 /**
+ * What an agent showed and kept, as its row or a Manager's message draws it:
+ * several pictures with no captions as one set side by side, as Messages
+ * groups photos, and otherwise each alone, a recording, a sound clip, or a
+ * picture with its own caption, so its caption stays under it.
+ */
+function ShownRun({
+  media,
+  drawing,
+}: {
+  readonly media: readonly ShownMedia[];
+  readonly drawing: RowDrawing;
+}) {
+  if (
+    media.length > 1 &&
+    media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
+  ) {
+    return (
+      <PictureSet
+        pictures={media.map((shown, index) => ({
+          key: shown.id ?? String(index),
+          source: shownSource(drawing, shown),
+          alt: shown.label,
+          onRetry: shownRetry(drawing, shown),
+        }))}
+      />
+    );
+  }
+
+  return media.map((shown, index) => (
+    // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
+    <View key={shown.id ?? index} style={styles.shown}>
+      <ShownMediaView
+        shown={shown}
+        source={shownSource(drawing, shown)}
+        onOpenElsewhere={drawing.onOpenElsewhere}
+        onRetry={shownRetry(drawing, shown)}
+      />
+      <MediaCaption caption={shown.caption} />
+    </View>
+  ));
+}
+
+/**
  * A message of a Manager's chat as a channel's row (`ChannelMessage`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
@@ -623,6 +666,8 @@ function ChannelSaid({
       {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+          {/* Note that what the Manager showed stands over its words and before anything it carried, as the panel's chat stands it. */}
+          {item.shown === undefined ? null : <ShownRun media={item.shown} drawing={drawing} />}
           <PictureSet
             atEnd={false}
             pictures={(item.pictures ?? []).map((picture) => ({
@@ -689,8 +734,10 @@ function ChannelSaid({
     </ChannelMessage>
   );
 
-  // Note that a line of no words and nothing it carried, such as the Manager's message of what it showed alone, whose pictures stand as a row of their own under it, offers Reply in thread on a long press of its head, since it holds no words to hold.
-  const bare = wordless && (item.pictures ?? []).length + (item.files ?? []).length === 0;
+  // Note that a line of no words and nothing it carried or showed offers Reply in thread on a long press of its head, since it holds nothing to hold.
+  const bare =
+    wordless &&
+    (item.pictures ?? []).length + (item.files ?? []).length + (item.shown ?? []).length === 0;
 
   return (
     <View
@@ -2323,42 +2370,10 @@ function TranscriptRow({
       // Note that each picture's long press leads with Show work where its message opens a turn's work, since a message of pictures alone joined to the run above draws no row of its own to hold.
       const workActs = turnWorkActs(item, drawing);
 
-      // Note that several pictures with no captions stand as one set side by side, as Messages groups photos; a recording, a sound clip, or a picture with its own caption, stands alone so its caption stays under it.
-      if (
-        item.media.length > 1 &&
-        item.media.every((shown) => shown.kind === SHOWN_MEDIA.PICTURE && shown.caption === "")
-      ) {
-        return (
-          <View style={[styles.row, mediaInset, styles.media]}>
-            <HeldLeadProvider acts={workActs}>
-              <PictureSet
-                pictures={item.media.map((shown, index) => ({
-                  key: shown.id ?? String(index),
-                  source: shownSource(drawing, shown),
-                  alt: shown.label,
-                  onRetry: shownRetry(drawing, shown),
-                }))}
-              />
-            </HeldLeadProvider>
-          </View>
-        );
-      }
-
       return (
         <View style={[styles.row, mediaInset, styles.media]}>
           <HeldLeadProvider acts={workActs}>
-            {item.media.map((shown, index) => (
-              // Note that a piece's place among its call's is its identity where it was not kept: a call never reorders.
-              <View key={shown.id ?? index} style={styles.shown}>
-                <ShownMediaView
-                  shown={shown}
-                  source={shownSource(drawing, shown)}
-                  onOpenElsewhere={drawing.onOpenElsewhere}
-                  onRetry={shownRetry(drawing, shown)}
-                />
-                <MediaCaption caption={shown.caption} />
-              </View>
-            ))}
+            <ShownRun media={item.media} drawing={drawing} />
           </HeldLeadProvider>
         </View>
       );
