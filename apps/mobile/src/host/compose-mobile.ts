@@ -220,6 +220,8 @@ export interface MobileHostOptions {
   readonly fixtureLandThreads?: boolean | undefined;
   /** Whether a fixture run lands a message in each Manager's chat every few seconds while it stands, which `-landManagerChat true` asks; never in a live run. */
   readonly fixtureLandManagerChat?: boolean | undefined;
+  /** Whether a fixture run lists more automations than a screen holds, which `-longLists true` asks; never in a live run. */
+  readonly fixtureLongLists?: boolean | undefined;
   /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
   readonly fixtureResetCredits?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
@@ -452,6 +454,7 @@ const stagedFixture = (
   landThreads: boolean,
   landManagerChat: boolean,
   dueReminder: boolean,
+  longLists: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -465,6 +468,7 @@ const stagedFixture = (
         resetCredits,
         inboxFeed,
         dueReminder,
+        longLists,
       );
       yield* publishAppStateChanges(
         state,
@@ -674,6 +678,7 @@ export function composeMobile(
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
               options.fixtureDueReminder === true,
+              options.fixtureLongLists === true,
             );
 
       // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.

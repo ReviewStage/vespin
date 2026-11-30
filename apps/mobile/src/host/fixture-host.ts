@@ -15,6 +15,7 @@
 
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -201,6 +202,23 @@ const INBOX_OFF = new WeakSet<object>();
 /** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_FEED_ON = new WeakSet<object>();
 
+/** The runs that list more automations than a screen holds, as `-longLists true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const LONG_LISTS = new WeakSet<object>();
+
+/** The automations a long list adds after the fixture's own, by id and name, each a copy of its first enabled workspace automation. */
+const LONG_LIST_AUTOMATIONS = [
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d02", name: "Tidy stale branches" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d03", name: "Bump dependencies" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d04", name: "Sweep flaky tests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d05", name: "Summarize support tickets" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d06", name: "Label pull requests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d07", name: "Audit access keys" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d08", name: "Close answered questions" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d09", name: "Review open drafts" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d10", name: "Post the release notes" },
+] as const;
+
 /** How many threads each run landed on its feed while it stood, as `-landThreads true` asks, by the store each stages. */
 const LANDED_THREADS = new WeakMap<object, number>();
 
@@ -300,6 +318,25 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
 
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
+}
+
+/** The fixture workspace's automations with a long list's after them, where the run asks it, so the Automations tab scrolls far enough to collapse its large title (`maestro/large-titles.yaml`). */
+function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
+  const automations = held[LIVE_READ.AUTOMATIONS];
+  const listed = automations?.[FIXTURE_IDS.WORKSPACE];
+  const rows = listed?.rows;
+  const model = rows?.find((row) => row.enabled && row.scope === AUTOMATION_SCOPE.WORKSPACE);
+
+  if (!longLists || rows === undefined || model === undefined) return held;
+  const added = LONG_LIST_AUTOMATIONS.map(({ id, name }) => ({ ...model, id, name }));
+
+  return {
+    ...held,
+    [LIVE_READ.AUTOMATIONS]: {
+      ...automations,
+      [FIXTURE_IDS.WORKSPACE]: { ...listed, rows: [...rows, ...added] },
+    },
+  };
 }
 
 /** The account's settings with the Inbox feed experiment on, where the run asks it, so the Inbox stands as the feed (`maestro/inbox-feed.yaml`). */
@@ -507,6 +544,8 @@ function keepSend(
  * feed experiment on (`maestro/inbox-feed.yaml`). Where `dueReminder`, as
  * `-dueReminder true` asks, the staged Manager thread's reminder stands come
  * due on the account's question in it (`maestro/message-reminder.yaml`).
+ * Where `longLists`, as `-longLists true` asks, the workspace lists more
+ * automations than a screen holds (`maestro/large-titles.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -517,6 +556,7 @@ export function stageFixture(
   resetCredits = false,
   inboxFeed = false,
   dueReminder = false,
+  longLists = false,
 ): void {
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -530,6 +570,8 @@ export function stageFixture(
   if (resetCredits) RESET_CREDITS.add(state);
 
   if (inboxFeed) INBOX_FEED_ON.add(state);
+
+  if (longLists) LONG_LISTS.add(state);
 
   const snapshot = state.snapshot();
 
@@ -589,9 +631,12 @@ export function stageFixture(
   const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
 
   const staged = {
-    ...withInboxFeed(
-      withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-      INBOX_FEED_ON.has(state),
+    ...withLongLists(
+      withInboxFeed(
+        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+        INBOX_FEED_ON.has(state),
+      ),
+      LONG_LISTS.has(state),
     ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
