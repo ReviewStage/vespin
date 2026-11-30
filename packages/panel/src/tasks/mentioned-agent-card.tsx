@@ -118,42 +118,51 @@ export function ReadAgentModel({
 const TASK_LEAD = "On";
 
 /**
- * What a card of an agent's says of the task it works on: the task's chip,
- * as a mention of it is drawn in a transcript or the Inbox (`linkChip`),
- * which wears the task's status as its mark, names it as the window lists
- * it, hangs its card, and opens it; or another task the window does not
- * list. Note that the row wears no glyph of its own where the chip stands,
- * because the chip already leads with the task's.
+ * The line naming the task an agent works on at its card's foot: the
+ * task's chip, as a mention of it is drawn in a transcript or the Inbox
+ * (`linkChip`), which wears the task's status as its mark, names it as the
+ * window lists it, hangs its card, and opens it; its name in words where no
+ * workspace names a link to it.
  */
-function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
-  const name = useKnownNames().tasks;
+function TaskChipLine({ taskId, name }: { taskId: string; name: string }): React.JSX.Element {
   const doors = useMentionDoors();
   const workspaces = useAppStateSlice(selectWorkspaces);
-  const taskId = agent?.taskId ?? undefined;
   const task = useTaskListRow(useTaskListCollections().tasks, taskId);
-
-  if (agent === undefined) return undefined;
-  const known = taskId === undefined ? undefined : name.get(taskId);
-
-  if (taskId === undefined || known === undefined) return taskFoot(TASK_WORDS.UNKNOWN);
 
   // Note that a link is found by its task's id alone, so a workspace with no slug is named by its id.
   const workspace = workspaces?.find((each) => each.id === task?.workspaceId);
   const step = workspace?.slug ?? workspace?.id ?? doors.place.workspace;
   const href = step === "" ? undefined : linkOf({ kind: LINK_DESTINATION.TASK, taskId }, step);
-  const chip = href === undefined ? undefined : linkChip(href, known, doors);
+  const chip = href === undefined ? undefined : linkChip(href, name, doors);
 
-  if (chip === undefined) return taskFoot(`${TASK_LEAD} ${known}`);
+  return (
+    <span className="inline-flex min-w-0 items-center gap-tight-gap">
+      {TASK_LEAD}
+      {chip ?? name}
+    </span>
+  );
+}
 
-  return {
-    glyph: undefined,
-    words: (
-      <span className="inline-flex min-w-0 items-center gap-tight-gap">
-        {TASK_LEAD}
-        {chip}
-      </span>
-    ),
-  };
+/**
+ * The foot of every card of an agent naming the task it works on by its
+ * chip (`TaskChipLine`), as ⌘K's and a chip's cards say it. Note that the
+ * row wears no glyph of its own, because the chip already leads with the
+ * task's.
+ */
+export function taskChipFoot(taskId: string, name: string): CardFoot {
+  return { glyph: undefined, words: <TaskChipLine taskId={taskId} name={name} /> };
+}
+
+/** What a card of an agent's says of the task it works on: its chip, or another task the window does not list. */
+function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
+  const tasks = useKnownNames().tasks;
+
+  if (agent === undefined) return undefined;
+  const known = agent.taskId === null ? undefined : tasks.get(agent.taskId);
+
+  return agent.taskId === null || known === undefined
+    ? taskFoot(TASK_WORDS.UNKNOWN)
+    : taskChipFoot(agent.taskId, known);
 }
 
 /** An agent as its tab's card names it, from the list's line of it. */
