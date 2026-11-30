@@ -183,7 +183,9 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Settings(, .*)?"
+          element:
+            text: "Settings"
+            below: "Manage"
           direction: DOWN
 - runFlow:
     when:
@@ -192,14 +194,16 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible: "Settings(, .*)?"
+            notVisible:
+              text: "Settings"
+              below: "Manage"
           commands:
             - swipe:
                 start: "20%, 45%"
                 end: "20%, 18%"
                 duration: 1000
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-settings
@@ -213,8 +217,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - tapOn:
@@ -236,8 +240,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
@@ -257,8 +261,8 @@ env:
     timeout: 15000
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn:
-    id: "switcher-settings"
+- runFlow:
+    file: subflows/account-settings.yaml
 - waitForAnimationToEnd:
     timeout: 5000
 - scrollUntilVisible:
