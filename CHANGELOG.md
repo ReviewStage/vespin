@@ -74,6 +74,81 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.47.0 — 2026-11-30
+
+### Managers
+
+A Manager is a long-lived agent you hand work to: it starts and follows
+agents for you and comes back only when something needs you. Managers are now
+in every workspace, and one can start with no repository.
+
+[#11730](https://github.com/ReviewStage/vespin/pull/11730),
+[#11738](https://github.com/ReviewStage/vespin/pull/11738),
+[#11691](https://github.com/ReviewStage/vespin/pull/11691),
+[#11735](https://github.com/ReviewStage/vespin/pull/11735),
+[#11742](https://github.com/ReviewStage/vespin/pull/11742),
+[#11773](https://github.com/ReviewStage/vespin/pull/11773)
+
+### Memory
+
+Your agents now keep and recall your workspace's facts and conventions, so a
+decision made once reaches every later agent. See and edit them in
+Settings › Memory.
+
+[#11728](https://github.com/ReviewStage/vespin/pull/11728),
+[#11736](https://github.com/ReviewStage/vespin/pull/11736)
+
+### Task descriptions
+
+Every task now has a description its agents keep current, with comments and
+version history, on desktop, web, and iOS. Comment with ⇧⌘M, open Version
+history with ⌥⇧⌘H, and ⌥⌘C now copies the description or the transcript.
+
+[#11747](https://github.com/ReviewStage/vespin/pull/11747)
+
+### Goals
+
+Type `/goal` in an agent's message box on Claude Code or Codex to give it a
+goal to work toward, shown in a row over the box. On Codex the row shows when
+the goal is met or blocked and its token budget; on Claude Code it says Ended
+once the turn is done, and `/goal pause` or `/goal resume` reach the agent as
+plain words.
+
+[#11737](https://github.com/ReviewStage/vespin/pull/11737),
+[#11741](https://github.com/ReviewStage/vespin/pull/11741)
+
+### Improvements
+
+- A task's side panel tabs now line up with its agents' tabs
+  ([#11680](https://github.com/ReviewStage/vespin/pull/11680),
+  [#11746](https://github.com/ReviewStage/vespin/pull/11746),
+  [#11748](https://github.com/ReviewStage/vespin/pull/11748))
+- An agent's hover card now shows its task as a chip you can open
+  ([#11763](https://github.com/ReviewStage/vespin/pull/11763))
+- A task an agent made now says who it's for and which agent made it
+  ([#11750](https://github.com/ReviewStage/vespin/pull/11750))
+- The app now does less work as you switch windows and as messages arrive
+  ([#11777](https://github.com/ReviewStage/vespin/pull/11777),
+  [#11778](https://github.com/ReviewStage/vespin/pull/11778),
+  [#11776](https://github.com/ReviewStage/vespin/pull/11776),
+  [#11772](https://github.com/ReviewStage/vespin/pull/11772))
+
+### Fixes
+
+- Fixed high CPU use while agents work, by animating one working mark at a
+  time ([#11757](https://github.com/ReviewStage/vespin/pull/11757),
+  [#11771](https://github.com/ReviewStage/vespin/pull/11771))
+- Fixed a pull request's title wrapping word by word in a narrow side panel
+  ([#11744](https://github.com/ReviewStage/vespin/pull/11744))
+- Fixed the GitHub token dialog offering Done when nothing was saved
+  ([#11762](https://github.com/ReviewStage/vespin/pull/11762))
+- Fixed the mic not saying dictation needs an OpenAI API key
+  ([#11759](https://github.com/ReviewStage/vespin/pull/11759))
+- Fixed a video thumbnail in a message jumping taller as it loads
+  ([#11765](https://github.com/ReviewStage/vespin/pull/11765))
+- Fixed an agent at its usage limit retrying the same turn over and over
+  ([#11756](https://github.com/ReviewStage/vespin/pull/11756))
+
 ## 0.46.0 — 2026-11-30
 
 ### A new layout, like your chat app's
