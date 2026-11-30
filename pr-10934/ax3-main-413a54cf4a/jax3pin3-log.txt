@@ -1,0 +1,12 @@
+pinned to 413a54cf4a
+== bundle PJjax3pin3 base 413a54cf4a1
+  built 413a54cf4a1 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+base in use: Vmain-current.app, pin 413a54cf4a1a3c883b722264338c7625354b694b
+iphone-light-accessibility: fails 1 shots 7 Assert that "Ready to merge" is visible... FAILED
+  iphone-light-accessibility around the failure: Take screenshot accessibility-task-agents... COMPLETED|Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, UIPreferredCo|Assert that "Waiting on you.*" is visible... COMPLETED|Wait for animation to end within 5000 ms... COMPLETED|Take screenshot accessibility-agent... COMPLETED|Launch app "dev.vespin.ios" (launch arguments: {fixture=inbox, agent=5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5, pullRequest=1|Assert that "Ready to merge" is visible... FAILED||
+ipad27-light-accessibility: fails 1 shots 10 Tap on id: switcher-settings... FAILED
+  ipad27-light-accessibility around the failure: Run flow when false is true... SKIPPED|Run flow when ${FLOATING_TABS == 'true'} is true...|  Repeat while "Settings(, .*)?" is not visible (up to 6 times)...|    Swipe from (20%, 45%) to (20%, 18%) in 1000 ms... COMPLETED|  Repeat while "Settings(, .*)?" is not visible (up to 6 times)... COMPLETED|Run flow when true is true... COMPLETED|Tap on id: switcher-settings... FAILED||
