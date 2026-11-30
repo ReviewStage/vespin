@@ -1,6 +1,6 @@
 import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
-import { cssCustomProperties, joinRefs, useNearView } from "@repo/ui";
+import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
 import {
@@ -173,6 +173,30 @@ export function InboxPicture({
       alt={alt}
       caption={caption}
     />
+  );
+}
+
+/**
+ * One of an item's pictures as a tile of a set (`PictureSet`), a file a
+ * message carries over its words: read as it is drawn, and counted among
+ * the item's pictures where its tile stands, so a press opens the one viewer
+ * over them all at it, full size, its player for a recording; nothing
+ * outside `InboxPictures`.
+ */
+export function InboxPictureTile({
+  attachmentId,
+  name,
+}: {
+  attachmentId: string;
+  /** The file's own name, which the tile is named and the viewer titles it by. */
+  name: string;
+}): React.JSX.Element | null {
+  const thumb = useInboxPictureThumb(attachmentId, name);
+
+  if (thumb === undefined) return null;
+
+  return (
+    <PictureSetTile state={thumb.state} words={name} onOpen={thumb.open} tileRef={thumb.anchor} />
   );
 }
 
