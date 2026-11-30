@@ -332,18 +332,23 @@ interface MessageReminderOn {
   readonly reminded: MessageReminded | undefined;
 }
 
-/** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`). */
+/** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`), or the feed held one come due there (`held`), marked alone, with no ×. */
 function reminderOn(
   standing: MessageReminder | undefined,
   messageId: string,
   onRemove?: (() => void) | undefined,
+  held?: MessageReminder | undefined,
 ): MessageReminderOn {
   const holds = standing?.messageId === messageId;
 
-  return {
-    holds,
-    reminded: holds && standing?.due === true ? { at: standing.at, onRemove } : undefined,
-  };
+  const reminded =
+    holds && standing?.due === true
+      ? { at: standing.at, onRemove }
+      : held?.messageId === messageId
+        ? { at: held.at, onRemove: undefined }
+        : undefined;
+
+  return { holds, reminded };
 }
 
 /**
@@ -377,12 +382,10 @@ function itemCardMessages(
 ): readonly ThreadMessage[] {
   const { pictureOf, writerOpen, remind } = doors;
 
-  // Note that a reminder come due stays marked while the feed stays in front, once viewing the card lets it go, so its line does not drop out from under the reader.
-  const standing = doors.reminders.reminder(
-    item.id,
-    true,
-    itemMessageReminder(item, Date.now(), actions.dueAt),
-  );
+  const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
+
+  // Note that a reminder come due stays marked while the feed stays in front, once viewing the card lets it go, so its line does not drop out from under the reader; one set again on the whole item lets it go.
+  const held = doors.reminders.held(item.id, true, standing, item.remindAt !== undefined);
 
   // Note that a message's mark stands for its item's own reminder, so its × removes that alone, whatever else of the card came due.
   const removeOwn = lettingGo(
@@ -393,7 +396,7 @@ function itemCardMessages(
 
   return rowMessageParts(item, thread, actions.links, actions.files).map(
     ({ message, parts }): ThreadMessage => {
-      const on = reminderOn(standing, message.id, removeOwn);
+      const on = reminderOn(standing, message.id, removeOwn, held);
 
       return {
         id: message.id,
@@ -901,11 +904,15 @@ function ManagerThreadCard({
     ),
   );
 
-  // Note that the thread's reminder come due stays marked while the feed stays in front, once viewing the card lets it go.
-  const standing = doors.reminders.reminder(
+  const now = Date.now();
+  const standing = threadMessageReminder(thread, now);
+
+  // Note that the thread's reminder come due stays marked while the feed stays in front, once viewing the card lets it go; a reminder the thread's reading settled still stands in its row, so only one set again for later lets it go.
+  const heldMark = doors.reminders.held(
     entry.key,
     true,
-    threadMessageReminder(thread, Date.now()),
+    standing,
+    thread.remindAt !== null && thread.remindAt > now,
   );
 
   // Note that a chat message carrying an ask that waits on another member stands it held under its words, as the panel's card does.
@@ -951,7 +958,7 @@ function ManagerThreadCard({
     // Note that a chat line wears the thread's reminder mark, and an Inbox line its item's, as the item's card marks it.
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? reminderOn(standing, line.message.id, removeThread).reminded
+        ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
         : drawn?.reminded;
 
     return drawn === undefined

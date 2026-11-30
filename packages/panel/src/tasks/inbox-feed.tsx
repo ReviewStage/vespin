@@ -534,19 +534,32 @@ const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
 const HeldRemindersContext = createContext<HeldReminders | undefined>(undefined);
 
 /**
- * The reminder the thread of `key` marks its message with: `fresh`, or the
- * one come due the feed held as the thread stood `ready` for the reader,
- * once viewing it let that go (`@repo/features/held-reminder-model`), so
- * the line saying it does not drop out from under the reader.
+ * The reminder come due the thread of `key` marks only because the feed
+ * held it as the thread stood `ready` for the reader, once viewing it let
+ * that go and nothing of its reminder stands (`fresh`, `standing`), so the
+ * line saying it does not drop out from under the reader
+ * (`@repo/features/held-reminder-model`); none outside a feed.
  */
 function useHeldReminder(
   key: string,
   ready: boolean,
   fresh: MessageReminder | undefined,
+  standing: boolean,
 ): MessageReminder | undefined {
   const feed = useContext(HeldRemindersContext);
 
-  return feed === undefined ? fresh : feed.reminder(key, ready, fresh);
+  return feed?.held(key, ready, fresh, standing);
+}
+
+/** `reminding`, marked as the held reminder (`useHeldReminder`) marks the message `messageId`, as a mark alone: no ×, and the menu offering what it offers with no reminder standing. */
+function withHeld(
+  reminding: MessageReminding,
+  messageId: string,
+  held: MessageReminder | undefined,
+): MessageReminding {
+  return held?.messageId === messageId
+    ? { ...reminding, reminded: true, remindedAt: held.at }
+    : reminding;
 }
 
 /** Lets go of the reminder the feed holds for the thread of `key`, as the reader setting or removing one on it does, since what they did is what stands. */
@@ -1112,11 +1125,14 @@ function TaskThreadBody({
       />
     ) : null;
 
-  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader.
-  const standing = useHeldReminder(
+  const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
+
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader; one set again on the whole item lets it go.
+  const heldMark = useHeldReminder(
     row.id,
     item !== undefined && boxed,
-    item === undefined ? undefined : itemMessageReminder(item, now, dueAt),
+    standing,
+    item?.remindAt !== undefined,
   );
 
   const letGo = useReminderLetGo(row.id);
@@ -1140,7 +1156,13 @@ function TaskThreadBody({
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
-        reminding={(messageId) => messageReminding(messageId, standing, remindOn, onRemoveDue)}
+        reminding={(messageId) =>
+          withHeld(
+            messageReminding(messageId, standing, remindOn, onRemoveDue),
+            messageId,
+            heldMark,
+          )
+        }
       />
     );
 
@@ -1658,8 +1680,16 @@ function ManagerThreadCard({
     (message) => message.id,
   );
 
-  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader.
-  const standing = useHeldReminder(entry.key, near, threadMessageReminder(thread, now));
+  const standing = threadMessageReminder(thread, now);
+
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader; a reminder the thread's reading settled still stands in its row, so only one set again for later lets the held one go.
+  const held = useHeldReminder(
+    entry.key,
+    near,
+    standing,
+    thread.remindAt !== null && thread.remindAt > now,
+  );
+
   const letGo = useReminderLetGo(entry.key);
   const onRemoveDue = lettingGo(letGo, removeDueOf(entry, acts, now));
 
@@ -1685,7 +1715,7 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
-      {...messageReminding(message.id, standing, remindOn, onRemoveDue)}
+      {...withHeld(messageReminding(message.id, standing, remindOn, onRemoveDue), message.id, held)}
     />
   );
 
