@@ -9,7 +9,10 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listAgentBrowserTabs } from "@repo/database/models/agent-browser-tabs";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
-import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatPage,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -20,7 +23,7 @@ import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { conversations, turns } from "@repo/database/schemas/storage";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -33,6 +36,7 @@ import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER, type AgentKind } from "@repo/fe
 import { BROWSER_AGENT_ACTION } from "@repo/features/browser-agent-actions";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PICTURE_MEDIA_TYPE, PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
@@ -158,7 +162,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -1040,9 +1043,9 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
         const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
-        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread.
+        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread; "ask" as a word, since a task's picture is told of too.
         const words = unasked?.description ?? "";
-        assert.ok(words.length > 0 && !words.includes("ask") && !words.includes("Inbox"), words);
+        assert.ok(words.length > 0 && !/\bask/u.test(words) && !words.includes("Inbox"), words);
       }),
   );
 
@@ -1140,6 +1143,118 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
           ["It came back: two events today.", "No new events since Friday."],
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager's inbox_post under a fresh key lands in the thread of the person's reply its turn took, past a reply elsewhere still waiting on the turn",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        const [turn] = yield* Database.use((db) =>
+          db
+            .insert(turns)
+            .values({
+              userId: agent.userId,
+              conversationId: agent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.RUNNING,
+            })
+            .returning({ id: turns.id }),
+        );
+
+        const turnId = turn?.id ?? null;
+
+        /** A message of the chat; a person's stands on a line of the conversation, given to the turn where `taken`. */
+        const said = (
+          id: string,
+          text: string,
+          rest: { inReplyTo: string | null; person: boolean; taken?: boolean },
+        ) =>
+          Effect.gen(function* () {
+            const [line] = rest.person
+              ? yield* Database.use((db) =>
+                  db
+                    .insert(messages)
+                    .values({
+                      userId: agent.userId,
+                      conversationId: agent.conversationId,
+                      seq: Number.parseInt(id, 16),
+                      clientId: randomUUID(),
+                      role: "user",
+                      parts: [{ type: "text", text }],
+                      placedAt: new Date(),
+                      turnId: rest.taken === true ? turnId : null,
+                      awaitsTurnId: rest.taken === true ? null : turnId,
+                    })
+                    .returning({ id: messages.id }),
+                )
+              : [];
+
+            return yield* writeManagerChatMessage(agent.userId, {
+              agentId: agent.agentId,
+              id,
+              clientKey: randomUUID(),
+              authorKind: rest.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: rest.person ? agent.userId : null,
+              authorName: rest.person ? "Test User" : "Manager",
+              text,
+              attachments: [],
+              inReplyTo: rest.inReplyTo,
+              broadcast: false,
+              // Note that a person's message names the turn its line awaited when sent, taken or not.
+              turnId: rest.person ? turnId : null,
+              lineId: line?.id ?? null,
+              now: new Date(),
+            });
+          });
+
+        // Two of the Manager's updates; a reply in the first's thread the running turn took, and one in the second's still waiting.
+        yield* said("aaaa0001", "The invite page is up for review.", {
+          inReplyTo: null,
+          person: false,
+        });
+        yield* said("aaaa0002", "The release notes are drafted.", {
+          inReplyTo: null,
+          person: false,
+        });
+        yield* said("aaaa0003", "Which base should it ship from?", {
+          inReplyTo: "aaaa0001",
+          person: true,
+          taken: true,
+        });
+        yield* said("aaaa0004", "Add the pricing change too.", {
+          inReplyTo: "aaaa0002",
+          person: true,
+        });
+
+        const client = yield* connected(fetch, agent.bearer);
+
+        const posted = firstJson(
+          yield* Effect.promise(() =>
+            client.callTool({
+              name: "inbox_post",
+              arguments: {
+                key: "invite-base",
+                title: "Invite page base",
+                body: "Main or release?",
+                ask: { type: "decide", options: [{ label: "main" }, { label: "release" }] },
+              },
+            }),
+          ),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(posted.thread_ts, "aaaa0001", JSON.stringify(posted));
       }),
   );
 

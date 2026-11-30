@@ -1,4 +1,4 @@
-import { WireValueSchema } from "@repo/wire";
+import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema } from "effect";
 
@@ -345,7 +345,11 @@ export const INTEGRATION_STATUS = {
 
 export type IntegrationStatus = (typeof INTEGRATION_STATUS)[keyof typeof INTEGRATION_STATUS];
 
-const integrationStatusSchema = EffectSchema.Literals(Object.values(INTEGRATION_STATUS));
+/** A status as an answer reads it; one this build does not know reads as disconnected, which offers to connect again and claims no grant. */
+const integrationStatusSchema = literalsReadingUnknown(
+  Object.values(INTEGRATION_STATUS),
+  INTEGRATION_STATUS.DISCONNECTED,
+);
 
 /**
  * The queries a provider's routes read beside the provider the rewrite
@@ -594,7 +598,11 @@ export const integrationToolsAnswerSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     problem: EffectSchema.Struct({
-      reason: EffectSchema.Literals(Object.values(INTEGRATION_TOOLS_PROBLEM)),
+      /** A reason this build does not know reads as the server's own error, which shows the message it sent. */
+      reason: literalsReadingUnknown(
+        Object.values(INTEGRATION_TOOLS_PROBLEM),
+        INTEGRATION_TOOLS_PROBLEM.REJECTED,
+      ),
       message: EffectSchema.optionalKey(EffectSchema.String),
     }),
   }),

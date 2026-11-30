@@ -1,5 +1,5 @@
 /**
- * use-message-acts.ts -- what an agent's messages offer past copying and sharing them, as the panel's message actions offer it: a line of the member's Edit, a Manager's chat message Mark as unread, and an agent's finished turn Fork to new agent and Rewind conversation to here.
+ * use-message-acts.ts -- what an agent's messages offer past copying and sharing them, as the panel's message actions offer it: a line of the member's Edit, a Manager's chat message Mark as unread and, where it carries an open ask, Resolve, and an agent's finished turn Fork to new agent and Rewind conversation to here.
  *
  * Where each lands is the panel's (`@repo/features/agent-rewind-model`'s
  * `rewindPoints` and `editsInPlace`): Edit on a person's line that opened a
@@ -35,6 +35,7 @@ import {
 } from "@repo/features/agent-rewind-model";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
+import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
@@ -96,9 +97,20 @@ export function useMessageActs(input: {
   readonly chatMessages?: ReadonlySet<string> | undefined;
   /** Moves the reader's mark of a Manager's chat back to just before one of its messages, by its id and when it was sent, as its Mark as unread presses; none for any other agent. */
   readonly markUnread?: ((messageId: string, sentAt: number) => void) | undefined;
+  /** The Resolve of a Manager's chat message that carries an open ask, by its id, which settles the ask without an answer (`useChatMessageResolve`); none for a message that carries none, or any other agent. */
+  readonly resolveOf?: ((messageId: string) => (() => void) | undefined) | undefined;
 }): MessageActs {
-  const { agentId, agent, transcript, readerId, composer, calling, chatMessages, markUnread } =
-    input;
+  const {
+    agentId,
+    agent,
+    transcript,
+    readerId,
+    composer,
+    calling,
+    chatMessages,
+    markUnread,
+    resolveOf,
+  } = input;
 
   const acts = useHostActs();
   const write = useWrite();
@@ -246,9 +258,17 @@ export function useMessageActs(input: {
         ];
       };
 
+      /** Resolve on a message of a Manager's chat whose ask stands open, as the Inbox resolves a thread; never on a line the chat holds no row of. */
+      const resolveActs = (item: SaidItem): readonly HeldAct[] => {
+        const onPress =
+          chatMessages?.has(item.place.row) === true ? resolveOf?.(item.place.row) : undefined;
+
+        return onPress === undefined ? [] : [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress }];
+      };
+
       return message.kind === TRANSCRIPT_ITEM.FOOT
         ? turnActs(message.place.message, message.copy)
-        : [...lineActs(message), ...readActs(message)];
+        : [...lineActs(message), ...readActs(message), ...resolveActs(message)];
     },
     [
       agentId,
@@ -258,6 +278,7 @@ export function useMessageActs(input: {
       forks,
       markUnread,
       points,
+      resolveOf,
       rewinds,
       router,
       standing,

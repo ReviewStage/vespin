@@ -38,6 +38,11 @@ function namedBy(file: FileChip, name: string): boolean {
   return !isPictureName(name) || file.mediaType.startsWith("image/");
 }
 
+/** The files a message carries as a copy of it finds them, by the name its words' markers give each (`useMessageCopy`). */
+export function filesByName(files: readonly FileChip[]): Pick<WordFiles, "file"> {
+  return { file: (name) => files.find((each) => namedBy(each, name)) };
+}
+
 /** A file's pill: a picture's thumbnail, or any other file's type, and its open where its bytes are here; without `onOpen`, an inert pill hanging nothing, as a row's line draws it. */
 function WordFileChip({
   name,

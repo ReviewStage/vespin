@@ -317,7 +317,7 @@ for (const { zoom, width } of ZOOMED_LEAST_WINDOW) {
       fullScreenButton: false,
     });
     assert.equal(
-      page.querySelector(".desktop-shell > .title-bar-controls"),
+      page.querySelector(".window-title-bar .title-bar-controls"),
       null,
       "the task's header stands for the sidebar's toggle",
     );
@@ -360,7 +360,7 @@ test("an open side panel on a narrow stage fills the window, with no edge to dra
     "the header stands for the toggle",
   );
   assert.equal(
-    page.querySelector(".desktop-shell > .title-bar-controls"),
+    page.querySelector(".window-title-bar .title-bar-controls"),
     null,
     "the header's way back stands for the sidebar's toggle and New task",
   );
@@ -408,7 +408,7 @@ test("the sidebar on a narrow stage is a drawer: no edge peeks it out and no tit
   );
 
   assert.equal(
-    page.querySelector(".desktop-shell > .title-bar-controls"),
+    page.querySelector(".window-title-bar .title-bar-controls"),
     null,
     "a phone's page heads itself, so no toggle stands over it",
   );
@@ -426,7 +426,7 @@ test("the sidebar on a narrow stage is a drawer: no edge peeks it out and no tit
   assert.equal(sidebarStanding(page), "pinned", "the desktop's width pins it as before");
   assert.deepEqual(
     [getComputedStyle(shell).gridTemplateColumns, getComputedStyle(sidebarOf(page)).position],
-    ["var(--sidebar-width) minmax(0, 1fr)", "relative"],
+    ["var(--frame-workspaces) var(--sidebar-width) minmax(0, 1fr)", "relative"],
     "pinned, it takes its column beside the work again",
   );
   sheets.remove();

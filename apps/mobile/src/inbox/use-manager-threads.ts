@@ -6,7 +6,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectManagerThreads } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -20,6 +20,8 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;
   readonly failed: boolean;
+  /** Reads the threads again after the read failed, as Try again asks it. */
+  readonly retry: () => void;
 }
 
 /**
@@ -39,7 +41,13 @@ export function useManagerThreads(on = true): ManagerThreadsHeld {
 
   const held = useQuery({ ...appStateQuery, select }).data;
 
-  return { page: held?.rows, failed: held?.failed === true };
+  const retry = useCallback(() => {
+    acts[ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]().catch((cause: unknown) =>
+      console.error("The Manager threads were not read again.", cause),
+    );
+  }, [acts]);
+
+  return { page: held?.rows, failed: held?.failed === true, retry };
 }
 
 /** The root of the thread one of a Manager's chat messages stands in, as the page holds it: the message's own id where it is a thread's root, its thread's where it is one of the replies held; none where the page holds neither. */

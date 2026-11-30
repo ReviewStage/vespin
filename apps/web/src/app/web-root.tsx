@@ -26,6 +26,7 @@
  * that does the same for a render that throws.
  */
 
+import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
 import type { LinkPlatform } from "@repo/features/link-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -49,7 +50,12 @@ import { withLoadLink } from "./load-link";
 import { browserLoadedFresh, handOffToMacApp } from "./mac-app-handoff";
 import { WebAppearance } from "./web-appearance";
 import { composeWeb, WebHostTag } from "./web-host";
-import { startWebSentry, type WebSentryBuild, webSentryBuild } from "./web-sentry";
+import {
+  startWebSentry,
+  type WebSentryBuild,
+  webDeploymentCommit,
+  webSentryBuild,
+} from "./web-sentry";
 
 /** What a caller other than the page's entry hands the tab: a test's client in place of the network. */
 export interface WebAppOptions {
@@ -210,7 +216,12 @@ export async function mountWebApp(
         },
         location.origin,
       ),
-      httpClient,
+      // Note that the hand-off names the tab's build as the host's own calls do (`client-identity.ts`).
+      layerNamedOnService(
+        { platform: CLIENT_PLATFORM.WEB, version: webDeploymentCommit() },
+        location.origin,
+        httpClient,
+      ),
     ),
   );
 

@@ -21,6 +21,8 @@ let characters: Intl.Segmenter | undefined;
 export const WORKSPACE_SWITCHER_WORDS = {
   /** What the menu of every workspace is heard as. */
   MENU: "Workspaces",
+  /** What the sidebar's head is heard as while the account's workspaces are not read. */
+  UNREAD: "Your workspace",
   NEW_WORKSPACE: "New workspace",
   WORKSPACE_SETTINGS: "Workspace settings",
   ADMIN: "Admin",

@@ -5,6 +5,7 @@ import {
   diagramThemeVariablesOf,
 } from "@repo/features/mermaid-diagram";
 import { DIAGRAM_APPEARANCE, type DiagramAppearance } from "@repo/ui/diagram-contract";
+import { Record as EffectRecord } from "effect";
 
 /**
  * diagram-theme.ts -- Mermaid's colors in an appearance, read off the window's palette as it draws them, as the terminal reads its own (`terminal/terminal-theme.ts`).
@@ -91,8 +92,7 @@ function paletteIn(appearance: DiagramAppearance): Map<DiagramRole, string> {
   root.appendChild(probe);
   const read = new Map<DiagramRole, Channels>();
 
-  // SAFETY: DiagramRole is the keys of the literal DIAGRAM_TOKENS, which holds no others.
-  for (const role of Object.keys(DIAGRAM_TOKENS) as DiagramRole[]) {
+  for (const role of EffectRecord.keys(DIAGRAM_TOKENS)) {
     const token = DIAGRAM_TOKENS[role];
 
     if (getComputedStyle(probe).getPropertyValue(token).trim() === "") continue;

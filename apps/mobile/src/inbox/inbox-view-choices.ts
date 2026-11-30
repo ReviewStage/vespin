@@ -13,6 +13,7 @@
  * no run folded, as the panel's opens.
  */
 
+import { FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
 import {
   INBOX_SHOW,
   type InboxRun,
@@ -26,9 +27,10 @@ import {
   type ViewChoiceKey,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
-import { useHeldValue } from "@repo/ui-native";
+import { heldValue, useHeldValue } from "@repo/ui-native";
 import { Option, Schema } from "effect";
 import { useMemo } from "react";
+import { Settings } from "react-native";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 import {
   type DeviceKept,
@@ -44,6 +46,18 @@ const CHOICE_REFUSED = "Couldn't change what the Inbox shows.";
 const DEVICE_KEPT = {
   SCOPE: deviceKept("inboxScope", Schema.Literals(Object.values(INBOX_SHOW))),
 } as const;
+
+/** Where this phone keeps the list the feed's switch last showed, as the panel's window keeps its own (`app.inboxList`). */
+const FEED_LIST_KEPT = "inboxFeedList";
+
+/** The feed's list as this phone kept it, read once a launch: none where it kept none, or none this build knows. */
+const keptFeedList = heldValue<FeedList | undefined>(
+  Option.getOrUndefined(
+    Schema.decodeUnknownOption(Schema.Literals(Object.values(FEED_LIST)))(
+      Settings.get(FEED_LIST_KEPT),
+    ),
+  ),
+);
 
 /** One of the Inbox's choices as a screen draws it, and the press that keeps another. */
 type InboxChoice<Key extends ViewChoiceKey> = readonly [
@@ -139,4 +153,22 @@ export function useInboxRunFolds(): InboxRunFolds {
     change((was) => foldsPressed(was, [{ id: run, on: shut }]));
 
   return { folded, onFold };
+}
+
+/** What the Inbox feed lists, and the press that lists another. */
+export interface FeedListChoice {
+  readonly list: FeedList;
+  readonly chooseList: (list: FeedList) => void;
+}
+
+/** The feed's list, this phone's own and Needs you until another is chosen, kept for the next launch and drawn at once on every screen reading it. */
+export function useFeedList(): FeedListChoice {
+  const kept = useHeldValue(keptFeedList);
+
+  const chooseList = (list: FeedList) => {
+    Settings.set({ [FEED_LIST_KEPT]: list });
+    keptFeedList.set(list);
+  };
+
+  return { list: kept ?? FEED_LIST.NEEDS_YOU, chooseList };
 }

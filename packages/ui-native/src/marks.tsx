@@ -5,7 +5,6 @@ import {
   accessibilityHidden,
   accessibilityLabel,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   gaugeStyle,
@@ -35,6 +34,7 @@ import { identityLetter } from "@repo/features/workspace-tile";
 import { memo, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";

@@ -229,7 +229,7 @@ import {
   SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
-import { logStoreFailure } from "../../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
@@ -1627,6 +1627,7 @@ export const runnerSessions = <
         const route =
           commanded === COMMAND_ROUTE.GOAL &&
           !(yield* accountExperimentOn(agent.userId, EXPERIMENT.GOALS).pipe(
+            Effect.tapError(logStoreFailure),
             Effect.orElseSucceed(() => false),
           ))
             ? COMMAND_ROUTE.WORDS
@@ -3415,12 +3416,15 @@ const stoppedHolding = (
             Effect.andThen(
               runner === undefined
                 ? Effect.void
-                : Effect.ignore(
-                    machine.recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner }),
-                  ),
+                : machine
+                    .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
+                    .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
               bearer === null
                 ? Effect.void
-                : Effect.ignore(restoreAgentRunnerToken(userId, agentId, bearer)),
+                : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
+                    Effect.tapError(logStoreFailure),
+                    Effect.ignore,
+                  ),
             ),
           ),
         );

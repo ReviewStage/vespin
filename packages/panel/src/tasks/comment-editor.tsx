@@ -261,7 +261,7 @@ export function CommentEditor({
           counter={{ length: value.length, limit: PULL_REQUEST_WRITE_BOUNDS.MAX_BODY_CHARS }}
           actions={actions}
           send={send}
-          note={note}
+          notes={[note]}
         />
       </ComposerFrame>
       {over > 0 ? (

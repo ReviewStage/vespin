@@ -71,6 +71,7 @@ import {
   ListRow,
   MENU_ITEM_MARK,
   NAV_COUNT_SHOWN,
+  NewAboveFrame,
   NOTE_LINE_LOOK,
   NoteLine,
   PaneBar,
@@ -1667,6 +1668,22 @@ export function InboxList({
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   // Note that the rows of a folded run are drawn nowhere, so no key, selection, or act reaches them.
   const drawn = useMemo(() => inboxShownItems(view), [view]);
+  // Note that an item landing above a reader scrolled down the list leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed; a change of the scope, whose items, the order, or the search counts none.
+  const show = head.view?.show;
+  const whose = head.view?.whose;
+  const pinnedFirst = head.order?.pinnedFirst;
+  const query = head.search?.query;
+
+  const narrowing = useMemo(
+    () => ({ show, whose, pinnedFirst, query }),
+    [show, whose, pinnedFirst, query],
+  );
+
+  const newAbove = useMemo(
+    () => ({ keys: drawn.map(({ item }) => item.id), narrowing }),
+    [drawn, narrowing],
+  );
+
   // Note that only rows drawn stay chosen, so an item gone from the list or filtered out is never acted on, and stays unchosen once back.
   const picks = drawn.filter(({ item }) => picked.has(item.id));
 
@@ -1864,7 +1881,9 @@ export function InboxList({
         order={[drawn.map(({ item }) => item.id)]}
         bringIn={rows.bringIn}
       >
-        <ScrollArea ref={scroller}>{body}</ScrollArea>
+        <NewAboveFrame scroller={scroller} newAbove={newAbove}>
+          <ScrollArea ref={scroller}>{body}</ScrollArea>
+        </NewAboveFrame>
       </SelectionRegion>
       {/* Note that a phone's bar stands at the list's foot rather than over its rows, so choosing a row moves none under the finger. */}
       {footed && picks.length > 0 ? (

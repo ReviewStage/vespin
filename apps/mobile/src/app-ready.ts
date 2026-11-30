@@ -17,7 +17,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -101,8 +101,9 @@ const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
  * The launch's stages between its local copy and its Inbox's first grouping,
  * each on the rung `rung` gives where it was reached: the kept collections
  * opened, the document first telling the Inbox kept, the kept rows first
- * read, and the first Inbox items read sent and answered, so both counts say
- * whether a slow Inbox waited on the disk, the host, or the service.
+ * read, the first Inbox items read sent and answered, and each step of the
+ * account gate's opening ended, so both counts say whether a slow Inbox
+ * waited on the disk, the host, the service, or a gate step that never ended.
  */
 function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
   const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
@@ -110,6 +111,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
   const keptRows = rung(launchPhaseMs(LAUNCH_PHASE.KEPT_ROWS));
   const inboxSent = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_SENT));
   const inboxAnswered = rung(launchPhaseMs(LAUNCH_PHASE.INBOX_ANSWERED));
+  const gateAccess = rung(launchPhaseMs(LAUNCH_PHASE.GATE_ACCESS));
+  const gateTasks = rung(launchPhaseMs(LAUNCH_PHASE.GATE_TASKS));
+  const gateWorkspaces = rung(launchPhaseMs(LAUNCH_PHASE.GATE_WORKSPACES));
+  const gateAgents = rung(launchPhaseMs(LAUNCH_PHASE.GATE_AGENTS));
+  const gateOpen = rung(launchPhaseMs(LAUNCH_PHASE.GATE_OPEN));
 
   return {
     ...(kept === undefined ? undefined : { kept_seconds: kept }),
@@ -117,6 +123,11 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
     ...(keptRows === undefined ? undefined : { kept_rows_seconds: keptRows }),
     ...(inboxSent === undefined ? undefined : { inbox_sent_seconds: inboxSent }),
     ...(inboxAnswered === undefined ? undefined : { inbox_answered_seconds: inboxAnswered }),
+    ...(gateAccess === undefined ? undefined : { gate_access_seconds: gateAccess }),
+    ...(gateTasks === undefined ? undefined : { gate_tasks_seconds: gateTasks }),
+    ...(gateWorkspaces === undefined ? undefined : { gate_workspaces_seconds: gateWorkspaces }),
+    ...(gateAgents === undefined ? undefined : { gate_agents_seconds: gateAgents }),
+    ...(gateOpen === undefined ? undefined : { gate_open_seconds: gateOpen }),
   };
 }
 
@@ -225,6 +236,12 @@ export function noteSignedIn(): void {
 export function useAppReadyCount(shown: boolean): void {
   const count = useHostCount();
 
+  // Note that the splash's going is read as the launch's screens phase, which it notes as it goes (`splash.ts`).
+  const splashGone = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.SCREENS) !== undefined,
+  );
+
   // Note that the Inbox's rows are read as the phone's kept ones while the host marks them so, until the service's first answer takes their place.
   const { data: keptRows = false } = useQuery({
     ...appStateQuery,
@@ -265,6 +282,9 @@ export function useAppReadyCount(shown: boolean): void {
 
     // Note that the state is read again here, since the app can go inactive after the render this effect belongs to, before its change lands.
     if (!active || AppState.currentState !== "active") return;
+
+    // Note that a launch counts once its splash has gone, still timed to the commit that first showed the Inbox, since the splash goes a frame or more after the Inbox's first rows (`splash.ts`), and a count before it would carry no screens rung.
+    if (after === PRODUCT_READY_AFTER.LAUNCH && !splashGone) return;
     // Note that a launch timed from the front waits until the front is noted, which the launch's own watch does before this one hears the change.
     const from = after === PRODUCT_READY_AFTER.FRONT ? launchFrontAt() : 0;
 
@@ -355,7 +375,7 @@ export function useAppReadyCount(shown: boolean): void {
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
       ready_after: after,
     });
-  }, [count, shown, active, keptRows]);
+  }, [count, shown, active, keptRows, splashGone]);
 }
 
 /**

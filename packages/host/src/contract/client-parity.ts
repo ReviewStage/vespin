@@ -97,9 +97,6 @@ const IOS = {
   AGENT_SESSION: notYet(
     "iOS's agent page leaves a fresh session and a restart of the agent's machine to the desktop and the web for now",
   ),
-  AUTOMATION_AGENT_PICK: byDesign(
-    "iOS picks the agent a same-agent automation's runs go to from the agents it lists in the workspace, rather than searching the workspace's",
-  ),
   COPY_PICTURE: byDesign(
     "iOS copies a picture to the system's pasteboard itself (expo-clipboard), from its long press or the viewer's share button",
   ),
@@ -145,9 +142,6 @@ const IOS = {
   ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
-  ),
-  MANAGER_CHAT_REACTIONS: notYet(
-    "iOS's Manager chat draws a message's words and thread alone for now, so its 👍 and 👎 are given on the desktop and the web",
   ),
   MENTION_APPS: notYet(
     "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
@@ -301,7 +295,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_DENY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_LIST]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_WORKSPACE_LIST]: panel(IOS.AUTOMATION_AGENT_PICK),
+  [PORT_ACT_KIND.AGENTS_WORKSPACE_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_START]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CREATE_MANAGER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGES]: EVERYWHERE,
@@ -316,7 +310,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_CHAT_REACT]: panel(IOS.MANAGER_CHAT_REACTIONS),
+  [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,

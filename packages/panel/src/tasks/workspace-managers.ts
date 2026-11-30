@@ -16,6 +16,7 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { useMemo } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
@@ -94,8 +95,7 @@ const NO_KEYWORDS: readonly string[] = [];
  * drew again on every open though none of what it acts through moved.
  */
 export function sameForManagers(was: TaskAgentsControl, now: TaskAgentsControl): boolean {
-  // SAFETY: the keys of a control are its own fields, each named in `TaskAgentsControl`.
-  const keys = Object.keys(now) as (keyof TaskAgentsControl)[];
+  const keys = Struct.keys(now);
 
   return (
     keys.length === Object.keys(was).length &&

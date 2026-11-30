@@ -21,7 +21,7 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxBadge } from "../inbox/use-inbox.js";
+import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
@@ -136,7 +136,7 @@ export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
   const tasks = useSidebarTasks();
   const here = useSidebarHere();
   const mergeQueueOn = useMergeQueueOn();

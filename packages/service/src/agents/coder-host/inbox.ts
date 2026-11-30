@@ -69,7 +69,7 @@ import {
   type InboxThreadPage,
   inboxThreadPage,
   type PostPicture,
-  postInboxThread,
+  postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
 } from "../../inbox/inbox-store.js";
@@ -170,6 +170,25 @@ export function askWords(words: string): string {
   );
 }
 
+/**
+ * How a message draws a picture, in the words the model reads, `inbox_post`'s
+ * and a Manager's `chat_send`'s alike, since both read its words' pictures
+ * the same way (`bodyFile`): by a sandbox path, a shown id, or a task
+ * picture's address, at most a message's pictures. A PDF is named only where
+ * the message keeps one (`pdf`), since a chat message draws none.
+ */
+export function pictureWords(kept: { readonly pdf: boolean }): string {
+  return (
+    `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
+    `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there` +
+    (kept.pdf ? `, or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message` : "") +
+    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
+    "and pictures written next to each other stand side by side. " +
+    `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
+    `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. `
+  );
+}
+
 /** What a coding agent's `inbox_post` names beside its own rule: whether its workspace connected the Slack bot. Note that a Manager's is worded apart (`send-to-user-tool.ts`'s `MANAGER_POST_THREAD_TOOL`), since its post lands on its chat's messages as `chat_send`'s `ask` does. */
 export interface PostThreadStanding {
   readonly slackOn: boolean;
@@ -187,12 +206,7 @@ const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   "and put a link alone on its own line to show it as a card, its mention never followed by its bare address. " +
   "A card shows code from a blob link at the full 40-character commit you read it at, one already on GitHub, " +
   `ending #L<start>-L<end>, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
-  `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
-  `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there, ` +
-  `or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
-  "and pictures written next to each other stand side by side. " +
-  `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
-  `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. ` +
+  pictureWords({ pdf: true }) +
   "Draw the picture a message is about in it, since the thread's reader never sees a transcript. " +
   askWords("body") +
   "A post without ask asks nothing: a note, or your reply on the thread. " +
@@ -369,7 +383,7 @@ export type InboxWriteResult =
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
       readonly thread: AgentInboxLine;
       readonly open: readonly AgentThreadRow[];
-      /** Why a withdrawal changed nothing: how the thread's ask was settled before it. */
+      /** Why a withdrawal changed nothing: how the thread's ask was settled before it; or the earlier asks of its chat thread a post replaced. */
       readonly note?: string;
     }
   | InboxRefused;
@@ -445,6 +459,13 @@ const ALREADY_SETTLED = {
     `Nothing withdrawn: ${by} already closed the thread without answering it.`,
   WITHDRAWN: (reason: string) => `Nothing withdrawn: the ask was already withdrawn: ${reason}`,
 } as const;
+
+/** What a post that asked on a message of the chat says it replaced: the open asks the thread held on its other messages, by those messages' ids. */
+function replacedNote(keys: readonly string[]): string {
+  const messages = keys.length === 1 ? "message" : "messages";
+
+  return `Replaced your open ask on ${messages} ${keys.join(", ")}: a thread holds one open ask.`;
+}
 
 /** How many of a settled thread's latest messages its read carries: enough to see what came of it. */
 const SETTLED_MESSAGES_TOLD = 3;
@@ -897,6 +918,40 @@ function bodyFiles(
   });
 }
 
+/**
+ * The files a Manager's message without an ask draws in its words that
+ * read, each as a post's body reads it (`bodyFile`), in the order first
+ * named and at most a message's pictures. Note that one that does not read
+ * is left out rather than refusing the message, since its words already
+ * say it and still stand as written.
+ */
+export function readableBodyFiles(
+  poster: ThreadPoster,
+  body: string,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  readonly InboxBodyPicture[],
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)].slice(
+    0,
+    INBOX_BOUNDS.MAX_MESSAGE_PICTURES,
+  );
+
+  return Effect.gen(function* () {
+    const read: InboxBodyPicture[] = [];
+
+    for (const path of paths) {
+      const file = yield* bodyFile(poster, path, sandbox);
+
+      if (Result.isSuccess(file)) read.push(file.success);
+    }
+
+    return read;
+  });
+}
+
 /** What a post's options carry as the store keeps them: each option's media by its place, and the files among them, under the ids those name. */
 interface KeptOptionMedia {
   readonly media: readonly (readonly InboxOptionMedia[] | undefined)[];
@@ -1183,16 +1238,31 @@ function postReady(
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
-    const posted = yield* postInboxThread(agent, thread, ready.files, ready.options.files);
+
+    const posted = yield* postInboxThreadWithReplaced(
+      agent,
+      thread,
+      ready.files,
+      ready.options.files,
+    );
 
     if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
+    const { item, replaced } = posted.success;
     const { taskId } = agent;
     yield* afterResponse(
       "a thread's push",
-      pushThreadPost({ item: posted.success, asked: ready.post.ask !== undefined, taskId }),
+      pushThreadPost({ item, asked: ready.post.ask !== undefined, taskId }),
     );
 
-    return yield* written(agent, posted.success);
+    yield* Effect.forEach(
+      replaced,
+      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      { discard: true },
+    );
+
+    const keys = replaced.map((settled) => settled.key);
+
+    return yield* written(agent, item, keys.length === 0 ? undefined : replacedNote(keys));
   });
 }
 

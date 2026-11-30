@@ -40,6 +40,7 @@ import {
   ofPullRequest,
   withPullRequest,
 } from "./by-pull-request.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabExpands, stripTabKept, stripTabPin, TAB_PIN } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,

@@ -22,9 +22,10 @@
  * the transcript where it went, marked Not delivered, as the panel keeps it
  * rather than handing its words back to the field: Retry sends it again
  * under its key, Edit lays its words and pictures back in the field, ahead
- * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`); the
- * refusal is said over the field in the panel's words, and the phone buzzes
- * as a refusal does. A queued message or a suggestion's send refused still
+ * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`), a
+ * letting go the host refuses logged and its words and pictures laid back in
+ * the field, a Delete's too; the refusal is said over the field in the
+ * panel's words, and the phone buzzes as a refusal does. A queued message or a suggestion's send refused still
  * hands its words back, since the host keeps no line of it. A paste long
  * enough to bury the message is attached as a text file beside the
  * pictures (`useAttachedPictures`' `pasteText`). The field draws each
@@ -75,6 +76,7 @@ import {
   queueEditChange,
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -689,6 +691,17 @@ export function useAgentComposer(
     return true;
   };
 
+  /**
+   * A refused line let go (`unsend`), its words and pictures laid back in the
+   * field at once where `edits`. Note that an unsend the host refuses still
+   * lays them back in the field, a Delete's too, and is logged, so a line
+   * whose letting go did not land never leaves its words with nowhere to stand.
+   */
+  const unsent = (unsend: Promise<unknown>, sent: Sent, edits: boolean) =>
+    letRefusedLineGo(unsend, edits, () => {
+      if (mounted.current) handBack(sent, undefined);
+    });
+
   /** The line of the member's under `lineId` the service refused; none for any other. */
   const refusedLine = (lineId: string): SendingMessage | undefined =>
     transcript?.sending?.find((line) => line.id === lineId && line.refused !== undefined);
@@ -733,19 +746,15 @@ export function useAgentComposer(
     if (line === undefined) return;
     const held = heldSends.get(clientKey);
     heldSends.delete(clientKey);
-    void acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }).catch(() => undefined);
 
     // Note that the host keeps every file the message went with, so one this phone no longer holds, as after a relaunch, comes back into the field from those, each picture drawn from its bytes.
-    if (edits) {
-      handBack(
-        {
-          id: clientKey,
-          words: held?.words ?? line.text,
-          pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
-        },
-        undefined,
-      );
-    }
+    const sent: Sent = {
+      id: clientKey,
+      words: held?.words ?? line.text,
+      pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
+    };
+
+    unsent(acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }), sent, edits);
   };
 
   // Note that a refused line goes again under its key, so one whose answer was lost reaches the agent once, taking the agent back first where it was a line written again; the host draws it on its way in the refusal's place, and a refusal again marks it again.
@@ -795,19 +804,25 @@ export function useAgentComposer(
     if (line === undefined) return;
     const held = heldSends.get(lineId);
     letGo(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
-    handBack(
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
       { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
-      undefined,
+      true,
     );
   };
 
   const dropLine = (lineId: string) => {
     if (chat) return unsendChat(lineId, false);
+    const line = refusedLine(lineId);
 
-    if (refusedLine(lineId) === undefined) return;
+    if (line === undefined) return;
+    const held = heldSends.get(lineId);
     letGo(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
+      { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
+      false,
+    );
   };
 
   /** What the field holds of its own, kept aside while it holds another message's words: what an edit standing kept aside, or else what it holds now, its pictures taken off. */

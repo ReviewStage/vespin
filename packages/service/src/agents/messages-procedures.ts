@@ -86,7 +86,7 @@ import {
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
-import { isOfferedReaction, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -131,6 +131,7 @@ import {
   transcriptNow,
   transcriptPast,
 } from "./coder-host/transcript.js";
+import { reactionNamed } from "./reaction-emoji.js";
 
 /** oRPC's own code for an input its schema refused. */
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
@@ -506,7 +507,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, threadRoot, ...words } = input.body;
+        // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
+        const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
 
@@ -553,17 +555,17 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         }
 
         yield* admitsPlanWriter(context.userId, agent);
-        const { kind } = input.body;
+        const reaction = reactionNamed(input.body.kind);
 
-        // Note that the service takes 👍 and 👎 alone until every client it serves reads any kind.
-        if (!isOfferedReaction(kind)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         const outcome = yield* hostedStoreOrUnavailable(
           reactManagerChat(context.userId, {
             agentId: agent.id,
             messageId: input.params.message,
             by: MANAGER_CHAT_AUTHOR.PERSON,
-            kind,
+            kind: reaction.name,
+            emoji: reaction.emoji,
             reacted: input.body.reacted,
             now: yield* DateTime.nowAsDate,
           }),

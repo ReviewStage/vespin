@@ -250,8 +250,8 @@ component, or add the component or variant there.
   (`apps/mobile/src/crash-reports.ts`), recorded every session with everything
   masked (`REPLAY_MASKING`: every word, field, symbol, vector, and picture the
   app did not ship with drawn as a box, and web views, video, PDFs and Safari
-  sheets always), filed under no account, and stopped with the SDK by Share
-  usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
+  sheets always), filed under the account's id as desktop and web replays
+  are, and stopped with the SDK by Share usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
   app's own words, and an unmask option, a network detail allowed for an
   address, or a way of drawing the SDK cannot mask is what would change that.
 - Never push PR media to a branch but `pr-assets`, under `pr-<number>/`, if
@@ -282,6 +282,8 @@ one:
 3. The service drops the old shape and raises `HOSTED_API_FLOOR`
    (`packages/service/src/orpc/handler.ts`), which refuses older builds as
    needing an update they can now take.
+
+A value the service adds to a closed set (a status, a kind, a reaction) is not a shape change and never takes these steps or the floor, unless that set is still in `strict-read-sets.json`'s baseline: move its reader to a tolerant one first. Every closed set a client decodes from the service reads through `@repo/wire`'s tolerant readers (`lenient-read.ts`). What a client sends stays strict, and so does a field a client writes back whole. Where an older build would draw the fallback wrongly, the service gates the new value on the client's `HOSTED_API_VERSION`. `[check: scripts/repository-checks.sh]` `strict-read-sets.ts` fails on a strict closed set beyond its baseline, which only shrinks.
 
 `[check: scripts/repository-checks.sh]` The floor may not pass the version
 the newest `v*`, `host-v*`, `cli-v*`, or `ios-v*` tag sends. `[review]` Before

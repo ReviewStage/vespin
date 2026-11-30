@@ -6,7 +6,6 @@ import {
   accessibilityAddTraits,
   accessibilityLabel,
   buttonStyle,
-  font,
   foregroundStyle,
   frame,
   padding,
@@ -17,6 +16,7 @@ import { Pressable } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskRows, RecommendedTag, useAskRowPadding } from "./ask-card.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
+import { font } from "./font.js";
 import { HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";

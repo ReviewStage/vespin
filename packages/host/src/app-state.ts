@@ -85,7 +85,7 @@ import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Equal, Predicate, Result, Schema } from "effect";
+import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
@@ -381,9 +381,10 @@ export interface AppTranscript {
  * when the follow that read it began, when it asked the service, when the
  * service answered, and when the page was laid for the windows; and the
  * longest the host's process stood still from the follow's start to the lay,
- * where its platform hears that (`PlatformLoopStalls`). Note that a stall
- * there holds the answer and the lay alike, however soon the service
- * answered.
+ * where its platform hears that (`PlatformLoopStalls`); and on a page read
+ * after the follow's newest page, that page's own read, so a wait is told
+ * apart from the newest page's. Note that a stall there holds the
+ * answer and the lay alike, however soon the service answered.
  */
 export interface AppTranscriptRead {
   readonly followedAt: number;
@@ -391,6 +392,16 @@ export interface AppTranscriptRead {
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly stalledMs?: number;
+  /** The follow's newest page's own read, on a page the follow read after it. */
+  readonly newest?: AppTranscriptNewestRead;
+}
+
+/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, and when the first read past it was asked, however many it took. */
+export interface AppTranscriptNewestRead {
+  readonly askedAt: number;
+  readonly answeredAt: number;
+  readonly laidAt: number;
+  readonly pastAskedAt?: number;
 }
 
 /**
@@ -1324,8 +1335,7 @@ export type HostReadKeyPath<Slice extends HostReadSlice> =
       ? readonly [kind: string, id: string]
       : readonly [id: string];
 
-// SAFETY: `Object.keys` of the table names its own entries.
-const HOST_READ_SLICES = Object.keys(HOST_READ_SLICE) as HostReadSlice[];
+const HOST_READ_SLICES: readonly HostReadSlice[] = EffectRecord.keys(HOST_READ_SLICE);
 
 /**
  * One key of a slice that moved, by its path (its id or part, or its kind
@@ -1737,10 +1747,11 @@ export function appStateDelivery(
   next: AppStateSnapshot,
   taskList?: TaskListDelivery,
 ): AppStateDelivery | undefined {
-  // SAFETY: `Object.keys` of a snapshot names its own entries and its version, the last dropped here.
-  const names = [...new Set([...Object.keys(sent ?? {}), ...Object.keys(next)])].filter(
-    (name) => name !== "version",
-  ) as AppStateEntry[];
+  const held = sent === undefined ? [] : Struct.keys(sent);
+
+  const names = [...new Set([...held, ...Struct.keys(next)])].filter(
+    (name): name is AppStateEntry => name !== "version",
+  );
 
   // Note that a keyed slice crosses as the keys that moved in it wherever the window held it and still does, so it is never walked whole as well.
   const patched = HOST_READ_SLICES.flatMap((slice) => {

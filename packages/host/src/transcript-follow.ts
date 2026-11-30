@@ -37,7 +37,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { AppTranscript, AppTranscriptRead } from "./app-state.js";
+import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HeldAnswers } from "./live-collection.js";
 import {
@@ -664,15 +664,24 @@ export function followTranscript<Key>(
       let revision: number | undefined;
       const followedAt = yield* Clock.currentTimeMillis;
       const stalls = Option.getOrUndefined(yield* Effect.serviceOption(PlatformLoopStalls));
+      /** The follow's newest page's read, once it was laid, which every page read after it carries. */
+      let newest: AppTranscriptNewestRead | undefined;
 
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => held.answered(toldTranscript(held.rows(), page, revision, read)));
 
-      /** A page read now: what the service answered, and the read's times as it is laid, with the longest the process stood still since the follow began, where its platform hears that. */
+      /** A page read now: what the service answered, and the read's times as it is laid, with the longest the process stood still since the follow began, where its platform hears that, and the newest page's read before it. */
       const timed = <Answer>(read: Effect.Effect<Answer>) =>
         Effect.gen(function* () {
           const askedAt = yield* Clock.currentTimeMillis;
+
+          // Note that the wait on the live read's first rows ends as the first read past the newest page is asked, not as one asked again after it failed.
+          if (newest !== undefined && newest.pastAskedAt === undefined) {
+            newest = { ...newest, pastAskedAt: askedAt };
+          }
+
           const answer = yield* read;
+
           const answeredAt = yield* Clock.currentTimeMillis;
 
           const laid = Effect.map(Clock.currentTimeMillis, (laidAt): AppTranscriptRead => {
@@ -684,6 +693,7 @@ export function followTranscript<Key>(
               answeredAt,
               laidAt,
               ...(stalledMs === undefined ? undefined : { stalledMs }),
+              ...(newest === undefined ? undefined : { newest }),
             };
           });
 
@@ -699,7 +709,10 @@ export function followTranscript<Key>(
           const { answer, laid } = yield* timed(reads.newest());
 
           if (!("failure" in answer)) {
-            yield* tell({ ...answer, newest: true, caughtUp: false }, yield* laid);
+            const read = yield* laid;
+            yield* tell({ ...answer, newest: true, caughtUp: false }, read);
+            const { askedAt, answeredAt, laidAt } = read;
+            newest = { askedAt, answeredAt, laidAt };
 
             return answer;
           }

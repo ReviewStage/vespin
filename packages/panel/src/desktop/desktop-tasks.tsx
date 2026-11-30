@@ -55,6 +55,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
@@ -1964,8 +1965,7 @@ const UNDRAWN_ON_PAGE = ["boundFor", "taskView"] as const satisfies readonly (ke
 function samePageTasks(was: TasksControl, now: TasksControl): boolean {
   if (was === now) return true;
   const undrawn: readonly (keyof TasksControl)[] = UNDRAWN_ON_PAGE;
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof TasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
 

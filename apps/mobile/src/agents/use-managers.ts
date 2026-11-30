@@ -1,5 +1,5 @@
 /**
- * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat while its page stands open.
+ * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat and at each of its threads while its page stands open.
  *
  * A Manager is an agent on no task that its workspace shares, which the
  * task list's live read carries beside the tasks' agents, so the list is
@@ -39,6 +39,7 @@ import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -287,6 +288,66 @@ export function useManagerChatLooks(
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
+}
+
+/**
+ * Moves the reader's own mark of one thread of a Manager's chat, the one
+ * rooted at `root`, while its page stands in front, as the panel's thread
+ * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
+ * which takes back a mark of it as unread, and seen each time a message of
+ * it lands while it stands there (`newestAt` moving), so what it showed the
+ * reader, and nothing after, is read. Nothing while `agentId` names none,
+ * as before the thread's root is read. Note that a page pushed over the
+ * thread leaves its effects running beneath (`tab-stack.tsx`), so the front
+ * is heard through its focus, and a reply landing while it is covered is
+ * read only once the reader comes back to it; on an iPad's inspector, which
+ * stands under no page of its own, its chat closes the thread as it leaves
+ * the front (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
+ * one, is what the Inbox reads it by over the whole chat's, so only a look
+ * at the thread itself reads it, and that each look goes quietly, since no
+ * person pressed for it.
+ */
+export function useManagerThreadLooks(
+  agentId: string | undefined,
+  root: string,
+  newestAt: number | undefined,
+): void {
+  const acts = useHostActs();
+  // Note that focus is kept in a ref, heard through `useFocusEffect`, rather than read with `useIsFocused`, because a read of focus draws the whole thread again as a page is pushed over it.
+  const focused = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === undefined) return undefined;
+
+      focused.current = true;
+      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
+        lookRefused,
+      );
+
+      // Note that leaving sends no look, because a look reads through the service's own clock, past a reply on its way that the reader never saw; each message that landed while it stood in front was seen as it landed.
+      return () => {
+        focused.current = false;
+      };
+    }, [acts, agentId, root]),
+  );
+
+  // Note that what the thread held as it came to the front, its messages landing after the look too, is read by that look, so only a message landing while it stands there is a look of its own.
+  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+
+    if (!focused.current || agentId === undefined || was === undefined) return;
+
+    if (was.agentId !== agentId || was.root !== root) return;
+
+    if (was.newestAt === undefined || was.newestAt === newestAt) return;
+    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
+      lookRefused,
+    );
+  }, [acts, agentId, root, newestAt]);
 }
 
 /** What New Manager makes: its name, its repositories, the first its checkout, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */

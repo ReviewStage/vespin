@@ -3,7 +3,7 @@ import type {
   HostedAgentPortsClient,
   HostedPullRequestClient,
 } from "@repo/features";
-import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
+import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
@@ -66,7 +66,7 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxItemRemindRequest } from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -153,6 +153,7 @@ import {
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
+import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -404,8 +405,11 @@ export interface AgentsDependencies extends AccountGateDependencies {
   agentListed?: (agentId: string) => AgentSummary | undefined;
   /** Reads an agent a window opens into the task list with its task where the list holds neither (`TasksComposer.openedOutside`); none reads nothing. */
   openedOutside?: (agentId: string) => Effect.Effect<void>;
-  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not (`TasksComposer.inboxNamed`); none reads nothing. */
-  inboxNamed?: (taskIds: readonly string[]) => Effect.Effect<void>;
+  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not, drawing those its answer carried the rows of rather than reading them (`TasksComposer.inboxNamed`); none reads nothing. */
+  inboxNamed?: (
+    taskIds: readonly string[],
+    carried: TaskListLiveRows | undefined,
+  ) => Effect.Effect<void>;
   /** Marks the task list now and answers how to draw rows read after the mark into it as cold tasks (`TasksComposer.coldMarked`), as the older Inbox items' tasks and agents are; none while it cannot be read outside of, and none where nothing draws them. */
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   /** The task list's summaries of the tasks named, of those it holds now, which the account's kept Inbox keeps beside its items (`account-items-follow.ts`); none keeps none. */
@@ -458,6 +462,8 @@ export interface AgentsComposer extends Composer {
   readonly modelsMoved: Effect.Effect<void>;
   /** The session's account reads opened for the account signed in, as the gate opening opens them. */
   readonly open: Effect.Effect<void>;
+  /** The account's Inbox follow alone, which the gate opening opens first where the platform keeps the Inbox on disk; `open` opens it too, which does nothing where it stands. */
+  readonly openInbox: Effect.Effect<void>;
   /** Every transcript's, every plan's inbox's, the account inbox's, and the account's items' subscription let go, as a sign-out lets them go. */
   readonly reset: Effect.Effect<void>;
   /** The row writes this composer declares that may wait for the service, which a queue kept on disk is laid back by. */
@@ -488,6 +494,17 @@ const INBOX_QUEUED_WRITE = {
   REMIND: "agents.inboxSnooze",
   READ_ALL: "agents.inboxReadAll",
 } as const;
+
+/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, and the instant a cleared one came due at only where one is named, so a clear, or a reminder on the whole thread, sends what a client before either sent. */
+function reminderBody(
+  until: number | null,
+  messageId: string | undefined,
+  dueAt: number | undefined,
+): InboxItemRemindRequest {
+  if (until === null) return dueAt === undefined ? { until } : { until, dueAt };
+
+  return messageId === undefined ? { until } : { until, messageId };
+}
 
 /** The transcript a window holds, as the slice keys it. */
 function transcriptKeyOf({ agentId, callId }: AgentTranscriptKey): TranscriptKey {
@@ -557,6 +574,16 @@ export function composeAgents(
     const asked = askedOf(dependencies, http);
     const { client } = dependencies;
 
+    // Note that a transcript's follow runs on the fiber of the window's hold, which carries none of the platform's seams the composer was built beside, so the loop stalls are taken here and handed on to it.
+    const loopStalls = yield* Effect.serviceOption(PlatformLoopStalls);
+
+    /** `follow` beside the platform's loop stalls, where it hears them. */
+    const besidePlatform = <A, E, R>(follow: Effect.Effect<A, E, R>) =>
+      Option.match(loopStalls, {
+        onNone: () => follow,
+        onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
+      });
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -595,14 +622,17 @@ export function composeAgents(
               ? queues.held(key.agentId, answers)
               : Effect.succeed(heldTranscript(answers)),
             (held) =>
-              followTranscript(
-                transcripts,
-                key,
-                {
-                  newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
-                  after: (after) => asked(client.messagesNow(key.agentId, after, key.callId, true)),
-                },
-                held,
+              besidePlatform(
+                followTranscript(
+                  transcripts,
+                  key,
+                  {
+                    newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
+                    after: (after) =>
+                      asked(client.messagesNow(key.agentId, after, key.callId, true)),
+                  },
+                  held,
+                ),
               ),
           ),
         ),
@@ -623,8 +653,16 @@ export function composeAgents(
     });
 
     const accounts = yield* accountInboxes({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(ACCOUNT_INBOX_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, carry) =>
+        asked(
+          client.liveRead(
+            ACCOUNT_INBOX_READ,
+            carry === true
+              ? { userId, [ACCOUNT_INBOX_OUTSIDE.QUERY]: ACCOUNT_INBOX_OUTSIDE.CARRY }
+              : { userId },
+            poll ? { after } : undefined,
+          ),
+        ),
       pool: dependencies.pool,
       accountWide,
       ...(dependencies.inboxKeeping === undefined
@@ -1354,9 +1392,10 @@ function composed(
     });
   });
 
-  /** A member's reaction to a message of a Manager's chat, after every write of the agent's asked before it, so a reaction given and taken back lands in the order it was pressed. */
-  const chatReacted = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatReactParams) =>
-    asked(client.chatReact(agentId, messageId, request)),
+  /** A member's reaction to a message of a Manager's chat, after every write of the agent's asked before it, so a reaction given and taken back lands in the order it was pressed; its emoji is the host's to draw by, never sent. */
+  const chatReacted = queues.inTurn(
+    ({ agentId, messageId, kind, reacted }: ManagerChatReactParams) =>
+      asked(client.chatReact(agentId, messageId, { kind, reacted })),
   );
 
   /** A member's edit of their own message of a Manager's chat, after every write of the agent's asked before it, so the Manager is told of its messages and edits in the order they were written. */
@@ -1461,12 +1500,15 @@ function composed(
     kind: listKinds.agent,
     keys: () => [],
     change: () => () => ({}),
-    send: ({ agentId, thread, until }, { key }) =>
+    send: ({ agentId, thread, until, messageId }, { key }) =>
       Effect.andThen(
-        managerThreads.remindingThread({ agentId, thread, until }),
+        managerThreads.remindingThread({ agentId, thread, until, messageId }),
         Effect.map(
-          Effect.tap(asked(client.remindThread(agentId, thread, until, key)), (answered) =>
-            "thread" in answered ? Effect.void : managerThreads.redrawn,
+          Effect.tap(
+            asked(
+              client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key),
+            ),
+            (answered) => ("thread" in answered ? Effect.void : managerThreads.redrawn),
           ),
           (answered) =>
             "thread" in answered
@@ -1686,8 +1728,15 @@ function composed(
     /** An item's reminder set for an instant, or canceled, drawn at once; whether it is read stands as it was. */
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, until }) => ({ kind: INBOX_CHANGE.REMINDED, itemId, until }),
-      ({ itemId, until }, key) => asked(client.remindInboxItem(itemId, until, key)),
+      ({ itemId, until, messageId, dueAt }) => ({
+        kind: INBOX_CHANGE.REMINDED,
+        itemId,
+        until,
+        messageId: until === null ? undefined : messageId,
+        dueAt: until === null ? dueAt : undefined,
+      }),
+      ({ itemId, until, messageId, dueAt }, key) =>
+        asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
       {
         name: INBOX_QUEUED_WRITE.REMIND,
         input: agentInboxRemindParamsSchema,
@@ -1990,10 +2039,10 @@ function composed(
         const tell = (answer: AgentAccountInboxAnswerView) =>
           Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
 
-        // Note that the tasks an answer names are read into the list where it holds them not, so the Inbox lists and counts their items.
-        const told = (answer: AccountInboxAnswer) =>
+        // Note that the tasks an answer names are read into the list where it holds them not, those it carried the rows of drawn from them, so the Inbox lists and counts their items.
+        const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
           Effect.andThen(
-            dependencies.inboxNamed?.(inboxTaskIds(answer)) ?? Effect.void,
+            dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void,
             tell(answer),
           );
 
@@ -2038,9 +2087,11 @@ function composed(
     yield* repositoryParts.end;
   });
 
+  const openInbox = sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+
   // Note that the models are held anew under whoever signed in, in place of the hold before, rather than followed again under the account they were held for.
   const open = Effect.gen(function* () {
-    yield* sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+    yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
     yield* transcriptSlice.open;
     yield* holders.open;
@@ -2064,6 +2115,7 @@ function composed(
     modelsMoved: models.wake(() => true),
     lifetime: Effect.void,
     open,
+    openInbox,
     reset,
     // Note that the messages on their way to a Manager's chat are kept beside the refused agent messages, each under a shape the other never reads, so one table keeps both.
     refused: {

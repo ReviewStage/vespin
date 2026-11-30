@@ -263,7 +263,6 @@ export function isWorkspaceExperiment(experiment: Experiment): experiment is Wor
   return isWorkspaceExperimentKey(experiment);
 }
 
-/** Whose choice an experiment is. */
 export function experimentScope(experiment: Experiment): ExperimentScope {
   return isWorkspaceExperiment(experiment) ? EXPERIMENT_SCOPE.WORKSPACE : EXPERIMENT_SCOPE.ACCOUNT;
 }

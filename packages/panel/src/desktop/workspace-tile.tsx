@@ -1,5 +1,5 @@
 import type { Workspace } from "@repo/features/workspace-wire";
-import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "@repo/ui";
+import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize, AvatarSkeleton } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { workspacePhotoQuery } from "../live-reads.js";
 
@@ -84,4 +84,13 @@ export function WorkspaceTile({
       decorative
     />
   );
+}
+
+/** A workspace's tile while no workspace is read: a block in the tile's box and corner at `size`. */
+export function WorkspaceTileSkeleton({
+  size = TILE_SIZE.ROW,
+}: {
+  size?: TileSize;
+}): React.JSX.Element {
+  return <AvatarSkeleton size={AVATAR_OF[size]} outline={AVATAR_OUTLINE.TILE} />;
 }

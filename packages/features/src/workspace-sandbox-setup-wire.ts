@@ -169,6 +169,11 @@ const runActionSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   label: EffectSchema.String,
   command: EffectSchema.String,
+  /**
+   * Note that the icon and the availability read strictly, because the
+   * settings page writes a repository's whole list back on any edit, so a
+   * value this build read as none would be saved over the one it did not know.
+   */
   icon: EffectSchema.optionalKey(looseTaskSectionIconSchema),
   /** Present, and true, on the list's one default; absent on every other action. */
   isDefault: EffectSchema.optionalKey(EffectSchema.Boolean),

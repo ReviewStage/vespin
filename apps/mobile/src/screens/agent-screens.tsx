@@ -187,6 +187,11 @@ import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
+import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
+import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
+import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -1027,6 +1032,23 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = chatHeld?.rows;
+  // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
+  const reacting = useChatReact(id);
+
+  const askLinks = useMemo(
+    () => ({ repository: agent?.repository ?? null, openLink }),
+    [agent?.repository, openLink],
+  );
+
+  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in.
+  const askDrawing = useChatAskDrawing({
+    agentId: chat ? id : undefined,
+    thread: undefined,
+    readerId,
+    managerName: chatFaces?.managerName ?? "",
+    links: askLinks,
+    workspaceId: shown?.workspaceId,
+  });
 
   // The calls the agent holds for the member's answer, whose folds stand open so their rows draw them; a subagent's call has no row of its own.
   const pending = agent?.pendingApprovals;
@@ -1046,13 +1068,16 @@ const AgentConversation = memo(function AgentConversation({
   const chatView = useMemo(
     () =>
       chat && chatPage !== undefined
-        ? managerChatView(chatPage.messages, messages ?? [], {
+        ? managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
           })
         : undefined,
-    [chat, chatPage, messages, running],
+    [chat, chatPage, reacting, messages, running],
   );
+
+  // Note that each thread's summary says why it needs the reader, as the panel's chat says it.
+  const threadReasons = useChatThreadReasons(id, chatView);
 
   // Note that a Manager's chat is its rows alone, with the work of each turn a press away, read from the transcript held beside it.
   const chatItems = useMemo(
@@ -1072,6 +1097,7 @@ const AgentConversation = memo(function AgentConversation({
             readerName: chatFaces?.readerName,
             newAfter: chatMark.newAfter,
             newOverOwn: chatMark.newOverOwn,
+            threadReasons,
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
@@ -1094,6 +1120,7 @@ const AgentConversation = memo(function AgentConversation({
       chatFaces,
       chatMark.newAfter,
       chatMark.newOverOwn,
+      threadReasons,
     ],
   );
 
@@ -1412,6 +1439,9 @@ const AgentConversation = memo(function AgentConversation({
     [chat, chatPage?.messages],
   );
 
+  // Note that a Manager's message carrying an open ask offers Resolve, as the Inbox resolves its thread.
+  const resolveOf = useChatMessageResolve(chat ? id : undefined);
+
   const messageActs = useMessageActs({
     agentId: id,
     agent: shown,
@@ -1421,7 +1451,10 @@ const AgentConversation = memo(function AgentConversation({
     calling: talk.call?.kind === COMPOSER_CALL.ON_CALL,
     chatMessages,
     markUnread: chatMark.markUnread,
+    resolveOf,
   });
+
+  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.
@@ -1622,8 +1655,12 @@ const AgentConversation = memo(function AgentConversation({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
           onOpenChatThread={chat ? openChatThread : undefined}
+          onReact={chat ? reacting.react : undefined}
+          chatAsk={chat ? askDrawing.chatAsk : undefined}
           // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
           onOpenWorker={chat ? undefined : openWorker}
           onOpenThread={openThread}
@@ -1650,6 +1687,7 @@ const AgentConversation = memo(function AgentConversation({
       {resetCredit.ask}
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
+      {reminders.sheet}
       <ConfirmAsk
         title={actions.archiveAsk.question.title}
         message={actions.archiveAsk.question.message}
