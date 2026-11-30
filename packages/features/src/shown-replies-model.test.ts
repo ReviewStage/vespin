@@ -103,6 +103,21 @@ test("a held reply a read of every reply no longer carries was deleted, and goes
   ]);
 });
 
+test("a held reply that ages out of the latest stands between an older ask's reply the read still carries and the rest", () => {
+  const holds = shownHolds();
+
+  holds.shown("card", true, replies("a", "b", "c"), LATEST);
+
+  // The read carries "a", an ask's reply, beside the latest three.
+  expect(ids(holds.shown("card", true, replies("a", "c", "d", "e"), LATEST))).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+  ]);
+});
+
 test("a view opened again draws the latest afresh", () => {
   const first = shownHolds();
 

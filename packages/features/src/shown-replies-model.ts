@@ -47,21 +47,51 @@ export interface ShownHolds {
   ) => readonly Reply[];
 }
 
-/** The replies drawn from `held`, the last drawn, and `replies`, the read now: from the first held the read still carries, and, where it carries only the latest (`partial`), the held ones before it that it let go, where they stood. */
+/**
+ * The replies drawn from `held`, the last drawn, and `replies`, the read now:
+ * each held reply in its place, the read's copy where it carries one, and
+ * where it carries only the latest (`partial`), the held copy of one it let
+ * go; and each reply of the read from the first held it carries on that was
+ * not held, laid in where it stands among them. Note that a reply the read
+ * carries before the first held one is older than all of them, folded.
+ */
 function heldOn<Reply extends ShownReply>(
   held: readonly Reply[],
   replies: readonly Reply[],
   partial: boolean,
 ): readonly Reply[] {
-  const read = new Map(replies.map((reply, at) => [reply.id, at] as const));
-  const still = held.findIndex((reply) => read.has(reply.id));
-  const from = read.get(held[still]?.id ?? "");
-  const letGo = partial ? held.slice(0, still < 0 ? held.length : still) : [];
+  const heldIds = new Set(held.map((reply) => reply.id));
+  const readIds = new Set(replies.map((reply) => reply.id));
+  const first = replies.findIndex((reply) => heldIds.has(reply.id));
 
-  // Note that the read's own copy of a reply stands for the held one, so an edit or a reaction is drawn, and that a view that held no reply draws every one, since each landed after it first stood.
-  return held.length === 0 || from === undefined
-    ? [...letGo, ...replies]
-    : [...letGo, ...replies.slice(from)];
+  // Note that a view that held no reply, or none the read still carries, draws every reply of the read after what it held, since each landed after it first stood.
+  if (held.length === 0 || first < 0) return partial ? [...held, ...replies] : replies;
+
+  const drawn: Reply[] = [];
+  let at = first;
+
+  for (const reply of held) {
+    if (!readIds.has(reply.id)) {
+      if (partial) drawn.push(reply);
+
+      continue;
+    }
+
+    // Note that the read's replies up to this held one, new to the view, stand before it, and its own copy stands for it, so an edit or a reaction is drawn.
+    while (at < replies.length && replies[at]?.id !== reply.id) {
+      const laid = replies[at];
+
+      if (laid !== undefined && !heldIds.has(laid.id)) drawn.push(laid);
+      at += 1;
+    }
+
+    const own = replies[at];
+
+    if (own !== undefined) drawn.push(own);
+    at += 1;
+  }
+
+  return [...drawn, ...replies.slice(at).filter((reply) => !heldIds.has(reply.id))];
 }
 
 /** A view's held replies (`ShownHolds`), none yet: each taken the first time its thread is `ready`, and moved on with each draw while the holds stand. */

@@ -756,10 +756,26 @@ function ManagerThreadCard({
   const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
 
   // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
-  const thread = useMemo(
+  const read = useMemo(
     () => withChatReplies(entry.thread, chat?.messages, readerId),
     [entry.thread, chat?.messages, readerId],
   );
+
+  // Note that the card keeps the replies it drew while the feed stays in front, the threads read carrying only the latest, so a reply landing adds under them; each is drawn from it afresh, its menu weighed as the thread stands now.
+  const heldReplies = doors.shownReplies.shown(entry.key, true, read.replies, {
+    count: FEED_REPLIES_SHOWN,
+    partial: true,
+  });
+
+  const thread = useMemo(() => {
+    const shownIds = new Set(heldReplies.map((reply) => reply.id));
+
+    return {
+      ...read,
+      replies: heldReplies,
+      askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
+    };
+  }, [read, heldReplies]);
 
   // Note that a reply the threads read already holds is drawn as its row alone, though the chat read has not let its line go yet.
   const going = useMemo(() => {
@@ -1009,14 +1025,13 @@ function ManagerThreadCard({
     readThrough: thread.readThrough,
   };
 
-  // Note that the threads read carries only the latest replies, so one the card drew stands from its last copy as a reply lands.
+  // Note that the card draws from the first reply it holds on, the lines laid in before it folded, and the reader's replies on their way after them, never held, so a send's temporary row goes once its own lands.
+  const firstHeld = replies.findIndex((message) => message.id === thread.replies[0]?.id);
+
   const body = feedCardBody(
     weighed,
     doors.newLines.line(entry.key, true, newLineOf(weighed)),
-    doors.shownReplies.shown(entry.key, true, weighed.replies, {
-      count: FEED_REPLIES_SHOWN,
-      partial: true,
-    }),
+    firstHeld < 0 ? undefined : replies.slice(firstHeld),
   );
 
   const open = () => {
