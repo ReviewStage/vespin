@@ -1790,14 +1790,21 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               ),
               (sealed) =>
                 "failure" in sealed
-                  ? { failure: sealed.failure, gone: sealed.failure === LIVE_SIGNED_OUT.failure }
+                  ? {
+                      failure: sealed.failure,
+                      ...("cause" in sealed && sealed.cause !== undefined
+                        ? { cause: sealed.cause }
+                        : undefined),
+                      gone: sealed.failure === LIVE_SIGNED_OUT.failure,
+                    }
                   : sealed,
             ),
       // Note that an answer's read standing rides the list it draws, so a window is told both at once.
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
+          const { listFailure: _answered, ...held } = view;
           view = {
-            ...view,
+            ...held,
             listStatus: TASKS_READ.READY,
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
@@ -1835,7 +1842,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           yield* resendQueued;
         }),
       // A list that could not be read says so beside the tasks it already drew rather than emptying them. Note that it says nothing of the service's reach, which the network watch hears from every call, because a read the service refused was still answered.
-      failed: () => write({ listStatus: TASKS_READ.FAILED }),
+      failed: (cause) => {
+        // Note that the first failure of a run names it, so a window shows, and reports, the one failure until the list is read again.
+        if (view.listStatus === TASKS_READ.FAILED) return;
+        const { listFailure: _earlier, ...held } = view;
+        view = {
+          ...held,
+          listStatus: TASKS_READ.FAILED,
+          ...(cause === undefined ? undefined : { listFailure: cause }),
+        };
+        publish();
+      },
       // A list that may be behind keeps drawing what it had, and says it is catching up until the next lands.
       behind: () => write({ live: HOST_LIVE.CATCHING_UP }),
       onTxWait: (wait) => {

@@ -112,7 +112,7 @@ import {
 } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
@@ -1115,7 +1115,7 @@ export function TasksList({
       }
       error={
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
           onRetry={tasks.onRetryList}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
         >
@@ -1126,7 +1126,7 @@ export function TasksList({
       {/* A refresh that failed after the tasks were read leaves them drawn, with a line over them. */}
       {tasks.listFailed && listed.length > 0 ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_REFRESH)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_REFRESH, tasks.listFailure)}
           onRetry={tasks.onRetryList}
         >
           {REFRESH_FAILED_WORDS}
