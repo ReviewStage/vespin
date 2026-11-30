@@ -110,6 +110,7 @@
     "vespin/settings-row-end": "error",
     "vespin/settings-section-declared": "error",
     "vespin/skeleton-through-components": "error",
+    "vespin/store-failure-logged": "error",
     "vespin/write-through-mutation": "error"
   },
   "overrides": [
