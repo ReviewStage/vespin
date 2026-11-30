@@ -52,12 +52,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import {
-  selectAgentPinned,
-  selectInboxReader,
-  selectWorkspaces,
-} from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import { selectAgentPinned, selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
