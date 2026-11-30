@@ -178,6 +178,7 @@ import { TYPOGRAPHY_EXAMPLE } from "./examples/typography";
 import { UPLOAD_COVERS_EXAMPLE } from "./examples/upload-covers";
 import { VIDEO_PLAYER_EXAMPLE } from "./examples/video-player";
 import { VOICE_CALLS_EXAMPLE } from "./examples/voice-calls";
+import { WINDOW_FRAME_EXAMPLE } from "./examples/window-frame";
 import { WRITING_GLYPHS_EXAMPLE } from "./examples/writing-glyphs";
 import { ZOOM_IMAGES_EXAMPLE } from "./examples/zoom-images";
 
@@ -364,6 +365,7 @@ export const EXAMPLES: readonly Example[] = [
   NEW_ABOVE_EXAMPLE,
   LINE_CLAMP_EXAMPLE,
   VOICE_CALLS_EXAMPLE,
+  WINDOW_FRAME_EXAMPLE,
   PANE_PINS_EXAMPLE,
   KEEP_FOCUS_EXAMPLE,
   PORTAL_FENCE_EXAMPLE,

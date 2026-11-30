@@ -2014,3 +2014,279 @@ body,
   z-index: 1;
   pointer-events: auto;
 }
+
+/* The frame ------------------------------------------------------------------
+
+   A wide room stands its places as a chat app does (`window-frame.tsx`): a
+   title bar across the window's top, its controls on the traffic lights'
+   middle; a column of the workspaces' tiles down its left edge; and the
+   sidebar and the work beside it as one rounded panel, the sidebar on its
+   own ground and the work on the sheet's, parted by a hairline. The frame
+   round the panel is a sheet's gap wide at the window's end and foot, and
+   the tiles' column keeps a section's gap round its tiles. On the Mac the
+   frame alone frosts with the window's material; the panel is solid.
+
+   The pages inside the work lie flat in the panel: each row heading a page
+   stands on the panel's ground, and the page under it is parted from that
+   row by a hairline rather than laid as a sheet of its own; a side panel is
+   parted from the page beside it by one down its start. Nothing in the work
+   stands under the title bar's buttons any more, so a folded sidebar moves
+   no row's start or end, and the work's folded rules (shell.css, above) are
+   answered here as the open sidebar's are.
+
+   Last in the panel's sheets, so a rule here wins over the shell's of equal
+   weight. Only the places' shell is laid this way: Settings, a version
+   history, and Admin keep their own columns, and a narrow room its bars. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell {
+  /* The title bar's row: as tall as the traffic lights' row. */
+  --frame-bar-height: calc(2 * var(--title-bar-middle));
+  /* The workspaces' column: a tile (`--spacing-workspace-tile`) and a
+     section's gap either side, so the ring round the one shown keeps room
+     from both edges, as a chat app's column of workspaces does. */
+  --frame-workspace-inset: var(--ui-space-16);
+  --frame-workspaces: calc(
+    var(--ui-space-32) +
+    var(--ui-space-4) +
+    2 *
+    var(--frame-workspace-inset)
+  );
+  /* The panel's top row, which the sidebar's head and the work's title
+     share one middle of: as tall as the title bar's. */
+  --frame-row-height: calc(2 * var(--title-bar-middle));
+  --frame-radius: var(--ui-radius-10);
+  /* The side panel's toggle stands in the work's top row, a column's inset
+     in from the panel's end. */
+  --panel-toggle-right: calc(var(--sheet-gap) + var(--column-inset));
+
+  grid-template-columns: var(--frame-workspaces) var(--sidebar-width) minmax(0, 1fr);
+  grid-template-rows: var(--frame-bar-height) minmax(0, 1fr);
+  /* On the Mac the frame stays the tint over the window's sidebar material
+     (shell.css), so the title bar and the tiles frost as the frame did; the
+     panel is solid. */
+  background: var(--frame-tint, var(--ui-color-frame));
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell[data-sidebar-collapsed="true"] {
+  grid-template-columns: var(--frame-workspaces) 0 minmax(0, 1fr);
+}
+
+/* The title bar: the sidebar's toggle at the start, just past the traffic
+   lights, and Back and Forward flush against the search, which is centered
+   on the window, a measure wide where the window has the room. */
+.window-title-bar {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  padding-inline: var(--title-bar-left);
+  column-gap: var(--ui-tight-gap);
+  grid-column: 1 / -1;
+  grid-row: 1;
+  grid-template-columns:
+    minmax(max-content, 1fr) minmax(0, calc(6 * var(--ui-space-96)))
+    minmax(0, 1fr);
+}
+
+[data-ui-profile="desktop"] .window-title-bar {
+  -webkit-app-region: drag;
+}
+
+[data-ui-profile="desktop"] .window-title-bar :is(.title-bar-controls, .ui-title-search) {
+  -webkit-app-region: no-drag;
+}
+
+.window-title-bar-start {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-control-gap);
+}
+
+/* Its clusters stand in its row rather than over the panes, on the frame. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .window-title-bar
+  > .window-title-bar-start
+  > .title-bar-controls {
+  --title-bar-ground: var(--ui-color-frame);
+  position: static;
+}
+
+/* The workspaces' tiles, the first as far down from the panel's top as
+   the column's sides stand from it. More than the window holds scroll in
+   the column, so the wheel and the keyboard's focus reach every one. */
+.window-workspaces {
+  display: grid;
+  min-height: 0;
+  align-items: start;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--frame-workspace-inset);
+  overflow: clip auto;
+  grid-column: 1;
+  grid-row: 2;
+}
+
+/* The panel's start: the sidebar, on its own ground, its edge the panel's. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-sidebar {
+  margin-bottom: var(--sheet-gap);
+  border-start-start-radius: var(--frame-radius);
+  border-end-start-radius: var(--frame-radius);
+  box-shadow:
+    inset 1px 0 0 var(--ui-color-card-edge),
+    inset 0 1px 0 var(--ui-color-card-edge),
+    inset 0 -1px 0 var(--ui-color-card-edge);
+  grid-column: 2;
+  grid-row: 2;
+}
+
+/* On the Mac the sidebar is the panel's, solid on its own ground, rather
+   than the window's material the frame round it frosts with. Note that the
+   profile is the root's own attribute, so it is named on the root. */
+:where(:root)[data-ui-profile="desktop"]:not([data-ui-room="narrow"])
+  .places-shell:not([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
+  > .desktop-sidebar {
+  background: var(--ui-color-sidebar);
+}
+
+/* The floating sidebar's top row is claimed back from the work's drags
+   where that row now stands, under the title bar beside the column, rather
+   than over the title bar, where it would take the pointer crossing the
+   frame to the sidebar. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .sidebar-float-claim {
+  top: var(--frame-bar-height);
+  left: var(--frame-workspaces);
+  height: var(--frame-row-height);
+}
+
+/* Folded, the sidebar floats over the work where it stands docked, flush
+   with the frame at the panel's top and start, so the pointer goes from the
+   frame straight onto it, and as far up from the window's foot as the panel. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  > .desktop-sidebar {
+  margin: 0 0 var(--sheet-gap);
+  border-radius: var(--frame-radius);
+}
+
+/* The workspace's head is the panel's top row, its middle on the work's
+   title's. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell .sidebar-workspace {
+  min-height: var(--frame-row-height);
+  margin-top: 0;
+  padding-bottom: 0;
+}
+
+/* The account's row stands the column's inset up from the panel's foot. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-foot {
+  margin-bottom: 0;
+}
+
+/* The panel's end: the work, on the sheet's ground, ringed by its edge, which
+   is the seam beside the sidebar too. Folded, it is the whole panel. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main {
+  --sheet-radius: 0px;
+  --ui-toolbar-start-at: initial;
+
+  margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
+  border-start-end-radius: var(--frame-radius);
+  border-end-end-radius: var(--frame-radius);
+  background: var(--ui-color-ground);
+  box-shadow: 0 0 0 1px var(--ui-color-card-edge);
+  grid-column: 3;
+  grid-row: 2;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  > .desktop-main {
+  margin-left: 0;
+  border-radius: var(--frame-radius);
+}
+
+/* What stood clear of the title bar's buttons over the work stands as it
+   does beside the open sidebar. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  .desktop-main
+  .inbox-view-items {
+  --ui-toolbar-start-at: initial;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  .task-topbar {
+  --ui-toolbar-start-at: 0px;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  .desktop-task {
+  --document-reserve: 280px;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  .side-panel[data-full-screen="true"]
+  .side-panel-bar {
+  padding-left: var(--column-inset);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-sidebar-collapsed="true"]
+  .automation-runs-screen::before {
+  display: none;
+}
+
+/* The work keeps no title bar's row of its own: Home starts at the panel's
+   top, the sidebar folded or not. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main > .desktop-drag-strip {
+  display: none;
+}
+
+/* The pages' sheets lie flat in the panel, each parted from the row heading
+   it by a hairline. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell:not([data-task-page])
+  > .desktop-main:not([data-inbox-shown="true"])::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel)::before {
+  background: transparent;
+  box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
+/* A side panel is parted from the page beside it by a hairline down its
+   start, rather than standing a gap off as a sheet of its own. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  > .side-panel {
+  margin-left: 0;
+  box-shadow: inset 1px 0 0 var(--ui-color-border);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  > .side-panel
+  > .ui-resize-edge {
+  left: 0;
+}
+
+/* The side panel's toggle stands at the end of the work's top row, or of a
+   task's agents' row, inside the panel and on its ground. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .title-bar-controls[data-edge="end"] {
+  --title-bar-ground: var(--ui-color-ground);
+  top: calc(var(--frame-bar-height) + var(--frame-row-height) / 2 - var(--ui-control-height) / 2);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-agents-row]
+  > .title-bar-controls[data-edge="end"] {
+  top: calc(var(--frame-bar-height) + 2 * var(--title-bar-middle));
+}

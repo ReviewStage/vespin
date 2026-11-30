@@ -2,7 +2,8 @@
 
 import { expect, test } from "../support/signed-in.js";
 
-test.use({ memberAsk: { setupFinished: true }, viewport: { width: 1280, height: 360 } });
+// Note that the window is 400 tall, so Home's page under the window's title bar stands 344 tall, as short as it stood beside the sidebar before the frame took that row.
+test.use({ memberAsk: { setupFinished: true }, viewport: { width: 1280, height: 400 } });
 
 /** How far the journey wheels down, past what any field one line tall could take itself. */
 const WHEEL_DOWN = 600;
