@@ -35,7 +35,7 @@ set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 REPOSITORY=$(CDPATH= cd -- "$APP_DIRECTORY/../.." && pwd)
-USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] <simulator udid> <output directory>"
+USAGE="usage: $0 [--scale <n>] [--seconds <s>] [--trace] [--empty] [--stub-in-app] [--hermes-profile] [--launch-arg <name> <value>]... <simulator udid> <output directory>"
 BUNDLE_ID=dev.vespin.ios
 # The stub's account, whose folder the host opens once the stub signs it in (`src/host/stub-auth-server.ts`'s `STUB_ACCOUNT.sub`).
 ACCOUNT=stub-account
@@ -46,6 +46,8 @@ trace=0
 empty=0
 in_app=0
 hermes_profile=0
+# Further launch arguments, such as `-nativeRows true` for a probe's A/B (STAG-6494), each a name and its value.
+extra=()
 while (($# > 0)); do
     case "$1" in
     --scale) scale=$2; shift 2 ;;
@@ -54,6 +56,7 @@ while (($# > 0)); do
     --empty) empty=1; shift ;;
     --stub-in-app) in_app=1; shift ;;
     --hermes-profile) hermes_profile=1; shift ;;
+    --launch-arg) extra+=("-$2" "$3"); shift 3 ;;
     --) shift; break ;;
     -*) echo "$USAGE" >&2; exit 2 ;;
     *) break ;;
@@ -145,7 +148,7 @@ profile_args=()
 if ((hermes_profile)); then
     profile_args=(-hermesProfileSeconds "$seconds")
 fi
-launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"} ${profile_args[@]+"${profile_args[@]}"})
+launched=$(xcrun simctl launch "$udid" "$BUNDLE_ID" -authServer stub -busyAccount true ${origin[@]+"${origin[@]}"} ${profile_args[@]+"${profile_args[@]}"} ${extra[@]+"${extra[@]}"})
 pid=${launched##*: }
 date +%s >"$output/launched-at"
 recorder=
