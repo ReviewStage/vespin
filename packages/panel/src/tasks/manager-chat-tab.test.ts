@@ -810,6 +810,70 @@ test.each(BEGUN_MARKS)(
   },
 );
 
+/** The reader's own mark of a thread as its tab opens: past its root, or none of its own, as a thread read with its whole chat comes, which reads its replies alone unread. */
+const THREAD_OPENING_MARKS = [
+  { mark: "past its root", readThrough: 1_500 },
+  { mark: "none of its own", readThrough: null },
+] as const;
+
+test.each(THREAD_OPENING_MARKS)(
+  "a thread's tab, its mark $mark as it opens, stands New over the first reply someone else wrote, never its root, and holds it there while it stays shown, though its looks move the mark past it and a reply lands after",
+  async ({ readThrough }) => {
+    const thread = [
+      row("first", 1, "On it."),
+      { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+    ];
+
+    /** The thread as the threads read holds it, its replies those of `thread` and the reader's mark at `mark`. */
+    const view = (mark: number | null): ManagerThreadView => {
+      const [root, ...replies] = thread;
+      assert.ok(root !== undefined);
+
+      return {
+        agentId: MANAGER.id,
+        rootId: "first",
+        rootSeq: 1,
+        latestSeq: thread.length,
+        replyCount: replies.length,
+        managerTitle: null,
+        managerFace: null,
+        lastActivityAt: thread.length * 1_000,
+        unread: true,
+        readThrough: mark,
+        markedUnread: false,
+        remindAt: null,
+        remindThrough: null,
+        root: { ...root, agentId: MANAGER.id },
+        replies: replies.map((reply) => ({ ...reply, agentId: MANAGER.id })),
+        askedEarlier: [],
+      };
+    };
+
+    const { container } = await drawChat(thread, {
+      opened: "first",
+      alone: true,
+      threads: [view(readThrough)],
+    });
+
+    const opened = newOver(container);
+
+    // The tab's look reads the thread through, and Charles replies after.
+    thread.push({ ...row("again", 3, "The web app's.", CHARLES), threadRoot: "first" });
+    act(() => {
+      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
+        messages: thread.toReversed(),
+        sending: [],
+      });
+      testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
+        threads: [view(2_500)],
+      });
+    });
+    await settleQueries();
+
+    assert.deepEqual([opened, newOver(container)], ["Which repo?", "Which repo?"]);
+  },
+);
+
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
   const { container } = await drawChat(
     [row("first", 1, "On it."), row("mine", 2, "Thanks.", DEAN)],

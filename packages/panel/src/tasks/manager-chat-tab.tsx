@@ -32,7 +32,10 @@
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
  * (`manager-chat-looks.ts`). A thread opened in its own tab moves the
- * reader's mark of that thread as they look at it (`useManagerThreadLooks`).
+ * reader's mark of that thread as they look at it (`useManagerThreadLooks`),
+ * and stands New over the first reply someone else wrote past the mark it
+ * found as it was first shown, held there while it stays shown
+ * (`useThreadNewLine`).
  * The reader's own message offers Edit, which writes its words again where
  * it stands, as a channel's edit does, marking it edited and telling the
  * Manager, and never takes the Manager back (`manager-chat-edit.tsx`). No
@@ -72,6 +75,12 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
+import {
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  newLineOf,
+} from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -1467,6 +1476,83 @@ export function ManagerChatTab({
   );
 }
 
+/** A thread the reader's threads read does not hold, which stands nothing new. */
+const NOT_IN_THREADS = { unread: false, readThrough: null } as const;
+
+/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
+function threadLineMessage(line: ManagerChatLine, readerId: string | undefined): NewLineMessage {
+  const { id, createdAt, authorUserId } = line.message;
+
+  return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
+}
+
+/** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, and the thread's root and replies as the chat holds them, oldest first. */
+interface ThreadNewLooking {
+  readonly agentId: string;
+  readonly root: string;
+  readonly readerId: string | undefined;
+  readonly shown: boolean;
+  readonly rootLine: ManagerChatLine | undefined;
+  readonly replies: readonly ManagerChatLine[];
+}
+
+/**
+ * The id of the reply a thread's tab stands New over: the first reply
+ * someone else wrote past the reader's own mark of the thread (`thread_read`,
+ * as the threads read carries it), or the first of theirs where the thread
+ * holds no mark of its own, as it stood the first time the tab was shown
+ * with the thread drawn and its mark read; never its root. It holds there
+ * while the tab stays shown, so the tab's own looks moving the mark
+ * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
+ * under it, as Slack's New line stands; the tab shown again weighs it
+ * afresh. None where nothing stood new, or the threads read does not hold
+ * the thread.
+ */
+function useThreadNewLine({
+  agentId,
+  root,
+  readerId,
+  shown,
+  rootLine,
+  replies,
+}: ThreadNewLooking): string | undefined {
+  const { data: mark } = useQuery({
+    ...managerThreadsQuery(readerId),
+    select: (page) => {
+      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      return thread === undefined
+        ? NOT_IN_THREADS
+        : { unread: thread.unread, readThrough: thread.readThrough };
+    },
+  });
+
+  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh.
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds() }));
+
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds() });
+
+  const lines = replies.map((reply) => threadLineMessage(reply, readerId));
+
+  // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
+  const line = stay.holds.line(
+    root,
+    shown && rootLine !== undefined && mark !== undefined,
+    mark === undefined || rootLine === undefined
+      ? null
+      : newLineOf({
+          root: threadLineMessage(rootLine, readerId),
+          replies: lines,
+          unread: mark.unread,
+          readThrough: mark.readThrough,
+        }),
+  );
+
+  const at = newLineAt(lines, line);
+
+  return at === undefined ? undefined : replies[at]?.message.id;
+}
+
 /** What a thread's box draws of what the Manager has cost and what its model holds: nothing, since a reply is no turn of its own. */
 const THREAD_USAGE = {
   usage: undefined,
@@ -1578,11 +1664,25 @@ export function ManagerThreadTab({
     [root, replies],
   );
 
+  const newId = useThreadNewLine({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown,
+    rootLine,
+    replies: replies ?? NO_LINES,
+  });
+
+  const newKey =
+    newId === undefined
+      ? undefined
+      : rows.find((row) => row.kind === CHAT_ROW.MESSAGE && row.line.message.id === newId)?.key;
+
   const ownLast = ownLastOf(rows, control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
-  const rowClassOf = useChatRowClass(rows);
+  const rowClassOf = useChatRowClass(rows, newKey);
 
   // Note that a link to a reply is the chat's to find, which opens its thread here to land on it, so the thread never says one gone.
   const replyKeys = useMemo(() => rowKeysById(rows, root), [rows, root]);
@@ -1628,7 +1728,15 @@ export function ManagerThreadTab({
       );
     }
 
-    return drawLine(row.line, doors);
+    // Note that the reply under New opens a run of its own, under its sender's name, as the chat's own New does.
+    return row.key === newKey ? (
+      <>
+        <NewMessagesRule />
+        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
+      </>
+    ) : (
+      drawLine(row.line, doors)
+    );
   };
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
