@@ -287,6 +287,8 @@ interface FeedDoors {
   readonly newLines: NewLineHolds;
   /** The replies each card drew while the feed stays in front, so a reply landing adds under them (`@repo/features/shown-replies-model`). */
   readonly shownReplies: ShownHolds;
+  /** The lines each Manager card drew while the feed stays in front, its asks' Inbox lines laid in among its replies, so one landing folds none of them away. */
+  readonly shownLines: ShownHolds;
   /** The reminder come due each card marked while the feed stays in front, once viewing it let that go (`@repo/features/held-reminder-model`). */
   readonly reminders: HeldReminders;
 }
@@ -1042,14 +1044,18 @@ function ManagerThreadCard({
     readThrough: thread.readThrough,
   };
 
-  // Note that the card draws from the first reply it holds on, the lines laid in before it folded, and the reader's replies on their way after them, never held, so a send's temporary row goes once its own lands.
-  const firstHeld = replies.findIndex((message) => message.id === thread.replies[0]?.id);
+  // Note that the card keeps the lines it drew, its asks' Inbox lines among its replies, each drawn afresh, and stands the reader's replies on their way after them, never held, so a send's temporary row goes once its own lands.
+  const lineReplies = messages.filter((message) => message !== root);
 
-  const body = feedCardBody(
-    weighed,
-    doors.newLines.line(entry.key, true, newLineOf(weighed)),
-    firstHeld < 0 ? undefined : replies.slice(firstHeld),
-  );
+  const shownLines = doors.shownLines.shown(entry.key, true, lineReplies, {
+    count: FEED_REPLIES_SHOWN,
+    partial: false,
+  });
+
+  const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)), [
+    ...shownLines,
+    ...sending,
+  ]);
 
   const open = () => {
     doors.opened(entry.key);
@@ -1200,12 +1206,14 @@ export function InboxFeedList({
   const [reminders, setReminders] = useState(heldReminders);
   // Note that each card keeps the replies it drew for as long as the feed stays in front, so a reply landing folds none away, and weighs the latest afresh as the feed comes back to it.
   const [shownReplies, setShownReplies] = useState(shownHolds);
+  const [shownLines, setShownLines] = useState(shownHolds);
 
   useFocusEffect(
     useCallback(() => {
       setNewLines(newLineHolds());
       setReminders(heldReminders());
       setShownReplies(shownHolds());
+      setShownLines(shownHolds());
     }, []),
   );
 
@@ -1226,6 +1234,7 @@ export function InboxFeedList({
           newLines,
           reminders,
           shownReplies,
+          shownLines,
         }}
       />
     ),
@@ -1241,6 +1250,7 @@ export function InboxFeedList({
       newLines,
       reminders,
       shownReplies,
+      shownLines,
     ],
   );
 
