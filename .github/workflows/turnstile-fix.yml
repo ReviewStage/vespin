@@ -13,6 +13,8 @@ jobs:
   fix:
     # Turnstile only serves the agent at a release tag, so pin a tag rather than a commit.
     uses: withturnstile/agentic-mq-fix/.github/workflows/fix.yml@v2
-    # with:
-    #   node-version: "22"
-    #   setup: npm ci
+    # Note that the repair agent runs the failing tests, which need the
+    # workspace installed: Node from .nvmrc, pnpm pinned by packageManager.
+    with:
+      node-version: "24"
+      setup: corepack enable && ./scripts/bootstrap.sh
