@@ -21,19 +21,19 @@ import {
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 
 /**
- * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy link, Mark as unread, Resolve on one whose ask stands open, Edit on the reader's own, and ⋯), and the menu its ⋯, a right-click, or a long press opens (👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
+ * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy link, Mark as unread, Edit on the reader's own, and ⋯), and the menu its ⋯, a right-click, or a long press opens (👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
  *
  * The chat, a thread's tab, and the Inbox feed's Manager cards draw every
  * message's actions from here, so a message offers the same wherever it
  * stands. The bar is a channel's: the reactions first, then Reply in
  * thread and Copy link, the two a reader reaches for most, then Mark as
- * unread, then Resolve on a message whose Inbox ask stands open, which
- * settles it without an answer as the Inbox's Resolve does
- * (`inbox-close.tsx`), then Edit on the reader's own message alone, last so the presses
+ * unread, then Edit on the reader's own message alone, last so the presses
  * before it stand in the same place on every message, then the ⋯ that
  * opens the whole menu, the same one a right-click opens, so nothing the
- * bar leaves out is out of reach. Mark as unread, Resolve, and Edit stand
- * in the menu too. A message is answered in its thread
+ * bar leaves out is out of reach. Mark as unread and Edit stand in the
+ * menu too, and Resolve, on a message whose Inbox ask stands open, stands
+ * there alone, settling it without an answer as the Inbox's Resolve does
+ * (`inbox-close.tsx`). A message is answered in its thread
  * (Reply in thread), never by a quote of it laid into the box.
  */
 
@@ -195,7 +195,6 @@ export function useChatMessageActions({
         </MessageAction>
       )}
       {readItem === undefined ? null : <BarItem item={readItem} />}
-      {resolve === undefined ? null : <BarItem item={resolve} />}
       {editItem === undefined ? null : <BarItem item={editItem} />}
       {offered ? (
         <HeldMessageAction>
