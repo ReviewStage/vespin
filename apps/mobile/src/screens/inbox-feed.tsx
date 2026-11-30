@@ -482,7 +482,7 @@ function sendingMessage(
     text: sent.text,
     attachments: [],
     threadRoot: sent.threadRoot ?? null,
-    broadcast: sent.broadcast === true,
+    broadcast: false,
     turnId: null,
     lineId: null,
     createdAt: sent.sentAt,

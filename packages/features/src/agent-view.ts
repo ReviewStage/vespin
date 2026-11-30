@@ -857,8 +857,6 @@ export interface ManagerChatSending {
   readonly sentAt: number;
   /** The root of the thread it replies in, where it does, which a page draws it on its way in; none for a message of the chat itself. */
   readonly threadRoot?: string;
-  /** Whether a reply in a thread was sent to the chat's top too (`broadcast`), which Retry sends again; none for one that was not. */
-  readonly broadcast?: true;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
   /** Why the service did not take it, where it did not; none while it is on its way. */

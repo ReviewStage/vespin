@@ -67,8 +67,6 @@ export interface UndeliveredReply {
   readonly answers?: InboxAnswers | undefined;
   /** The revision of the notice it was written on, which it settles where the notice still stands there. */
   readonly revision?: number | undefined;
-  /** Whether a plain reply on a Manager's ask was sent to the chat's top too, which Retry sends it as again. */
-  readonly broadcast?: true | undefined;
   /** When it was sent, which its thread orders and dates it by. */
   readonly at: number;
   /** Why it did not go, which heads its mark's menu. */
@@ -86,7 +84,6 @@ export const keptUndeliveredSchema = Schema.Struct({
   files: Schema.optionalKey(Schema.Number),
   answers: Schema.optionalKey(inboxAnswersSchema),
   revision: Schema.optionalKey(Schema.Number),
-  broadcast: Schema.optionalKey(Schema.Literal(true)),
   at: Schema.Number,
   why: Schema.String,
   startsThread: Schema.optionalKey(Schema.Literal(true)),
@@ -100,7 +97,6 @@ export function keptUndelivered({
   files,
   answers,
   revision,
-  broadcast,
   startsThread,
   ...rest
 }: UndeliveredReply): KeptUndelivered {
@@ -109,7 +105,6 @@ export function keptUndelivered({
     ...(files === 0 ? undefined : { files }),
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
-    ...(broadcast === undefined ? undefined : { broadcast }),
     ...(startsThread === undefined ? undefined : { startsThread }),
   };
 }

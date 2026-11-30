@@ -44,7 +44,6 @@
       "managerChatReactionCountSchema",
       "managerChatReactionKindSchema"
     ],
-    "packages/features/src/manager-chat-view.ts": ["chatRootExcerpt"],
     "packages/features/src/manager-face.ts": ["MANAGER_FACES", "managerFacesFound"],
     "packages/features/src/markdown-alert.ts": ["ALERT_MARKER"],
     "packages/features/src/memory-settings-words.ts": ["MEMORY_NEW_DAYS"],
