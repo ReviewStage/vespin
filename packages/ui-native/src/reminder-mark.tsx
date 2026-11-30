@@ -67,37 +67,29 @@ export function ReminderMark({
   const colors = useColors();
   const moment = now ?? Date.now();
   const ink = markInk(colors, tone);
+  const clock = useScaledSize(MARK_SIZE.GLYPH - 2);
 
+  // Note that the words are one text, so at the accessibility sizes the time wraps under Reminder rather than running past a narrow column's edge.
   return (
     <HStack
       spacing={GLYPH_GAP.COMPACT}
       modifiers={[accessibilityElement("ignore"), accessibilityLabel(markHeard(at, moment))]}
     >
-      <Image {...glyphImage(GLYPH.TIME)} size={MARK_SIZE.GLYPH - 2} color={ink} />
-      <Text
-        modifiers={[
-          font({
-            textStyle: TYPE_ROLE.TIME,
-            weight: tone === REMINDER_MARK_TONE.ATTENTION ? "semibold" : "regular",
-          }),
-          foregroundStyle(ink),
-          fixedSize(),
-        ]}
-      >
-        {REMIND_WORDS.DUE}
-      </Text>
-      {at === undefined ? null : (
+      <Image {...glyphImage(GLYPH.TIME)} size={clock} color={ink} />
+      <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.TIME }),
-            monospacedDigit(),
-            foregroundStyle(colors.TEXT_MUTED),
-            fixedSize(),
+            font({
+              textStyle: TYPE_ROLE.TIME,
+              weight: tone === REMINDER_MARK_TONE.ATTENTION ? "semibold" : "regular",
+            }),
+            foregroundStyle(ink),
           ]}
         >
-          {`${SEPARATOR.trimStart()}${dueText(at, moment)}`}
+          {REMIND_WORDS.DUE}
         </Text>
-      )}
+        {at === undefined ? null : `${SEPARATOR}${dueText(at, moment)}`}
+      </Text>
     </HStack>
   );
 }

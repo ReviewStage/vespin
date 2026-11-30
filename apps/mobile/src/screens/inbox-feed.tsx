@@ -330,10 +330,12 @@ function itemCardMessages(
     readonly reminds: boolean;
     readonly links: RowMessageLinks;
     readonly files: RowFiles;
+    /** When the item's reminder that came due was for, as its feed entry kept it, since the feed's item no longer carries it (`itemMessageReminder`). */
+    readonly dueAt?: number | undefined;
   },
 ): readonly ThreadMessage[] {
   const { pictureOf, writerOpen, remind } = doors;
-  const standing = itemMessageReminder(item, Date.now());
+  const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
 
   return rowMessageParts(item, thread, actions.links, actions.files).map(
     ({ message, parts }): ThreadMessage => {
@@ -436,6 +438,7 @@ function TaskThreadCard({
       itemCardMessages(item, thread, { name: agentName, harness }, doors, {
         markUnread: () => inboxActs.mark(item, true),
         reminds: true,
+        dueAt: entry.dueAt,
         links: { repository, openLink: onOpenLink },
         // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
         files: {
@@ -445,6 +448,7 @@ function TaskThreadCard({
       }),
     [
       item,
+      entry.dueAt,
       thread,
       agentName,
       harness,
