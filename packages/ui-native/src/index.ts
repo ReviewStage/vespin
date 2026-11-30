@@ -288,6 +288,7 @@ export {
   Markdown,
   type MarkdownFile,
   type MarkdownVideo,
+  type MarkdownWordPicture,
   Picture,
 } from "./markdown.js";
 

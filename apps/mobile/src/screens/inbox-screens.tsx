@@ -12,7 +12,6 @@ import {
 } from "@repo/features/inbox-digest";
 import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
 import {
-  ANSWER_TONE,
   EVERYONES,
   holderName,
   holderRepository,
@@ -124,8 +123,6 @@ import {
   Screen,
   StackBarMenu,
   StackSubtitle,
-  THREAD_MEDIA,
-  type ThreadMedia,
   type ThreadMessage,
   ThreadPage,
   taskLead,
@@ -136,7 +133,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Equal, Predicate, Struct } from "effect";
+import { Equal, Struct } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   createContext,
@@ -163,6 +160,12 @@ import {
   useInboxScope,
   useInboxWhose,
 } from "../inbox/inbox-view-choices.js";
+import {
+  carriedSize,
+  messageFiles,
+  messagesMedia,
+  useOpenThreadOnWeb,
+} from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import {
   type InboxThreadHeld,
@@ -186,7 +189,7 @@ import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
-import { openInSafari, useOpenLink } from "../open-link.js";
+import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
@@ -217,11 +220,11 @@ import {
   useSplitBuild,
 } from "./app-sidebar.js";
 import {
+  answeredParts,
   HeldAskCard,
   NO_THREAD_ACTS,
   type OptionMediaDoors,
   openAskMedia,
-  SettledAskCard,
   ThreadComposer,
   threadActs,
   threadMenu,
@@ -310,16 +313,6 @@ const handedOrders = new Map<string, readonly string[]>();
 
 /** What an agent is called where the task list does not hold it, as the panel's tab names one it cannot find. */
 const UNLISTED_AGENT = "Agent";
-
-/** The size a file's row carries of its picture, in pixels, which it stands at before its bytes land; none where the row carries none. */
-function carriedSize(file: {
-  readonly width?: number;
-  readonly height?: number;
-}): ImageDimensions | undefined {
-  return file.width === undefined || file.height === undefined
-    ? undefined
-    : { width: file.width, height: file.height };
-}
 
 /** The thread's messages carrying an ask of a type this build does not know, by id, each of which says to answer it in a newer app, as the panel's card on the message does. */
 function newerAskMessages(item: InboxItem): ReadonlySet<string> {
@@ -1142,20 +1135,9 @@ function ThreadDetail({
     [item, agentName, readerId, memberFace],
   );
 
-  // Note that a file its words draw, or its open ask's options carry, is read beside the files drawn after them, since its bytes come the same way.
+  // Note that a file its open ask's options carry is read beside the messages' own, since its bytes come the same way.
   const media = useMemo(
-    () => [
-      ...messages.flatMap((message) => [
-        ...message.media,
-        ...message.drawn.map(({ kind, attachmentId }) => ({
-          kind,
-          attachmentId,
-          name: "",
-          mediaType: "",
-        })),
-      ]),
-      ...openAskMedia(item),
-    ],
+    () => [...messagesMedia(messages), ...openAskMedia(item)],
     [messages, item],
   );
 
@@ -1195,11 +1177,8 @@ function ThreadDetail({
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
   // A video the system's player cannot read opens with its thread on vespin.dev in Safari, which plays it.
-  const openOnWeb = () => {
-    const place = { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id } as const;
-
-    openInSafari(linkOf(place, workspaceStep));
-  };
+  const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
+  const openOnWeb = () => openThreadOnWeb({ taskId: task?.id, itemId: item.id });
 
   // Note that a reply's files sent from the phone are drawn from their own bytes until the read carries it and after, so a sent photo never waits on a read of itself.
   const pending = useCallback(
@@ -1207,7 +1186,8 @@ function ThreadDetail({
     [item.thread],
   );
 
-  const { sizes, pictureSizes, sourceOf, retry } = useThreadMedia(item.id, media, pending);
+  const threadFiles = useThreadMedia(item.id, media, pending);
+  const { pictureSizes, sourceOf, retry } = threadFiles;
   useReplyDrawnCount(item.thread);
   useReadOnOpen(listed);
   useScreenActivity((all) => threadActivity(listed, all));
@@ -1335,15 +1315,7 @@ function ThreadDetail({
     return {
       ...message,
       after: events.get(index),
-      answered:
-        answered === undefined ? undefined : (
-          <SettledAskCard
-            ask={answered.ask}
-            draft={answered.draft}
-            title={cardTitle(item.title)}
-            links={links}
-          />
-        ),
+      ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       // Note that an ask of a type this build does not know says where to answer it on its own message, as the panel's card does, rather than vanishing; the box still replies.
       held:
         held !== undefined ? (
@@ -1352,8 +1324,6 @@ function ThreadDetail({
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
       settled: settledAsks.marked.has(message.id) ? INBOX_SETTLED_STANDING.ANSWERED : undefined,
-      // Note that the card says what its stamp and values would, but for a do's press, which its stamp still says.
-      values: answered === undefined ? message.values : undefined,
       undelivered: undeliveredOf(undeliveredLines.get(message.id), answer),
       writer: {
         ...message.writer,
@@ -1363,55 +1333,7 @@ function ThreadDetail({
         manager: message.writer.agent ? writerManager : undefined,
         onOpen: writerOpen(item.agentId, message.writer),
       },
-      stamp:
-        message.stamp === undefined || answered?.stamped === false
-          ? undefined
-          : { words: message.stamp.words, ahead: message.stamp.tone === ANSWER_TONE.AHEAD },
-      media: message.media.map((each): ThreadMedia => {
-        const key = each.attachmentId;
-        const source = sourceOf(key);
-        const played = source == null || Predicate.isString(source) ? source : null;
-        const onRetry = () => retry(key);
-
-        if (each.kind === INBOX_MEDIA.VIDEO) {
-          return {
-            kind: THREAD_MEDIA.VIDEO,
-            key,
-            source,
-            label: each.name,
-            onOpenElsewhere: openOnWeb,
-            onRetry,
-          };
-        }
-
-        // Note that a clip and a file are read through the host as files, so their source is a file's address alone.
-        if (each.kind === INBOX_MEDIA.AUDIO) {
-          return { kind: THREAD_MEDIA.AUDIO, key, source: played, label: each.name, onRetry };
-        }
-
-        if (each.kind === INBOX_MEDIA.FILE) {
-          const size = sizes.get(key);
-
-          return {
-            kind: THREAD_MEDIA.FILE,
-            key,
-            source: played,
-            name: each.name,
-            mediaType: each.mediaType,
-            size,
-            onRetry,
-          };
-        }
-
-        return {
-          kind: THREAD_MEDIA.PICTURE,
-          key,
-          source,
-          alt: each.name,
-          size: pictureSizes.get(key) ?? carriedSize(each),
-          onRetry,
-        };
-      }),
+      ...messageFiles(message, threadFiles, openOnWeb),
     };
   });
 

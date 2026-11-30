@@ -56,6 +56,27 @@ describe("inboxAnsweredAsks", () => {
     expect(answered?.stamped).toBe(false);
     expect(inboxAnsweredMarks(thread).size).toBe(0);
   });
+
+  it("finds the ask of a reply whose asking message stands before the messages read, as a feed card's tail leaves it out", () => {
+    const ask = {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Ship it" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.ANSWERED,
+    } as const;
+
+    const [, reply] = answeredThread(ask, {
+      ask: ASKING,
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Ship it"],
+    });
+
+    const answered = inboxAnsweredAsks(
+      reply === undefined ? [] : [reply],
+      new Map([[ASKING, ask]]),
+    );
+
+    expect(answered.get(REPLY)?.draft.choices).toEqual(["Ship it"]);
+  });
 });
 
 describe("inboxAnsweredMarks", () => {

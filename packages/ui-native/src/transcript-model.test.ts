@@ -1982,7 +1982,7 @@ describe("managerChatItems", () => {
 
 describe("chatCardPictures", () => {
   it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
-    const pictures = chatCardPictures([
+    const { pictures } = chatCardPictures("", [
       {
         id: "shot",
         mediaType: "image/png",
@@ -2001,5 +2001,19 @@ describe("chatCardPictures", () => {
       { source: { pictureId: "kept-unnamed" }, alt: "Picture", size: undefined },
       { source: { url: "data:image/png;base64,AA==" }, alt: "sketch.png", size: undefined },
     ]);
+  });
+
+  it("draws a picture a member's words name by its picture marker where the marker stands, and only the rest over the words, one a file's marker names among them", () => {
+    const { pictures, wordPictures } = chatCardPictures(
+      "Like [Picture 1]? See [File: sketch.png].",
+      [
+        { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+        { name: "Picture 2", mediaType: "image/png", url: "data:image/png;base64,AB==" },
+        { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AC==" },
+      ],
+    );
+
+    expect(pictures.map(({ name }) => name)).toEqual(["Picture 2", "sketch.png"]);
+    expect(wordPictures?.get("Picture 1")?.source).toEqual({ url: "data:image/png;base64,AA==" });
   });
 });

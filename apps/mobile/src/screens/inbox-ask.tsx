@@ -23,13 +23,16 @@ import {
   withValue,
 } from "@repo/features/inbox-draft";
 import {
+  ANSWER_TONE,
   decideButtons,
   INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxKnownAsk,
+  type InboxThreadMessage,
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
+import type { InboxAnsweredAsk } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -80,6 +83,7 @@ import {
   SkillSuggestions,
   StepList,
   SteppedBack,
+  type ThreadMessage,
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -435,7 +439,7 @@ function AskControls({
  * the agent's message rather than here, since the thread draws a settled
  * ask's files there.
  */
-export function SettledAskCard({
+function SettledAskCard({
   ask,
   draft,
   title,
@@ -479,6 +483,49 @@ export function SettledAskCard({
   if (ask.fields === undefined) return null;
 
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
+}
+
+/** What a reply draws of the answer it carries (`answeredParts`), each named, so it stands over what the reply carried before. */
+interface AnsweredParts {
+  readonly answered: ThreadMessage["answered"];
+  readonly stamp: ThreadMessage["stamp"];
+  readonly values: ThreadMessage["values"];
+}
+
+/**
+ * What a reply that answered an ask draws of its answer, as the classic
+ * thread draws it wherever the reply stands, its page or a feed card: the
+ * ask's card at its head, its picks checked (`SettledAskCard`), saying all
+ * its stamp and values would but for a do's press, which its stamp still
+ * says; and its stamp and values alone where it answered no ask with
+ * controls (`answered` none).
+ */
+export function answeredParts(
+  message: Pick<InboxThreadMessage, "stamp" | "values">,
+  answered: InboxAnsweredAsk | undefined,
+  card: {
+    readonly title: string;
+    readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  },
+): AnsweredParts {
+  const { stamp } = message;
+
+  return {
+    answered:
+      answered === undefined ? undefined : (
+        <SettledAskCard
+          ask={answered.ask}
+          draft={answered.draft}
+          title={card.title}
+          links={card.links}
+        />
+      ),
+    values: answered === undefined ? message.values : undefined,
+    stamp:
+      stamp === undefined || answered?.stamped === false
+        ? undefined
+        : { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
+  };
 }
 
 /** A withdrawn or replaced ask on its own message, stepped back with nothing picked, as the panel's `HeldAsk`. */

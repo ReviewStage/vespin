@@ -256,18 +256,30 @@ export function wordsWithoutMarkers(text: string): string {
  * The words with every marker outside code written as the name of the file
  * it names, "this Picture 1 next to spec.pdf": what a place that draws plain
  * words, and no chip, says of each file where the message named it, as a
- * search's snippet, a reader's ears, or a title read from the words.
+ * search's snippet, a reader's ears, or a title read from the words. Where
+ * `kept` is given, a marker naming one of those files stays its marker, and
+ * escaped stays escaped, for words that draw that file as its chip there.
  */
-export function markersAsNames(text: string): string {
+export function markersAsNames(text: string, kept?: Pick<ReadonlySet<string>, "has">): string {
   let words = "";
   let at = 0;
 
   for (const marker of fileMarkers(text)) {
+    if (kept?.has(marker.name) === true) continue;
     words += text.slice(at, marker.start) + marker.name;
     at = marker.end;
   }
 
-  return unescapedMarkers(words + text.slice(at));
+  const said = words + text.slice(at);
+
+  if (kept === undefined) return unescapedMarkers(said);
+
+  // Note that a kept file's escaped marker keeps its backslash, so the words that draw its chip still read it as words.
+  const plain = escapedMarkers(said).flatMap((marker) =>
+    kept.has(marker.name) ? [] : [marker.name],
+  );
+
+  return unescapedMarkers(said, new Set(plain));
 }
 
 /** The next picture's name: one past the highest picture's number among the names, so a picture taken off frees no number a later one reuses beside its neighbor's marker. */
