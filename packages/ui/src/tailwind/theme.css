@@ -628,6 +628,8 @@
   --color-attention: var(--ui-color-attention);
   /* A post that needs the reader: the attention ink's tint and nothing else. */
   --color-attention-tint: var(--ui-color-attention-tint);
+  /* A feed card that needs the reader: a fainter wash of the attention ink over its ground. */
+  --color-attention-wash: var(--ui-color-attention-wash);
   --color-body-foreground: var(--ui-color-text-body);
   /* A strip's tint and hairline, mixed from the ink of the tone the banner
      wears (`tokens/status-tone.css`). */

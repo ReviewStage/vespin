@@ -29,14 +29,16 @@ import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 
-/** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in. */
+/** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in, washed in the attention ink while the card needs the reader (`washed`). */
 function FeedCardFrame({
   head,
   inert,
+  washed = false,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
+  washed?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -46,7 +48,7 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
-      <div className="ui-feed-card isolate">
+      <div className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}>
         <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
           {head}
         </div>
@@ -61,8 +63,8 @@ function FeedCardFrame({
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
  * name), which `onOpenPlace` opens, over `children`, the entry's messages;
- * what it needs of the reader (`need`) after the place, and `actions` at the
- * head's end.
+ * what it needs of the reader (`need`) after the place, which also washes
+ * the card faintly in the attention ink, and `actions` at the head's end.
  */
 export function FeedCard({
   place,
@@ -87,6 +89,7 @@ export function FeedCard({
 }): React.JSX.Element {
   return (
     <FeedCardFrame
+      washed={need !== undefined}
       head={
         <>
           <span className="ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">
