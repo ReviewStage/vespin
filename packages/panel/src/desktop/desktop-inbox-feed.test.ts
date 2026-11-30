@@ -1253,3 +1253,48 @@ test("a member's reply on a Manager thread card draws the picture its words name
   assert.equal(row.textContent?.includes("[Picture 1]"), false, "the marker's words are not drawn");
   assert.deepEqual(attachedNames(row), ["Picture 1"], "the picture stands once, where it is named");
 });
+
+test("an ask answered from a Manager thread card's box lets the box go to a plain Reply at once, as the answer goes and once it lands, as the Inbox's thread does", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [
+    AGENT,
+    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
+  ];
+
+  const asked = {
+    ...item("b1c2d3e4-0000-4000-8000-000000000005", "Cut it now?", 6_000),
+    agentId: MANAGER_ID,
+    key: ROOT,
+  };
+
+  world.inboxes.set(MANAGER_ID, [asked]);
+  world.tasklessInboxes.set(MANAGER_ID, [asked]);
+  const { page } = mount({ drawnWhileOpen: true });
+  const { sent, answer } = gatedAnswers();
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  act(() => pushAgain());
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => assert.ok(openOptions(card)[0], "the ask's options in the box"));
+  act(() => openOptions(card)[0]?.click());
+  await reply(card, "Go ahead.");
+  await settle();
+  assert.deepEqual(openOptions(card), [], "the box lets the ask go as the answer goes");
+
+  await act(async () =>
+    answer(repliedOn(asked, "e1b2c3d4-0000-4000-8000-000000000051")(sent[0] ?? assert.fail())),
+  );
+  await settle();
+  assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
+  await vi.waitFor(() => composerEditor(card));
+});
