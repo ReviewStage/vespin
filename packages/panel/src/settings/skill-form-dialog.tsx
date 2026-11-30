@@ -1,4 +1,7 @@
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import type {
+  InstalledSkillContent,
+  InstalledSkillSummary,
+} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillDraftView,
@@ -303,10 +306,11 @@ export function SkillFormDialog({
       ? content.data
       : undefined;
 
-  const [filledFor, setFilledFor] = useState<string | undefined>(undefined);
+  // Note that the form is filled from the first fresh read and kept through later ones, so a read asked again while the card stands never takes the form from under what is typed.
+  const [filled, setFilled] = useState<InstalledSkillContent | undefined>(undefined);
 
-  if (editing !== undefined && read !== undefined && filledFor !== read.id) {
-    setFilledFor(read.id);
+  if (editing !== undefined && read !== undefined && filled === undefined) {
+    setFilled(read);
     setForm(formOfInstalled(editing, read));
   }
 
@@ -323,8 +327,8 @@ export function SkillFormDialog({
   const busy = writing.running;
   const sendable = formSendable(form) && drafting === undefined;
   const leftOutWords = leftOutLine(leftOut);
-  const drops = read === undefined ? undefined : dropsLine(read);
-  const unread = editing !== undefined && read === undefined;
+  const drops = filled === undefined ? undefined : dropsLine(filled);
+  const unread = editing !== undefined && filled === undefined;
 
   const change = (next: Partial<SkillForm>) => {
     setForm({ ...form, ...next });
