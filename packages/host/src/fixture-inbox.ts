@@ -1042,7 +1042,8 @@ const AGENT_INBOXES = {
       MANAGER_THREAD_ROOT,
       "Who reviews #128?",
       [
-        agentSaid(630, 118 * MINUTE, "Grace, can you review #128 before it ships?", {
+        // Note that it is asked after the account answered the merge ask, since a newer ask in a thread replaces its open one.
+        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
           ...OPEN,
