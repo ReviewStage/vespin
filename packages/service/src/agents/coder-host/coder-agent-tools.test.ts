@@ -125,7 +125,7 @@ import {
 } from "@repo/wire";
 import { settleJsonSchemaGolden } from "@repo/wire/testing";
 import { MockLanguageModelV4 } from "ai/test";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { afterAll, test } from "vitest";
 import {
@@ -391,6 +391,28 @@ async function agentOn(
     automationRunId,
     runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
   });
+}
+
+/**
+ * An agent started by the account on the task under the id named, so two
+ * ids may open alike: the id column's default is that id for the start
+ * alone, so every row the start writes beside the agent names it.
+ */
+async function agentUnderId(userId: string, taskId: string, id: string): Promise<StartedAgent> {
+  const defaultTo = (value: string) =>
+    database.run(
+      Database.use((db) =>
+        db.execute(sql.raw(`alter table agent alter column id set default ${value}`)),
+      ),
+    );
+
+  await defaultTo(`'${id}'::uuid`);
+
+  try {
+    return await agentOn(userId, taskId);
+  } finally {
+    await defaultTo("gen_random_uuid()");
+  }
 }
 
 /** An agent started by the account on a task of its own in the workspace, as an automation's run starts one, its session recorded; it belongs to the run named, or to none. */
@@ -2112,6 +2134,65 @@ test("message_agent refuses a malformed id, empty words, and words over the boun
       reason: "Not sent: message_agent takes no message; pass what to tell the agent as text.",
     },
   );
+  assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
+});
+
+test("message_agent takes an id's first characters for the one agent of the workspace whose id opens with them", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
+  const sent = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: agents.teammates.id.slice(0, 8).toUpperCase(),
+    text: NOTE,
+  });
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  assert.equal(isRecord(sent.agent) ? sent.agent.id : undefined, agents.teammates.id);
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).includes(NOTE));
+});
+
+test("message_agent refuses an id's start that opens several agents' ids, naming each, and counts none of another workspace's", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  // A head of the test's own, since the file's tests share one database.
+  const head = randomUUID().slice(0, 8);
+  const bob = agents.teammates.userId;
+  const first = await agentUnderId(bob, tasks.billing, `${head}-0000-4000-8000-000000000001`);
+  const second = await agentUnderId(bob, tasks.billing, `${head}-0000-4000-8000-000000000002`);
+  const carol = agents.otherWorkspaces.userId;
+  await agentUnderId(carol, tasks.elsewhere, `${head}-0000-4000-8000-000000000003`);
+
+  const refused = await call(AGENT_TOOL.MESSAGE_AGENT, { agentId: head, text: NOTE });
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+  const reason = String(refused.reason);
+  assert.ok(reason.includes(first.id) && reason.includes(second.id), reason);
+  assert.ok(!reason.includes(`${head}-0000-4000-8000-000000000003`), reason);
+  assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
+});
+
+test("message_agent refuses a whole id that names no agent, naming the one agent whose id opens the same", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  // A head of the test's own, since the file's tests share one database.
+  const head = randomUUID().slice(0, 8);
+
+  const meant = await agentUnderId(
+    agents.teammates.userId,
+    tasks.billing,
+    `${head}-0000-4000-8000-000000000001`,
+  );
+
+  const refused = await call(AGENT_TOOL.MESSAGE_AGENT, {
+    agentId: `${head}-0000-4000-8000-00000000000f`,
+    text: NOTE,
+  });
+
+  assert.equal(refused.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.ok(String(refused.reason).includes(meant.id), String(refused.reason));
   assert.equal(agentSessions.sent.length, 0, "a refusal sends nothing");
 });
 
