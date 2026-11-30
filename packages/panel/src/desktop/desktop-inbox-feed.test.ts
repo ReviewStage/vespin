@@ -13,6 +13,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -1114,7 +1115,7 @@ test("E closes nothing while the keyboard stands outside the feed, as on a focus
   assert.deepEqual(sent.closes, [], "the feed's E stands aside");
 });
 
-test("viewing a Manager thread's card whose reminder came due leaves the thread's mark, so its reminder stands", async () => {
+test("viewing a Manager thread's card whose reminder came due reads the thread past it, which settles its reminder", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
@@ -1149,7 +1150,11 @@ test("viewing a Manager thread's card whose reminder came due leaves the thread'
   vi.useRealTimers();
   await settle();
 
-  assert.deepEqual(marksSent, [], "the thread's mark stays behind its reminder");
+  assert.deepEqual(
+    marksSent.map((sent) => sent.payload),
+    [{ agentId: MANAGER_ID, readMark: READ_MARK.READ, thread: THREAD.rootId }],
+    "viewing it moves the thread's mark",
+  );
 });
 
 test("a Manager thread card's reply offers Remind me about this on its bar, whose time sets the thread's one reminder on that reply", async () => {

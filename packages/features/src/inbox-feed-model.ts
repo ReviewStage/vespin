@@ -885,5 +885,10 @@ export function feedEntryRead<
 
     case FEED_ENTRY.AGENT_FAILED:
       return { mark: { agentId: entry.agent.id, thread: undefined }, items: [], dueItems: [] };
+    default: {
+      const unknown: never = entry;
+
+      throw new Error(`A feed entry of no known kind: ${JSON.stringify(unknown)}`);
+    }
   }
 }
