@@ -1615,8 +1615,17 @@ it.effect(
         document.querySelector(".ui-tooltip-card") ?? assert.fail("the row hangs a card");
 
       assert.equal(card.querySelector(".ui-hover-card-name")?.textContent, "Bill by seat");
-      assert.match(card.textContent ?? "", new RegExp(`On ${BILLING.name}`, "u"));
-      assert.equal(told.length, reads, "the card is drawn from the agent the list read");
+      assert.equal(
+        card.querySelector("[data-mention-ref] .ui-inline-ref-label")?.textContent,
+        BILLING.name,
+        "the card names the agent's task by its chip",
+      );
+      // Note that the task's chip reads its task into the list where the window holds it not, as every task chip does (`useTaskReadIn`).
+      assert.deepEqual(
+        told.slice(reads),
+        [{ kind: ACT_KIND.TASKS_LOAD, payload: { taskId: BILLING.id } }],
+        "the card is drawn from the agent the list read, and only its task's chip reads its task in",
+      );
     }),
 );
 

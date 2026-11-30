@@ -1,15 +1,24 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { AGENTS_LISTED, appStateQuery, selectAgentsListed } from "../use-app-state.js";
+import {
+  AGENTS_LISTED,
+  appStateQuery,
+  selectAgentsListed,
+  selectWorkspaces,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
+import { type CardFoot, taskFoot } from "./agent-tab-card.js";
+import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { TAB_KIND } from "./tab-look.js";
+import { useMentionDoors } from "./task-mentions.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -105,14 +114,55 @@ export function ReadAgentModel({
   return children(useListedModel(agentId));
 }
 
-/** What a card of an agent's says of the task it works on: its name as the window lists it, or another the window does not list. */
-function useTaskFoot(agent: AgentSummary | undefined): string | undefined {
+/** What leads the chip of the task an agent works on at its card's foot. */
+const TASK_LEAD = "On";
+
+/**
+ * The line naming the task an agent works on at its card's foot: the
+ * task's chip, as a mention of it is drawn in a transcript or the Inbox
+ * (`linkChip`), which wears the task's status as its mark, names it as the
+ * window lists it, hangs its card, and opens it; its name in words where no
+ * workspace names a link to it.
+ */
+function TaskChipLine({ taskId, name }: { taskId: string; name: string }): React.JSX.Element {
+  const doors = useMentionDoors();
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
+
+  // Note that a link is found by its task's id alone, so a workspace with no slug is named by its id.
+  const workspace = workspaces?.find((each) => each.id === task?.workspaceId);
+  const step = workspace?.slug ?? workspace?.id ?? doors.place.workspace;
+  const href = step === "" ? undefined : linkOf({ kind: LINK_DESTINATION.TASK, taskId }, step);
+  const chip = href === undefined ? undefined : linkChip(href, name, doors);
+
+  return (
+    <span className="inline-flex min-w-0 items-center gap-tight-gap">
+      {TASK_LEAD}
+      {chip ?? name}
+    </span>
+  );
+}
+
+/**
+ * The foot of every card of an agent naming the task it works on by its
+ * chip (`TaskChipLine`), as ⌘K's and a chip's cards say it. Note that the
+ * row wears no glyph of its own, because the chip already leads with the
+ * task's.
+ */
+export function taskChipFoot(taskId: string, name: string): CardFoot {
+  return { glyph: undefined, words: <TaskChipLine taskId={taskId} name={name} /> };
+}
+
+/** What a card of an agent's says of the task it works on: its chip, or another task the window does not list. */
+function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
   const tasks = useKnownNames().tasks;
 
   if (agent === undefined) return undefined;
-  const task = agent.taskId === null ? undefined : tasks.get(agent.taskId);
+  const known = agent.taskId === null ? undefined : tasks.get(agent.taskId);
 
-  return task === undefined ? TASK_WORDS.UNKNOWN : `On ${task}`;
+  return agent.taskId === null || known === undefined
+    ? taskFoot(TASK_WORDS.UNKNOWN)
+    : taskChipFoot(agent.taskId, known);
 }
 
 /** An agent as its tab's card names it, from the list's line of it. */
