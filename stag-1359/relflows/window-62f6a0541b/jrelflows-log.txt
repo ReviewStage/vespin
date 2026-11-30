@@ -1,0 +1,24 @@
+-- jrelflows: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 62f6a0541b
+== bundle PJjrelflows base 62f6a0541b0
+  built 62f6a0541b0 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+release window: main 62f6a0541b JS over Vmain-current, up to 90 min, branch from .relflows-branch
+rel 1c82e80f67: iphone ipad x new-task new-agent agent probe-relation
+rel 1c82e80f67 iphone-new-task: fails 1 shots 4 Assert that "Describe the task" is not visible... FAILED
+rel 1c82e80f67 iphone-new-agent: fails 0 shots 5 
+rel 1c82e80f67 iphone-agent: fails 0 shots 35 
+rel 1c82e80f67 iphone-probe-relation: fails 1 shots 1 Assert that "PROBE-NEVER-THERE" is visible... FAILED
+rel 1c82e80f67 ipad-new-task: fails 1 shots 5 Tap on "Teammate invitations", Right of id: new-task-attach... FAILED
+rel 1c82e80f67 ipad-new-agent: fails 0 shots 5 
+rel 1c82e80f67 ipad-agent: fails 0 shots 36 
+rel 1c82e80f67 ipad-probe-relation: fails 1 shots 1 Assert that "Activity" is visible... FAILED
+rel 6de742b736: iphone ipad x new-task agent
+rel 6de742b736 iphone-new-task: fails 0 shots 8 
+rel 6de742b736 iphone-agent: fails 0 shots 35 
+rel 6de742b736 ipad-new-task: fails 0 shots 8 
+rel 6de742b736 ipad-agent: fails 0 shots 35 
+release window closed after 110 min
