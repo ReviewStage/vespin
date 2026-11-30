@@ -2256,7 +2256,7 @@ body,
   .places-shell
   > .desktop-main
   .desktop-task
-  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel)::before {
+  > :is(.desktop-task-main, .agent-page, .page-find, .side-panel)::before {
   background: transparent;
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }

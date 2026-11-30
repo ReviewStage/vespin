@@ -267,7 +267,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -349,7 +349,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page) {
+  > :is(.desktop-task-main, .agent-page, .page-find) {
   position: relative;
   isolation: isolate;
 }
@@ -380,7 +380,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -523,7 +523,7 @@
     .desktop-shell
       > .desktop-main
       .desktop-task
-      > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+      > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
     .desktop-shell
       > :is(.desktop-settings, .desktop-version-history)
       > :is(.settings-page, .version-page)
@@ -544,7 +544,7 @@
         .desktop-shell
           > .desktop-main
           .desktop-task
-          > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+          > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
         .desktop-shell
           > :is(.desktop-settings, .desktop-version-history)
           > :is(.settings-page, .version-page)
