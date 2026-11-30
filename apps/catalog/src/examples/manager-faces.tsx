@@ -19,7 +19,7 @@ import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 /**
- * manager-faces.tsx -- every character, and a few emoji, in every color a
+ * manager-faces.tsx -- every character, and a few emoji and Lucide glyphs, in every color a
  * face is given in, at a row's and a message's size, at rest and working, a
  * row of each so the colors line up; and a few faces beside the Managers'
  * names, as the sidebar and the chat draw them, and among words, in a
@@ -28,6 +28,9 @@ import { CatalogSection } from "../section";
 
 /** A few emoji a face may wear in its character's place, a row of each in the grid. */
 const EMOJI = ["🚀", "🦊", "📚", "🧪"] as const;
+
+/** A few Lucide glyphs a face may wear in its character's place, a row of each in the grid: suggested ones, drawn at once, and one loaded with Lucide whole. */
+const GLYPHS = ["rocket", "star", "bug", "book-open"] as const;
 
 /** The faces beside their names, each a character or an emoji in a different color, some of them at work. */
 const MANAGERS = [
@@ -65,13 +68,27 @@ const MANAGERS = [
     },
     working: false,
   },
+  {
+    name: "Bug sweep",
+    face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.RED, glyph: "bug" },
+    working: true,
+  },
+  {
+    name: "Reading list",
+    face: {
+      character: MANAGER_FACE_CHARACTER.GHOST,
+      color: MANAGER_FACE_COLOR.GRAY,
+      glyph: "book-open",
+    },
+    working: false,
+  },
 ] as const satisfies readonly {
   name: string;
   face: ManagerFaceValue;
   working: boolean;
 }[];
 
-/** Every character and each emoji in every color a face is given in at `size`, a row to each. */
+/** Every character, each emoji, and each glyph in every color a face is given in at `size`, a row to each. */
 function FaceGrid({
   size,
   working,
@@ -94,6 +111,18 @@ function FaceGrid({
             <ManagerFace
               key={color}
               face={{ character: MANAGER_FACE_CHARACTER.GHOST, color, emoji }}
+              size={size}
+              working={working}
+            />
+          ))}
+        </Inline>
+      ))}
+      {GLYPHS.map((glyph) => (
+        <Inline key={glyph} gap={GAP.CONTROL}>
+          {MANAGER_FACE_PICK_COLORS.map((color) => (
+            <ManagerFace
+              key={color}
+              face={{ character: MANAGER_FACE_CHARACTER.GHOST, color, glyph }}
               size={size}
               working={working}
             />

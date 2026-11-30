@@ -830,7 +830,11 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
   );
 
   const alts = (within: Element) =>
-    [...within.querySelectorAll<HTMLImageElement>(".picture-block img")].map((image) => image.alt);
+    [
+      ...within.querySelectorAll<HTMLImageElement>(
+        '.picture-block img, [aria-label="Pictures attached"] img',
+      ),
+    ].map((image) => image.alt);
 
   assert.deepEqual(alts(agent), ["older.png", "Before", "After"], "each picture stands once");
   assert.deepEqual(alts(member), ["mine.png"]);
@@ -839,8 +843,8 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
 
   // What the message carried stands over its words, as every message's files do.
   for (const [comment, carried] of [
-    [agent, agent.querySelector("[data-inbox-file-pictures]")],
-    [member, member.querySelector("[data-inbox-file-pictures]")],
+    [agent, agent.querySelector('[aria-label="Pictures attached"]')],
+    [member, member.querySelector('[aria-label="Pictures attached"]')],
     [member, member.querySelector('[aria-label="Attached files"]')],
   ] as const) {
     const words = comment.querySelector("[data-inbox-message-text]");
@@ -871,6 +875,11 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
   assert.deepEqual(viewer(), ["After", "3 of 4"]);
   key("ArrowRight");
   assert.deepEqual(viewer(), ["mine.png", "4 of 4"]);
+  assert.equal(
+    document.querySelector('[role="dialog"] h2')?.textContent,
+    "mine.png",
+    "a member's file is titled by its own name",
+  );
   key("ArrowRight");
   assert.deepEqual(viewer(), ["older.png", "1 of 4"]);
   key("ArrowRight");

@@ -1,6 +1,7 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { holderName } from "@repo/features/inbox-list-model";
+import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import { INBOX_STATUS, INBOX_WIRE_VERSION, type InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -12,13 +13,18 @@ import type { AppStateSnapshot } from "./app-state.js";
 import {
   answerKeeper,
   INBOX_FEED,
+  type InboxHoldings,
   inboxFeedHolds,
   inboxGroupsIn,
+  inboxHoldingsWithOlder,
+  selectInboxBeyondFeed,
   selectInboxFeed,
+  selectInboxHeldBeyondFeed,
   selectInboxHoldings,
   shareAppState,
 } from "./app-state-reads.js";
 import { AppStateStore, initialAppState } from "./client/app-state-store.js";
+import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, inboxHoldingsAt } from "./inbox-rows.js";
 import { runModeFor } from "./run-mode.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
@@ -139,6 +145,9 @@ describe("selectInboxHoldings", () => {
     newer: [thread("b", 50), thread("c", 300)],
   };
 
+  /** An older item as whole holdings hold it. */
+  const asWhole = (item: InboxItem) => item;
+
   const taskIdsOf = (document: AppStateSnapshot) =>
     selectInboxHoldings(document).tasks.map(({ taskId }) => taskId);
 
@@ -241,5 +250,121 @@ describe("selectInboxHoldings", () => {
 
     expect(inboxFeedHolds(document, "cut-the-release")).toBe(true);
     expect(inboxFeedHolds(document, "elsewhere")).toBe(false);
+  });
+
+  it("lays the older items All read beside the feed's, the feed's copy of an item standing for it, and the tasks only older items stand on after the feed's, the latest changed first", () => {
+    const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
+
+    const settled = (id: string, updatedAt: number) => ({
+      ...thread(id, updatedAt),
+      status: INBOX_STATUS.CLOSED,
+    });
+
+    const merged = inboxHoldingsWithOlder(live, {
+      [INBOX_SCOPE_KIND.TASK]: {
+        newer: [settled("c", 10), settled("d", 20)],
+        archived: [settled("e", 5)],
+        finished: [settled("f", 30)],
+      },
+      agents: { "manager-1": [settled("g", 1)] },
+    });
+
+    expect(merged.tasks.map(({ taskId }) => taskId)).toEqual(["newer", "finished", "archived"]);
+    expect([...merged.read].map(([taskId, items]) => [taskId, items.map(({ id }) => id)])).toEqual([
+      ["older", ["a"]],
+      ["newer", ["c", "b", "d"]],
+      ["archived", ["e"]],
+      ["finished", ["f"]],
+    ]);
+    expect(merged.read.get("newer")?.find(({ id }) => id === "c")?.status).toBe(INBOX_STATUS.OPEN);
+    expect(merged.agents).toEqual({ "manager-1": [settled("g", 1)] });
+  });
+
+  it("answers what lies past the feed as the older items under All beside a place's found items, the older copy of an item standing, the very slice where one alone stands, and one object while neither moves", () => {
+    const older = { [INBOX_SCOPE_KIND.TASK]: { archived: [thread("e", 5)] } };
+
+    const found = {
+      [INBOX_SCOPE_KIND.TASK]: {
+        archived: [{ ...thread("e", 5), title: "found again" }, thread("h", 7)],
+      },
+    };
+
+    const document: AppStateSnapshot = {
+      ...documentWith(byTask, false, []),
+      [LIVE_READ.INBOX_OLDER]: { rows: older },
+      [LIVE_READ.INBOX_FOUND]: {
+        [INBOX_SEARCH_PLACE.INBOX]: { rows: { query: "ledger", items: found } },
+      },
+    };
+
+    const inbox = { older: true, place: INBOX_SEARCH_PLACE.INBOX } as const;
+    const beyond = selectInboxBeyondFeed(document, inbox);
+
+    expect(beyond?.[INBOX_SCOPE_KIND.TASK].archived?.map(({ id, title }) => [id, title])).toEqual([
+      ["h", "h"],
+      ["e", "e"],
+    ]);
+    expect(selectInboxBeyondFeed({ ...document }, inbox)).toBe(beyond);
+    expect(selectInboxBeyondFeed(document, { ...inbox, older: false })).toBe(found);
+
+    expect(
+      selectInboxBeyondFeed(document, { older: true, place: INBOX_SEARCH_PLACE.EVERYTHING }),
+    ).toBe(older);
+  });
+
+  it("holds a thread any place's search found for a screen that opens it by its id", () => {
+    // A Manager's thread the Search tab found long settled, which neither the feed nor All's older pages hold, so its screen has nowhere else to read it from.
+    const found = { ...thread("q", 1), status: INBOX_STATUS.CLOSED };
+
+    const document: AppStateSnapshot = {
+      ...documentWith(byTask, false, [{ taskId: "newer" }]),
+      [LIVE_READ.INBOX_FOUND]: {
+        [INBOX_SEARCH_PLACE.EVERYTHING]: {
+          rows: {
+            query: "ledger",
+            items: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { "manager-1": [found] } },
+          },
+        },
+      },
+    };
+
+    expect(selectInboxHeldBeyondFeed(document)?.agents?.["manager-1"]).toEqual([found]);
+  });
+
+  it("lists the older items All read only at every item's reach, and counts none of them at any reach", () => {
+    const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
+    // An older thread the reader never read, which a count or the badge taking it would ask for attention on.
+    const unread = { ...thread("x", 1), status: INBOX_STATUS.CLOSED, unread: true };
+    const older = { [INBOX_SCOPE_KIND.TASK]: { archived: [unread] } };
+
+    const idsOf = (holdings: InboxHoldings) =>
+      [...holdings.read.values()].flatMap((items) => items.map(({ id }) => id));
+
+    const all = inboxHoldingsAt(live, INBOX_WHOLE, older, asWhole);
+    const attention = inboxHoldingsAt(live, INBOX_ATTENTION, older, asWhole);
+
+    expect(idsOf(all.listed)).toContain("x");
+    expect(all.listed.tasks.map(({ taskId }) => taskId)).toContain("archived");
+    expect(idsOf(all.counted)).not.toContain("x");
+    expect(idsOf(attention.listed)).not.toContain("x");
+    expect(idsOf(attention.counted)).not.toContain("x");
+  });
+
+  it("draws an older thread on no task for a screen that opens it by its id, and counts it nowhere", () => {
+    const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
+    // A Manager's thread long settled, which no task's inbox holds, so its screen has nowhere else to read it from.
+    const manager = { ...thread("m", 1), status: INBOX_STATUS.CLOSED };
+    const other = { ...thread("n", 2), status: INBOX_STATUS.CLOSED };
+    const older = { [INBOX_SCOPE_KIND.TASK]: {}, agents: { "manager-1": [manager, other] } };
+
+    const opened = inboxHoldingsAt(
+      live,
+      { kind: INBOX_REACH.ATTENTION, thread: "m" },
+      older,
+      asWhole,
+    );
+
+    expect(opened.listed.agents).toEqual({ "manager-1": [manager] });
+    expect(opened.counted.agents).toEqual({});
   });
 });

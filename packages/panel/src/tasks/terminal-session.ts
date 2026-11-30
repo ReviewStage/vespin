@@ -6,6 +6,10 @@ import {
   type TerminalPortInbound,
   terminalPortOutboundSchema,
 } from "@repo/features/terminal-acts";
+import { Store } from "@tanstack/react-store";
+import { Option, Schema } from "effect";
+import type { TerminalHandle, TerminalModule, TerminalSize } from "../terminal/contract.js";
+import { onTerminalPort } from "../terminal/terminal-port.js";
 import {
   TERMINAL_ACTION,
   TERMINAL_STATE,
@@ -13,11 +17,7 @@ import {
   type TerminalAction,
   type TerminalState,
   terminalLook,
-} from "@repo/features/terminal-model";
-import { Store } from "@tanstack/react-store";
-import { Option, Schema } from "effect";
-import type { TerminalHandle, TerminalModule, TerminalSize } from "../terminal/contract.js";
-import { onTerminalPort } from "../terminal/terminal-port.js";
+} from "./terminal-model.js";
 
 /**
  * terminal-session.ts -- one terminal for its tab's whole life: its screen, made once and shown in whichever box its tab draws, and its shell, attached on one port from the first time the screen has room until the tab closes.

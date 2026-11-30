@@ -1,4 +1,3 @@
-import { browserClient } from "@repo/features/contract/browser-client";
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import {
   INVITATION_OFFER_QUERY,
@@ -26,6 +25,7 @@ import { useEffect, useState } from "react";
 import { openAppFromMac } from "./open-app";
 import { WEB_APP_URL } from "./SiteChrome";
 import { useSocialSignIn } from "./sign-in-choices";
+import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { UNREPORTED } from "@repo/ui/reported-failure";

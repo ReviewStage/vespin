@@ -97,10 +97,10 @@ export const APP_COMMAND = {
   EXIT_AGENT_THREADS: "exit-agent-threads",
   CLOSE_THREAD: "close-thread",
   REPLY_TO_SELECTION: "reply-to-selection",
+  INBOX_SHORTCUTS: "inbox-shortcuts",
   SET_STATUS: "set-status",
   AUTOMATIONS: "automations",
   ADMIN: "admin",
-  MERGE_QUEUE: "merge-queue",
   BACK: "back",
   FORWARD: "forward",
   SEND_FEEDBACK: "send-feedback",
@@ -148,7 +148,6 @@ export type MenuCommand = keyof typeof MENU_COMMAND_LABELS;
  */
 const PALETTE_COMMAND_LABELS = {
   [APP_COMMAND.ADMIN]: "Admin",
-  [APP_COMMAND.MERGE_QUEUE]: "Merge queue",
   [APP_COMMAND.GROUP_TASKS_BY_REPOSITORY]: "Group tasks by repository",
   [APP_COMMAND.LIST_TASKS_UNGROUPED]: "Show tasks in one list",
   [APP_COMMAND.SHOW_FINISHED_SUB_TASKS]: "Show completed sub-tasks",
@@ -691,6 +690,13 @@ export const APP_SHORTCUTS = {
     label: "Reply to selection",
     chord: { key: SHORTCUT_KEY.R, plain: true },
   },
+  // Note that ? lists the keys the Inbox feed answers (J, K, E, U, R), as Files changed's ? lists its own.
+  [APP_COMMAND.INBOX_SHORTCUTS]: {
+    label: "Inbox shortcuts",
+    chord: { key: SHORTCUT_KEY.SLASH, plain: true, shift: true },
+    experiment: EXPERIMENT.INBOX_FEED,
+    inbox: true,
+  },
   // Note that S opens the open task's status menu, as Linear's S does, answered only where the press is not typing, as J, K, and R are.
   [APP_COMMAND.SET_STATUS]: {
     label: "Set status",
@@ -978,6 +984,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.PREVIOUS_INBOX_ITEM,
       APP_COMMAND.NEXT_INBOX_ITEM,
       APP_COMMAND.REPLY_TO_SELECTION,
+      APP_COMMAND.INBOX_SHORTCUTS,
       APP_COMMAND.SET_STATUS,
       APP_COMMAND.AUTOMATIONS,
     ],

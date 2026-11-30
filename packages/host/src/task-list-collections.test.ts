@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
@@ -15,15 +17,26 @@ import {
 } from "@repo/features/task-list-live";
 import { type ListedPullRequest, TASK_STATUS } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { type EntityPool, entityPool, type RowKind } from "@repo/sync";
+import { nodeKeptCollections } from "@repo/sync/testing";
 import { TURN_STATUS } from "@repo/wire";
-import { Deferred, Duration, Effect, Fiber } from "effect";
+import { createLiveQueryCollection } from "@tanstack/db";
+import { Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { taskListDelivery } from "./app-state.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { DRAW_TICK, rowWriteOn } from "./live-collection.js";
 import { heldApart } from "./task-list-archived.js";
-import { AGENT, type LiveTaskList, PLAN, taskListCollections } from "./task-list-collections.js";
+import {
+  AGENT,
+  type LiveTaskList,
+  PLAN,
+  TASK_LIST_KEEPING,
+  type TaskListKinds,
+  taskListCollections,
+  taskListKinds,
+} from "./task-list-collections.js";
 import { taskListMoved } from "./task-list-moved.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
@@ -808,4 +821,194 @@ it.effect(
         ]);
       }),
     ),
+);
+
+/** Ids of every row `kind`'s collection keeps in `pool`'s database, loaded from it. */
+function keptIds<Row extends { readonly id: string }, Change>(
+  pool: EntityPool,
+  kind: RowKind<Row, Change>,
+) {
+  return Effect.flatMap(pool.collection(kind), (collection) =>
+    Effect.promise(async () => {
+      const read = createLiveQueryCollection({
+        query: (q) => q.from({ row: collection }).select(({ row }) => ({ id: row.id })),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      try {
+        await read.preload();
+
+        return read.toArray.map(({ id }) => id).toSorted();
+      } finally {
+        await read.cleanup();
+      }
+    }),
+  );
+}
+
+/**
+ * One launch of the task list over the account's database of collections at
+ * `file`, its plans and agents kept there (`TASK_LIST_KEEPING.STORED`), as
+ * the iPhone keeps them: `run` handed the list and its pool, and the pool's
+ * scope closed before the database is, since its collections' release waits
+ * on their writes.
+ */
+function storedLaunch<Out>(
+  file: string,
+  run: (
+    collections: Effect.Success<ReturnType<typeof taskListCollections>>,
+    pool: EntityPool,
+    kinds: TaskListKinds,
+  ) => Effect.Effect<Out>,
+) {
+  return Effect.gen(function* () {
+    const database = nodeKeptCollections(file);
+    const scope = yield* Scope.make();
+    const kinds = taskListKinds(TASK_LIST_KEEPING.STORED);
+
+    const out = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayRefused: Effect.void,
+          store: { collections: () => ({ keep: database.keep, scope }) },
+        });
+
+        const collections = yield* taskListCollections({
+          pool,
+          draw: () => undefined,
+          txWait: () => undefined,
+          readAgain: () => Effect.undefined,
+          kinds,
+        });
+
+        return yield* run(collections, pool, kinds);
+      }),
+    );
+
+    yield* Scope.close(scope, Exit.void);
+    yield* Effect.promise(() => database.close());
+
+    return out;
+  });
+}
+
+it.effect(
+  "where the account's database keeps the task list, its plans, agents, and sync id outlast the launch",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-");
+      const file = join(root, "collections.sqlite");
+      const invites = planListRow(INVITES, "Invites");
+      const agent = agentListRow(INVITES, 1_000);
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [invites], agents: [agent] },
+          { past: undefined, next: "5", gone: [] },
+          undefined,
+          { at: "5" },
+        ),
+      );
+
+      const next = yield* storedLaunch(file, (collections, pool, kinds) =>
+        Effect.gen(function* () {
+          return {
+            kept: collections.stored()?.kept?.at,
+            plans: yield* keptIds(pool, kinds.plan),
+            agents: yield* keptIds(pool, kinds.agent),
+          };
+        }),
+      );
+
+      assert.deepEqual(next, { kept: "5", plans: [INVITES], agents: [agent.id] });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "a kept task that ages out of the live list leaves what the account's database keeps, with its agents, though the launch never loaded it, but for one whose agent is pinned",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-aged-");
+      const file = join(root, "collections.sqlite");
+      const settled = { ...planListRow(INVITES, "Invites"), status: TASK_STATUS.DONE };
+      const settledAgent = agentListRow(INVITES, 1_000);
+      const pinnedThrough = { ...planListRow(BILLING, "Billing"), status: TASK_STATUS.CANCELED };
+
+      const pinnedAgent = {
+        ...agentListRow(BILLING, 1_000),
+        id: "agent-billing",
+        pinnedAt: 1_500,
+      };
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [settled, pinnedThrough], agents: [settledAgent, pinnedAgent] },
+          { past: undefined, next: "5", gone: [] },
+          0,
+          { at: "5" },
+        ),
+      );
+
+      // Note that the next launch's answer carries nothing but the instant the service bound its window at, past both tasks' last touch.
+      const left = yield* storedLaunch(file, (collections, pool, kinds) =>
+        Effect.gen(function* () {
+          yield* collections.answer(
+            { tasks: [], agents: [] },
+            { past: "5", next: "6", gone: [] },
+            settled.updatedAt + 1,
+            { at: "6" },
+          );
+
+          return {
+            plans: yield* keptIds(pool, kinds.plan),
+            agents: yield* keptIds(pool, kinds.agent),
+          };
+        }),
+      );
+
+      assert.deepEqual(left, { plans: [BILLING], agents: [pinnedAgent.id] });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect(
+  "an answer past the kept sync id that only lets rows go deletes them where the account's database keeps them, though the launch never loaded them",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("task-list-stored-gone-");
+      const file = join(root, "collections.sqlite");
+      const invites = planListRow(INVITES, "Invites");
+      const agent = agentListRow(INVITES, 1_000);
+      const billing = planListRow(BILLING, "Billing");
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [invites, billing], agents: [agent] },
+          { past: undefined, next: "5", gone: [] },
+          undefined,
+          { at: "5" },
+        ),
+      );
+
+      yield* storedLaunch(file, (collections) =>
+        collections.answer(
+          { tasks: [], agents: [] },
+          { past: "5", next: "6", gone: [INVITES, agent.id] },
+          undefined,
+          { at: "6" },
+        ),
+      );
+
+      const left = yield* storedLaunch(file, (collections, pool, kinds) =>
+        Effect.gen(function* () {
+          return {
+            plans: yield* keptIds(pool, kinds.plan),
+            agents: yield* keptIds(pool, kinds.agent),
+          };
+        }),
+      );
+
+      assert.deepEqual(left, { plans: [BILLING], agents: [] });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

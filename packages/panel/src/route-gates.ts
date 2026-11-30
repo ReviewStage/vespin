@@ -20,14 +20,15 @@ import {
   experimentsIn,
   NO_EXPERIMENTS,
 } from "@repo/settings";
-import { settingsSubNamed, settingsViewNamed } from "@repo/settings/settings-views";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   settingsPageExperimentStands,
   settingsPageWaitsOnWorkspaces,
-} from "./settings/settings-rows.js";
+  settingsSubNamed,
+  settingsViewNamed,
+} from "@repo/settings/settings-views";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
   appStateIn,
   appStateQuery,
@@ -199,13 +200,6 @@ export function versionHistoryRouteStands(access: RouteAccess, workspace: string
     access.workspaces.length === 0 ||
     experimentOn(experimentsAt(workspace, access), EXPERIMENT.DESCRIPTIONS)
   );
-}
-
-/** Whether the Merge queue page stands: under one of the reader's workspaces, while the account's Merge queue experiment is on, which waits on its settings while they are unread. */
-export function mergeQueueRouteStands(workspace: string, access: RouteAccess): boolean {
-  if (!workspaceRouteStands(workspace, access)) return false;
-
-  return !access.experimentsRead || experimentOn(access.experiments, EXPERIMENT.MERGE_QUEUE);
 }
 
 /** Whether the Inbox stands: under one of the reader's workspaces, while the account keeps one. */

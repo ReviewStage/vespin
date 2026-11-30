@@ -1,3 +1,4 @@
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber } from "./service-wire.js";
 import { TURN_DEADLINE } from "./turn-deadline.js";
@@ -135,10 +136,12 @@ export const BOOT_BOUNDS = {
  * workspace's drive being built, and why it failed, where it did.
  */
 export const agentBootSchema = EffectSchema.Struct({
-  phase: EffectSchema.Literals(WIRE_BOOT_PHASES),
+  /** A phase this build does not know reads as starting, a boot still under way. */
+  phase: literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING),
   since: countedNumber,
   building: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  failure: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(BOOT_FAILURE))),
+  /** A failure this build does not know reads as absent, a boot that failed without saying why. */
+  failure: optionalReadingUnknown(EffectSchema.Literals(Object.values(BOOT_FAILURE))),
 });
 
 export type AgentBoot = typeof agentBootSchema.Type;

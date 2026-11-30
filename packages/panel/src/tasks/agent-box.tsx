@@ -9,7 +9,6 @@ import { ForwardChip } from "./agent-forward.js";
 import { modelsRunOn, offersStop, teammateStarter, turnUnderWay } from "./agent-model.js";
 import { AgentPlace } from "./agent-place.js";
 import type { AgentServersControl } from "./agent-servers.js";
-import { useMovePlace } from "./move-agent.js";
 import { type AgentModelControl, useAgentModel } from "./use-agent-model.js";
 import { useAgentServers } from "./use-agent-servers.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -58,10 +57,35 @@ export interface AgentBox {
   readonly onClear: (() => Promise<boolean>) | undefined;
   /** How many of the agent's tool calls wait on an answer, as its row holds them, which a message sent now denies. */
   readonly approvalsWaiting: number;
-  /** The chips after the +: where the agent runs, with the move it offers, and the ports it forwards. */
+  /** The chips after the +: where the agent runs, and the ports it forwards. */
   readonly tools: (narrow: boolean) => ReactNode;
-  /** The first of those chips alone, where the agent runs and the move it offers, as a Manager's Settings draws it on its Machine row. */
+  /** The first of those chips alone, where the agent runs, as a Manager's Settings draws it on its Machine row. */
   readonly place: (narrow: boolean) => ReactNode;
+}
+
+/** No chip after a thread's +. */
+const NO_TOOLS = (): null => null;
+
+/**
+ * The box as a reply in a Manager's thread draws it, its chat's own box and
+ * the Inbox's holding an ask alike: what acts on the Manager itself rather
+ * than on one reply stands in the chat's own box alone. Note that a reply
+ * steers whatever turn runs, so Stop and the model chip, with its cost and
+ * permission mode, are the turn's; `/clear` starts the Manager's session
+ * afresh; its MCP servers are switched for its next turn; and the chips
+ * after the + say where the Manager runs and what it forwards.
+ * With no servers to switch, the + attaches files at once.
+ */
+export function threadReplyBox(box: AgentBox): AgentBox {
+  return {
+    ...box,
+    stoppable: false,
+    model: undefined,
+    mode: undefined,
+    onClear: undefined,
+    servers: undefined,
+    tools: NO_TOOLS,
+  };
 }
 
 /**
@@ -93,7 +117,6 @@ export function useAgentBox(input: {
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const placeMove = useMovePlace(agent, agents);
   // Note that an agent on the reader's own device runs on that device's sign-in, so a model of a harness it runs is offered whatever pays for it.
   const deviceId = agent?.mac?.deviceId;
 
@@ -116,17 +139,17 @@ export function useAgentBox(input: {
     (narrow: boolean) =>
       agent === undefined ? null : (
         <>
-          <AgentPlace agent={agent} move={placeMove} narrow={narrow} />
+          <AgentPlace agent={agent} narrow={narrow} />
           <ForwardChip agent={agent} />
         </>
       ),
-    [agent, placeMove],
+    [agent],
   );
 
   const drawPlace = useCallback(
     (narrow: boolean) =>
-      agent === undefined ? null : <AgentPlace agent={agent} move={placeMove} narrow={narrow} />,
-    [agent, placeMove],
+      agent === undefined ? null : <AgentPlace agent={agent} narrow={narrow} />,
+    [agent],
   );
 
   const runtime = agent?.runtime;

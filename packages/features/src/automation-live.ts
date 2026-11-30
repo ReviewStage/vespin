@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { agentStatusAt, type StatusTurn, statusClockEdge } from "./agent-status.js";
 import {
@@ -7,19 +8,18 @@ import {
   agentFailureSchema,
 } from "./agent-wire.js";
 import {
+  AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationRunSummary,
   type AutomationSummary,
   type AutomationWorkspaceRun,
   automationActionSchema,
-  automationFiringSchema,
+  automationFiringReadSchema,
   automationGuardsSchema,
-  automationRunReasonSchema,
-  automationRunStatusSchema,
-  automationScopeSchema,
-  automationTargetKindSchema,
-  automationTriggerSchema,
+  automationRunReasonReadSchema,
+  automationRunStatusReadSchema,
+  automationTriggerReadSchema,
 } from "./automation-wire.js";
 import { refuses } from "./contract/base.js";
 import {
@@ -69,9 +69,9 @@ const runAgentFields = {
 /** One run as its row delivers it. */
 const runLiveRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
-  firing: automationFiringSchema,
-  status: automationRunStatusSchema,
-  reason: EffectSchema.NullOr(automationRunReasonSchema),
+  firing: automationFiringReadSchema,
+  status: automationRunStatusReadSchema,
+  reason: EffectSchema.NullOr(automationRunReasonReadSchema),
   firedAt: countedNumber,
   settledAt: EffectSchema.NullOr(countedNumber),
   ...runAgentFields,
@@ -91,17 +91,19 @@ const automationLiveRowSchema = EffectSchema.Struct({
   taskName: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.String,
   enabled: EffectSchema.Boolean,
-  trigger: automationTriggerSchema,
+  trigger: automationTriggerReadSchema,
   action: automationActionSchema,
   /** The limits it once ran under, which nothing reads; a service still sends them for the builds before it that require them. */
   guards: EffectSchema.optionalKey(automationGuardsSchema),
   nextRunAt: EffectSchema.NullOr(countedNumber),
   organizationId: EffectSchema.NullOr(EffectSchema.String),
-  scope: automationScopeSchema,
+  /** Whose it is; a scope this build does not know reads as personal, the narrower. */
+  scope: literalsReadingUnknown(Object.values(AUTOMATION_SCOPE), AUTOMATION_SCOPE.PERSONAL),
   repositories: EffectSchema.Array(EffectSchema.String),
   /** The task's repository, which an automation with none of its own works in, as the held read reads it. */
   taskRepository: EffectSchema.NullOr(EffectSchema.String),
-  targetKind: automationTargetKindSchema,
+  /** Where a run lands; a kind this build does not know reads as a new agent each run. */
+  targetKind: literalsReadingUnknown(Object.values(AUTOMATION_TARGET), AUTOMATION_TARGET.NEW_AGENT),
   targetAgentId: EffectSchema.NullOr(EffectSchema.String),
   archiveSuccessful: EffectSchema.Boolean,
   slackDelivery: EffectSchema.Boolean,
@@ -115,9 +117,9 @@ const automationLiveRowSchema = EffectSchema.Struct({
   updatedAt: EffectSchema.optionalKey(countedNumber),
   mine: EffectSchema.Boolean,
   runId: EffectSchema.NullOr(EffectSchema.String),
-  runFiring: EffectSchema.NullOr(automationFiringSchema),
-  runStatus: EffectSchema.NullOr(automationRunStatusSchema),
-  runReason: EffectSchema.NullOr(automationRunReasonSchema),
+  runFiring: EffectSchema.NullOr(automationFiringReadSchema),
+  runStatus: EffectSchema.NullOr(automationRunStatusReadSchema),
+  runReason: EffectSchema.NullOr(automationRunReasonReadSchema),
   runFiredAt: EffectSchema.NullOr(countedNumber),
   runSettledAt: EffectSchema.NullOr(countedNumber),
   ...runAgentFields,

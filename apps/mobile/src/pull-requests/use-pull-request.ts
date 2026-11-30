@@ -25,6 +25,7 @@ import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
   RepositoryPullRequestParams,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import type {
   PullRequestAction,
@@ -142,6 +143,55 @@ export function usePullRequestParts(
     () => ({ pullRequest, checks, conversation }),
     [pullRequest, checks, conversation],
   );
+}
+
+/** What the reviewer and label pickers offer of the pull request's repository, as the host holds it, and the ask that reads it again after a failure. */
+export interface ReviewOptions {
+  readonly read: AppHostRead<RepositoryReviewOptionsAnswerView> | undefined;
+  readonly retry: () => void;
+}
+
+/**
+ * What the pull request's repository offers its reviewer and label pickers
+ * (its labels, the people it may assign, and its teams), held live while
+ * the screen is in focus, as the panel holds them once a picker opens. Note
+ * that a SwiftUI menu builds its items before it opens, so the page holds
+ * them from the start rather than from a picker's first press.
+ */
+export function useReviewOptions(key: PullRequestKey): ReviewOptions {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  const { workspaceId, repository, number } = key;
+  const part = PULL_REQUEST_PART.REVIEW_OPTIONS;
+  useFocusEffect(
+    useCallback(
+      () =>
+        follow(
+          () => acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({ part, workspaceId, repository, number }),
+          () => undefined,
+        ),
+      [acts, follow, part, workspaceId, repository, number],
+    ),
+  );
+
+  const read = useQuery({
+    ...appStateQuery,
+    select: useCallback(
+      (state: AppStateSnapshot) =>
+        partIn(state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS], { workspaceId, repository, number }),
+      [workspaceId, repository, number],
+    ),
+  }).data;
+
+  const retry = useCallback(
+    () =>
+      void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({ part, workspaceId, repository, number }).catch(
+        refused("The repository's reviewers and labels read"),
+      ),
+    [acts, part, workspaceId, repository, number],
+  );
+
+  return { read, retry };
 }
 
 /** Asks every part of the pull request again at once, as Try again and a pull down ask; answers once each ask has landed. */

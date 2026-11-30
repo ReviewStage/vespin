@@ -22,18 +22,16 @@ export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   /** Turn changes: the files a turn changed, drawn under its words, and the Turn changes tab a file there opens, the diff of the checkouts the runner records before each turn. */
   TURN_CHANGES: "turn-changes",
-  /** Merge queue: every pull request GitHub's merge queues hold across the repositories the workspace's tasks work in, on a page of its own. */
-  MERGE_QUEUE: "merge-queue",
   /** Reply buttons: a button an agent puts in its reply, beside the line it is about, that starts a new agent on a brief it wrote, or sends one to a running agent, once a member presses it. */
   REPLY_BUTTONS: "reply-buttons",
   /** Goals: `/goal` in a box written to an agent, which runs its harness's own goal (Claude Code's `/goal`, Codex's thread goal), the goal's row over the box, and its moves in the transcript. */
   GOALS: "goals",
-  /** Move agents: an agent's Move to ›, its place chip's menu of places, and Move to cloud, each continuing the agent in the cloud or on another of the member's devices. */
-  MOVE_AGENTS: "move-agents",
   /** Cursor: Cursor as a third harness, its models in the picker and its API key in Settings › Agents, while it is being built. */
   CURSOR: "cursor",
   /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
   MANAGERS: "managers",
+  /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
+  INBOX_FEED: "inbox-feed",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -105,6 +103,16 @@ export interface ExperimentEntry {
  */
 export const EXPERIMENTS = [
   {
+    key: EXPERIMENT.INBOX_FEED,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: true,
+    name: "Inbox feed",
+    detail:
+      "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
+    owner: "Dean",
+    since: "2026-11-28",
+  },
+  {
     key: EXPERIMENT.MANAGERS,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
@@ -125,15 +133,6 @@ export const EXPERIMENTS = [
     since: "2026-11-16",
   },
   {
-    key: EXPERIMENT.MOVE_AGENTS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Move agents",
-    detail: "Move an agent between the cloud and your machines, picking up where it left off.",
-    owner: "Charles",
-    since: "2026-11-13",
-  },
-  {
     key: EXPERIMENT.GOALS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
@@ -141,16 +140,6 @@ export const EXPERIMENTS = [
     detail:
       "Type /goal and a condition, and the agent keeps working until it holds, with the goal shown over its box.",
     owner: "Dean",
-    since: "2026-11-12",
-  },
-  {
-    key: EXPERIMENT.MERGE_QUEUE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Merge queue",
-    detail:
-      "See every pull request waiting in GitHub's merge queues across your workspace's repositories, how its checks stand, and when it should merge.",
-    owner: "Charles",
     since: "2026-11-12",
   },
   {
@@ -251,7 +240,6 @@ export function isWorkspaceExperiment(experiment: Experiment): experiment is Wor
   return isWorkspaceExperimentKey(experiment);
 }
 
-/** Whose choice an experiment is. */
 export function experimentScope(experiment: Experiment): ExperimentScope {
   return isWorkspaceExperiment(experiment) ? EXPERIMENT_SCOPE.WORKSPACE : EXPERIMENT_SCOPE.ACCOUNT;
 }

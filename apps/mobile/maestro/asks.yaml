@@ -1,0 +1,69 @@
+# asks.yaml -- every kind of open ask in the box under its thread, as the asks Inbox stages them, at the default text size; `asks-ax5.yaml` shoots the same at the largest accessibility size (AX5): a decide's yes or no as two presses where they fit one line and as rows where they don't, the recommended tag with its own option, under a title cut inside a link that reads as its names; three options with details; six long options; a pick of several; a do's steps with Mark done and Couldn't do it; an answer's fields of each type; and an answer in words. Each shot is checked for an option squeezed, a word broken a letter to a line, a tag loose from its option, or raw Markdown in a title.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000046"
+      SAYS: ".*approve the screenshots, or ask for changes.*"
+      SIZE: default
+      SHOT: asks-default-decide-approve-request-changes
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000002"
+      SAYS: ".*The migration adds.*"
+      SIZE: default
+      SHOT: asks-default-decide-approve-decline
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000048"
+      SAYS: ".*reads long on a phone.*"
+      SIZE: default
+      SHOT: asks-default-decide-two-long
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000001"
+      SAYS: ".*withdrawing one deletes it.*"
+      SIZE: default
+      SHOT: asks-default-decide-three-detail
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000047"
+      SAYS: ".*the mail provider can find.*"
+      SIZE: default
+      SHOT: asks-default-decide-six-long
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000049"
+      SAYS: ".*Pick every section.*"
+      SIZE: default
+      SHOT: asks-default-decide-multiple
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "00000000000b"
+      SAYS: ".*until the domain is verified.*"
+      SIZE: default
+      SHOT: asks-default-do-steps
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "000000000003"
+      SAYS: ".*A few values the invite flow needs.*"
+      SIZE: default
+      SHOT: asks-default-answer-fields
+- runFlow:
+    file: subflows/ask-shot.yaml
+    env:
+      ITEM: "00000000000c"
+      SAYS: ".*would get opened more.*"
+      SIZE: default
+      SHOT: asks-default-answer-words

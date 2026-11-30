@@ -192,7 +192,13 @@ import {
 import { type OfflineRefused, TASK_QUEUED_WRITE, untaken } from "./queued-writes.js";
 import type { RunMode } from "./run-mode.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
-import { PLAN, type TaskListCollections, taskListCollections } from "./task-list-collections.js";
+import {
+  TASK_LIST_KEEPING,
+  type TaskListCollections,
+  type TaskListKinds,
+  taskListCollections,
+  taskListKinds,
+} from "./task-list-collections.js";
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
@@ -448,6 +454,8 @@ export interface TasksDependencies {
   member: () => { readonly userId: string; readonly name: string } | undefined;
   /** Counts a product event, as the rows the task list's reading left out are counted (`dropped-rows.ts`). */
   recordProductEvent: RecordProductEvent;
+  /** The kinds the task list's plans and agents stand in, as the platform keeps them (`taskListKinds`); in memory where none is named. */
+  taskListKinds?: TaskListKinds;
 }
 
 /** The kind each part of the task list's read counts its dropped rows as. */
@@ -503,11 +511,20 @@ export interface TasksComposer extends Composer {
   /**
    * The tasks the account's Inbox holds items of, as its read last named
    * them, the ones waiting on the reader first: each the list holds not is
-   * read into it as a cold task (`openedOutside`), a few at a time, so the
-   * Inbox lists and counts its items as any; answered at once. A later call
-   * stands in place of the one before.
+   * drawn into it as a cold task from the rows its read `carried` of it
+   * (`ACCOUNT_INBOX_OUTSIDE`), or read into it (`openedOutside`), a few at a
+   * time, where it carried none, so the Inbox lists and counts its items as
+   * any; answered at once. A later call stands in place of the one before.
    */
-  inboxNamed: (taskIds: readonly string[]) => Effect.Effect<void>;
+  inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
+  /**
+   * Marks the list now and answers how to draw rows read after the mark
+   * into it as cold tasks, as a page of older Inbox items draws the tasks
+   * and agents its items stand on, so a task the follow lets go while the
+   * read is out is not drawn back by it, and a list a sign-out replaced
+   * meanwhile draws nothing; none while the list cannot be read outside of.
+   */
+  coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   /** Every workspace's repositories the windows hold asked again, as the member's own token saved or removed moves them, answering once each has landed. */
   repositoriesMoved: Effect.Effect<void>;
 }
@@ -722,6 +739,29 @@ const NO_COLD_READS = { count: 0, drawMs: 0 } as const;
 /** How many of the tasks the Inbox names are read outside the list at once (`inboxNamed`). */
 const INBOX_READS_AT_ONCE = 4;
 
+/** The rows "what waits" carried of the tasks it names outside the list, as it carried them, and by task those no pass of the Inbox's has drawn yet (`carriedByTask`). */
+interface InboxCarried {
+  readonly from: TaskListLiveRows;
+  readonly byTask: Map<string, TaskListLiveRows>;
+}
+
+/** The rows "what waits" carried of the tasks it names outside the list, by task, each with every agent of it, as a read of the task alone answers them. */
+function carriedByTask(carried: TaskListLiveRows): Map<string, TaskListLiveRows> {
+  const agents = new Map<string, TaskListLiveRows["agents"][number][]>();
+
+  for (const agent of carried.agents) {
+    if (agent.taskId === null) continue;
+    const held = agents.get(agent.taskId);
+
+    if (held === undefined) agents.set(agent.taskId, [agent]);
+    else held.push(agent);
+  }
+
+  return new Map(
+    carried.tasks.map((task) => [task.id, { tasks: [task], agents: agents.get(task.id) ?? [] }]),
+  );
+}
+
 type TakeAnsweredResult = {
   readonly taskId: string;
   readonly fields: Partial<PlanRow>;
@@ -740,6 +780,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   dependencies: TasksDependencies,
 ): Effect.fn.Return<TasksComposer, never, Scope.Scope | HttpClient.HttpClient> {
   const { kernel, account, client, kept } = dependencies;
+  /** The kinds the list's plans and agents stand in, every write to a plan drawn over the plans' kind. */
+  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const countDropped = droppedRowsCount(dependencies.recordProductEvent);
   const http = yield* HttpClient.HttpClient;
 
@@ -1254,7 +1296,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => confirmWrite(listWait, txid));
 
   /** A write to a plan's row still served by hand, or one the service already answered, held over the list until it carries it. */
-  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, PLAN);
+  const planWrite = rowWriteOn<PlanRow>(dependencies.pool, listKinds.plan);
 
   /**
    * The account's task list in collections (`task-list-collections.ts`),
@@ -1313,6 +1355,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
+        kinds: listKinds,
       }),
     );
 
@@ -1551,6 +1594,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   /** The tasks the account's Inbox last named (`inboxNamed`). */
   let inboxTaskIds: readonly string[] = [];
+  /** The rows its read last carried of the tasks it names outside the list (`inboxNamed`); none before it carries any. */
+  let inboxCarried: InboxCarried | undefined;
   /** Whether the Inbox named tasks while the list could not be read outside of, which are read once it answers. */
   let inboxWaiting = false;
   /** The ids read outside the list for the Inbox alone, which a session signing in does not read again, since its own Inbox names its own. */
@@ -1572,11 +1617,34 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   /**
-   * Draws the tasks the Inbox's pass `pass` read, at once, as the pass ends,
-   * however it ends, since its reads are drawn nowhere else; nothing where
-   * the list it read them for was replaced meanwhile, as a sign-out does.
-   * Note that they are drawn as of where the follow stood as the pass began,
-   * so a task the follow let go meanwhile is read again rather than drawn.
+   * Whether the Inbox's pass `pass` holds the task `id` from the rows its
+   * read carried of it, taking them into the pass to be drawn with it, as a
+   * read of the task alone for the Inbox would have been (`inboxAsked`,
+   * `coldRead`), though not counted as one; true too where the list holds
+   * it or a read of it is out, which reads nothing more. Note that a carried
+   * task is drawn once, as the pass that first takes it ends.
+   */
+  const takenCarried = (id: string, pass: ColdPass): boolean => {
+    const rows = inboxCarried?.byTask.get(id);
+
+    if (rows === undefined) return false;
+    inboxCarried?.byTask.delete(id);
+
+    if (pass.collections.holds(id) || coldPending.has(id)) return true;
+    inboxAsked.add(id);
+    coldRead.add(id);
+    pass.rows.set(id, rows);
+
+    return true;
+  };
+
+  /**
+   * Draws the tasks the Inbox's pass `pass` read or was carried, at once, as
+   * the pass ends, however it ends, since they are drawn nowhere else;
+   * nothing where the list it read them for was replaced meanwhile, as a
+   * sign-out does. Note that they are drawn as of where the follow stood as
+   * the pass began, so a task the follow let go meanwhile is read again
+   * rather than drawn.
    */
   const drawPass = (pass: ColdPass): Effect.Effect<void> =>
     Effect.suspend(() => {
@@ -1615,18 +1683,38 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const pass: ColdPass = { collections, mark: collections.mark(), rows: new Map() };
     coldPass = pass;
 
-    return Effect.forEach(inboxTaskIds, (id) => readForInbox(id, pass), {
+    // Note that a task its read carried the rows of is drawn from them with the pass, so only the rest are read, each alone.
+    const outside = inboxTaskIds.filter((id) => !takenCarried(id, pass));
+
+    return Effect.forEach(outside, (id) => readForInbox(id, pass), {
       concurrency: INBOX_READS_AT_ONCE,
       discard: true,
     }).pipe(Effect.ensuring(drawPass(pass)));
   });
 
-  const inboxNamed = (taskIds: readonly string[]): Effect.Effect<void> =>
+  const inboxNamed = (
+    taskIds: readonly string[],
+    carried?: TaskListLiveRows,
+  ): Effect.Effect<void> =>
     Effect.suspend(() => {
       inboxTaskIds = taskIds;
 
+      // Note that the rows are taken once as carried, since every answer after hands on the same rows until another carries some.
+      if (carried !== undefined && carried !== inboxCarried?.from) {
+        inboxCarried = { from: carried, byTask: carriedByTask(carried) };
+      }
+
       return Effect.asVoid(FiberHandle.run(inboxReads, readInboxTasks));
     });
+
+  const coldMarked = (): ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined => {
+    if (!readableOutside()) return undefined;
+    const { collections } = taskList;
+    const mark = collections.mark();
+
+    return (rows) =>
+      taskList.collections === collections ? drawCold(collections, rows, mark) : Effect.void;
+  };
 
   const decodeSearchRows = Schema.decodeUnknownOption(TASK_SEARCH_READ.rows);
 
@@ -1656,8 +1744,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* collections.cold(rows.value, mark);
     });
 
-  /** The sync id the list drawn from disk was kept at, which the next follow reads past once; none once it has. */
-  let listKeptAt: string | undefined;
+  /**
+   * The sync id the list drawn stands at: where the local database kept it
+   * at a launch, then where each answer the follow took left it, which every
+   * follow of the list started reads past; none before the list stands or
+   * after a sign-out.
+   */
+  let listAt: string | undefined;
 
   /**
    * The row writes waiting for the service sent again, one round at a time,
@@ -1679,11 +1772,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const followList = Effect.suspend(() => {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out and ends.
     const userId = dependencies.accountId();
-    const from = listKeptAt;
-    listKeptAt = undefined;
 
     return followTaskList({
-      ...(from === undefined ? undefined : { from }),
+      from: () => listAt,
       dropped: (part, count) => countDropped(TASK_LIST_ROW_KIND[part], count),
       live: (sync) =>
         userId === undefined
@@ -1725,6 +1816,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                 };
 
           yield* collections.answer(rows, standing, liveSince, kept);
+
+          // Note that the list stands at the answer's id only once both its parts are taken, so a follow cut off between them reads past the id before, which answers a part taken again as well.
+          if (kept !== undefined) listAt = kept.at;
           const waiting = [...coldWaiting];
           coldWaiting.clear();
           yield* Effect.forEach(waiting, openedOutside, { discard: true });
@@ -1871,10 +1965,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* Scope.close(taskList.scope, Exit.void);
       taskList = yield* openTaskList;
       const stored = taskList.collections.stored();
+      listAt = stored?.kept?.at;
 
       if (stored !== undefined) {
         const { kept } = stored;
-        listKeptAt = kept?.at;
         const { collections, scope } = taskList;
 
         // Note that a list drawn from disk is not said to be behind: the follow's first answer, or its failure, says where it stands. It is said ready only once its kept rows are drawn, which is just after it stands, so no window reads an empty list as one with no tasks; where the follow answered first, its answer said so already.
@@ -2213,7 +2307,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * service's answer in place, and nothing is read again.
    */
   const renamed: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksRenameParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ name }) =>
@@ -2261,7 +2355,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * again.
    */
   const stood: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksSetStandingParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ assigneeName, ...standing }) =>
@@ -2324,7 +2418,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * its held description takes the service's answer.
    */
   const pinned: WriteDeclaration<PlanRow, FieldChange<PlanRow>, TasksPinParams, boolean> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ pinned: pin, position }) =>
@@ -2383,7 +2477,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TasksMarkReadParams,
     boolean
   > = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
       ({ readMark }) =>
@@ -2436,7 +2530,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * the service answers a start sent again with its agent by.
    */
   const started: WriteDeclaration<PlanRow, FieldChange<PlanRow>, Start, TasksStartAnswer> = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
     // Note that a start that draws no row names no key, so its change is never drawn.
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
@@ -2520,7 +2614,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     { readonly taskId: string },
     boolean
   > = {
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change: () => () => ROW_GONE,
     send: ({ taskId }) =>
@@ -2559,7 +2653,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     readonly answered: (task: Task) => Answer;
     readonly refused: (failure: Failure | typeof TASK_CALL_FAILURE.UNANSWERED) => Answer;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, Answer> => ({
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: declared.keys,
     change: declared.drawn,
     send: (input) =>
@@ -2687,7 +2781,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       HttpClient.HttpClient
     >;
   }): WriteDeclaration<PlanRow, FieldChange<PlanRow>, Input, TasksFollowersAnswer> => ({
-    kind: PLAN,
+    kind: listKinds.plan,
     keys: (input) => [input.taskId],
     change: (input) => (row) => {
       const followers = rowFollowersOf(row);
@@ -3381,6 +3475,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
     openedOutside,
     inboxNamed,
+    coldMarked,
     repositoriesMoved: repositoryLists.reread(() => true),
     reset: Effect.gen(function* () {
       yield* Cache.invalidateAll(pullRequestReads);
@@ -3404,6 +3499,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       // Note that the Inbox's reads end with its session, whose next names its own tasks.
       yield* FiberHandle.clear(inboxReads);
       inboxTaskIds = [];
+      inboxCarried = undefined;
       inboxWaiting = false;
       inboxAsked.clear();
       yield* FiberMap.clear(coldReads);
@@ -3423,7 +3519,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* Scope.close(sidebar.scope, Exit.void);
       sidebar = yield* openSidebar;
       sidebarAnswered = false;
-      listKeptAt = undefined;
+      listAt = undefined;
       yield* serial(
         Effect.sync(() => {
           view = idleView();

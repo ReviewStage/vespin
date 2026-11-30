@@ -33,6 +33,8 @@ import {
   agentInboxItemHomeViewSchema,
   agentInboxMessagedViewSchema,
   agentInboxMessageParamsSchema,
+  agentInboxOlderPageAnswerSchema,
+  agentInboxOlderPageParamsSchema,
   agentInboxReadAllParamsSchema,
   agentInboxReadAllViewSchema,
   agentInboxReadStateParamsSchema,
@@ -42,10 +44,12 @@ import {
   agentInboxStartParamsSchema,
   agentInboxTakeBackParamsSchema,
   agentInboxTakenBackViewSchema,
-  agentPictureFileParamsSchema,
-  agentPictureFileViewSchema,
   agentPictureParamsSchema,
 } from "@repo/features/agent-view";
+import {
+  agentInboxSearchAnswerSchema,
+  agentInboxSearchParamsSchema,
+} from "@repo/features/inbox-service-search";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
@@ -121,6 +125,22 @@ export const AGENT_INBOX_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: UNANSWERED,
   }),
+  AGENTS_INBOX_OLDER_PAGE: hostAct({
+    input: agentInboxOlderPageParamsSchema,
+    output: agentInboxOlderPageAnswerSchema,
+    refusal: "Could not read the older inbox items on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_SEARCH: hostAct({
+    input: agentInboxSearchParamsSchema,
+    output: agentInboxSearchAnswerSchema,
+    refusal: "Could not search your inbox on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
   AGENTS_INBOX_READ_ALL: hostAct({
     input: agentInboxReadAllParamsSchema,
     output: EffectSchema.toType(agentInboxReadAllViewSchema),
@@ -141,14 +161,6 @@ export const AGENT_INBOX_ACTS = declaredActs({
     input: agentPictureParamsSchema,
     output: EffectSchema.toType(agentInboxAttachmentViewSchema),
     refusal: "Could not read the agent's picture on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: UNANSWERED,
-  }),
-  AGENTS_PICTURE_FILE: hostAct({
-    input: agentPictureFileParamsSchema,
-    output: EffectSchema.toType(agentPictureFileViewSchema),
-    refusal: "Could not read the agent's picture into a file on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: UNANSWERED,

@@ -1,5 +1,5 @@
 /**
- * use-inline-description.ts -- a task's description edited in place on its page, as the desktop's and Notion's are: a press on its words puts the caret there, the words save on a pause, on Done, as the page is left and as the app goes to the background, and a conflict asks the panel's choice.
+ * use-inline-description.ts -- a task's description edited in place on its page, as the desktop's and Notion's are: a press on its words puts the caret there, the words save on a pause, on Done or the keyboard put away, as the page is left and as the app goes to the background, and a conflict asks the panel's choice.
  *
  * The editor is the panel's (`@repo/features/description-edit-model`), the
  * sheet's before it: the service lays a save over anything written
@@ -87,6 +87,8 @@ export interface InlineDescription {
   readonly start: (at?: PressedAt) => void;
   /** Saves what is typed and leaves the field once the service holds it. */
   readonly done: () => void;
+  /** Leaves the field as Done does once it gives up the keyboard, as Notes' and Notion's editing ends with the keyboard; not while a conflict asks its choice. */
+  readonly onBlur: () => void;
   readonly field: RefObject<DocumentFieldHandle | null>;
   /** Where the field takes the keyboard as it comes to stand: where the press landed, or the words' start. */
   readonly opensAt: DocumentFieldOpening | undefined;
@@ -393,6 +395,10 @@ export function useInlineDescription(
     editing,
     start,
     done,
+    // Note that a conflict's choice stands over the field, so its giving up the keyboard then leaves the choice to settle what is kept.
+    onBlur: () => {
+      if (editing && live.current.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) done();
+    },
     field,
     opensAt: opening,
     draft: editor.draft,

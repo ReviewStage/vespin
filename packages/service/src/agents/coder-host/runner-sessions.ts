@@ -229,7 +229,7 @@ import {
   SERVER_HANDOFF_PATH,
 } from "../../events/server-events.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
-import { logStoreFailure } from "../../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
@@ -1627,6 +1627,7 @@ export const runnerSessions = <
         const route =
           commanded === COMMAND_ROUTE.GOAL &&
           !(yield* accountExperimentOn(agent.userId, EXPERIMENT.GOALS).pipe(
+            Effect.tapError(logStoreFailure),
             Effect.orElseSucceed(() => false),
           ))
             ? COMMAND_ROUTE.WORDS
@@ -1676,7 +1677,7 @@ export const runnerSessions = <
     /**
      * Whether the message must open the harness's session afresh, its
      * conversation replayed into it: the agent moved to another place since
-     * its last turn (`move.ts`), or the workspace's experiments its session
+     * its last turn (`turn-context.ts`'s `moved`), or the workspace's experiments its session
      * opened on (`native_handed`) are no longer the ones standing, since a
      * resumed Claude Code or Codex session keeps the instructions it opened
      * with, which name its place and its experiments, until it compacts. Never while a turn runs, which goes on with what
@@ -1794,7 +1795,7 @@ export const runnerSessions = <
 
     /**
      * Whether the agent moved to another place since its session last took a
-     * line (`move.ts`), as the line still waiting for its runner will have
+     * line (`turn-context.ts`'s `moved`), as the line still waiting for its runner will have
      * handed it or, with none waiting, its conversation's row keeps it. Note
      * that a read that failed fails, since a launch that resumed the old
      * session on it would hand the agent the place it left.
@@ -1824,7 +1825,7 @@ export const runnerSessions = <
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
-     * turn (`move.ts`) resumes none: its session's instructions name the
+     * turn (`turn-context.ts`'s `moved`) resumes none: its session's instructions name the
      * place it left, so the fresh session is handed its steps (`replay`).
      * Whether the place was made anew is read only where it decides the
      * session, so a launch prepared beside its place's resume waits on that
@@ -3415,12 +3416,15 @@ const stoppedHolding = (
             Effect.andThen(
               runner === undefined
                 ? Effect.void
-                : Effect.ignore(
-                    machine.recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner }),
-                  ),
+                : machine
+                    .recordRunner(place, { kind: RUNNER_RECORD.RUNNING, runner })
+                    .pipe(Effect.tapError(logStoreFailureAmong), Effect.ignore),
               bearer === null
                 ? Effect.void
-                : Effect.ignore(restoreAgentRunnerToken(userId, agentId, bearer)),
+                : restoreAgentRunnerToken(userId, agentId, bearer).pipe(
+                    Effect.tapError(logStoreFailure),
+                    Effect.ignore,
+                  ),
             ),
           ),
         );

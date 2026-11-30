@@ -55,6 +55,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
@@ -278,6 +279,7 @@ function TaskPage({
       ref={areaRef}
       className="desktop-task relative flex min-h-0 flex-1"
       data-panel-open={String(panelOpen)}
+      data-panel-beside={panelOpen && !fullScreen ? "true" : undefined}
       data-barless={barless ? "true" : undefined}
     >
       {tabs}
@@ -292,6 +294,26 @@ function TaskPage({
 /** The column's body under its toolbar: what the column shows. */
 function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Element {
   return <div className="desktop-description-body relative flex min-h-0 flex-1">{children}</div>;
+}
+
+/**
+ * The row the task's topbar stands in, which a task's page closes with its
+ * title's hairline (desktop.css's `task-topbar`): drawn by the loaded page
+ * and its skeleton alike, so the line stands where it will as the task
+ * lands; `hidden` on a phone, whose head names the task instead.
+ */
+function TaskTopbarRow({
+  hidden,
+  children,
+}: {
+  hidden: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={hidden ? "task-topbar" : "task-topbar contents"} hidden={hidden}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -345,7 +367,11 @@ function TaskPageSkeleton({
     <>
       {head}
       {/* Note that the bars stand empty, never in blocks for the words, tabs, and actions they land with, and a phone, whose page hides them, draws none. */}
-      {head === undefined ? <Toolbar measure /> : null}
+      {head === undefined ? (
+        <TaskTopbarRow hidden={false}>
+          <Toolbar measure />
+        </TaskTopbarRow>
+      ) : null}
       <TaskPage
         panelOpen={panel !== undefined}
         fullScreen={panel?.fullScreen === true}
@@ -1656,7 +1682,7 @@ function DescriptionDocument({
                   />
                   {head}
                   {/* On a phone no bar stands, its head naming the task instead, the bars drawn hidden so the chords they hold still answer. */}
-                  <div className={phone ? "task-topbar" : "task-topbar contents"} hidden={phone}>
+                  <TaskTopbarRow hidden={phone}>
                     <TaskTopbar
                       task={listed}
                       trail={
@@ -1714,7 +1740,7 @@ function DescriptionDocument({
                         </>
                       }
                     />
-                  </div>
+                  </TaskTopbarRow>
                   {/* Note that the column is hidden rather than left out while the
           panel fills the window, and keeps its layout beneath the panel, so
           leaving full screen uncovers it as it was. */}
@@ -1964,8 +1990,7 @@ const UNDRAWN_ON_PAGE = ["boundFor", "taskView"] as const satisfies readonly (ke
 function samePageTasks(was: TasksControl, now: TasksControl): boolean {
   if (was === now) return true;
   const undrawn: readonly (keyof TasksControl)[] = UNDRAWN_ON_PAGE;
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof TasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
 

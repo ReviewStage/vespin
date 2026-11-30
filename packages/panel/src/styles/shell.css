@@ -237,7 +237,7 @@
 /* Every page stands its top row on the frame, level with the traffic
    lights, as a browser's tab strip does, and its sheet starts under the
    row, holding the page alone: a page with tabs (a task, an agent's page,
-   and the Inbox) and a page with a toolbar of its own alike (Tasks,
+   and the Inbox, its feed among them) and a page with a toolbar of its own alike (Tasks,
    Automations, Home), so the window has one geometry. A page with tabs sets the side
    panel beside it as a sheet of its own a gap away, on the panel's well,
    under its own row of tabs. The frame stays a gap round every sheet, the
@@ -393,27 +393,20 @@
   pointer-events: none;
 }
 
-/* Home has no row of its own: its strip holds only the title bar's buttons,
-   which stand over the work beside the folded sidebar alone. Beside the open
-   sidebar, whose own strip holds them, and on a phone, it keeps no empty
-   strip, and its sheet starts a gap in from the window's top as Settings'
-   page does. */
+/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
+   room's frame keeps the work none at all (desktop.css). */
 .desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
   > .desktop-main
   > .desktop-drag-strip:has(+ .page-find > .home) {
   display: none;
 }
 
+/* In the frame (desktop.css) Home stands in the panel from its top, with no
+   row heading it, so no hairline parts its page from one. */
 :where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
-  > .desktop-main:has(> .page-find > .home) {
-  margin-top: var(--sheet-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
+  .places-shell[data-sidebar-collapsed]
   > .desktop-main:has(> .page-find > .home)::before {
-  top: 0;
+  box-shadow: none;
 }
 
 :where(:root):not([data-ui-room="narrow"])

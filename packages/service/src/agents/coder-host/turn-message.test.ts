@@ -76,7 +76,8 @@ import { coderTurnMessage } from "./turn-message.js";
  * keeps, and in UTC, said to be so, only where it keeps none; and a
  * Manager's spoken turn is told to answer in plain text, and its
  * `chat_send` refused, until the typed turn after it, whose message is
- * written to the chat under the id it answers. Synthetic accounts, tasks,
+ * written to the chat under the id it answers, though a spoken turn may
+ * still send a message carrying an ask. Synthetic accounts, tasks,
  * and words throughout.
  */
 
@@ -237,7 +238,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           );
 
         // A send as the runner leaves the session's row once the turn's message is composed.
-        const sentOn = (handed: TurnHanded) =>
+        const sentOn = (handed: TurnHanded, ask?: WireRecord) =>
           Effect.gen(function* () {
             yield* recordNativeHanded(opened.admitted.target, handed);
             const agentSessions = fakeAgentSessions().agentSessions("deployment");
@@ -250,7 +251,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
                 writer: storeWriter({ tools: CODER_TOOL_SET }),
                 clientKey: randomUUID(),
               },
-              unparsedWire({ text: "The invite email is sent." }),
+              unparsedWire({
+                text: "The invite email is sent.",
+                ...(ask === undefined ? undefined : { ask }),
+              }),
+              noSandbox,
             );
           });
 
@@ -259,8 +264,17 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.ok(spokenText.includes("do not call `chat_send` this turn"), spokenText);
         assert.deepEqual(yield* sentOn(spoken.handed), {
           status: ACTION_RESULT_STATUS.REJECTED,
-          reason: "You're on a call: answer in plain text; the voice will say it.",
+          reason:
+            "You're on a call: answer in plain text; the voice will say it. Send only a message with an ask for a person here.",
         });
+
+        // A call may still put a to-do to a person, as an ask that waits on them in their Inbox.
+        const asked = yield* sentOn(spoken.handed, {
+          type: "do",
+          steps: ["Turn on the invite flag in staging."],
+        });
+
+        assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
 
         const typed = yield* turnOn(false, spoken.handed);
         const typedText = typed.text ?? "";
@@ -316,8 +330,10 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           runSendToUser(
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
+            noSandbox,
           );
 
+        // Note that a session from before STAG-6962 may still send reply_broadcast, which is taken and ignored.
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });
         assert.equal(reply.thread_ts, "p1");
         assert.ok(Predicate.isString(reply.message_id), JSON.stringify(reply));
@@ -337,14 +353,11 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
               )
             : [];
 
-        // The chat's top holds the person's message and the reply posted to it too, newest first.
+        // The chat's top holds the person's message alone, the reply sent with reply_broadcast standing in its thread.
         const top = yield* runReadChatMessages(callOf(agent), unparsedWire({}));
-        assert.deepEqual(idsOf(top), [
-          [reply.message_id, "p1"],
-          ["p1", null],
-        ]);
+        assert.deepEqual(idsOf(top), [["p1", null]]);
 
-        const counted = Array.isArray(top.messages) ? top.messages[1] : undefined;
+        const counted = Array.isArray(top.messages) ? top.messages[0] : undefined;
         assert.equal(isRecord(counted) ? counted.reply_count : undefined, 2);
 
         const thread = yield* runReadChatThread(
@@ -410,15 +423,29 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         );
 
         yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: "thumbsup" }));
+        // Note that any emoji is given by a name Slack gives it, its colons or none.
+        yield* runReactChat(callOf(agent), unparsedWire({ message_id: "p1", name: ":tada:" }));
+
+        const unnamed = yield* runReactChat(
+          callOf(agent),
+          unparsedWire({ message_id: "p1", name: "no_such_emoji" }),
+        );
+
         assert.equal(reacted.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(unnamed.status, ACTION_RESULT_STATUS.REJECTED);
         assert.deepEqual(reactionsOn(yield* runReadChatMessages(callOf(agent), unparsedWire({}))), [
-          [{ name: "thumbsup", count: 1, users: ["you"] }],
+          [
+            { name: "thumbsup", count: 1, users: ["you"] },
+            { name: "tada", count: 1, users: ["you"] },
+          ],
         ]);
 
-        yield* runReactChat(
-          callOf(agent),
-          unparsedWire({ message_id: "p1", name: "thumbsup", remove: true }),
-        );
+        for (const name of ["thumbsup", "tada"]) {
+          yield* runReactChat(
+            callOf(agent),
+            unparsedWire({ message_id: "p1", name, remove: true }),
+          );
+        }
 
         assert.deepEqual(
           reactionsOn(yield* runReadChatThread(callOf(agent), unparsedWire({ message_id: "p1" }))),

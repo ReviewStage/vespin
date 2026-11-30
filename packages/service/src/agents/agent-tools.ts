@@ -36,7 +36,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -80,6 +80,7 @@ import {
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
+import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -121,7 +122,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -140,7 +141,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
-import { callEntry, cutText, lineWords, senderName } from "./coder-host/replay.js";
+import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
 import {
   accountModelChoices,
@@ -170,6 +171,7 @@ import {
   writeTaskBlocks,
 } from "./task-block-changes.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import { cutText } from "./text-cut.js";
 import {
   AGENT_LIST_INPUT,
   type AgentTask,
@@ -1105,7 +1107,7 @@ export const LIST_AGENTS_TOOL = {
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
     "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
     "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
-    "and whether it is archived. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1287,9 +1289,12 @@ export const UPDATE_AGENT_REFUSAL = {
   UNREADABLE:
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
     `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
-    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, or " +
-    `disabledServers as connection names; archive it with ${AGENT_TOOL.ARCHIVE_AGENT}.`,
+    "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
+    "disabledServers as connection names, or a Manager's face; archive it with " +
+    `${AGENT_TOOL.ARCHIVE_AGENT}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
+  NOT_A_MANAGER:
+    "Not changed: only a Manager wears a face, and that agent is a coding agent; leave face out.",
 } as const;
 
 /** Why an archive or a bring-back changed nothing, in words the model can act on; one refused for its starter's subscription names the starter (`archiveRefusalWords`). */
@@ -1349,9 +1354,10 @@ function updateNamesAChange(update: {
   readonly contextWindow?: string;
   readonly pinned?: boolean;
   readonly disabledServers?: readonly string[];
+  readonly face?: ManagerFace;
 }): boolean {
-  const { title, model, effort, contextWindow, pinned, disabledServers } = update;
-  const changes = [title, model, pinned, disabledServers];
+  const { title, model, effort, contextWindow, pinned, disabledServers, face } = update;
+  const changes = [title, model, pinned, disabledServers, face];
 
   if ((model === undefined) !== (effort === undefined)) return false;
 
@@ -1363,9 +1369,10 @@ function updateNamesAChange(update: {
 /**
  * A change names the agent and at least one of: a title, the model with its
  * effort and, at most, its context window, which the catalog then checks,
- * whether the member pins it, and the MCP servers switched off for it, the
- * whole list. Each is the change a member makes from the agent's own menu, model chip,
- * or composer.
+ * whether the member pins it, the MCP servers switched off for it, the
+ * whole list, and a Manager's face, as `create_manager` and the face picker
+ * take it. Each is the change a member makes from the agent's own menu, model
+ * chip, or composer, or from a Manager's Settings › General.
  */
 const UPDATE_AGENT_INPUT = Schema.Struct({
   agentId: AGENT_ID,
@@ -1409,6 +1416,14 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
         "replaces the one standing; empty switches every server back on. Its next turn reads it.",
     ),
   ),
+  face: Schema.optionalKey(
+    describeWire(
+      managerFacePickSchema,
+      "A Manager's face, the whole of it, as its Settings pick it: a character and a color, " +
+        "and one emoji or one Lucide icon, by its kebab-case name, worn in the character's " +
+        "place, or neither. Refused for a coding agent.",
+    ),
+  ),
 }).check(Schema.makeFilter(updateNamesAChange));
 
 const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
@@ -1420,7 +1435,8 @@ export const UPDATE_AGENT_TOOL = {
     "composer would, for the developer you work for: rename it, move it to another model, effort, " +
     "and context window from its next step, the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it; the changes land together or not at all. Change a teammate's agent " +
+    "switched off for it, or change a Manager's face as its Settings would; the changes land " +
+    "together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
     "choices. Then say which agent you changed and how.",
   inputSchema: UPDATE_AGENT_INPUT,
@@ -1576,6 +1592,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  /** A Manager's face, which update_agent changes; absent for a coding agent, so its presence marks a Manager. */
+  readonly face?: ManagerFace;
 }
 
 /** The agents' standings, read once for the lot: each one's newest turn and first launch's boot. The agents were read through their workspace's gate, so their conversations are read by id. */
@@ -1605,13 +1623,12 @@ const standingsOf = (agents: readonly Agent[]) =>
   });
 
 /**
- * The models offered as the catalog last read them, or none where it cannot
- * be read: a model is then named from its id, as the screen names it before
- * the catalog arrives.
+ * The models offered as this instance already holds them, or none: a model
+ * is then named from its id, as the screen names it before the catalog
+ * arrives. Note that this never fetches, because a call that only names
+ * models by the catalog is not worth a cold instance's wait on the gateway.
  */
-const offeredModels = Effect.flatMap(ModelCatalog, (catalog) =>
-  Effect.orElseSucceed(catalog.read, (): readonly OfferedModel[] => []),
-);
+const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.held);
 
 /** The newest journal of each agent's conversation, read once for the lot, keyed by conversation. The agents were read through their workspace's gate, so their conversations are read by id. */
 const newestJournalsOf = (agents: readonly Agent[]) =>
@@ -1652,6 +1669,7 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
 
@@ -1664,8 +1682,9 @@ const publishedOf = (
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > =>
-  Effect.map(Effect.result(agentPublishedUnwritten(userId, agent)), (read) =>
-    Result.isSuccess(read) ? read.success : undefined,
+  Effect.map(
+    Effect.result(Effect.tapError(agentPublishedUnwritten(userId, agent), logStoreFailureAmong)),
+    (read) => (Result.isSuccess(read) ? read.success : undefined),
   );
 
 /** The coding agent calling; none for a member, who is never one of the agents a tool reaches as itself. */
@@ -1676,6 +1695,21 @@ export function callerAgent(caller: AgentCaller): Agent | undefined {
 /** The member a call acts for: the starter of the coding agent calling, or the member calling. */
 export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
+}
+
+/**
+ * The member a write acts as: a Manager's, the member who asked for its turn
+ * under way (`turnAsker`), its owner standing in where no member did, since a
+ * Manager is shared across its workspace; any other caller's own member.
+ */
+export function askingMember(
+  caller: AgentCaller,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  const agent = callerAgent(caller);
+
+  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
+
+  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
 
 /** The workspace a call is in, whose experiments it reads: the coding agent's own, or the one the member's call is about. */
@@ -1791,7 +1825,7 @@ function withReset(words: string, refusal: HostedRefusal): string {
 }
 
 /** A start's refusal in the model's words. */
-function startRefusalWords(refusal: HostedRefusal): string {
+export function startRefusalWords(refusal: HostedRefusal): string {
   if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER) {
     return notOwnerWords(refusal.refusedDevice);
   }
@@ -1951,7 +1985,13 @@ const startedBefore = (call: AgentCall, userId: string) =>
 
 /** An agent as the reading spells it, which the wire holds to be JSON all the way down. */
 function readingRecord(reading: AgentReading): WireRecord {
-  return { ...reading, task: reading.task === null ? null : { ...reading.task } };
+  const { face, ...rest } = reading;
+
+  return {
+    ...rest,
+    task: reading.task === null ? null : { ...reading.task },
+    ...(face === undefined ? undefined : { face: { ...face } }),
+  };
 }
 
 /** One call of `list_agents`: a page of the agents of the caller's workspace, or of one task of it, or those the words name, the calling agent left out, archived ones marked, the caller's own first and then the newest, and the next page's offset where more stand. */
@@ -2630,9 +2670,10 @@ const runsOnOfStart = Effect.fnUntraced(function* (
 /**
  * The account a start makes its agent under. A Manager's fresh start is the
  * account of the member whose line opened the Manager's turn under way
- * (`turnAsker`), so their payer, machines, skills, and GitHub identity carry
- * the work and the agent is theirs; a turn no member opened has no asker, and the Manager's
- * owner stands in. Every other start is the caller's own: a coding agent on
+ * (`startAsker`), so their payer, machines, skills, and GitHub identity carry
+ * the work and the agent is theirs; in a turn no member opened, such as a
+ * wakeup's or a GitHub event's, it is the member who last wrote to the
+ * Manager, and its owner stands in only where no member ever did. Every other start is the caller's own: a coding agent on
  * a task acts for its starter, and a start from another agent lands where
  * that agent stands, which the caller reads as itself.
  */
@@ -2643,7 +2684,7 @@ const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =
 
     if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
 
-    return yield* turnAsker({ userId: calling.userId, conversationId: calling.conversationId });
+    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
   });
 
 /** Why a Manager's start for the member who asked was refused for want of a payer: none of theirs pays for the model, and the owner's never stands in for theirs. */
@@ -2651,7 +2692,7 @@ function askerCredentialWords(asker: string | undefined): string {
   const who = asker ?? "the member who asked";
 
   return (
-    `Not started: an agent you start is ${who}'s, who asked for this turn, and no subscription or API key of theirs ` +
+    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
     `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
     `they connected, or tell them to connect one in Settings › Agents.`
   );
@@ -3474,11 +3515,13 @@ export function runUnarchiveAgent(
 /**
  * One call of `update_agent`: an agent of the caller's workspace renamed,
  * moved to another choice the catalog takes, pinned or unpinned for the
- * caller's member, or given another list of servers switched off, by the
- * one operation the app's menu runs (`agent-change.ts`). A choice is
- * checked before anything is written, so one refused changes nothing, and
- * every change asked is written in one transaction, so none stands where
- * another failed.
+ * caller's member, given another list of servers switched off, or, a
+ * Manager alone, given another face, by the one operation the app's menu and
+ * a Manager's Settings run (`agent-change.ts`), written as the member who
+ * asked (`askingMember`); a choice is checked against the catalog
+ * `list_models` reads. A choice and a face are checked before anything is
+ * written, so one refused changes nothing, and every change asked is written
+ * in one transaction, so none stands where another failed.
  */
 export function runUpdateAgent(
   call: AgentCall,
@@ -3490,9 +3533,10 @@ export function runUpdateAgent(
     return Effect.succeed(agentToolRejected(UPDATE_AGENT_REFUSAL.UNREADABLE));
   }
 
-  const { agentId, title, model, effort, contextWindow, pinned, disabledServers } = asked.success;
+  const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
+    asked.success;
+
   const { caller } = call;
-  const userId = callerUserId(caller);
 
   return orStoreRefusal(
     Effect.gen(function* () {
@@ -3500,7 +3544,14 @@ export function runUpdateAgent(
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { task } = found.value;
-      const choices = yield* Effect.result(accountModelChoices(userId));
+
+      // Note that only a Manager wears a face, so a coder asked for one is refused rather than not found.
+      if (face !== undefined && found.value.agent.kind !== AGENT_KIND.MANAGER) {
+        return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
+      }
+
+      // Note that the choices are read as list_models reads them, so what it lists is what is taken.
+      const choices = yield* Effect.result(accountModelChoices(callerUserId(caller)));
 
       if (Result.isFailure(choices)) return agentToolRejected(UPDATE_AGENT_REFUSAL.UNAVAILABLE);
       const { offered } = choices.success;
@@ -3541,11 +3592,12 @@ export function runUpdateAgent(
       // The catalog's own reading of the choice is written, a window the model does not offer apart dropped.
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
 
-      const written = yield* changedAgent(userId, found.value.agent, {
+      const written = yield* changedAgent(yield* askingMember(caller), found.value.agent, {
         title,
         choice,
         pinned,
         disabledServers,
+        face,
       });
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
@@ -3565,6 +3617,9 @@ export function runUpdateAgent(
           onYourTask: task.onYourTask,
           archived: agent.archivedAt !== null,
           ...(pinned === undefined ? undefined : { pinned }),
+          ...(face === undefined
+            ? undefined
+            : { face: agent.face == null ? null : { ...agent.face } }),
         },
       };
     }),

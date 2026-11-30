@@ -28,6 +28,7 @@
 
 import type {
   KeptCollectionsDatabase,
+  KeptWordsDatabase,
   LocalDatabaseConnection,
   LocalDatabaseDriverSeam,
   LocalDatabaseValue,
@@ -116,6 +117,8 @@ async function collectionsAt(
   const database = await openDatabaseAsync(name, undefined, folder);
   const persistence = createExpoSQLitePersistence({ database });
 
+  noteLaunchPhase(LAUNCH_PHASE.KEPT);
+
   return {
     keep: (stored) => (config) =>
       persistedCollectionOptions({
@@ -125,6 +128,26 @@ async function collectionsAt(
         persistence,
         syncMode: "on-demand",
       }),
+    close: () => database.closeAsync(),
+    generations: persistence.adapter,
+  };
+}
+
+/** Opens the database the kept messages' words stand in at `file`, each statement run through `expo-sqlite`'s async API, off the JavaScript thread. */
+async function wordsAt(
+  openDatabaseAsync: OpenDatabaseAsync,
+  file: string,
+): Promise<KeptWordsDatabase> {
+  const { name, folder } = placed(file);
+  const database = await openDatabaseAsync(name, undefined, folder);
+
+  return {
+    exec: (sql) => database.execAsync(sql),
+    run: async (sql, params) => {
+      await database.runAsync(sql, [...params]);
+    },
+    all: (sql, params) =>
+      database.getAllAsync<Readonly<Record<string, LocalDatabaseValue>>>(sql, [...params]),
     close: () => database.closeAsync(),
   };
 }
@@ -141,5 +164,6 @@ export function expoSqliteDriver(
   return {
     open: (file) => openAt(openDatabase, file),
     collections: (file) => collectionsAt(openDatabaseAsync, file),
+    words: (file) => wordsAt(openDatabaseAsync, file),
   };
 }

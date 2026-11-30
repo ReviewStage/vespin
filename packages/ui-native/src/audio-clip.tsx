@@ -11,7 +11,6 @@ import {
   Animated,
   Easing,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
@@ -19,6 +18,7 @@ import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs } from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
 import { MediaFailed } from "./media-failed.js";
+import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -136,12 +136,12 @@ function useGlide(at: number, duration: number, playing: boolean): Animated.Valu
  * through expo-video, with no picture), as Messages plays a voice message: a
  * round play button that turns to pause while it plays, its time beside it
  * as the panel's player says it ("0:04 / 0:12"), as a video's bar stands it,
- * and a bar of where it stands that a press moves to. A clip played to its end stands back at its start. Note
- * that one the player cannot read, such as an Ogg before the service keeps
+ * and a bar of where it stands that a press moves to. Note that one the
+ * player cannot read, such as an Ogg before the service keeps
  * its AAC copy, says so in its place rather than standing as a button that
  * never plays; and one whose bytes are on their way, or that the player
  * still reads, stands the system's spinner where its button will be; one
-whose bytes could not be read says so with Try again, as a picture does. To
+ * whose bytes could not be read says so with Try again, as a picture does. To
  * VoiceOver the strip is one adjustable element, its label, valued by its
  * time: a double tap or the magic tap plays and pauses it, a swipe up or down
  * moves it five seconds on or back, and its actions name Play or Pause. Its

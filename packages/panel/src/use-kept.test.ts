@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { Schema } from "effect";
-import { act, createElement } from "react";
+import { Activity, act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { keptKey, useKept } from "./use-kept.js";
@@ -91,6 +91,41 @@ test("a choice kept in a shape that no longer reads opens at its initial value",
   expect(shown()).toBe(SORT.LATEST);
   act(() => chooseSort?.(SORT.OLDEST));
   remount();
+  expect(shown()).toBe(SORT.OLDEST);
+});
+
+/** The sort drawn under `Activity`, which stops hearing while hidden, beside a surface that chooses it. */
+function HiddenThenShown({ mode }: { mode: "visible" | "hidden" }): React.JSX.Element {
+  return createElement(
+    Fragment,
+    null,
+    createElement(Activity, { mode, children: createElement(HeldList) }),
+    createElement(Chooser),
+  );
+}
+
+/** The sort drawn as its words, choosing nothing itself. */
+function HeldList(): React.JSX.Element {
+  const [sort] = useKept(KEPT.SORT, SORT.LATEST);
+
+  return createElement("p", null, sort);
+}
+
+/** A surface that only chooses the sort. */
+function Chooser(): null {
+  const [, choose] = useKept(KEPT.SORT, SORT.LATEST);
+  chooseSort = choose;
+
+  return null;
+}
+
+test("a surface shown again after it stood hidden draws the choice another surface kept meanwhile", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() => root?.render(createElement(HiddenThenShown, { mode: "visible" })));
+  act(() => root?.render(createElement(HiddenThenShown, { mode: "hidden" })));
+  act(() => chooseSort?.(SORT.OLDEST));
+  act(() => root?.render(createElement(HiddenThenShown, { mode: "visible" })));
   expect(shown()).toBe(SORT.OLDEST);
 });
 

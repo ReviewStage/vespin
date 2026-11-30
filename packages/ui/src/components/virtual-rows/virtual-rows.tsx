@@ -81,7 +81,12 @@ import {
  * A run read from its top, as a list of items is, is anchored to its start
  * (`VIRTUAL_ROWS_ANCHOR.START`, unless said): it opens wherever its scroller
  * stands, and rows growing or shrinking above the view move the scroll by
- * as much, as the end-anchored run's do. Several runs may stand in one
+ * as much, as the end-anchored run's do; rows landing, leaving, or moving
+ * above the row the reader is on in the run leave that row where it stood,
+ * as TanStack Virtual keeps a run anchored to its end, unless the reader
+ * stands at the very top, where a row landing is seen. A run above it in
+ * the scroller growing is the page's to answer (`useNewAbove`), which reads
+ * the run's rows as its entries. Several runs may stand in one
  * scroller, a list's groups each a run, each counting its rows from where
  * it stands in the scroller; a box whose resizing moves where a run stands,
  * the list around the runs, is heard as the scroller's own size is
@@ -150,6 +155,8 @@ export interface VirtualRowsHandle {
   readonly scrollToEnd: () => void;
   /** Scrolls the scroller by `delta` pixels (`scrollBy()`), as the virtualizer does, so none of its own scrolls is undone by a write beside it. */
   readonly scrollBy: (delta: number) => void;
+  /** Where the scroller's top stands among the rows now, as a run drawn again opens on it (`opensAt`); none while the run has no rows. */
+  readonly placeAt: () => VirtualRowAt | undefined;
 }
 
 /** Each run's handle by its block, so a row found in the page reaches the run that draws it (`runHolding`). */
@@ -193,6 +200,9 @@ const END_THRESHOLD_PX = 80;
 /** How near its end, in pixels, a run anchored to its end counts as standing there, so a row growing keeps it there: the rounding of a scroll that reached it. */
 const AT_END_PX = 2;
 
+/** How far, in pixels, the row a run read from its top holds the reader on may have drifted before it is put back, below which a scroll would only churn. */
+const HELD_DRIFT = 0.5;
+
 /** What a run's block wears for a list of the caller's own (`block`): what holds it, its id, the keys and focus it hears, and its data attributes. */
 export interface VirtualRowsBlock {
   readonly ref?: Ref<HTMLElement> | undefined;
@@ -212,6 +222,12 @@ export const VIRTUAL_ROWS_ANCHOR = {
 } as const;
 
 export type VirtualRowsAnchor = (typeof VIRTUAL_ROWS_ANCHOR)[keyof typeof VIRTUAL_ROWS_ANCHOR];
+
+/** A place among a run's rows: the row by its key, and how far, in pixels, the scroller's top stands into it, less than none where it stands above the row. */
+export interface VirtualRowAt {
+  readonly key: string;
+  readonly into: number;
+}
 
 /** The rows a run measured, by key, as TanStack Virtual's `measurementsCache` holds them, which a run drawn again starts from (`initialMeasurementsCache`). */
 export type VirtualRowMeasurements = readonly VirtualItem[];
@@ -263,6 +279,45 @@ function endOffsetOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): number
 /** Whether two runs of keys name the same rows in the same order. */
 function sameKeys(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((key, at) => key === b[at]);
+}
+
+/** The row a run read from its top holds the reader on: the row standing at its scroller's top, by its key, and how far the scroller's top stands into it. */
+interface HeldRow {
+  readonly key: string;
+  readonly into: number;
+}
+
+/**
+ * The row standing at the scroller's top in `virtualizer`'s run as it now
+ * lays its rows out, where the scroller's top stands within the run and
+ * the reader has scrolled at all; none otherwise, so a reader at the very
+ * top sees a row landing there, and a run above or below the view leaves
+ * the reader to the run it stands in.
+ */
+function heldRowOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): HeldRow | undefined {
+  const top = virtualizer.scrollElement?.scrollTop ?? 0;
+  const rows = virtualizer.measurementsCache;
+  const first = rows[0];
+  const last = rows.at(-1);
+
+  if (top < 1 || first === undefined || last === undefined) return undefined;
+
+  if (top < first.start || top >= last.end) return undefined;
+
+  const row = virtualizer.getVirtualItemForOffset(top);
+
+  return row === undefined ? undefined : { key: String(row.key), into: top - row.start };
+}
+
+/** Where the scroller's top stands among `virtualizer`'s rows: the row there, or the first where it stands above them all; none while the run has no rows. */
+function placeAtOf(virtualizer: Virtualizer<HTMLElement, HTMLElement>): VirtualRowAt | undefined {
+  const top = virtualizer.scrollElement?.scrollTop ?? 0;
+  const first = virtualizer.measurementsCache[0];
+
+  if (first === undefined) return undefined;
+  const row = top <= first.start ? first : (virtualizer.getVirtualItemForOffset(top) ?? first);
+
+  return { key: String(row.key), into: top - row.start };
 }
 
 /** The keys as last handed, kept while they name the same rows in the same order, so a caller handing them anew on each draw has the virtualizer read nothing again. */
@@ -491,6 +546,7 @@ export function VirtualRows({
   block: wears,
   measurements = NO_MEASUREMENTS,
   onMeasurements,
+  opensAt,
   children,
 }: {
   /** The element that scrolls, which the rows stand in. */
@@ -533,6 +589,8 @@ export function VirtualRows({
   measurements?: VirtualRowMeasurements | undefined;
   /** Hears what the run measured as it goes, to hand back as `measurements` when it is drawn again. */
   onMeasurements?: ((measured: VirtualRowMeasurements) => void) | undefined;
+  /** Where a run anchored to its end opens instead of its end, as it was left scrolled (`placeAt`); its end where none is handed or its row is no longer among the keys. */
+  opensAt?: VirtualRowAt | undefined;
   /** Draws the row at an index, which wears `place` where its rows are list items or options of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
@@ -540,15 +598,16 @@ export function VirtualRows({
   const [margin, setMargin] = useState(0);
   const painted = useFirstFramePainted();
   const drawnPast = overscan ?? (painted ? DEFAULT_OVERSCAN : FIRST_FRAME_OVERSCAN);
-  // Whether the run draws on to its last row, which a run anchored to its end does until its first frame has painted (`rangeExtractor`).
+  // Whether the run draws on to its last row, which a run anchored to its end does until its first frame has painted or it is taken from its end (`rangeExtractor`).
   const drawsToEnd = useRef(false);
+  const takenFromEnd = useRef(false);
   const latestKeys = useRef(keys);
   latestKeys.current = keys;
   // Note that the key reader changes as the keys do, because the virtualizer reads every row's key again only when it does: a row moved to another place, the run as long as before, would otherwise stand under the key of the row that stood there, and two rows under one key leave a row drawn that no row is any longer.
   const steady = useSteadyKeys(keys);
   const getItemKey = useCallback((index: number) => steady[index] ?? index, [steady]);
   const fromEnd = anchor === VIRTUAL_ROWS_ANCHOR.END;
-  drawsToEnd.current = fromEnd && overscan === undefined && !painted;
+  drawsToEnd.current = fromEnd && overscan === undefined && !painted && !takenFromEnd.current;
   // The row holding the keyboard, by its key, which is drawn wherever the run is scrolled.
   const focused = useRef<string | undefined>(undefined);
 
@@ -556,7 +615,10 @@ export function VirtualRows({
   // first frame has painted, because it opens there by the window's height
   // (`initialRect`), and once its scroller, shorter than the window, is
   // measured, the rows under the view it was first laid out in would be let
-  // go and drawn again as its scroll to its end is heard.
+  // go and drawn again as its scroll to its end is heard. A run taken from
+  // its end before then, as a find steps to a match far up a log just
+  // opened, draws only the rows near where it was taken, since every row
+  // between there and its end would otherwise be drawn at once.
   const rangeExtractor = useCallback((range: Range) => {
     const drawn = defaultRangeExtractor(
       drawsToEnd.current ? { ...range, endIndex: range.count - 1 } : range,
@@ -591,6 +653,15 @@ export function VirtualRows({
   const [seed] = useState(() => [...measurements]);
   // The virtualizer, once made, which the run's first offset is read from.
   const made = useRef<Virtualizer<HTMLElement, HTMLElement> | null>(null);
+  // Note that a run read from its top keeps the row the reader is on where it stood as rows land or move above it in the run, as TanStack Virtual keeps a run anchored to its end: the row is read as the rows last stood, before the virtualizer is handed the new ones, and put back once it lays them out.
+  // A run above it in the scroller growing, which moves where this one stands, is the page's to answer (`useNewAbove`), so the reader's place is put back once.
+  const laidOut = useRef(steady);
+  const held = useRef<HeldRow | undefined>(undefined);
+
+  if (!fromEnd && laidOut.current !== steady) {
+    laidOut.current = steady;
+    held.current = made.current === null ? undefined : heldRowOf(made.current);
+  }
 
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>({
     count: keys.length,
@@ -622,6 +693,21 @@ export function VirtualRows({
 
   made.current = virtualizer;
 
+  // The row the reader was on is put back where it stood, before the screen is drawn.
+  useLayoutEffect(() => {
+    const row = held.current;
+    held.current = undefined;
+
+    if (row === undefined) return;
+    const placed = virtualizer.measurementsCache[steady.indexOf(row.key)];
+    const top = virtualizer.scrollElement?.scrollTop;
+
+    if (placed === undefined || top === undefined) return;
+    const drift = placed.start + row.into - top;
+
+    if (Math.abs(drift) >= HELD_DRIFT) virtualizer.scrollToOffset(top + drift);
+  }, [steady, virtualizer]);
+
   // What the run measured is handed back as it is let go, the rows it measured alone (`takeSnapshot()`).
   const heard = useRef(onMeasurements);
   heard.current = onMeasurements;
@@ -649,13 +735,32 @@ export function VirtualRows({
   }, [scroller, virtualizer]);
   // A run anchored to its end opens there once the virtualizer holds its scroller and the scroller is laid out, and only once, so a page kept hidden and shown again leaves it where the reader left it.
   // Note that a scroller not laid out, as one first drawn in a pane not shown yet, has no end to open at: the scroll would settle at its top and count as done, so the run waits for its size (`sized`).
+  // A run handed the place it was left at opens there instead, once, where its row still stands among the keys.
   const opened = useRef(false);
+  const leftAt = useRef(opensAt);
   useLayoutEffect(() => {
     const box = virtualizer.scrollElement;
 
     if (!fromEnd || opened.current || box === null || box.clientHeight === 0) return;
     opened.current = true;
-    virtualizer.scrollToEnd();
+    const at = leftAt.current;
+
+    const row =
+      at === undefined ? undefined : virtualizer.measurementsCache[steady.indexOf(at.key)];
+
+    const rows = block.current;
+
+    if (at === undefined || row === undefined || rows === null) {
+      virtualizer.scrollToEnd();
+
+      return;
+    }
+
+    // Note that the run is taken from its end first, so it draws only the rows near its place, and its block is read where it stands now, since the margin the virtualizer lays it by may not be known yet.
+    takenFromEnd.current = true;
+    drawsToEnd.current = false;
+    const within = row.start - virtualizer.options.scrollMargin;
+    virtualizer.scrollToOffset(Math.round(offsetWithin(rows, box)) + within + at.into);
   });
 
   const holdBlock = useCallback(
@@ -712,12 +817,19 @@ export function VirtualRows({
     [],
   );
 
+  // Note that the range is let go of its end before the scroll is written, because the virtualizer reads its range as it hears the scroll, ahead of any draw.
+  const takeFromEnd = useCallback(() => {
+    takenFromEnd.current = true;
+    drawsToEnd.current = false;
+  }, []);
+
   const runHandle = useMemo(
     (): VirtualRowsHandle => ({
       bringIn: (key, then) => {
         const index = latestKeys.current.indexOf(key);
 
         if (index === -1) return false;
+        takeFromEnd();
         virtualizer.scrollToIndex(index, { align: "center" });
         // Note that a row already drawn is handed on at once, since it may draw no more as the scroll moves it.
         const row = rowElement(key);
@@ -736,9 +848,13 @@ export function VirtualRows({
         }),
       keys: () => latestKeys.current,
       scrollToEnd: () => virtualizer.scrollToEnd(),
-      scrollBy: (delta) => virtualizer.scrollBy(delta),
+      scrollBy: (delta) => {
+        takeFromEnd();
+        virtualizer.scrollBy(delta);
+      },
+      placeAt: () => placeAtOf(virtualizer),
     }),
-    [virtualizer, rowElement],
+    [virtualizer, rowElement, takeFromEnd],
   );
 
   useImperativeHandle(handle, () => runHandle, [runHandle]);
@@ -806,6 +922,8 @@ export function VirtualRows({
     "aria-label": label,
     onPointerDown,
     "data-row-drop-rows": dropRows,
+    // Note that the block says which end keeps the reader's place, so a list reading its rows as its entries (`useNewAbove`) reads those of a run read from its top alone, never a log's.
+    "data-run-anchor": anchor,
     // Note that the row holding the keyboard is kept as it takes it and let go as it loses it, a row taking it from another being kept in its place.
     ...(holdsFocus && {
       onFocus: (event: FocusEvent<HTMLElement>) => {

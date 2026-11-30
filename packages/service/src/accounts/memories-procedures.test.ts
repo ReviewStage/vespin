@@ -285,12 +285,12 @@ it.layer(getTestDB())("the memories procedures", (it) => {
             [
               SERVER_EVENT.MEMORY_SAVE,
               teammate,
-              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.MEMBER },
+              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.MEMBER, evicted: 0 },
             ],
             [
               SERVER_EVENT.MEMORY_SAVE,
               owner,
-              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.AGENT },
+              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.AGENT, evicted: 0 },
             ],
             [SERVER_EVENT.MEMORY_RECALL, owner, { memories: 1 }],
           ],

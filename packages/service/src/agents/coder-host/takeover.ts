@@ -45,6 +45,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
 import { admitsPlanWriter, startsFromAgent } from "../agent-reach.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
@@ -646,6 +647,7 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 const measuredStepOf = Effect.fnUntraced(function* (userId: string, lineage: readonly Agent[]) {
   for (const agent of lineage) {
     const context = yield* readAgentContext(userId, agent.id).pipe(
+      Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => Option.none()),
     );
 
@@ -767,7 +769,7 @@ const SANDBOX_CHECKOUTS: MachineCheckouts = {
 };
 
 /** The checkouts of the machine given, a Mac's as the account holds it (`macCheckoutsOf`); none where the account holds no such Mac standing. */
-export const checkoutsOn = (
+const checkoutsOn = (
   userId: string,
   machine: AgentMachineKind,
   deviceId: string | null | undefined,

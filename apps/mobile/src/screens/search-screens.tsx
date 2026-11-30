@@ -1,5 +1,6 @@
 // search-screens.tsx -- the Search tab: the system's search field in its bar over the tasks, Inbox items, agents, people, and automations it finds, scoped as ⌘K's filters scope them (All, Tasks, Inbox, People, Automations; agents under All alone, as ⌘K has no Agents filter), then the places it goes to under Commands as "Go to …", as ⌘K finds them, and the row that starts a task on what was typed; or, before anything is typed, those last opened, the workspace's Managers, and those places, each row drawn by its own list's row.
 
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { firingMark } from "@repo/features/automation-firing-mark";
 import { automationRunStanding, automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
@@ -9,6 +10,7 @@ import {
   type InboxAnyHolder,
   type InboxListed,
   READING_INBOX,
+  SEARCHING_OLDER_INBOX,
 } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { IOS_TAB, iosAgentRoute, iosAppRouteOf, iosTabOfGroup } from "@repo/features/ios-app-links";
@@ -66,13 +68,20 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter, useSegments } from "expo-router";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  startTransition,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
-import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
@@ -85,7 +94,7 @@ import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings } from "../settings-button.js";
 import { TabColumns } from "../split-columns.js";
 import { tabGroupOf, useOnTab } from "../tab-route.js";
-import { type TasksListing, useListingAsks } from "../tasks/use-tasks.js";
+import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { useRemind } from "./inbox-remind.js";
@@ -125,12 +134,8 @@ const SCOPES_WITHOUT_INBOX = SCOPES.filter((each) => each !== SEARCH_SCOPE.INBOX
 /** Every place Go to lists, in the order it lists them. */
 const GO_TO_PLACES: readonly GoTo[] = Object.values(GO_TO);
 
-/** The places Go to lists while the account has the Merge queue off. */
-const GO_TO_WITHOUT_QUEUE = GO_TO_PLACES.filter((place) => place !== GO_TO.MERGE_QUEUE);
-
 /** The glyph each place Go to lists leads with, the one its own button or row leads with elsewhere. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: GLYPH.QUEUED,
   [GO_TO.AUTOMATIONS]: GLYPH.AUTOMATION,
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
@@ -210,25 +215,16 @@ function useOpenPicked(
 
 /**
  * The places Go to lists, those the account reaches, and what opens each:
- * the Merge queue on the tab it belongs on, as a row found opens, while the
- * account has it on, and Automations and Settings as Settings opens, a
- * sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
+ * Automations, and Settings as Settings opens, a sheet over the tabs. The keyboard is lowered first, as a pick lowers it.
  */
 function useGoTo(leave: (() => void) | undefined) {
-  const mergeQueueOn = useMergeQueueOn();
   const router = useRouter();
-  const onTab = useOnTab();
   const openSettings = useOpenSettings();
 
   const go = (place: GoTo) => {
     lowerKeyboard();
 
     switch (place) {
-      case GO_TO.MERGE_QUEUE:
-        leave?.();
-        router.push(onTab(MERGE_QUEUE_ROUTE));
-
-        return;
       case GO_TO.AUTOMATIONS:
         leave?.();
         router.navigate(AUTOMATIONS_ROUTE);
@@ -241,7 +237,7 @@ function useGoTo(leave: (() => void) | undefined) {
     }
   };
 
-  return { reached: mergeQueueOn ? GO_TO_PLACES : GO_TO_WITHOUT_QUEUE, go };
+  return { reached: GO_TO_PLACES, go };
 }
 
 /** How the places stand: under Go to by their names before anything is typed, or once something is, under Commands as "Go to …", as ⌘K lists the places it goes to among its commands. */
@@ -313,10 +309,10 @@ function StartTaskSection({ query }: { readonly query: string }) {
 /**
  * What a scope's rows are still being read from, as the words its wait
  * says, so it never says it found nothing before the lists it searches have
- * answered: Inbox waits on the Inbox's first read, Tasks on the task list,
- * which holds the agents too, People on the members, Automations on the
- * automations, and All on the Inbox or the task list; none once they
- * answered.
+ * answered: Inbox waits on the Inbox's first read and on the service's
+ * search of older items, Tasks on the task list, which holds the agents
+ * too, People on the members, Automations on the automations, and All on
+ * the Inbox or the task list; none once they answered.
  */
 function scopeReading(found: SearchFound, scope: SearchScope): string | undefined {
   switch (scope) {
@@ -325,11 +321,21 @@ function scopeReading(found: SearchFound, scope: SearchScope): string | undefine
     case SEARCH_SCOPE.AUTOMATIONS:
       return found.automationsReading ? READING_AUTOMATIONS : undefined;
     case SEARCH_SCOPE.INBOX:
-      return found.inboxReading ? READING_INBOX : undefined;
+      return found.inboxReading
+        ? READING_INBOX
+        : found.inboxSearching
+          ? SEARCHING_OLDER_INBOX
+          : undefined;
     case SEARCH_SCOPE.TASKS:
       return found.tasksReading ? READING_TASKS : undefined;
     case SEARCH_SCOPE.ALL:
-      return found.inboxReading ? READING_INBOX : found.tasksReading ? READING_TASKS : undefined;
+      return found.inboxReading
+        ? READING_INBOX
+        : found.tasksReading
+          ? READING_TASKS
+          : found.inboxSearching
+            ? SEARCHING_OLDER_INBOX
+            : undefined;
   }
 }
 
@@ -649,6 +655,25 @@ function useRecentScreen(leave: (() => void) | undefined) {
           </RowForEach>
         </ListSection>
       )}
+      <StartSections managers={managers} asking={asking} goTo={goTo} />
+    </RowList>
+  );
+
+  return { results, status, deletion, remind };
+}
+
+/** Search's Managers and Go to, as they stand under Recent, or alone before Recent is first read. */
+function StartSections({
+  managers,
+  asking,
+  goTo,
+}: {
+  readonly managers: readonly ListedAgent[];
+  readonly asking: AgentAsking;
+  readonly goTo: ReturnType<typeof useGoTo>;
+}) {
+  return (
+    <>
       {managers.length === 0 ? null : (
         <ListSection title={GO_TO_WORDS.MANAGERS}>
           {managers.map((agent) => (
@@ -657,10 +682,32 @@ function useRecentScreen(leave: (() => void) | undefined) {
         </ListSection>
       )}
       <GoToSection places={goTo.reached} look={GO_TO_LOOK.PLACES} onGo={goTo.go} />
-    </RowList>
+    </>
+  );
+}
+
+/**
+ * What Search draws with nothing typed before Recent is first read: its
+ * Managers and Go to, which read no whole list, so the tab's first frame
+ * stands drawn rather than bare while Recent's reads begin behind it.
+ */
+function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }) {
+  const managers = useWorkspaceManagers(useTasksWorkspace()?.id);
+  const asking = useAgentRowAsk();
+  const goTo = useGoTo(leave);
+
+  const open = useOpenPicked(
+    new Map(managers.map((agent) => [agent.id, iosAgentRoute(agent.id)] as const)),
+    leave,
   );
 
-  return { results, status, deletion, remind };
+  return (
+    <Screen>
+      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+        <StartSections managers={managers} asking={asking} goTo={goTo} />
+      </RowList>
+    </Screen>
+  );
 }
 
 /** What Search draws before anything is typed under the Stack's bar, with the questions and sheets its rows' acts raise beside it. */
@@ -678,23 +725,25 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 }
 
 /**
- * Whether the Search tab is the one shown, by the route's segments
- * (`(tabs)`, `(search)`, ...): its root or a page pushed on its own stack;
- * while a sheet stands over the tabs, as it stood under the sheet. Note that
- * Recent reads the task list and the Inbox whole, so it stands only while
- * Search is shown, since the tab stays mounted behind the others and a read
- * there would be built again on each delivery for nothing.
+ * Whether the Search tab has been shown since launch, by the route's
+ * segments (`(tabs)`, `(search)`, ...): its root or a page pushed on its own
+ * stack. Note that Recent stands from then on, as a tab's whole-list read
+ * stays once begun (`useWholeListRead`), so a return finds its rows and its
+ * scroll where they were rather than read and drawn again; before Search is
+ * first shown it reads nothing. Note that the first showing begins Recent in
+ * a transition, because its first render reads the task list and the Inbox
+ * whole, and inside the tab's own switch it held a bare page about 0.9 s on
+ * a busy account; Managers and Go to stand drawn meanwhile.
  */
-function useSearchTabShown(): boolean {
-  const tab = iosTabOfGroup(tabGroupOf(useSegments()));
-  const shown = tab === IOS_TAB.SEARCH;
-  const [kept, keep] = useState(shown);
+function useSearchTabBegun(): boolean {
+  const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
+  const [begun, begin] = useState(false);
 
   useEffect(() => {
-    if (tab !== undefined) keep(shown);
-  }, [tab, shown]);
+    if (shown) startTransition(() => begin(true));
+  }, [shown]);
 
-  return tab === undefined ? kept : shown;
+  return begun;
 }
 
 /**
@@ -764,7 +813,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, leave?: () => 
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
         ) : unread !== undefined ? (
-          <EmptyState title={unread.title} symbol={GLYPH.FAILED} retry={unread.retry} />
+          <EmptyState title={unread.title} symbol={GLYPH.FAILED} readFailed retry={unread.retry} />
         ) : (
           <EmptyState
             title={noResultsForWords(found.answered)}
@@ -799,10 +848,10 @@ function SearchStackFound({
 /**
  * Search under the Stack's bar, as ⌘K finds things for a phone: the system's
  * field in the Stack's bar over what it finds, or what it finds before
- * anything is typed, and that nothing matches where nothing does. The
- * system focuses the field as the tab is tapped (`role="search"`), so a query
- * is typed at once; where code opens Search instead, such as ⌘F, which the
- * system never activates for, it asks for the focus by a param, taken once.
+ * anything is typed, and that nothing matches where nothing does. A tap on
+ * the tab leaves the field as it was, as the system's search tabs do, so a
+ * query is typed once the field is pressed; where code opens Search to type,
+ * such as ⌘F, it asks for the focus by a param, taken once.
  * The keyboard's Search key lowers the keyboard, as Mail's does, so the
  * results stand whole under the field.
  */
@@ -814,7 +863,7 @@ function SearchStackScreen(words: SearchWords) {
   const compose = useComposeAction();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
-  const shown = useSearchTabShown();
+  const begun = useSearchTabBegun();
   // Note that only a regular window ends the search, since it opens the pick on another tab, while a compact one pushes it on Search's own stack, whose results Back returns to.
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
@@ -856,10 +905,10 @@ function SearchStackScreen(words: SearchWords) {
       </Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
-      ) : shown ? (
+      ) : begun ? (
         <SearchRecentList leave={leave} />
       ) : (
-        <Screen>{null}</Screen>
+        <SearchStartList leave={leave} />
       )}
     </>
   );
@@ -942,10 +991,18 @@ export function SearchScreen() {
   const shared = useContext(SearchWordsContext);
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  if (shared !== undefined)
-    return regular ? <SearchPageScreen /> : <SearchStackScreen {...shared} />;
-
-  return <SearchOwnRoot />;
+  // Note that every layout stands the face picker its Managers' rows open (`FaceAsking`).
+  return (
+    <FaceAsking>
+      {shared === undefined ? (
+        <SearchOwnRoot />
+      ) : regular ? (
+        <SearchPageScreen />
+      ) : (
+        <SearchStackScreen {...shared} />
+      )}
+    </FaceAsking>
+  );
 }
 
 /** Search's root holding its own query and scope, where nothing above it holds them, as on an iPhone. */

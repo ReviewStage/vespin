@@ -18,6 +18,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_REACTION_REFUSED_WORDS } from "@repo/features/manager-chat-view";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
@@ -29,10 +30,13 @@ import { act, createElement, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
+import { managerChatQuery, managerThreadsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { copyingInto, fakeAppPlatform } from "../testing/app-platform.js";
 import { handMembers, handState } from "../testing/app-state.js";
 import {
   editorBundleLanded,
@@ -40,7 +44,7 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { menuItem } from "../testing/desktop-inbox.js";
 import { pointerCross } from "../testing/pointer-cross.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -56,7 +60,9 @@ import { ThreadDoorsProvider } from "./manager-chat-threads.js";
  * the left, each sender named over their run; an ended turn's work a press
  * away from the Manager's first message of the turn, and found by ⌘F; a call the Manager holds for an answer standing at the chat's
  * foot with its answers; Retry sending a refused message again with its
- * files; a 👍 drawn under its message from its press until its ask settles; and a thread opening beside the chat, as the page's side panel
+ * files; a 👍 drawn under its message from its press until its ask settles; each message's
+ * bar over its corner, whose Copy link copies its link and whose ⋯ opens the menu its
+ * right-click does; and a thread opening beside the chat, as the page's side panel
  * opens it, its box the chat's own composer replying in it; and New over
  * the first message after the reader's mark, which Mark as unread moves
  * back and holds there as the page closes. Synthetic words.
@@ -83,6 +89,15 @@ const MANAGER: AgentSummary = {
   brief: AGENT_BRIEF.BLANK,
   startedBy: DEAN,
 };
+
+/** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+function pressWords(scope: Element, words: string): void {
+  const button =
+    [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
+    assert.fail(`no ${words} to press`);
+
+  button.click();
+}
 
 /** One message of the chat, by its id and `seq`, from a person or the Manager, sent a second after the one before it. */
 function row(
@@ -177,6 +192,12 @@ async function drawChat(
     readonly reactAnswer?: Promise<FakeActAnswer>;
     /** The message whose Mark as unread the service refuses, by its id. */
     readonly unreadRefused?: string;
+    /** Whether the service refuses a move of a thread's own mark as it is asked, as one it does not reach. */
+    readonly threadMarksRefused?: () => boolean;
+    /** The Manager chat threads the reader is in, as the threads read holds them as the page opens. */
+    readonly threads?: readonly ManagerThreadView[];
+    /** The workspace the page writes its links under, by slug; none where it hands down none. */
+    readonly linkedUnder?: string;
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -211,9 +232,12 @@ async function drawChat(
       if (request.kind === ACT_KIND.AGENTS_MARK_READ) {
         marks.push(request.payload);
 
-        if (request.payload.unreadFrom?.messageId === held.unreadRefused) {
-          return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
-        }
+        const refused =
+          (held.unreadRefused !== undefined &&
+            request.payload.unreadFrom?.messageId === held.unreadRefused) ||
+          (request.payload.thread !== undefined && held.threadMarksRefused?.() === true);
+
+        if (refused) return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { agent: manager } });
       }
@@ -241,6 +265,9 @@ async function drawChat(
           },
         },
       },
+      ...(held.threads === undefined
+        ? undefined
+        : { [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: held.threads } } } }),
     },
   );
 
@@ -277,15 +304,19 @@ async function drawChat(
             workspace: { id: "workspace-acme", memberCount: 2 },
             readerId: DEAN.userId,
             children: createElement(
-              FindScope,
-              { active: held.findable === true, subject: { agent: manager.id } },
-              createElement(ChatBesideThread, {
-                agent: manager,
-                control,
-                opened: held.opened,
-                alone: held.alone === true,
-              }),
-              createElement(ToastHost),
+              LinkWorkspaceProvider,
+              { value: held.linkedUnder },
+              createElement(
+                FindScope,
+                { active: held.findable === true, subject: { agent: manager.id } },
+                createElement(ChatBesideThread, {
+                  agent: manager,
+                  control,
+                  opened: held.opened,
+                  alone: held.alone === true,
+                }),
+                createElement(ToastHost),
+              ),
             ),
           }),
         ),
@@ -339,7 +370,7 @@ test("each message is a row under its sender's name where their run opens, a tea
   assert.deepEqual(people, [CHARLES.userId]);
 
   const count = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent?.endsWith("2 replies") === true,
+    (button) => button.textContent?.includes("2 replies") === true,
   );
 
   assert.ok(count, "the Manager's message says how many replies its thread holds");
@@ -381,7 +412,7 @@ test("each message is a row under its sender's name where their run opens, a tea
   assert.deepEqual(threads, ["first"]);
 });
 
-test("a message's menu, a right-click or a long press, leads with Reply in thread, which opens its thread beside the chat", async () => {
+test("a message's menu, a right-click or a long press, leads with its reactions, then Reply in thread, which opens its thread beside the chat", async () => {
   const { container } = await drawChat([row("first", 1, "On it.")]);
 
   const words =
@@ -398,14 +429,139 @@ test("a message's menu, a right-click or a long press, leads with Reply in threa
   const items = [...document.querySelectorAll<HTMLElement>("[role='menuitem']")];
   assert.deepEqual(
     items.map((item) => item.textContent),
-    ["Reply in thread", "Copy", "Mark as unread"],
+    ["👍Thumbs up", "👎Thumbs down", "Add reaction", "Reply in thread", "Copy", "Mark as unread"],
   );
 
-  act(() => items[0]?.click());
+  act(() => items.find((item) => item.textContent === "Reply in thread")?.click());
   await settleQueries();
 
   assert.ok(container.querySelector("[data-thread-tab]"), "the thread opens beside the chat");
 });
+
+/** The ⋯ over a message's corner, which opens its menu. */
+function messageMore(message: Element): HTMLButtonElement {
+  return (
+    message.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
+    assert.fail("the message's ⋯ stands")
+  );
+}
+
+test("a message's bar offers its reactions, Reply in thread, Copy, Edit on the reader's own alone, and a ⋯ holding only Copy link, which copies the message's link, and Mark as unread, which marks the chat unread from it, while its right-click holds every act", async () => {
+  const copied: string[] = [];
+  const restore = fakeAppPlatform(copyingInto(copied));
+
+  const { container, marks } = await drawChat(
+    [row("first", 1, "On it."), row("mine", 2, "Thanks.", DEAN)],
+    { linkedUnder: "acme" },
+  );
+
+  const message =
+    container.querySelector('[data-message-id="first"]') ?? assert.fail("the message stands");
+
+  pointerCross(document.body, message);
+
+  const bar = message.querySelector(".ui-channel-message-actions") ?? assert.fail("its bar stands");
+
+  const labels = (scope: Element) =>
+    [...scope.querySelectorAll("button")].map((each) => each.getAttribute("aria-label"));
+
+  assert.deepEqual(labels(bar), [
+    "Thumbs up",
+    "Thumbs down",
+    "Add reaction",
+    "Reply in thread",
+    "Copy",
+    "Message actions",
+  ]);
+
+  const items = () =>
+    [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].map(
+      (item) => item.textContent,
+    );
+
+  act(() => messageMore(message).click());
+  assert.deepEqual(items(), ["Copy link", "Mark as unread"]);
+  await act(async () => menuItem("Copy link").click());
+  assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
+
+  act(() => messageMore(message).click());
+  assert.deepEqual(items(), ["Copy link", "Mark as unread"]);
+  await act(async () => menuItem("Mark as unread").click());
+  await settleQueries();
+  assert.deepEqual(marks.at(-1)?.unreadFrom, { messageId: "first", sentAt: 1_000 });
+
+  act(() => {
+    container
+      .querySelector('[data-message-id="first"] .ui-channel-message-words')
+      ?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+      );
+  });
+  assert.deepEqual(items().slice(0, 6), [
+    "👍Thumbs up",
+    "👎Thumbs down",
+    "Add reaction",
+    "Reply in thread",
+    "Copy",
+    "Copy link",
+  ]);
+
+  const mine =
+    container.querySelector('[data-message-id="mine"]') ?? assert.fail("the reader's message");
+
+  pointerCross(document.body, mine);
+  assert.deepEqual(labels(mine.querySelector(".ui-channel-message-actions") ?? mine).slice(-2), [
+    "Edit",
+    "Message actions",
+  ]);
+  restore();
+});
+
+test("a person's message copied from its menu carries the picture its words name, as a copy out of a box does", async () => {
+  const written: { readonly html: string; readonly text: string }[] = [];
+
+  const restore = fakeAppPlatform({
+    copyRich: (rich) => {
+      written.push(rich);
+
+      return Promise.resolve();
+    },
+  });
+
+  const { container } = await drawChat([
+    {
+      ...row("look", 1, "Look at [Picture 1]", CHARLES),
+      attachments: [
+        { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AAAA" },
+      ],
+    },
+  ]);
+
+  const words =
+    container.querySelector('[data-message-id="look"] .ui-channel-message-words') ??
+    assert.fail("the message stands");
+
+  act(() => {
+    words.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+    );
+  });
+  await act(async () => menuItem("Copy").click());
+  await settleQueries();
+
+  const [copied] = written;
+  assert.equal(copied?.text, "Look at [Picture 1]");
+  assert.ok(copied?.html.includes("data:image/png;base64,AAAA"), "the picture rides along");
+  restore();
+});
+
+/** The button in `scope` named `label`. */
+function button(scope: Element, label: string): HTMLButtonElement {
+  return (
+    scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+    assert.fail(`${label} stands`)
+  );
+}
 
 /** The words of the row New stands over, none where it stands nowhere. */
 function newOver(container: Element): string | null | undefined {
@@ -504,6 +660,156 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
   );
 });
 
+test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back at a reply that landed meanwhile, nothing as they look back at nothing new or as it closes, and seen again on a look back where the service did not take one", async () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  const thread = [
+    row("first", 1, "On it."),
+    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+  ];
+
+  let refusing = false;
+
+  const { root, marks } = await drawChat(thread, {
+    opened: "first",
+    threadMarksRefused: () => refusing,
+  });
+
+  /** The moves of the thread's own mark, as the window asked them. */
+  const threadMarks = () =>
+    marks.flatMap((mark) => (mark.thread === undefined ? [] : [[mark.readMark, mark.thread]]));
+
+  /** A teammate's reply landing in the thread, the `seq`th message of the chat. */
+  const reply = async (id: string, seq: number) => {
+    thread.push({ ...row(id, seq, "The web app's.", CHARLES), threadRoot: "first" });
+
+    act(() =>
+      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
+        messages: thread.toReversed(),
+        sending: [],
+      }),
+    );
+    await settleQueries();
+  };
+
+  /** The window losing or taking focus, as the reader looks away from it or back. */
+  const look = (back: boolean) => {
+    focused.mockReturnValue(back);
+    act(() => window.dispatchEvent(new FocusEvent(back ? "focus" : "blur")));
+  };
+
+  assert.deepEqual(threadMarks(), [[READ_MARK.READ, "first"]]);
+
+  await reply("answered", 3);
+  look(false);
+  await reply("away", 4);
+  assert.deepEqual(
+    threadMarks(),
+    [
+      [READ_MARK.READ, "first"],
+      [READ_MARK.SEEN, "first"],
+    ],
+    "a reply landing while the reader looks away reads nothing",
+  );
+
+  look(true);
+  // The reader looks away and back with nothing new drawn, which reads nothing past what the thread showed.
+  look(false);
+  look(true);
+
+  // A reply lands while the service cannot be reached, and the reader looks back once it can.
+  refusing = true;
+  await reply("unreached", 5);
+  refusing = false;
+  look(false);
+  look(true);
+  await settleQueries();
+
+  act(() => root.unmount());
+  roots.splice(roots.indexOf(root), 1);
+  await settleQueries();
+
+  assert.deepEqual(threadMarks(), [
+    [READ_MARK.READ, "first"],
+    [READ_MARK.SEEN, "first"],
+    [READ_MARK.SEEN, "first"],
+    [READ_MARK.SEEN, "first"],
+    [READ_MARK.SEEN, "first"],
+  ]);
+});
+
+/** Where the reader's mark of the thread set by hand stood as its stay began: nowhere, or on its root, before they mark its reply unread during the stay. */
+const BEGUN_MARKS = [
+  { begun: "none", before: undefined },
+  { begun: "one on its root", before: 500 },
+] as const;
+
+test.each(BEGUN_MARKS)(
+  "a thread whose opening read the service did not take, its mark set by hand as the stay began $begun, keeps a Mark as unread the reader set during the stay as they look back",
+  async ({ before }) => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    let refusing = true;
+
+    const thread = [
+      row("first", 1, "On it."),
+      { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+    ];
+
+    const [root, reply] = thread;
+    assert.ok(root !== undefined && reply !== undefined);
+
+    /** The thread as the threads read holds it, marked unread by hand where `readThrough` names where the mark stands. */
+    const marked = (readThrough: number | undefined): ManagerThreadView => ({
+      agentId: MANAGER.id,
+      rootId: "first",
+      rootSeq: 1,
+      latestSeq: 2,
+      replyCount: 1,
+      managerTitle: null,
+      managerFace: null,
+      lastActivityAt: 2_000,
+      unread: readThrough !== undefined,
+      readThrough: readThrough ?? 2_000,
+      markedUnread: readThrough !== undefined,
+      remindAt: null,
+      remindThrough: null,
+      root: { ...root, agentId: MANAGER.id },
+      replies: [{ ...reply, agentId: MANAGER.id }],
+      askedEarlier: [],
+    });
+
+    /** Lays the thread on the threads read as the service holds it. */
+    const hold = (readThrough: number | undefined) =>
+      act(() =>
+        testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
+          threads: [marked(readThrough)],
+        }),
+      );
+
+    const { marks } = await drawChat(thread, {
+      opened: "first",
+      threadMarksRefused: () => refusing,
+      threads: [marked(before)],
+    });
+
+    refusing = false;
+    // The reader marks the thread's reply unread from its card while it stands open.
+    hold(1_500);
+
+    focused.mockReturnValue(false);
+    act(() => window.dispatchEvent(new FocusEvent("blur")));
+    focused.mockReturnValue(true);
+    act(() => window.dispatchEvent(new FocusEvent("focus")));
+    await settleQueries();
+
+    assert.deepEqual(
+      marks.flatMap((mark) => (mark.thread === undefined ? [] : [mark.readMark])),
+      [READ_MARK.READ],
+      "only the opening read the service refused",
+    );
+  },
+);
+
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
   const { container } = await drawChat(
     [row("first", 1, "On it."), row("mine", 2, "Thanks.", DEAN)],
@@ -535,7 +841,7 @@ test("a person's picture stands as its chip where their words name it, not as a 
   );
 });
 
-test("a message on its way stands in its sender's run as its row will, under the message before it", async () => {
+test("a message on its way stands in its sender's run as its row will, under the message before it, and the Manager working on it says so in a quiet line the chat ends on, never in a row of its own", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "Ship the invite flow.", DEAN),
@@ -554,13 +860,17 @@ test("a message on its way stands in its sender's run as its row will, under the
     },
   );
 
-  // Note that the working line the send opens stands under it, which is no message.
-  assert.deepEqual(rowsIn(container).slice(0, 4), [
+  // Note that the Manager at work on it draws no row of the chat, only the quiet line the chat's log ends on.
+  assert.deepEqual(rowsIn(container), [
     [DEAN.name, "Ship the invite flow."],
     ["Iris", "On it."],
     [DEAN.name, "Seven days."],
     [null, "Not five."],
   ]);
+  assert.equal(
+    container.querySelector('[role="log"] [data-manager-working]')?.textContent,
+    "Iris is working…",
+  );
 });
 
 test("a thread's reply the service refused stands marked in its thread, and Retry sends it again there under its own key, with its files", async () => {
@@ -584,14 +894,13 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
     },
   );
 
-  assert.equal(
-    container.querySelector('button[aria-label="Not delivered"]'),
-    null,
+  assert.ok(
+    !(container.textContent ?? "").includes("Not sent"),
     "a reply refused in a thread stands in its thread, not at the chat's end",
   );
 
   const count = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent?.endsWith("1 reply") === true,
+    (button) => button.textContent?.includes("1 reply") === true,
   );
 
   assert.ok(count, "the Manager's message says its thread holds a reply");
@@ -601,12 +910,8 @@ test("a thread's reply the service refused stands marked in its thread, and Retr
   const thread =
     container.querySelector("[data-thread-tab]") ?? assert.fail("the thread opens beside the chat");
 
-  const mark =
-    thread.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused reply wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  assert.match(thread.textContent ?? "", /Not sent/u, "the refused reply says it was not sent");
+  await act(async () => pressWords(thread, "Retry"));
   await settleQueries();
 
   assert.deepEqual(threads, ["first"]);
@@ -623,7 +928,7 @@ test("a thread whose message is gone from the chat, its start read, says so rath
   assert.match(thread.textContent ?? "", /This thread is no longer in the chat\./u);
 });
 
-test("an ended turn's work is offered as Show work beside the Manager's first message of the turn and in its menu, which opens it under the message and folds it again", async () => {
+test("an ended turn's work is offered as Show work on the bar of the Manager's first message of the turn, and in its right-click's menu, which opens it under the message and folds it again", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "What first?", DEAN),
@@ -668,13 +973,16 @@ test("an ended turn's work is offered as Show work beside the Manager's first me
   );
 
   pointerCross(then, first);
-
-  const show =
-    first.querySelector<HTMLButtonElement>('button[aria-label="Show work"]') ??
-    assert.fail("Show work stands beside the message");
-
-  await act(async () => show.click());
+  const showWork = button(first, "Show work");
+  showWork.focus();
+  await act(async () => showWork.click());
   await settleQueries();
+
+  assert.equal(
+    document.activeElement?.getAttribute("aria-label"),
+    "Hide work",
+    "the focus stays on the press, now Hide work",
+  );
 
   const bubble =
     [...first.querySelectorAll(".ui-channel-message-words")].find(
@@ -769,8 +1077,8 @@ test("⌘F finds words in an ended turn's work while it stands closed, deep in a
   const told = container.querySelector('[data-message-id="told"]') ?? assert.fail("the message");
   pointerCross(document.body, told);
   assert.ok(
-    told.querySelector('button[aria-label="Hide work"]'),
-    "its press now folds the work away, as once Show work opened it",
+    button(told, "Hide work"),
+    "its bar now folds the work away, as once Show work opened it",
   );
 });
 
@@ -814,6 +1122,53 @@ test("a 👍 pressed beside a message stands under it at once as the reader's, a
   assert.deepEqual(standingToastWords(), [CHAT_REACTION_REFUSED_WORDS]);
 });
 
+test("an emoji picked from a message's Add reaction is given by the name Slack gives it and stands under the message at once", async () => {
+  const { promise: reactAnswer } = Promise.withResolvers<FakeActAnswer>();
+  const { container, reacted } = await drawChat([row("told", 1, "Shipped.")], { reactAnswer });
+  const message = container.querySelector('[data-message-id="told"]');
+  assert.ok(message, "the message is drawn");
+  pointerCross(document.body, message);
+
+  const add =
+    message.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]') ??
+    assert.fail("Add reaction stands beside the message");
+
+  await act(async () => add.click());
+
+  const search =
+    document.querySelector<HTMLInputElement>('input[aria-label="Search emoji"]') ??
+    assert.fail("the picker's search stands");
+
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setValue?.call(search, "🎉");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Note that the emoji is matched by its label read back rather than in a selector, which jsdom's engine misreads past the Basic Multilingual Plane.
+  const typed =
+    [...document.querySelectorAll<HTMLButtonElement>("fieldset button")].find(
+      (choice) => choice.getAttribute("aria-label") === "🎉",
+    ) ?? assert.fail("the emoji typed is offered");
+
+  await act(async () => typed.click());
+  await vi.waitFor(() => assert.equal(reacted.length, 1));
+  await settleQueries();
+
+  assert.deepEqual(reacted, [
+    { agentId: MANAGER.id, messageId: "told", kind: "tada", reacted: true, emoji: "🎉" },
+  ]);
+
+  assert.deepEqual(
+    [...message.querySelectorAll(".ui-reactions button")].map((chip) => [
+      chip.textContent,
+      chip.getAttribute("aria-label"),
+    ]),
+    [["🎉1", "You reacted with :tada:"]],
+  );
+});
+
 test("a chat longer than its first page asks once for the page before it as it opens, and one that did not answer offers Retry", async () => {
   const { container, older } = await drawChat([row("later", 7, "Shipped.")], { before: 7 });
 
@@ -843,6 +1198,50 @@ test("a thread whose message is older than the pages read asks for the page it m
   await settleQueries();
 
   assert.deepEqual(older, [7, 7]);
+});
+
+test("the turn under way's work folds under the working line the chat ends on, closed until its chevron opens it below the line", async () => {
+  const { container } = await drawChat([row("ask", 1, "What first?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.RUNNING, turnId: "turn-1" },
+    transcript: [
+      {
+        id: "turn-1",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          { type: "step-start" },
+          {
+            type: "tool-list_tasks",
+            toolCallId: "list-1",
+            state: "output-available",
+            input: {},
+            output: { tasks: [] },
+          },
+        ],
+        startedAt: 1_000,
+      },
+    ],
+  });
+
+  const line =
+    container.querySelector('[role="log"] [data-manager-working]') ??
+    assert.fail("the chat ends on the working line");
+
+  const summary = line.querySelector("summary") ?? assert.fail("the line is a fold");
+
+  assert.equal(summary.textContent, "Iris is working…");
+  assert.equal(summary.getAttribute("aria-expanded"), "false");
+  assert.equal(container.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
+
+  await act(async () => summary.click());
+  await settleQueries();
+
+  const call =
+    line.querySelector('[data-call-id="list-1"]') ?? assert.fail("the turn's call opens");
+
+  assert.ok(
+    summary.compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING,
+    "below the line",
+  );
 });
 
 test("a call the Manager holds for an answer stands at the chat's foot, whose Allow sends the answer", async () => {
@@ -894,12 +1293,7 @@ test("Retry on a refused message whose file ids this window no longer keeps send
     ],
   });
 
-  const mark =
-    container.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the refused message wears its alert");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
+  await act(async () => pressWords(container, "Retry"));
   await settleQueries();
 
   assert.deepEqual(sent, ["Here is the invite mock."]);

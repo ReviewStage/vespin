@@ -8,7 +8,6 @@ import {
 import { type AgentPullRequest, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { saidWords } from "@repo/features/integration-health";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { MERGE_QUEUE_PAGE_WORDS } from "@repo/features/merge-queue-model";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   CLOSE_WORDS,
@@ -426,9 +425,6 @@ const CLOSE_UNKNOWN_QUESTION: DialogQuestion = {
   body: CLOSE_WORDS.UNKNOWN,
 };
 
-/** What the pill's menu offers to open the Merge queue page on a queued pull request. */
-const VIEW_QUEUE_WORDS = MERGE_QUEUE_PAGE_WORDS.VIEW;
-
 /**
  * The pill saying where the pull request stands, its mark in its tone; a press
  * opens the changes that may be made from there, and a merged pull request,
@@ -449,7 +445,6 @@ export function PullRequestStateMenu({
   queued,
   shown = true,
   writes,
-  onViewQueue,
 }: {
   pullRequest: Pick<AgentPullRequest, "number" | "state" | "checks">;
   /** Where GitHub's merge queue holds it, as the merge control read it or, until that lands, as what was published says; none where it holds it nowhere. */
@@ -457,8 +452,6 @@ export function PullRequestStateMenu({
   /** Whether the panel the pill stands in is on screen; a question asked goes with it. */
   shown?: boolean;
   writes: PullRequestWrites;
-  /** Opens the Merge queue page on this pull request, which the menu offers first while it stands in the queue; none where the page is not offered. */
-  onViewQueue?: (() => void) | undefined;
 }): React.JSX.Element {
   const inQueue =
     queued !== null && queued !== undefined && pullRequest.state === PULL_REQUEST_STATE.OPEN;
@@ -556,14 +549,6 @@ export function PullRequestStateMenu({
     onSelect: () => select(action),
   }));
 
-  // Note that the queue's own page leads the menu while the pull request stands in it, as GitHub links a queued pull request to its queue.
-  const queuePage: MenuAction[] =
-    inQueue && onViewQueue !== undefined
-      ? [{ label: VIEW_QUEUE_WORDS, icon: <GLYPH.QUEUED />, onSelect: onViewQueue }]
-      : [];
-
-  const items = [...queuePage, ...changes];
-
   return (
     <>
       <Chip
@@ -583,7 +568,7 @@ export function PullRequestStateMenu({
           replayUnmasked
           label={label}
           menu={menu.drawn}
-          groups={[items]}
+          groups={[changes]}
           onClose={menu.close}
         />
       )}

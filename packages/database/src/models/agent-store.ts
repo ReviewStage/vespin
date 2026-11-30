@@ -959,30 +959,6 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
     ),
 });
 
-/** The agent's row pointed at the place it moved to, as `moveAgentPlace` says. */
-const moveAgentRow = SqlSchema.void({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    agentId: Schema.String,
-    machine: Schema.Literals(Object.values(AGENT_MACHINE)),
-    deviceId: Schema.NullOr(Schema.String),
-    startedFrom: Schema.NullOr(Schema.Unknown),
-  }),
-  execute: ({ userId, agentId, machine, deviceId, startedFrom }) =>
-    Database.use((db) =>
-      db
-        .update(agentTable)
-        .set({
-          machine,
-          deviceId,
-          runnerTokenHash: null,
-          // SAFETY: the value is the agent's own `started_from`, less the keys `moveAgentPlace` drops.
-          startedFrom: startedFrom as StoredStartedFrom | null,
-        })
-        .where(reachableAgent(userId, agentId)),
-    ),
-});
-
 const markTurnFastRefused = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, turnId: Schema.String }),
   execute: ({ userId, turnId }) =>
@@ -1604,7 +1580,7 @@ export function containing(words: string): string {
  * id the catalog has not been read for, its provider dropped and its words
  * spaced, because the catalog's own names live with the client.
  */
-const AGENT_SHOWN_NAME = sql<string>`coalesce(
+export const AGENT_SHOWN_NAME = sql<string>`coalesce(
   ${agentTable.title},
   ${agentTable.automationOrigin} ->> 'name',
   replace(regexp_replace(${agentTable.model}, '^[^/]*/', ''), '-', ' ')
@@ -1656,6 +1632,7 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   archivedOnly: Schema.Boolean,
   onTaskOnly: Schema.Boolean,
   startedBy: Schema.NullOr(Schema.String),
+  manager: Schema.NullOr(Schema.Boolean),
   automation: Schema.NullOr(Schema.Boolean),
   automationId: Schema.NullOr(Schema.String),
   taskStatus: Schema.NullOr(taskStatusSchema),
@@ -1721,6 +1698,12 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
     eq(agentTable.organizationId, organizationId),
     request.onTaskOnly ? isNotNull(agentTable.taskId) : undefined,
     request.startedBy === null ? undefined : eq(agentTable.userId, request.startedBy),
+    // Note that a pilot stored before Pilot was removed reads as a coder, so only a Manager is matched by kind.
+    request.manager === null
+      ? undefined
+      : request.manager
+        ? eq(agentTable.kind, AGENT_KIND.MANAGER)
+        : ne(agentTable.kind, AGENT_KIND.MANAGER),
     request.includeArchived ? undefined : isNull(agentTable.archivedAt),
     request.archivedOnly ? isNotNull(agentTable.archivedAt) : undefined,
     request.automation === null
@@ -2610,6 +2593,8 @@ interface WorkspaceAgentsAsked {
   readonly onTaskOnly?: boolean;
   /** Only the agents this member started, by their account's id; every member's where unsaid. */
   readonly startedBy?: string;
+  /** Only the Managers where true, only the coding agents where false; both where unsaid. */
+  readonly manager?: boolean;
   /** Only the agents an automation's run started where true, only those started otherwise where false; both where unsaid. */
   readonly automation?: boolean;
   /** Only the agents the runs of this automation started, by its id. */
@@ -2639,6 +2624,7 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     archivedOnly: options.archivedOnly ?? false,
     onTaskOnly: options.onTaskOnly ?? false,
     startedBy: options.startedBy ?? null,
+    manager: options.manager ?? null,
     automation: options.automation ?? null,
     automationId: options.automationId ?? null,
     taskStatus: options.taskStatus ?? null,
@@ -3226,36 +3212,6 @@ export function updateAgentTargetDevice(
   targetDeviceId: string,
 ): AgentStoreEffect<void> {
   return updateAgentTargetDeviceRow({ userId, agentId, targetDeviceId });
-}
-
-/**
- * The agent moved to another place in the same row (`coder-host/move.ts`):
- * its machine and device, its runner's bearer retired, since any runner it
- * was handed ran at the old place, and what it was started from kept but for
- * the sandbox and session a Start handed it, so its first open at the new
- * place neither forks a source's drive nor forks a source's session again.
- * Note that the caller halts the old runner and settles its launches; this
- * writes the row alone.
- */
-export function moveAgentPlace(
-  userId: string,
-  agent: Pick<Agent, "id" | "startedFrom">,
-  place: { readonly machine: AgentMachineKind; readonly deviceId: string | null },
-): AgentStoreEffect<void> {
-  const kept = agent.startedFrom ?? null;
-
-  const startedFrom =
-    kept === null
-      ? null
-      : {
-          agentId: kept.agentId,
-          steps: kept.steps,
-          totalSteps: kept.totalSteps,
-          ...(kept.messageId === undefined ? undefined : { messageId: kept.messageId }),
-          ...(kept.branch === undefined ? undefined : { branch: kept.branch }),
-        };
-
-  return moveAgentRow({ userId, agentId: agent.id, ...place, startedFrom });
 }
 
 /** The account's turn marked as one a step of ran at standard speed because Anthropic refused it Fast; nothing written for a turn the account does not own. */

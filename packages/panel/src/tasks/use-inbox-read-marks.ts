@@ -199,10 +199,20 @@ export function useInboxReadMarks({
 
   // Note that a reminder reaches the reader alone and is undone by putting back what it replaced, so it asks nothing and offers Undo through the undo stack, as the panel's other such acts do.
   const onRemind = useCallback(
-    (item: InboxFields, until: number | null, saying?: RemindSaying): Promise<Kept> => {
-      const pressed = until === null || saying?.quiet === true ? undefined : remind([item], until);
+    (
+      item: InboxFields,
+      until: number | null,
+      saying?: RemindSaying,
+      messageId?: string,
+    ): Promise<Kept> => {
+      const on = until === null ? undefined : messageId;
 
-      return sendRemind({ itemId: item.id, until })
+      const pressed =
+        until === null || saying?.quiet === true ? undefined : remind([item], until, on);
+
+      return sendRemind(
+        on === undefined ? { itemId: item.id, until } : { itemId: item.id, until, messageId: on },
+      )
         .catch(unreached)
         .then((answer) => {
           if ("failure" in answer) {

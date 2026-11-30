@@ -5,44 +5,47 @@
  * the web's `web-root.tsx` is: it builds the app's one runtime over the
  * host's layer (`compose-mobile.ts`) and hands the root what stands.
  * Nothing else in the app runs an Effect.
+ *
+ * Every fiber of it runs on `@repo/runtime`'s `budgetedScheduler`, because
+ * Effect's default yields through `setImmediate`, which React Native shims
+ * onto a microtask, so no yield of the host's ever handed the JS thread
+ * back and a sliced read held it from its first slice to its last. The
+ * desktop and the host daemon keep Effect's default, over Node's own
+ * `setImmediate`.
  */
 
-import type { RunProfile } from "@repo/host/app-state";
+import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { GATE_STEP, type GateStep } from "@repo/host";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
-import { Effect, Fiber, Layer, ManagedRuntime } from "effect";
+import { budgetedScheduler } from "@repo/runtime/effect";
+import { Effect, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import { LAUNCH_PHASE, type LaunchPhase, noteLaunchPhase } from "../launch-phases.js";
 import {
   composeMobile,
-  type DeviceSeams,
   type MobileHost,
+  type MobileHostOptions,
   MobileHostTag,
 } from "./compose-mobile.js";
 
-/** What the app's root hands the start: the device as the host reads it, and what this launch is. */
-export interface MobileHostStartOptions {
-  /** The profile a fixture run stands on; none for a live run. */
-  readonly fixture: RunProfile | undefined;
-  /** Whether a fixture run stands as the service's refusal of an old build leaves it; never in a live run. */
-  readonly fixtureUpdateNeeded?: boolean | undefined;
-  /** Whether a fixture run holds a machine's ask for an agent's command; never in a live run. */
-  readonly fixtureMachineAsk?: boolean | undefined;
-  readonly fixtureSetupOwed?: boolean | undefined;
-  readonly fixtureInboxOff?: boolean | undefined;
-  /** Whether a fixture run refuses the writes a flow presses; never in a live run. */
-  readonly fixtureRefusesWrites?: boolean | undefined;
-  /** Where a fixture run's agent recording is served over HTTP on the rig; never in a live run. */
-  readonly fixtureMediaOrigin?: string | undefined;
-  /** This build's version, as the app's config names it. */
-  readonly appVersion: string;
-  /** Where the host keeps its files. */
-  readonly stateRoot: string;
-  readonly device: DeviceSeams;
+/**
+ * What the app's root hands the start: what this launch is, every fixture
+ * option `composeMobile` reads among it, the device as the host reads it,
+ * and the client and reporters it stands on. Note that it is `composeMobile`'s
+ * own options but for what the start makes itself, and is handed on whole,
+ * because a launch option forwarded by name was dropped here once
+ * (`-resetCredits`), so its fixture stood without the plan it asked for.
+ */
+export type MobileHostStartOptions = Omit<
+  MobileHostOptions,
+  "httpClient" | "fork" | "watchServiceCalls" | "watchGate"
+> & {
   /** The client every service call goes out on; the device's fetch where none is given. */
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   /** Effect's reporters the host's runtime stands on, Sentry's among them; Effect's own where none is given. */
   readonly errorReporting?: Layer.Layer<never>;
-}
+};
 
 /** A stream the screens hold open on the act port, such as a transcript's follow, until the stop handed back is called. */
 export type HostFollow = <View>(
@@ -50,21 +53,66 @@ export type HostFollow = <View>(
   take: (view: View) => void,
 ) => () => void;
 
-/** The host as started: what the screens read and act through, the follows they hold open, and its close, which drains it. */
-export interface StandingMobileHost extends MobileHost {
+/** The host as started: what the screens read and act through, the follows they hold open, when the account's opening beside it is over, and its close, which drains it. */
+export interface StandingMobileHost extends Omit<MobileHost, "opened"> {
   readonly follow: HostFollow;
+  /** Answers once the account's concerns have opened beside the standing host; rejects with what ended the opening, its close among it. */
+  readonly opened: Promise<void>;
   readonly close: () => Promise<void>;
+}
+
+/** Whether a request's address is the Inbox's items read, its query aside. */
+function readsInboxItems(url: string): boolean {
+  return url.split("?")[0]?.endsWith(HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS) === true;
+}
+
+/**
+ * `client`, noting when the launch's first Inbox items read went out and
+ * when its answer's headers came back (`LAUNCH_PHASE.INBOX_SENT`,
+ * `INBOX_ANSWERED`), over the socket or HTTP alike, so `app:ready` says how
+ * much of its wait was the service's. Note that only the path is read, and
+ * nothing of the request or its answer is kept.
+ */
+function notingInboxRead(client: HttpClient.HttpClient): HttpClient.HttpClient {
+  return client.pipe(
+    HttpClient.tapRequest((request) =>
+      Effect.sync(() => {
+        if (readsInboxItems(request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_SENT);
+      }),
+    ),
+    HttpClient.tap((response) =>
+      Effect.sync(() => {
+        if (readsInboxItems(response.request.url)) noteLaunchPhase(LAUNCH_PHASE.INBOX_ANSWERED);
+      }),
+    ),
+  );
+}
+
+/** The launch phase each step of the account gate's opening reaches. */
+const GATE_PHASE: Readonly<Record<GateStep, LaunchPhase>> = {
+  [GATE_STEP.ACCESS]: LAUNCH_PHASE.GATE_ACCESS,
+  [GATE_STEP.TASKS]: LAUNCH_PHASE.GATE_TASKS,
+  [GATE_STEP.WORKSPACES]: LAUNCH_PHASE.GATE_WORKSPACES,
+  [GATE_STEP.AGENTS]: LAUNCH_PHASE.GATE_AGENTS,
+  [GATE_STEP.OPEN]: LAUNCH_PHASE.GATE_OPEN,
+};
+
+/** Notes that the launch's account gate finished `step`, so a launch that never stood says which step it still waited on. */
+function notingGateStep(step: GateStep): void {
+  noteLaunchPhase(GATE_PHASE[step]);
 }
 
 /**
  * Composes the host and reads what stands once every composer has started
- * and the first bootstrap is in the document. A host that cannot stand
- * rejects, its runtime disposed, so the root can say so.
+ * and the first bootstrap is in the document, the account's concerns then
+ * opening beside it (`opened`). A host that cannot stand rejects, its
+ * runtime disposed, so the root can say so.
  */
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
-  const httpClient = options.httpClient ?? FetchHttpClient.layer;
+  const { errorReporting, httpClient: given, ...launch } = options;
+  const httpClient = given ?? FetchHttpClient.layer;
   // Note that a count is forked only once the host stands, by which time the runtime is set.
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
 
@@ -73,24 +121,17 @@ export async function startMobileHost(
     runtime.runFork(Effect.withErrorReporting(effect, { defectsOnly: true }));
   };
 
-  // The reporters stand beneath the host, so every fiber it forks and every act reports through them.
+  // The reporters and the scheduler stand beneath the host, so every fiber it forks and every act reports through them and yields to the event loop.
   runtime = ManagedRuntime.make(
     Layer.provideMerge(
       composeMobile({
+        ...launch,
         httpClient,
+        watchServiceCalls: notingInboxRead,
+        watchGate: notingGateStep,
         fork,
-        fixture: options.fixture,
-        fixtureUpdateNeeded: options.fixtureUpdateNeeded,
-        fixtureMachineAsk: options.fixtureMachineAsk,
-        fixtureSetupOwed: options.fixtureSetupOwed,
-        fixtureInboxOff: options.fixtureInboxOff,
-        fixtureRefusesWrites: options.fixtureRefusesWrites,
-        fixtureMediaOrigin: options.fixtureMediaOrigin,
-        appVersion: options.appVersion,
-        stateRoot: options.stateRoot,
-        device: options.device,
       }),
-      options.errorReporting ?? Layer.empty,
+      [errorReporting ?? Layer.empty, Layer.succeed(Scheduler.Scheduler, budgetedScheduler())],
     ),
   );
 
@@ -108,8 +149,10 @@ export async function startMobileHost(
 
     return {
       bridge: host.bridge,
+      opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
+      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

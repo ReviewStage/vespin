@@ -20,12 +20,14 @@ import {
   type ComputerApp,
   type ComputerPermission,
   computerPermissionsNamed,
+  isMacAppIconCommand,
   isMacComputerCommand,
   isMacShellCommand,
   MACHINE_COMMAND_BOUNDS,
   MACHINE_COMMAND_KIND,
   MACHINE_COMMAND_MODE,
   MACHINE_REFUSAL,
+  type MacAppIconCommand,
   type MacComputerCommand,
   type MachineCommandKind,
   type MachineCommandMode,
@@ -139,6 +141,12 @@ import type { ThisMachineDevice } from "./this-machine-device.js";
  * agent's words by the time it runs, and the switch is read again just
  * before the helper takes it. What the helper answers is posted only where
  * the wire takes it (`machineCommandResultSchema`), and refused otherwise.
+ *
+ * Under the same switch, the Mac answers a reader off it who asks for one
+ * app's icon (`MACHINE_COMMAND_KIND.APP_ICON`): the helper names that one
+ * app, launching nothing, and its icon, or that this Mac holds no such app,
+ * is posted back, with nothing asked of the developer and nothing else of
+ * this Mac sent.
  *
  * Where this process can say which machine it runs on (`MachineCommandsDevice`),
  * the Mac joins as a device of the account signed in, under the id this
@@ -389,13 +397,13 @@ function sameGate(now: GateStanding | undefined, was: GateStanding): boolean {
 
 /**
  * The kinds a gate standing open reads, claims, and listens for: actions on
- * apps where they are let, and shell always, since every read is handed
+ * apps, and an app's icon a reader off the Mac asks for, where apps are let, and shell always, since every read is handed
  * shell commands whatever it names (`machineCommandKindsRead`), so one taken
  * under Never is answered not run rather than left for its call to wait out.
  */
 function kindsOf(standing: GateStanding): readonly MachineCommandKind[] {
   return standing.apps
-    ? [MACHINE_COMMAND_KIND.SHELL, MACHINE_COMMAND_KIND.COMPUTER]
+    ? [MACHINE_COMMAND_KIND.SHELL, MACHINE_COMMAND_KIND.COMPUTER, MACHINE_COMMAND_KIND.APP_ICON]
     : [MACHINE_COMMAND_KIND.SHELL];
 }
 
@@ -668,6 +676,11 @@ const CANNOT_RUN: MachineCommandRefusal = {
   refused:
     `Not run: ${PRODUCT_NAME} on the developer's Mac cannot run this kind of command; updating ${PRODUCT_NAME} there ` +
     "may let it.",
+};
+
+/** What an icon's command answers where the helper could not say whether this Mac holds the app, which the service hears as no answer and asks again soon. */
+const ICON_UNREAD: MachineCommandRefusal = {
+  refused: "Not drawn: the Mac's helper could not describe the app.",
 };
 
 /** What a command answers where the environment names no home folder to run it from. */
@@ -979,6 +992,8 @@ export function composeMachineCommands(
      */
     const decided = (command: MachineCommandRead, userId: string) =>
       Effect.gen(function* () {
+        if (isMacAppIconCommand(command)) return yield* iconDrawn(command);
+
         if (isMacComputerCommand(command)) return yield* used(command, userId);
         const how = yield* mode;
 
@@ -1132,6 +1147,41 @@ export function composeMachineCommands(
         },
       );
     };
+
+    /**
+     * One app's icon a reader off the Mac asked for (`hosts.appIcon`),
+     * drawn by the helper, which names the app and launches nothing, and
+     * posted back: the icon, or none where this Mac holds no such app.
+     * Nothing is asked of the developer, since only the icon of the one app
+     * asked for goes up, never what else this Mac holds; refused where
+     * agents use no apps here, and answered unread where the helper could
+     * not say.
+     */
+    const iconDrawn = (command: MacAppIconCommand) =>
+      Effect.gen(function* () {
+        if (computer === undefined) return yield* settled(command.id, CANNOT_RUN);
+
+        if (!(yield* computer.enabled)) return yield* settled(command.id, APPS_SWITCHED_OFF);
+
+        // Note that the switch is read again once the helper takes the request, since it may be turned off while the request waits behind another.
+        const stillLet = Effect.map(computer.enabled, (on) => (on ? undefined : APPS_OFF_WORDS));
+
+        const named = yield* computer.helper.ask(
+          { op: COMPUTER_HELPER_OP.DESCRIBE_APP, app: command.app },
+          DESCRIBE_WITHIN,
+          stillLet,
+        );
+
+        if ("described" in named) {
+          const { iconPng } = named.described;
+
+          return yield* settled(command.id, { appIcon: iconPng === undefined ? {} : { iconPng } });
+        }
+
+        const missing = "failure" in named && named.failure === COMPUTER_HELPER_FAILURE.NOT_FOUND;
+
+        return yield* settled(command.id, missing ? { appIcon: {} } : ICON_UNREAD);
+      });
 
     /**
      * One claimed action on an app as Settings now says: refused where agents
