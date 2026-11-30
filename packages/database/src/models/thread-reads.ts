@@ -23,7 +23,7 @@
  * given one from the chat's mark as it then stood
  * (`20261130055531_thread_read_seed`). `readThreadMarks` answers a thread's
  * `readThrough` as the member's own instant of it, and null where they
- * never looked at it on its own, which reads every message of it unread.
+ * never looked at it on its own, which reads every reply of it unread.
  * Callers gate which agents a member may read; this module keys every read
  * and write by the member alone.
  */

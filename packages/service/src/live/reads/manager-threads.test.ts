@@ -293,8 +293,13 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       yield* say(owner, agentId, "Kept reply", 1, kept);
       const moved = yield* say(reader, agentId, "Moved", 2);
       yield* say(owner, agentId, "Moved reply", 3, moved);
+      // Note that a root someone else wrote, mentioning the reader, is the chat's message: it makes its thread neither unread nor a mention.
+      const toldText = `Told [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
+      const told = yield* say(owner, agentId, toldText, 4);
+      yield* say(reader, agentId, "On it", 4, told);
 
       assert.deepEqual(yield* unreadOf(reader), [
+        [toldText, false],
         ["Moved", true],
         ["Kept", true],
       ]);
@@ -305,6 +310,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
       assert.deepEqual(yield* unreadOf(reader), [
         ["Moved", true],
+        [toldText, false],
         ["Kept", true],
       ]);
 
@@ -315,10 +321,11 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       const threads = yield* threadsOf(reader);
 
       assert.deepEqual(
-        threads.map((one) => [one.root.text, one.unread, one.markedUnread]),
+        threads.map((one) => [one.root.id, one.unread, one.mentionsUnread, one.markedUnread]),
         [
-          ["Moved", false, false],
-          ["Kept", true, true],
+          [moved, false, false, false],
+          [told, false, false, false],
+          [kept, true, false, true],
         ],
       );
     }),

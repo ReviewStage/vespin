@@ -18,11 +18,13 @@
  * mark of the whole chat (`agent_read`), so reading a Manager's chat reads
  * none of its threads: a thread is read only by opening it, by viewing its
  * Inbox card, or by Mark all as read. It is unread where they marked it so,
- * or where a message of it someone else wrote stands past that mark, every
- * message where they made none; and
- * it mentions them unread where such a message mentions them by their
- * person link (`threadMentionsUnreadFor`), which the Inbox counts as
- * needing them. An answered ask puts the member in its thread and nothing
+ * or where a reply of it someone else wrote stands past that mark, every
+ * such reply where they made none; and it mentions them unread where such
+ * a reply mentions them by their person link (`threadMentionsUnreadFor`),
+ * which the Inbox counts as needing them. Its root never reads it unread,
+ * nor a mention in it: the root is the chat's message, read with the chat,
+ * and an ask it carries waits on the member as the ask's own. An answered
+ * ask puts the member in its thread and nothing
  * more: what waits on them stays `waitingOnReader`'s. A
  * thread was last active at its newest reply, else at its root, whose `seq`
  * orders the threads of every chat at once. Nothing here reads the clock, so the live read
@@ -96,33 +98,29 @@ function memberIsIn(userId: string): SQL {
   )`;
 }
 
-/** Whether the thread is unread for the member: marked so by hand, or holding a message past their mark that someone else wrote. */
+/** Whether the thread is unread for the member: marked so by hand, or holding a reply past their mark that someone else wrote; never by its root. */
 export function threadUnreadFor(userId: string): SQL<boolean> {
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
 
   // Note that a thread of no reply yet reads its replies' terms as null, so each is read as false.
   return sql<boolean>`(
     coalesce(${threadRead.markedUnread}, false)
-    or (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId})
     or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}), false)
   )`;
 }
 
 /**
- * Whether the thread mentions the member unread: a message of it someone
+ * Whether the thread mentions the member unread: a reply of it someone
  * else wrote, past their mark, mentions them by their person link, matched
- * as the words stand, as the thread's membership reads a mention. A
- * thread they marked unread by hand mentions them only where such a message
- * does.
+ * as the words stand, as the thread's membership reads a mention; a mention
+ * in its root never does. A thread they marked unread by hand mentions them
+ * only where such a reply does.
  */
 export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
   const mention = `/person/${userId})`;
 
-  return sql<boolean>`(
-    (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId} and strpos(${THREAD_ROOT.text}, ${mention}) > 0)
-    or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)
-  )`;
+  return sql<boolean>`coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)`;
 }
 
 /** What a thread's row may be selected from, beside the root, its Manager, and the member's own mark: its replies, read through aggregates alone, none for a thread of no reply yet. */

@@ -15,7 +15,7 @@ import { user } from "./auth.js";
  * chat thread's root message id, `manager-chat-message.ts`), so the key
  * names the agent too. A thread is read by its own mark alone, never
  * through the member's mark of the whole chat, so one with no mark reads
- * every message of it unread; the threads that stood before marks were kept
+ * every reply of it unread; the threads that stood before marks were kept
  * were each given one from the chat's mark as it then stood. Nothing ties a
  * mark to its thread's root, since the kinds are not one table: a mark
  * outlives a rewound root until its agent or its account goes. The instant
@@ -35,7 +35,7 @@ export const threadRead = pgTable(
     threadKind: text("thread_kind").$type<ThreadKind>().notNull(),
     /** The thread's id within its agent: for a Manager's chat, its root message's id. */
     threadId: text("thread_id").notNull(),
-    /** The newest instant of the thread the member looked at; null where they never looked at it on its own, which reads every message of it unread, whatever their mark of the whole chat. */
+    /** The newest instant of the thread the member looked at; null where they never looked at it on its own, which reads every reply of it unread, whatever their mark of the whole chat. */
     readThrough: timestamptz("read_through"),
     /** Whether the member marked the thread unread and has not opened it since. */
     markedUnread: boolean("marked_unread").notNull().default(false),
