@@ -94,7 +94,11 @@ const PR_STYLE = skill("pr-style", INSTALLED_SKILL_SCOPE.PERSONAL, {
 });
 
 /** What the service drafts of the pasted source: its skills to choose from, or the one chosen, its script left out. */
-function draftOf(chosen: string | undefined): InstalledSkillDraft {
+function draftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
+  if (text.includes("empty")) {
+    return { kind: SKILL_DRAFT_KIND.CHOOSE, owner: "acme", repo: "empty", skills: [] };
+  }
+
   if (chosen === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
@@ -239,7 +243,7 @@ beforeEach(() => {
         return Promise.reject(new Error("offline"));
       }
 
-      return Promise.resolve(draftOf(payload.skill));
+      return Promise.resolve(draftOf(payload.text, payload.skill));
     },
     [ACT_KIND.INSTALLED_SKILLS_CREATE]: (payload) => {
       sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_CREATE, payload });
@@ -644,6 +648,15 @@ test("Fill on a source of several skills lists them to choose one, which fills t
   assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "# Guidelines\n\nCheck the spacing.");
   assert.match(document.body.textContent ?? "", /This skill's scripts aren't included/u);
   assert.equal(choices().length, 0, "the list goes once one is chosen");
+});
+
+test("a Fill that found no skill says so, and leaves the form the member's to finish and Create", async () => {
+  await mountDialog();
+  await fillFrom("acme/empty");
+
+  assert.match(document.body.textContent ?? "", /No skills found in acme\/empty\./u);
+  fill("deploy", "Deploy the app.");
+  assert.equal(primary().disabled, false);
 });
 
 test("Preview draws the instructions as Markdown", async () => {

@@ -329,7 +329,8 @@ export function SkillFormDialog({
   }
 
   const busy = writing.running;
-  const sendable = formSendable(form) && drafting === undefined;
+  // Note that only a draft still being read holds the form back, so one that failed or lists skills to choose leaves it the member's to finish by hand.
+  const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
   const leftOutWords = leftOutLine(leftOut);
   const drops = filled === undefined ? undefined : dropsLine(filled);
   const unread = editing !== undefined && filled === undefined;
@@ -460,7 +461,10 @@ export function SkillFormDialog({
                   disabled={busy}
                   placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
                   onEnter={fill}
-                  onChange={setSource}
+                  onChange={(next) => {
+                    setSource(next);
+                    setDrafting(undefined);
+                  }}
                 />
                 <Button
                   variant={BUTTON_VARIANT.OUTLINE}
