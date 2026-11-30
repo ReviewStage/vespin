@@ -270,6 +270,28 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="channel-message-reminded"
+        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            reminded
+          >
+            <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Let me look at the changelog first.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="channel-message-not-sent"
         title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
       >

@@ -50,6 +50,7 @@ import type {
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
@@ -81,6 +82,7 @@ import {
   ThreadRule,
   TIME_LOOK,
   Time,
+  useMinute,
 } from "@repo/ui";
 import {
   Conversation,
@@ -108,7 +110,7 @@ import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { managerChatQuery, managerChatRetryMutation } from "../live-reads.js";
+import { managerChatQuery, managerChatRetryMutation, managerThreadsQuery } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -145,6 +147,7 @@ import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { AskAnswerMessage } from "./feed-message.js";
+import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import {
   ChatMessageAsk,
   ChatThreadBox,
@@ -201,7 +204,12 @@ interface ChatDoors {
   readonly edit: ChatEdit;
   /** Moves the reader's mark of the chat back to just before one of its messages, which its menu's Mark as unread presses; none in a thread's tab. */
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
+  /** The reader's reminders on the chat's threads, which each message offers to set on itself and marks where one came due on it. */
+  readonly reminders: ChatReminders;
 }
+
+/** A message's own reminder offer and mark, by the thread it stands in (`messageReminding`). */
+type ChatReminders = (message: ManagerChatLiveMessage) => MessageReminding;
 
 /** The chat's threads as its rows read them: each root's replies by the root's id, the thread its page's side panel shows, and the press that opens one there. */
 interface ChatThreadDoors {
@@ -217,6 +225,45 @@ interface RowThread {
   readonly onOpen: (() => void) | undefined;
   /** Whether this message's thread stands open beside the chat. */
   readonly open: boolean;
+}
+
+/**
+ * The reader's reminders on the Manager's chat threads, as its rows offer
+ * and mark them: each message offers to set its thread's one reminder on
+ * itself (`AGENTS_REMIND_THREAD`), a reply its thread's; the message it
+ * stands on offers Change and Remove, and wears its mark once it came due.
+ * Only a thread the reader's threads read carries offers one, so a message
+ * no one replied to, or one of a thread past the read's first page, offers
+ * none, since no read would show the reminder set there.
+ */
+function useChatReminders(agentId: string, readerId: string | undefined): ChatReminders {
+  const threads = useQuery(managerThreadsQuery(readerId)).data?.threads;
+  const now = useMinute();
+  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
+
+  return useMemo(() => {
+    const standing = new Map<string, MessageReminder | undefined>(
+      (threads ?? [])
+        .filter((thread) => thread.agentId === agentId)
+        .map((thread) => [thread.rootId, threadMessageReminder(thread, now)]),
+    );
+
+    // Note that a message offers a reminder only on a thread the reader's threads read carries, since one set on any other, such as a lone message's, no read would show, change, or mark.
+    return (message) => {
+      const root = message.threadRoot ?? message.id;
+
+      if (!standing.has(root)) return NOT_REMINDING;
+
+      return messageReminding(message.id, standing.get(root), (until, messageId) =>
+        remindThread({
+          agentId,
+          thread: root,
+          until,
+          ...(until === null ? undefined : { messageId }),
+        }),
+      );
+    };
+  }, [threads, agentId, now, remindThread]);
 }
 
 function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread {
@@ -312,6 +359,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
+  const { remind, reminded } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -321,6 +369,7 @@ function ManagerMessage({
     onMarkUnread,
     work: workToggle,
     resolve,
+    remind,
   });
 
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
@@ -341,6 +390,7 @@ function ManagerMessage({
             at={sentTime(message.createdAt)}
             continues={!place.opens}
             open={thread.open}
+            reminded={reminded}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -459,6 +509,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
+  const { remind, reminded } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -467,6 +518,7 @@ function PersonMessageRow({
     link: chatMessagePlace(doors, message.id),
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
     onMarkUnread: markUnread === undefined ? undefined : () => markUnread(message),
+    remind,
   });
 
   return (
@@ -478,6 +530,7 @@ function PersonMessageRow({
         at={sentTime(message.createdAt)}
         continues={!place.opens}
         open={thread.open}
+        reminded={reminded}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
@@ -1009,11 +1062,20 @@ function useManagerChatBox({
   );
 
   const edit = useChatEdit(editBox);
+  const reminders = useChatReminders(agent.id, control.me);
 
   // Note that these doors open no thread; the chat's own rows add theirs.
   const doors: ChatDoors = useMemo(
-    () => ({ agentId: agent.id, manager, readerId: control.me, delegation, react, edit }),
-    [agent.id, manager, control.me, delegation, react, edit],
+    () => ({
+      agentId: agent.id,
+      manager,
+      readerId: control.me,
+      delegation,
+      react,
+      edit,
+      reminders,
+    }),
+    [agent.id, manager, control.me, delegation, react, edit, reminders],
   );
 
   /** The rows of one turn's work, by the transcript line that opened it, which Show work opens under the Manager's first message of the turn. */
