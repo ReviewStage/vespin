@@ -7,7 +7,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { conversations, messages, turns } from "../schemas/storage.js";
+import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -92,6 +92,8 @@ const findAsker = SqlSchema.findOneOption({
             eq(messages.conversationId, agentTable.conversationId),
             eq(messages.role, MESSAGE_ROLE.USER),
             eq(messages.sender, MESSAGE_SENDER.MEMBER),
+            // A line its hand-over withdrew was never sent, so it asks nothing.
+            standingLine(messages),
           ),
         )
         .orderBy(desc(messages.seq))

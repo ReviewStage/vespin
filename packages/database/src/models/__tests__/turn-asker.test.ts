@@ -7,10 +7,12 @@ import {
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import { messages } from "../../schemas/storage.js";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import {
   getTestDB,
   joinWorkspace,
@@ -123,16 +125,31 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
   );
 
   it.effect(
-    "a Manager's start in a wakeup's turn is for the member who last wrote to it, and its owner's where no member ever did",
+    "a Manager's start in a wakeup's turn is for the member who last wrote to it, never one whose line was withdrawn unsent, and its owner's where no member ever did",
     () =>
       Effect.gen(function* () {
-        const { charles, dean, manager, target } = yield* openManager;
+        const { charles, dean, mallory, workspace, manager, target } = yield* openManager;
         // A wakeup's line is the Manager's own.
         yield* openRunningTurn(target, [{ agent: manager.id }]);
         const unasked = yield* startAsker(target);
 
         yield* openRunningTurn(target, [{ member: dean }]);
         yield* openRunningTurn(target, [{ agent: manager.id }]);
+
+        // Mallory's line after Dean's was withdrawn undelivered, so it was never sent and asks nothing.
+        const db = yield* Database;
+        yield* joinWorkspace(workspace, mallory);
+        yield* db.insert(messages).values({
+          ...target,
+          seq: 1_000_000,
+          clientId: randomUUID(),
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Ship the hotfix too." }],
+          placedAt: new Date(),
+          sender: MESSAGE_SENDER.MEMBER,
+          senderUserId: mallory,
+          withdrawnAt: new Date(),
+        });
 
         assert.equal(unasked, charles);
         assert.equal(yield* startAsker(target), dean);
