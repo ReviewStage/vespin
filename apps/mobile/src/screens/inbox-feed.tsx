@@ -928,7 +928,12 @@ function ManagerThreadCard({
             ? undefined
             : { unreadFrom: { messageId: from.id, sentAt: from.createdAt } }),
         }),
-      { refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined), retry: true },
+      {
+        refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined),
+        retry: true,
+        // Note that every mark of the thread, a swipe's too, shares its root as its subject, so a Try again of an older one never undoes a later one.
+        subject: { kind: WRITE_SUBJECT.THREAD_READ, id: rootId },
+      },
     );
 
   // Note that each ask's Inbox replies, its answer among them, are laid among the thread's own messages by when each was written (`chatThreadLines`), read off its row's tail, each drawn as a task card draws its item's, the ask's card at its answer's head with its picks checked.
@@ -1189,9 +1194,9 @@ function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
 
 /**
  * What a swipe across each card reveals, as the Inbox's rows reveal theirs.
- * From the leading edge, Mark as read, which reads the card as Mark all as
- * read reads it: its items, a Manager thread's folded asks among them, by
- * their marks, a reminder come due let go, and a Manager thread or a failed
+ * From the leading edge, Mark as read, which reads the card's own items, a
+ * Manager thread's folded asks among them, by their marks, a reminder come
+ * due let go, and a Manager thread or a failed
  * agent by its own read mark; or Mark as unread, an item by its mark and a
  * Manager thread from its latest message, as its card's own Mark as unread
  * marks it from one, an agent's failure keeping no mark unread could set.
@@ -1228,8 +1233,9 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
         });
       };
 
+      // Note that the card's own unread items are marked one by one (`markMany`), since Mark all as read's one write reads every item of the account.
       const read = () => {
-        acts.markAll(itemsOf(entry));
+        acts.markMany(itemsOf(entry).filter(isUnread), false);
         clearDue(dueItemIds(entry), acts.remindMany);
 
         if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
