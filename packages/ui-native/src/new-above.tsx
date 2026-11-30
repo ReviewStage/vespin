@@ -297,6 +297,8 @@ export function useListNewAbove(
     before.current = { keys, narrowing };
 
     if (!sameNarrowing(was.narrowing, narrowing)) {
+      // Note that the rows taken as a drag started are taken anew too, so a list still gliding as the search widens counts none of the rows it reveals.
+      leaving.current = new Set(keys);
       setSeen((held) => (held === undefined ? held : new Set(keys)));
       setCounted(NONE);
 
