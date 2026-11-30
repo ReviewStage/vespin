@@ -1,0 +1,80 @@
+-- jc2re: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 35697ce2ce
+== bundle PJjc2re base 35697ce2ce4
+  built 35697ce2ce4 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJc2reM base 6a0fa972966
+  built 6a0fa972966 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== c2reM bundle 6a0fa97296 built ()
+== bundle PJc2reC base 35697ce2ce4
+  built 35697ce2ce4 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== c2reC bundle 35697ce2ce built ()
+M-1x-1 (1x, 6a0fa9729664fd86fd06a80e9ad875e25a685462): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 7475 ms (Maestro line stamps)
+  M-1x-1 holds 0-60 s: JS thread: 2900 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 8, total 790 ms, longest 136 ms holds over 50 ms (start s after first JS sample, ms): 36.40s 136, 25.06s 122, 42.19s 115, 53.75s 107, 59.51s 92, 6.73s 82, 21.46s 72, 19.22s 64 
+  M-1x-1 holds 60-180 s: JS thread: 7375 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 24, total 2902 ms, longest 374 ms holds over 50 ms (start s after first JS sample, ms): 125.41s 374, 167.60s 275, 131.41s 212, 149.46s 180, 131.62s 175, 135.21s 162, 76.96s 152, 179.31s 150, 121.38s 111, 95.84s 109, 125.25s 108, 71.19s 104 
+  M-1x-1 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 5%, 30-60s 5%, 60-90s 5%, 90-120s 5%, 120-150s 9%, 150-180s 6% 
+  M-1x-1 holds per minute 60-180 s:   60-120 s: 6 holds, median 77 ms, p95 152 ms, total 566 ms;  120-180 s: 18 holds, median 85 ms, p95 275 ms, total 2336 ms;
+  M-1x-1 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":3010.3145827054977,"process_ms":6799.362434267998,"local_ms":689.7528327703476,"started_ms":696.0734997987747,"screens_ms":2218.0144577026367,"inbox_ms":740.6893748044968,"active_ms":481.26337480545044,"first_rows":"kept"}
+  M-1x-1 coldReads: missing from launch-load.json
+C2-1x-1 (1x, 35697ce2ce42366dc54a6964748b8909bc0e3ad0): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 5725 ms (Maestro line stamps)
+  C2-1x-1 holds 0-60 s: JS thread: 10161 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 44, total 5454 ms, longest 347 ms holds over 50 ms (start s after first JS sample, ms): 34.82s 347, 28.80s 307, 1.78s 301, 16.55s 300, 48.85s 287, 28.46s 255, 48.27s 226, 35.41s 204, 9.61s 183, 28.27s 182, 9.31s 176, 1.61s 169 
+  C2-1x-1 holds 60-180 s: JS thread: 27332 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 129, total 17933 ms, longest 524 ms holds over 50 ms (start s after first JS sample, ms): 170.30s 524, 157.80s 514, 95.60s 457, 136.18s 448, 177.54s 442, 149.92s 442, 157.41s 386, 129.48s 372, 76.77s 371, 69.75s 362, 149.32s 338, 69.39s 316 
+  C2-1x-1 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 20%, 30-60s 14%, 60-90s 16%, 90-120s 17%, 120-150s 30%, 150-180s 29% 
+  C2-1x-1 holds per minute 60-180 s:   60-120 s: 40 holds, median 84 ms, p95 362 ms, total 5373 ms;  120-180 s: 89 holds, median 102 ms, p95 442 ms, total 12560 ms;
+  C2-1x-1 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":13734.189666152,"process_ms":17558.03390443325,"local_ms":1244.1592911481857,"started_ms":778.2299162149429,"screens_ms":1541.2814161777496,"inbox_ms":834.9139581918716,"active_ms":544.4045412540436,"first_rows":"kept"}
+  C2-1x-1 coldReads: missing from launch-load.json
+M-3x-1 (3x, 6a0fa9729664fd86fd06a80e9ad875e25a685462): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 10299 ms (Maestro line stamps)
+  M-3x-1 holds 0-60 s: JS thread: 8469 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 37, total 5147 ms, longest 358 ms holds over 50 ms (start s after first JS sample, ms): 0.00s 358, 0.80s 353, 3.33s 234, 1.29s 216, 4.49s 210, 39.84s 203, 4.79s 192, 33.95s 167, 3.76s 164, 2.41s 160, 22.30s 159, 5.13s 153 
+  M-3x-1 holds 60-180 s: JS thread: 10518 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 41, total 5287 ms, longest 273 ms holds over 50 ms (start s after first JS sample, ms): 136.64s 273, 151.04s 263, 109.38s 242, 116.33s 222, 172.98s 199, 166.90s 195, 148.65s 195, 116.78s 175, 119.70s 165, 130.09s 164, 77.23s 163, 155.24s 161 
+  M-3x-1 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 20%, 30-60s 8%, 60-90s 7%, 90-120s 11%, 120-150s 8%, 150-180s 9% 
+  M-3x-1 holds per minute 60-180 s:   60-120 s: 21 holds, median 116 ms, p95 222 ms, total 2524 ms;  120-180 s: 20 holds, median 136 ms, p95 263 ms, total 2763 ms;
+  M-3x-1 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":1000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":8752.02245748043,"process_ms":18808.097896933556,"local_ms":979.2282495498657,"started_ms":990.1306664943695,"screens_ms":2699.5829994678497,"inbox_ms":1053.2449575662613,"active_ms":636.4132494926453,"first_rows":"kept"}
+  M-3x-1 coldReads: missing from launch-load.json
+C2-3x-1 (3x, 35697ce2ce42366dc54a6964748b8909bc0e3ad0): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 1705 ms (Maestro line stamps)
+  C2-3x-1 holds 0-60 s: JS thread: 13069 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 37, total 8228 ms, longest 975 ms holds over 50 ms (start s after first JS sample, ms): 23.71s 975, 40.58s 867, 24.69s 774, 53.80s 644, 26.49s 615, 25.47s 555, 53.32s 480, 41.44s 292, 34.82s 270, 35.36s 229, 26.03s 193, 54.95s 144 
+  C2-3x-1 holds 60-180 s: JS thread: 37576 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 130, total 26117 ms, longest 1109 ms holds over 50 ms (start s after first JS sample, ms): 151.42s 1109, 177.23s 1084, 78.19s 1043, 64.06s 979, 176.25s 974, 127.94s 868, 135.43s 803, 112.26s 674, 65.05s 656, 104.49s 633, 103.21s 564, 79.28s 542 
+  C2-3x-1 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 15%, 30-60s 29%, 60-90s 27%, 90-120s 21%, 120-150s 35%, 150-180s 42% 
+  C2-3x-1 holds per minute 60-180 s:   60-120 s: 49 holds, median 123 ms, p95 674 ms, total 10850 ms;  120-180 s: 81 holds, median 92 ms, p95 803 ms, total 15267 ms;
+  C2-3x-1 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":39863.86229133606,"process_ms":43801.22459602356,"local_ms":2475.2649163007736,"started_ms":2485.335499405861,"screens_ms":4386.958832383156,"inbox_ms":2547.507416367531,"active_ms":1447.4508323669434,"first_rows":"kept"}
+  C2-3x-1 coldReads: missing from launch-load.json
+M-1x-2 (1x, 6a0fa9729664fd86fd06a80e9ad875e25a685462): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 7390 ms (Maestro line stamps)
+  M-1x-2 holds 0-60 s: JS thread: 2688 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 6, total 512 ms, longest 111 ms holds over 50 ms (start s after first JS sample, ms): 10.83s 111, 28.16s 101, 5.13s 95, 45.72s 89, 39.69s 63, 22.23s 53 
+  M-1x-2 holds 60-180 s: JS thread: 7377 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 22, total 2449 ms, longest 273 ms holds over 50 ms (start s after first JS sample, ms): 159.79s 273, 134.36s 258, 140.41s 232, 103.61s 144, 122.53s 131, 178.40s 123, 65.87s 115, 178.72s 110, 153.54s 95, 172.32s 93, 60.06s 90, 178.58s 89 
+  M-1x-2 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 5%, 30-60s 4%, 60-90s 6%, 90-120s 5%, 120-150s 7%, 150-180s 7% 
+  M-1x-2 holds per minute 60-180 s:   60-120 s: 7 holds, median 76 ms, p95 144 ms, total 592 ms;  120-180 s: 15 holds, median 93 ms, p95 258 ms, total 1857 ms;
+  M-1x-2 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":3604.91166639328,"process_ms":10102.08402967453,"local_ms":1139.3606244325638,"started_ms":1144.2574573755264,"screens_ms":2617.9899994134903,"inbox_ms":1178.3295414447784,"active_ms":731.7333323955536,"first_rows":"kept"}
+  M-1x-2 coldReads: missing from launch-load.json
+C2-1x-2 (1x, 35697ce2ce42366dc54a6964748b8909bc0e3ad0): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 5321 ms (Maestro line stamps)
+  C2-1x-2 holds 0-60 s: JS thread: 10421 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 42, total 5508 ms, longest 800 ms holds over 50 ms (start s after first JS sample, ms): 2.48s 800, 42.17s 465, 42.66s 359, 30.20s 323, 29.69s 281, 22.09s 204, 50.08s 186, 49.87s 184, 10.06s 175, 50.33s 150, 22.37s 145, 22.63s 130 
+  C2-1x-2 holds 60-180 s: JS thread: 28698 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 124, total 20434 ms, longest 849 ms holds over 50 ms (start s after first JS sample, ms): 102.61s 849, 83.04s 624, 144.84s 585, 173.99s 580, 131.22s 560, 165.18s 522, 132.02s 510, 62.39s 463, 152.12s 459, 152.75s 451, 109.71s 440, 122.48s 413 
+  C2-1x-2 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 20%, 30-60s 15%, 60-90s 15%, 90-120s 25%, 120-150s 26%, 150-180s 29% 
+  C2-1x-2 holds per minute 60-180 s:   60-120 s: 53 holds, median 93 ms, p95 440 ms, total 7818 ms;  120-180 s: 71 holds, median 130 ms, p95 510 ms, total 12616 ms;
+  C2-1x-2 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":16306.749791502953,"process_ms":20815.294713377953,"local_ms":1087.2692494392395,"started_ms":1095.383999466896,"screens_ms":2904.211541414261,"inbox_ms":1151.073541522026,"active_ms":609.0530414581299,"first_rows":"kept"}
+  C2-1x-2 coldReads: missing from launch-load.json
+M-3x-2 (3x, 6a0fa9729664fd86fd06a80e9ad875e25a685462): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 6031 ms (Maestro line stamps)
+  M-3x-2 holds 0-60 s: JS thread: 4459 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 13, total 1529 ms, longest 215 ms holds over 50 ms (start s after first JS sample, ms): 43.48s 215, 31.92s 198, 34.12s 123, 45.74s 123, 15.22s 121, 28.09s 114, 9.05s 110, 6.84s 107, 12.89s 95, 49.71s 94, 19.82s 91, 26.00s 77 
+  M-3x-2 holds 60-180 s: JS thread: 10690 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 39, total 5231 ms, longest 342 ms holds over 50 ms (start s after first JS sample, ms): 124.73s 342, 105.52s 321, 136.59s 295, 118.71s 295, 70.90s 235, 106.96s 232, 142.76s 222, 100.79s 189, 88.98s 180, 65.20s 175, 155.55s 151, 162.29s 146 
+  M-3x-2 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 7%, 30-60s 8%, 60-90s 8%, 90-120s 10%, 120-150s 9%, 150-180s 9% 
+  M-3x-2 holds per minute 60-180 s:   60-120 s: 20 holds, median 122 ms, p95 295 ms, total 2833 ms;  120-180 s: 19 holds, median 103 ms, p95 295 ms, total 2398 ms;
+  M-3x-2 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":1000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":7400.585082530975,"process_ms":10505.2698969841,"local_ms":1271.8796664476395,"started_ms":1299.7519994974136,"screens_ms":2923.8174995183945,"inbox_ms":1434.4892494678497,"active_ms":702.0469164848328,"first_rows":"kept"}
+  M-3x-2 coldReads: missing from launch-load.json
+C2-3x-2 (3x, 35697ce2ce42366dc54a6964748b8909bc0e3ad0): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 45169 ms (Maestro line stamps)
+  C2-3x-2 holds 0-60 s: JS thread: 13837 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 58, total 8655 ms, longest 697 ms holds over 50 ms (start s after first JS sample, ms): 24.86s 697, 23.67s 632, 53.06s 507, 37.64s 423, 52.21s 376, 34.18s 312, 51.61s 294, 52.64s 252, 36.97s 248, 31.16s 236, 37.23s 227, 23.44s 227 
+  C2-3x-2 holds 60-180 s: JS thread: 34320 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 153, total 24393 ms, longest 1163 ms holds over 50 ms (start s after first JS sample, ms): 135.69s 1163, 88.69s 678, 63.19s 672, 103.30s 666, 151.91s 638, 167.71s 590, 127.93s 578, 102.20s 496, 110.71s 495, 154.67s 482, 165.56s 459, 112.37s 390 
+  C2-3x-2 JS busy: JS busy per 30 s (running samples x 1 ms / 30 s): 0-30s 19%, 30-60s 27%, 60-90s 31%, 90-120s 23%, 120-150s 23%, 150-180s 38% 
+  C2-3x-2 holds per minute 60-180 s:   60-120 s: 69 holds, median 108 ms, p95 496 ms, total 10866 ms;  120-180 s: 84 holds, median 115 ms, p95 482 ms, total 13527 ms;
+  C2-3x-2 launch:load: {"long_tasks":100,"long_task_ms":30000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":35699.245166540146,"process_ms":45514.95390677452,"local_ms":1885.1501665115356,"started_ms":1572.6826244592667,"screens_ms":2264.5404994487762,"inbox_ms":1611.2376245260239,"active_ms":1167.851457476616,"first_rows":"kept"}
+  C2-3x-2 coldReads: missing from launch-load.json
+PA: natguard refused Vprof-main for 6a0fa97296 (head 6a0fa97296 changes native files since Vprof-main.app (built from 62c8eae291): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); stacks from the trace's native frames
+PB: natguard refused Vprof-main for 35697ce2ce (head 35697ce2ce changes native files since Vprof-main.app (built from 62c8eae291): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); stacks from the trace's native frames
