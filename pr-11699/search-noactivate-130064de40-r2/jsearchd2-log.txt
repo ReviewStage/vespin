@@ -1,0 +1,19 @@
+-- jsearchd2: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 130064de40
+== bundle PJjsearchd2 base 130064de40b
+  built 130064de40b base app Vmain24.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain24.app refused (head 130064de40 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift ); built over kept base Vmain22.app (natsrc c998ecb36f), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  sc-run1 cold: Maestro tap -> 'Search Vespin' seen 5207 ms; tap -> first changed frame (recording) 656 ms
+  sc-run1 return: Maestro tap -> 'Search Vespin' seen 9607 ms; tap -> first changed frame (recording) 5455 ms
+  sc-run1 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T15:08:34.145Z)
+  sc-run1 probe switch 2: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T15:10:21.379Z)
+sc-run1: f1 pass, f2 pass, recording 27915447 bytes
+  sc-run2 cold: Maestro tap -> 'Search Vespin' seen 13488 ms; tap -> first changed frame (recording) 2382 ms
+  sc-run2 return: Maestro tap -> 'Search Vespin' seen 11822 ms; tap -> first changed frame (recording) 7003 ms
+  sc-run2 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T15:14:28.783Z)
+  sc-run2 probe switch 2: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T15:16:15.332Z)
+sc-run2: f1 pass, f2 pass, recording 35621351 bytes
