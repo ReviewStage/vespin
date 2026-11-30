@@ -1429,6 +1429,59 @@ test("a Manager thread, as its card and as its tab beside the feed, draws an ans
   await vi.waitFor(() => assert.deepEqual(answerRows(tab), read));
 });
 
+test("a Manager thread opened beside the feed from its card stands New by the mark the card held as it was pressed, and drawn again from the strip's tab, once read, stands none", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  // The Manager's reply stands past the reader's mark of the thread.
+  const unread = { ...THREAD, unread: true, readThrough: 4_500 };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [unread] } } },
+      [LIVE_READ.MANAGER_CHAT]: {
+        // Note that the chat's read carries its messages newest first.
+        [MANAGER_ID]: {
+          rows: { messages: [...unread.replies].reverse().concat(unread.root), sending: [] },
+        },
+      },
+    }),
+  );
+  await settle();
+
+  /** The card whose place names `title`. */
+  const cardOf = (title: string | undefined) =>
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === title,
+    ) ?? assert.fail(`the card of ${title}`);
+
+  /** How many New rules the side panel's tab stands. */
+  const tabNews = () =>
+    page.querySelector(".side-panel-content")?.querySelectorAll(".ui-new-messages-rule").length;
+
+  press(cardOf(THREAD.managerTitle ?? undefined), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const opened = tabNews();
+
+  // The press read the thread, and the task's thread opens beside it in a tab of its own.
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: {
+        [READER.userId]: { rows: { threads: [{ ...unread, unread: false, readThrough: 5_000 }] } },
+      },
+    }),
+  );
+  press(cardOf(BILLING.name), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+
+  // The Manager's thread is drawn again from its tab in the strip.
+  const [managerTab] = page.querySelectorAll<HTMLElement>("[role=tab]");
+  act(() => managerTab?.click());
+  await settle();
+
+  assert.deepEqual([opened, tabNews()], [1, 0]);
+});
+
 test("a member's reply on a Manager thread card draws the picture its words name where its marker stands, as the chat and the Inbox's thread draw it, never the marker's words", async () => {
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });

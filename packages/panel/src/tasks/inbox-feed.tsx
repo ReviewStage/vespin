@@ -129,6 +129,7 @@ import {
 import {
   type NewLine,
   type NewLineHolds,
+  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
@@ -249,7 +250,7 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -657,6 +658,8 @@ interface CardDoors {
 export interface ViewedThread {
   readonly tab: InboxThreadStripTab | ThreadStripTab;
   readonly unread: boolean;
+  /** A Manager's thread's mark as its card was pressed open, which the press reads, and its tab's New stands by (`ManagerThreadTab`'s `opened`); none for an Inbox thread. */
+  readonly mark?: NewLineMark | undefined;
 }
 
 /** What an item's reply controller reads: the account's feed of the item's holder, its task's, or its agent's on no task. */
@@ -1481,10 +1484,13 @@ export function FeedManagerThreadTab({
   tab,
   tasks,
   agents,
+  opened,
 }: {
   tab: ThreadStripTab;
   tasks: TasksControl;
   agents: AgentsControl;
+  /** The thread's mark as its card was pressed open, which its New stands by (`ManagerThreadTab`'s `opened`). */
+  opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
   const { manager, asks } = useManagerAsks(tab.manager, tasks, agents);
 
@@ -1499,6 +1505,7 @@ export function FeedManagerThreadTab({
           control={agents}
           shown={tasks.shown}
           root={tab.thread}
+          opened={opened}
         />
       </AgentPlaceMentions>
     </ManagerAsksProvider>
@@ -1546,7 +1553,11 @@ function ManagerThreadCard({
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
     if (onViewThread !== undefined) {
-      onViewThread({ tab: threadTab(thread.rootId, thread.agentId), unread: entry.unread });
+      onViewThread({
+        tab: threadTab(thread.rootId, thread.agentId),
+        unread: entry.unread,
+        mark: { unread: thread.unread, readThrough: thread.readThrough },
+      });
       readEntry(entry, acts, drafted);
 
       return;

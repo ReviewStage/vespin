@@ -1762,6 +1762,22 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+
+    // Note that New stands over the reply the page holds it over, which heads a run of its own.
+    expect(
+      managerThreadItems(view, "q1", [], { ...reading, newLine: "r2" })?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? item.words
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      "Shipped.",
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      "Which branch?",
+      [TRANSCRIPT_ITEM.RULE, "New"],
+      "Done.",
+      "Thanks!",
+    ]);
   });
 
   it("lays a member's answer on an ask's Inbox thread among a thread's own replies by when it was written, as their own line counted among the replies, the Manager's reply after it opening a run of its own", () => {

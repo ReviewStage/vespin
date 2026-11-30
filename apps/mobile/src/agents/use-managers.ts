@@ -10,15 +10,25 @@
  * Managers experiment on, as the sidebar's does, and moves as the live read
  * hears a Manager made, renamed, archived, or at work. New Manager makes one
  * (`useCreateManager`), as the desktop's card does. Its chat heads each
- * message with its sender's face and name (`useChatFaces`).
+ * message with its sender's face and name (`useChatFaces`), and a thread's
+ * page stands New where the reader left off (`useThreadNewLine`).
  */
 
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
+import {
+  type NewLine,
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  paneNewLineOf,
+} from "@repo/features/new-line-model";
 import type { PinPlace } from "@repo/features/pin-order";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import {
@@ -43,6 +53,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
@@ -53,6 +64,9 @@ import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
+
+/** No reply, while a thread holds none. */
+const NO_REPLIES: readonly ManagerChatLine[] = [];
 
 /** Says on the console a look the host refused, which the next delivery of the document corrects. */
 function lookRefused(cause: unknown): void {
@@ -288,6 +302,84 @@ export function useManagerChatLooks(
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
+}
+
+/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
+function threadLineMessage(
+  message: ManagerChatLiveMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  return {
+    id: message.id,
+    at: message.createdAt,
+    own: readerId !== undefined && message.authorUserId === readerId,
+  };
+}
+
+/**
+ * The id of the reply a thread's page stands New over, as the panel's thread
+ * tab does (`manager-chat-tab.tsx`): the first reply someone else wrote past
+ * the reader's own mark of the thread, as their Manager threads carry it, or
+ * the first of theirs where the thread holds no mark of its own, never its
+ * root (`paneNewLineOf`), as it stood when the page came to the front with
+ * the thread and its mark read. It weighs every reply the chat or the
+ * threads read holds, so one the threads read delivers first still takes
+ * New, which stands over it once the chat draws it. It holds there while
+ * the page stays in front, so the page's own looks moving the mark
+ * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
+ * under it, as Slack's New line stands; the page come back to weighs it
+ * afresh. None where nothing stood new, or the reader's threads do not hold
+ * it. Note that the page calls it before its looks, so that coming to the
+ * front takes the line before the look moves the mark.
+ */
+export function useThreadNewLine(
+  agentId: string,
+  root: string,
+  view: ManagerChatView | undefined,
+  readerId: string | undefined,
+): string | undefined {
+  const { page } = useManagerThreads(view !== undefined);
+
+  const rootLine = view?.top.find(
+    (line) => line.message.id === root && line.message.threadRoot === null,
+  );
+
+  const replies = view?.threads.get(root) ?? NO_REPLIES;
+  const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
+  const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const ready = rootLine !== undefined && page !== undefined;
+
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
+
+  const fresh: NewLine = ready
+    ? paneNewLineOf([lines, delivered], {
+        unread: thread?.unread ?? false,
+        readThrough: thread?.readThrough ?? null,
+      })
+    : null;
+
+  // Note that coming to the front takes the line from the page as last drawn, before the look that coming to the front sends moves the mark.
+  const latest = useRef({ ready, fresh });
+  const [holds, setHolds] = useState(newLineHolds);
+
+  useEffect(() => {
+    latest.current = { ready, fresh };
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      const fronted = newLineHolds();
+      fronted.line(root, latest.current.ready, latest.current.fresh);
+      setHolds(fronted);
+    }, [root]),
+  );
+
+  const at = newLineAt(lines, holds.line(root, ready, fresh));
+
+  return at === undefined ? undefined : replies[at]?.message.id;
 }
 
 /**
