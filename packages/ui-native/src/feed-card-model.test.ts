@@ -1,7 +1,8 @@
 // feed-card-model.test.ts -- a feed card's body: the latest replies under a fold of the earlier ones, where New stands among them, and whether its foot is its thread's live box.
 
+import { newLineOf } from "@repo/features/new-line-model";
 import { describe, expect, it } from "vitest";
-import { FEED_FOOT, feedCardBody, feedFootOf } from "./feed-card-model.js";
+import { FEED_FOOT, type FeedThread, feedCardBody, feedFootOf } from "./feed-card-model.js";
 
 /** A message sent at minute `at`, by the reader where `own`. */
 function sent(id: string, at: number, own = false) {
@@ -12,9 +13,14 @@ const root = sent("root", 0);
 
 const replies = [sent("a", 1), sent("b", 2), sent("c", 3, true), sent("d", 4), sent("e", 5)];
 
+/** The card's body with New where the thread's mark puts it as the card is first drawn. */
+function drawn(thread: FeedThread<ReturnType<typeof sent>>) {
+  return feedCardBody(thread, newLineOf(thread));
+}
+
 describe("feedCardBody", () => {
   it("draws the latest three replies under a fold counting every earlier one, those the read left out among them", () => {
-    const body = feedCardBody({
+    const body = drawn({
       root,
       replies: replies.slice(-3),
       replyCount: 12,
@@ -32,7 +38,7 @@ describe("feedCardBody", () => {
     { name: "past the reader's own reply, which is never new", readThrough: 2.5, newAt: 1 },
     { name: "nowhere where the root itself is new", readThrough: -1, newAt: undefined },
   ])("stands New $name", ({ readThrough, newAt }) => {
-    const body = feedCardBody({
+    const body = drawn({
       root,
       replies,
       replyCount: replies.length,
@@ -44,7 +50,7 @@ describe("feedCardBody", () => {
   });
 
   it("stands New before the newest reply someone else sent where the thread keeps no mark", () => {
-    const body = feedCardBody({
+    const body = drawn({
       root,
       replies: [sent("a", 1), sent("b", 2), sent("c", 3, true)],
       replyCount: 3,

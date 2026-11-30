@@ -116,6 +116,14 @@ import {
   threadClientKeys,
   withChatReplies,
 } from "@repo/features/manager-threads-live";
+import {
+  type NewLine,
+  type NewLineHolds,
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  newLineOf,
+} from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -451,42 +459,35 @@ function othersItemMessage(message: InboxMessage, readerId: string | undefined):
   return message.author === INBOX_MESSAGE_AUTHOR.AGENT || message.member?.userId !== readerId;
 }
 
-/**
- * Where an item's card stands New among the replies it shows, by the
- * reply's place in `shown`: before the newest reply someone else wrote, and
- * only while the item is unread, since an item keeps no mark to read it
- * past; none where none is someone else's.
- */
-function itemNewAt(
-  shown: readonly InboxMessage[],
-  unread: boolean,
-  readerId: string | undefined,
-): number | undefined {
-  if (!unread) return undefined;
-
-  const at = shown.findLastIndex((message) => othersItemMessage(message, readerId));
-
-  return at < 0 ? undefined : at;
+/** An item's message as New weighs it (`@repo/features/new-line-model`). */
+function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
+  return { id: message.id, at: message.createdAt, own: !othersItemMessage(message, readerId) };
 }
 
+/** A Manager thread's message as New weighs it. */
+function threadLineMessage(
+  message: ManagerThreadMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
+}
+
+/** The New lines the feed holds while it stays open, by its cards' keys; none outside a feed, where a thread holds its own. */
+const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
+
 /**
- * Where a Manager thread's card stands New among the replies it shows: before
- * the first reply someone else wrote past the reader's mark; over every reply
- * shown where an earlier, folded one is what is unread; and never where the
- * root itself is new, or the thread is read.
+ * Where New stands in the thread of `key`: where it stood the first time the
+ * thread was `ready` for the reader to see, held by the feed while it stays
+ * open, or by the thread itself where it is drawn on its own, as its tab;
+ * `fresh` until then (`@repo/features/new-line-model`). Note that the reader's
+ * mark moving as they view or open the thread leaves it, and a reply landing
+ * meanwhile stands under it, as Slack's New line stands.
  */
-function threadNewAt(thread: ManagerThreadView, readerId: string | undefined): number | undefined {
-  const { readThrough, root, replies, replyCount } = thread;
+function useNewLine(key: string, ready: boolean, fresh: NewLine): NewLine {
+  const feed = useContext(NewLinesContext);
+  const [own] = useState(newLineHolds);
 
-  if (readThrough === null || root.createdAt > readThrough) return undefined;
-
-  const at = replies.findIndex(
-    (reply) => reply.createdAt > readThrough && reply.authorUserId !== readerId,
-  );
-
-  if (at >= 0) return at;
-
-  return thread.unread && replyCount > replies.length ? 0 : undefined;
+  return (feed ?? own).line(key, ready, fresh);
 }
 
 /** What a task thread's card reads off its task and agent. */
@@ -980,16 +981,23 @@ function TaskThreadBody({
     return first === undefined ? [] : [first.id, ...rest.slice(skipped).map((each) => each.id)];
   }, [thread, skipped]);
 
-  const newAt = itemNewAt(shown, unread, readerId);
-  // Note that a thread drawn whole keeps New on the reply it first stood before, so a reply landing later moves neither New nor where its log stands.
-  const firstNew = useRef<{ readonly id: string | undefined } | undefined>(undefined);
-  const newHere = newAt === undefined ? undefined : shown[newAt]?.id;
+  // Note that New stands where it stood as the thread was first drawn for the reader, a card's as it first stood near the screen, so neither viewing it nor a reply landing later moves New or where its log stands.
+  const line = useNewLine(
+    row.id,
+    item !== undefined && boxed,
+    newLineOf({
+      root: root === undefined ? undefined : itemLineMessage(root, readerId),
+      replies: replies.map((each) => itemLineMessage(each, readerId)),
+      unread,
+    }),
+  );
 
-  if (allReplies && firstNew.current === undefined && item !== undefined) {
-    firstNew.current = { id: newHere };
-  }
+  const newAt = newLineAt(
+    shown.map((each) => itemLineMessage(each, readerId)),
+    line,
+  );
 
-  const newId = allReplies ? firstNew.current?.id : newHere;
+  const newId = newAt === undefined ? undefined : shown[newAt]?.id;
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
   const asking = openAskOf(thread);
 
@@ -1491,7 +1499,22 @@ function ManagerThreadCard({
       thread: thread.rootId,
     });
 
-  const newAt = threadNewAt(thread, readerId);
+  // Note that New stands where it stood as the card first stood near the screen, while the feed stays open, so viewing the thread, which reads it, leaves it, and a reply landing later stands under it.
+  const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
+
+  const newLine = useNewLine(
+    entry.key,
+    near,
+    newLineOf({
+      root: threadLineMessage(thread.root, readerId),
+      replies: replied,
+      replyCount: thread.replyCount,
+      unread: thread.unread,
+      readThrough: thread.readThrough,
+    }),
+  );
+
+  const newAt = newLineAt(replied, newLine);
   const earlier = thread.replyCount - thread.replies.length;
 
   // Note that the box reads the older replies the thread's asks are keyed by too, so an ask folded in from one is still answered here.
@@ -1967,6 +1990,9 @@ function OpenedFeed({
     [ordered.entries],
   );
 
+  // Note that each card's New stands where it stood as the card first stood near the screen while this opening of the feed stands, so a card read by viewing keeps it (`useNewLine`).
+  const [newLines] = useState(newLineHolds);
+
   const viewReads = useFeedViewReads({
     root: stream,
     shown,
@@ -2079,21 +2105,23 @@ function OpenedFeed({
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>
-                <FeedCards>
-                  {drawn.map((entry, at) => (
-                    <FeedSlot
-                      key={entry.key}
-                      entry={entry}
-                      whole={whole}
-                      doors={doors}
-                      onNear={
-                        at === drawn.length - 1 && drawn.length < cards.length
-                          ? nextPage
-                          : undefined
-                      }
-                    />
-                  ))}
-                </FeedCards>
+                <NewLinesContext.Provider value={newLines}>
+                  <FeedCards>
+                    {drawn.map((entry, at) => (
+                      <FeedSlot
+                        key={entry.key}
+                        entry={entry}
+                        whole={whole}
+                        doors={doors}
+                        onNear={
+                          at === drawn.length - 1 && drawn.length < cards.length
+                            ? nextPage
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </FeedCards>
+                </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
           </div>
