@@ -2,7 +2,6 @@
 
 import { atForeground, foregroundAfter } from "@repo/runtime/effect";
 import { hide, preventAutoHideAsync, setOptions } from "expo-splash-screen";
-import { useSyncExternalStore } from "react";
 import { LAUNCH_PHASE, noteLaunchPhase } from "./launch-phases.js";
 import { foregroundClock } from "./launch-state.js";
 
@@ -30,9 +29,6 @@ let landingHeld = false;
 /** Stops the bound on the landing list's hold; nothing before the bound is set. */
 let stopLandingBound: () => void = () => undefined;
 
-/** Those told when the splash is let go. */
-const releaseHeard = new Set<() => void>();
-
 /** Says on the console that the splash could not be held, so the launch falls back to expo-router's own hide. */
 function saidOnConsole(cause: Error): void {
   console.error("The splash could not be held.", cause);
@@ -59,29 +55,11 @@ export function releaseSplash(): void {
   stopLandingBound();
   noteLaunchPhase(LAUNCH_PHASE.SCREENS);
   hide();
-
-  for (const heard of releaseHeard) heard();
 }
 
 /** Lets the splash go once the screens have drawn and no landing list holds it. */
 function releaseWhenFree(): void {
   if (screensDrawn && !landingHeld) releaseSplash();
-}
-
-/** Hears the splash let go. */
-function hearRelease(heard: () => void): () => void {
-  releaseHeard.add(heard);
-
-  return () => releaseHeard.delete(heard);
-}
-
-/**
- * Whether the splash has been let go this launch, so work nobody waits on,
- * such as the Spotlight index, starts once the
- * first screen stands rather than holding it.
- */
-export function useSplashReleased(): boolean {
-  return useSyncExternalStore(hearRelease, () => released);
 }
 
 /**
