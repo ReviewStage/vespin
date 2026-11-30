@@ -1,5 +1,5 @@
 /**
- * manager-chat-looks.ts -- the reader's looks at a Manager's chat, which move their own read mark of it while its page stands open, and their Mark unread from one of its messages.
+ * manager-chat-looks.ts -- the reader's looks at a Manager's chat and at each of its threads, which move their own read marks of them while they stand open, and their Mark unread from one of the chat's messages.
  *
  * A Manager's row in the sidebar stands unread while its chat said
  * something after the reader's mark (`agent-list-row.tsx`). The page moves
@@ -17,6 +17,11 @@
  * page draws New over the first message after the mark it found as it
  * opened, where the chat then read unread, skipping the reader's own unless
  * they marked it unread, or over the message Mark unread was pressed on.
+ *
+ * A thread opened in a tab of its own moves the reader's mark of that thread
+ * alone the same way (`useManagerThreadLooks`): read as it is shown, seen as
+ * a reply lands in it and as it closes, so the Inbox reads a thread read once
+ * the reader has read it in the Manager's chat.
  */
 
 import type { AgentSummary } from "@repo/features/agent-wire";
@@ -153,4 +158,44 @@ export function useManagerChatLooks(
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
+}
+
+/**
+ * Moves the reader's own mark of one thread of a Manager's chat, the one
+ * rooted at `root`, while its tab stands shown, as a Manager's page moves
+ * the whole chat's (`useManagerChatLooks`): read through as the thread is
+ * shown, which takes back a mark of it as unread; seen each time a message
+ * of it lands while it stands shown (`newestAt` moving); and seen as it
+ * stops being shown or closes. Each look goes quietly, since no person
+ * pressed for it. Note that a thread's own mark, once it holds one, is what
+ * the Inbox reads it by over the whole chat's (`thread_read`), so only a look
+ * at the thread itself reads it, as Slack's thread reads its replies.
+ */
+export function useManagerThreadLooks(
+  agentId: string,
+  root: string,
+  shown: boolean,
+  newestAt: number | undefined,
+): void {
+  const { mutate: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
+
+  useEffect(() => {
+    if (!shown) return undefined;
+    markThread({ agentId, readMark: READ_MARK.READ, thread: root });
+
+    return () => markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
+  }, [agentId, root, shown, markThread]);
+
+  // Note that what the thread held as it was shown, its messages landing after the look too, is read by the look showing it, so only a message landing while it stands is a look of its own.
+  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = shown ? { agentId, root, newestAt } : undefined;
+
+    if (!shown || was === undefined || was.agentId !== agentId || was.root !== root) return;
+
+    if (was.newestAt === undefined || was.newestAt === newestAt) return;
+    markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
+  }, [agentId, root, shown, newestAt, markThread]);
 }

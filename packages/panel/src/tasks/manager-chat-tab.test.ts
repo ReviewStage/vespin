@@ -31,6 +31,7 @@ import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
+import { managerChatQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -42,7 +43,7 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { menuItem } from "../testing/desktop-inbox.js";
 import { pointerCross } from "../testing/pointer-cross.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -646,6 +647,50 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
       [READ_MARK.READ, READ_MARK.UNREAD, READ_MARK.SEEN, READ_MARK.SEEN],
     ],
   );
+});
+
+test("a thread opened beside the chat moves the reader's own mark of it: read as it opens, seen as a reply lands in it, and seen as it closes", async () => {
+  const rows = [
+    row("first", 1, "On it."),
+    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+  ];
+
+  const { root, marks } = await drawChat(rows, { opened: "first" });
+
+  /** The moves of the thread's own mark, as the window asked them. */
+  const threadMarks = () =>
+    marks.flatMap((mark) => (mark.thread === undefined ? [] : [[mark.readMark, mark.thread]]));
+
+  assert.deepEqual(threadMarks(), [[READ_MARK.READ, "first"]]);
+
+  // A teammate replies while the thread stands open.
+  const replied = [
+    ...rows,
+    { ...row("answered", 3, "The web app's.", CHARLES), threadRoot: "first" },
+  ];
+
+  act(() =>
+    testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
+      messages: replied.toReversed(),
+      sending: [],
+    }),
+  );
+  await settleQueries();
+
+  assert.deepEqual(threadMarks(), [
+    [READ_MARK.READ, "first"],
+    [READ_MARK.SEEN, "first"],
+  ]);
+
+  act(() => root.unmount());
+  roots.splice(roots.indexOf(root), 1);
+  await settleQueries();
+
+  assert.deepEqual(threadMarks(), [
+    [READ_MARK.READ, "first"],
+    [READ_MARK.SEEN, "first"],
+    [READ_MARK.SEEN, "first"],
+  ]);
 });
 
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
