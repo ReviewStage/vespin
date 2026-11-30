@@ -1,0 +1,26 @@
+-- jsearchd: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 130064de40
+== bundle PJjsearchd base 130064de40b
+  built 130064de40b base app Vmain24.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain24.app refused (head 130064de40 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift ); built over kept base Vmain22.app (natsrc c998ecb36f), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  sc-run1 cold: Maestro tap -> 'Search Vespin' seen 9373 ms; tap -> first changed frame (recording) 7011 ms
+  sc-run1 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sc-run1 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:35:58.291Z)
+sc-run1: f1 FAILED Assert that id: search-tab is visible... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 10825113 bytes
+  sc-run2 cold: Maestro tap -> 'Search Vespin' seen 4688 ms; tap -> first changed frame (recording) 326 ms
+  sc-run2 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sc-run2 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:41:20.702Z)
+sc-run2: f1 FAILED Assert that id: search-tab is visible... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 7127916 bytes
+  sc-run3 cold: Maestro tap -> 'Search Vespin' seen 5548 ms; tap -> first changed frame (recording) 916 ms
+  sc-run3 return: Maestro tap -> 'Search Vespin' seen never ms; tap -> first changed frame (recording) None ms
+  sc-run3 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:46:25.989Z)
+  sc-run3 trace: cold: 5548 ms window, JS running 1292 ms, holds over 50 ms: 6 totalling 638 ms, longest 156 ms
+  sc-run3 trace: return: no window
+  sc-run3 trace: behind: 30345 ms window, JS running 0 ms, holds over 50 ms: 0 totalling 0 ms, longest 0 ms
+sc-run3: f1 FAILED Assert that id: search-tab is visible... FAILED, f2 FAILED Tap on id: search-tab... FAILED, recording 6647910 bytes
+sc-run3 cold window (tap search1 to shown + 5 s, holds' offsets from the tap): window 10548 ms: JS running 2406 ms, holds over 50 ms: 9, total 1182 ms;hold at +792 ms into the window, 156 ms, 153 samples; top self:;hold at +950 ms into the window, 147 ms, 141 samples; top self:;hold at +5138 ms into the window, 117 ms, 104 samples; top self:;hold at +5317 ms into the window, 72 ms, 70 samples; top self:;hold at +5392 ms into the window, 92 ms, 89 samples; top self:;hold at +5494 ms into the window, 210 ms, 208 samples; top self:;hold at +7095 ms into the window, 205 ms, 197 samples; top self:;hold at +7381 ms into the window, 88 ms, 83 samples; top self:;hold at +7651 ms
+sc-run3 search2: no stamps

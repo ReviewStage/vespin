@@ -1,0 +1,43 @@
+[
+  {
+    "at": "2026-11-30T11:35:58.291Z",
+    "order": 1,
+    "visit": "first",
+    "heardWallMs": 1796038552592,
+    "heardToFrameMs": 233,
+    "heardToRecentMs": 233,
+    "recentRows": 0,
+    "maxFrameGapMs": 1358,
+    "heldMs": 2798,
+    "gaps": [
+      {
+        "atMs": 233,
+        "ms": 233
+      },
+      {
+        "atMs": 551,
+        "ms": 61
+      },
+      {
+        "atMs": 635,
+        "ms": 84
+      },
+      {
+        "atMs": 1083,
+        "ms": 448
+      },
+      {
+        "atMs": 1659,
+        "ms": 467
+      },
+      {
+        "atMs": 3173,
+        "ms": 131
+      },
+      {
+        "atMs": 5698,
+        "ms": 1358
+      }
+    ]
+  }
+]
