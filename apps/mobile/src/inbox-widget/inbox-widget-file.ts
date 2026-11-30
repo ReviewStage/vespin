@@ -86,6 +86,11 @@ export function keepInboxWidgetSoon(move: InboxWidgetMove): void {
   if (!scheduled) requestIdleCallback(keepWaiting, { timeout: IDLE_TIMEOUT_MS });
 }
 
+/** Keeps the move still waiting for an idle moment at once, as the app leaves the foreground, since iOS may suspend it before that moment comes. */
+export function keepInboxWidgetNow(): void {
+  keepWaiting();
+}
+
 /** Forgets the snapshot, as a sign-out does, with any move still waiting, so the widget says to sign in and shows no thread of the account's. */
 export function forgetInboxWidget(): void {
   waiting = undefined;

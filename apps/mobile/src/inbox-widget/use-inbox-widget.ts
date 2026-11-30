@@ -17,9 +17,10 @@
 import { INBOX_FEED, selectInboxFeed, selectInboxReader } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/use-inbox.js";
-import { forgetInboxWidget, keepInboxWidgetSoon } from "./inbox-widget-file.js";
+import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 /** The Inbox widget's snapshot written while an account is signed in, and removed once it signs out. */
 export function useInboxWidget(signedIn: boolean): void {
@@ -36,6 +37,14 @@ export function useInboxWidget(signedIn: boolean): void {
 
     keepInboxWidgetSoon({ workspace: chosen.name, workspaces, groups, readerId });
   }, [signedIn, chosen, workspaces, groups, readerId, feed]);
+  // Note that a move still waiting is kept as the app leaves the foreground, so a suspend before the idle moment never leaves the widget an older Inbox.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") keepInboxWidgetNow();
+    });
+
+    return () => subscription.remove();
+  }, []);
   // Whether an account was signed in at the last render, so a sign-out is told from a launch still reading the account.
   const wasSignedIn = useRef(false);
   useEffect(() => {
