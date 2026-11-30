@@ -1830,7 +1830,7 @@ export function ManagerThreadTab({
               agent={agent}
               replyScope={list}
               inThread={composer.sendWords}
-              askAt={askAt}
+              askAt={logDrawn ? askAt : undefined}
               chatBox={chatBox.dock({
                 box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,

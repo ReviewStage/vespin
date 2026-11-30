@@ -278,6 +278,18 @@ export function useOpenManagerAsk(
   };
 }
 
+/** What can take the keyboard among an ask's controls, in the order they stand, a roving set's items included whatever their tab stop. */
+const ASK_FOCUSABLE = 'button, input, textarea, [contenteditable="true"], [tabindex]';
+
+/** The controls of the ask drawn in `within` that take the keyboard, in order. */
+function askFocusables(within: HTMLElement | null): HTMLElement[] {
+  const question = within?.querySelector("[data-inbox-draft-ask]");
+
+  return question === null || question === undefined
+    ? []
+    : [...question.querySelectorAll<HTMLElement>(ASK_FOCUSABLE)];
+}
+
 /** An ask waiting on the reader, as the box holding it takes it. */
 type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
 
@@ -315,7 +327,7 @@ export function ItemReplyBox({
   threadReply?: boolean | undefined;
   /** The Inbox's Resolve, which the ask's × at its top end presses, as the Inbox's own pane offers it (`QuestionResolve`); none where the box offers none. */
   onResolve?: InboxResolver | undefined;
-  /** Where the ask's controls stand apart from the box, in the thread's own log, so they scroll with its words and the box alone stays docked; none where they stand in the box over its field, as they do while that place is not drawn (null), as while the thread is read or failed. */
+  /** Where the ask's controls stand apart from the box, in the thread's own log, so they scroll with its words and the box alone stays docked: null for the moment before that place is drawn, where they stand nowhere; none where they stand in the box over its field, as while the thread is read or failed. */
   askAt?: HTMLElement | null | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
@@ -336,6 +348,36 @@ export function ItemReplyBox({
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
   // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
   const keys = useContext(OptionKeysContext);
+
+  // Which of the ask's controls holds the keyboard, by its place among them; none once the keyboard leaves them.
+  const focused = useRef<number | undefined>(undefined);
+
+  // Note that a control drawn anew as the ask moves into the log, or back, takes the keyboard its twin held, since the move drops the element that had it.
+  useLayoutEffect(() => {
+    const at = focused.current;
+    const holder = document.activeElement;
+
+    // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
+    if (at === undefined || (holder !== null && holder !== document.body && holder.isConnected)) {
+      return;
+    }
+
+    askFocusables(options.current)[at]?.focus();
+  }, [options]);
+
+  const onFocusCapture = (event: React.FocusEvent) => {
+    const { target } = event;
+
+    const index =
+      target instanceof HTMLElement ? askFocusables(options.current).indexOf(target) : -1;
+
+    focused.current = index === -1 ? undefined : index;
+  };
+
+  // Note that a blur with nowhere to go is the move dropping the element, which keeps the place; a blur to anything else lets it go, and a control of the ask takes it back.
+  const onBlurCapture = (event: React.FocusEvent) => {
+    if (event.relatedTarget !== null) focused.current = undefined;
+  };
 
   useOptionNumbers({
     box: options,
@@ -373,22 +415,29 @@ export function ItemReplyBox({
 
   // Note that the controls apart stay the box's own child, through a portal, so their keys, picks, and Enter still reach the box as they do over its field.
   const controls =
-    question === undefined || askAt === undefined || askAt === null
+    question === undefined || askAt === undefined
       ? question
-      : createPortal(
-          <Card
-            look={CARD_LOOK.RAISED}
-            corner={CARD_CORNER.CONTROL}
-            padding={CARD_PADDING.NONE}
-            shadow={CARD_SHADOW.NONE}
-          >
-            {question}
-          </Card>,
-          askAt,
-        );
+      : askAt === null
+        ? null
+        : createPortal(
+            <Card
+              look={CARD_LOOK.RAISED}
+              corner={CARD_CORNER.CONTROL}
+              padding={CARD_PADDING.NONE}
+              shadow={CARD_SHADOW.NONE}
+            >
+              {question}
+            </Card>,
+            askAt,
+          );
 
   return (
-    <div ref={pane} className="min-w-0">
+    <div
+      ref={pane}
+      className="min-w-0"
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
+    >
       <InboxAnswerBox
         item={item}
         readerId={readerId}
@@ -549,7 +598,7 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
-  /** Where in the thread's log an ask's controls stand apart from the box, as the thread's side pane draws them; none where they stand in the box (`ItemReplyBox`'s `askAt`). */
+  /** Where in the thread's log an ask's controls stand apart from the box, as the thread's side pane draws them, null for the moment before that place is drawn; none where they stand in the box (`ItemReplyBox`'s `askAt`). */
   askAt?: HTMLElement | null | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
