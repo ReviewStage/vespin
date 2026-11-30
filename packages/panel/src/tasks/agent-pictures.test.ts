@@ -761,7 +761,9 @@ test("a Manager's message plays its recording where it stands, at the player's s
       "and is no tile of the set",
     );
     assert.deepEqual(
-      [...container.querySelectorAll(`${SHOWN_TILES} img`)].map((image) => image.alt),
+      [...container.querySelectorAll<HTMLImageElement>(`${SHOWN_TILES} img`)].map(
+        (image) => image.alt,
+      ),
       ["after.png"],
       "the picture is a thumbnail",
     );
