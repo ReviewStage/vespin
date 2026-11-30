@@ -297,6 +297,26 @@ function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Elemen
 }
 
 /**
+ * The row the task's topbar stands in, which a task's page closes with its
+ * title's hairline (desktop.css's `task-topbar`): drawn by the loaded page
+ * and its skeleton alike, so the line stands where it will as the task
+ * lands; `hidden` on a phone, whose head names the task instead.
+ */
+function TaskTopbarRow({
+  hidden,
+  children,
+}: {
+  hidden: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={hidden ? "task-topbar" : "task-topbar contents"} hidden={hidden}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The row the agents' tabs stand in under the task's topbar, which a task's
  * page tightens under the topbar (desktop.css's `task-tabs`): drawn by the
  * loaded page and its skeleton alike, so the row stands where it will as the
@@ -347,7 +367,11 @@ function TaskPageSkeleton({
     <>
       {head}
       {/* Note that the bars stand empty, never in blocks for the words, tabs, and actions they land with, and a phone, whose page hides them, draws none. */}
-      {head === undefined ? <Toolbar measure /> : null}
+      {head === undefined ? (
+        <TaskTopbarRow hidden={false}>
+          <Toolbar measure />
+        </TaskTopbarRow>
+      ) : null}
       <TaskPage
         panelOpen={panel !== undefined}
         fullScreen={panel?.fullScreen === true}
@@ -1658,7 +1682,7 @@ function DescriptionDocument({
                   />
                   {head}
                   {/* On a phone no bar stands, its head naming the task instead, the bars drawn hidden so the chords they hold still answer. */}
-                  <div className={phone ? "task-topbar" : "task-topbar contents"} hidden={phone}>
+                  <TaskTopbarRow hidden={phone}>
                     <TaskTopbar
                       task={listed}
                       trail={
@@ -1716,7 +1740,7 @@ function DescriptionDocument({
                         </>
                       }
                     />
-                  </div>
+                  </TaskTopbarRow>
                   {/* Note that the column is hidden rather than left out while the
           panel fills the window, and keeps its layout beneath the panel, so
           leaving full screen uncovers it as it was. */}
