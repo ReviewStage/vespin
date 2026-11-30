@@ -2051,8 +2051,11 @@ body,
     var(--frame-workspace-inset)
   );
   /* The panel's top row, which the sidebar's head and the work's title
-     share one middle of: as tall as the title bar's. */
-  --frame-row-height: calc(2 * var(--title-bar-middle));
+     share one middle of. */
+  --frame-row-height: var(--ui-space-48);
+  /* A row of tabs under it: a control, its ring's room over it, and a
+     tight gap under it, the hairline within that gap. */
+  --frame-tabs-height: calc(var(--ui-control-height) + var(--ui-space-2) + var(--ui-tight-gap));
   --frame-radius: var(--ui-radius-10);
   /* The side panel's toggle stands in the work's top row, a column's inset
      in from the panel's end. */
@@ -2278,15 +2281,169 @@ body,
   left: 0;
 }
 
-/* The side panel's toggle stands at the end of the work's top row, or of a
-   task's agents' row, inside the panel and on its ground. */
-:where(:root):not([data-ui-room="narrow"]) .places-shell > .title-bar-controls[data-edge="end"] {
+/* The side panel's toggle stands at the end of the work's top row, a task's
+   page's too, inside the panel and on its ground. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .title-bar-controls[data-edge="end"] {
   --title-bar-ground: var(--ui-color-ground);
   top: calc(var(--frame-bar-height) + var(--frame-row-height) / 2 - var(--ui-control-height) / 2);
 }
 
+/* The frame's spacing ---------------------------------------------------------
+
+   Every length in the panel follows from the frame's few rules, each a
+   `--ui-*` token or a role built from them:
+
+   - The panel's top row is `--ui-space-48`: the sidebar's head and the
+     work's title stand on its middle, and the account's row
+     stands as far up from the panel's foot as the head stands down from
+     its top.
+   - In the sidebar, groups stand a section's gap apart, the places from the
+     first group too, the rule's hairline inside that gap; a group's rows
+     stand a tight gap under its header, and a header that holds headers (My
+     tasks) holds them a section's gap under it.
+   - In the work, words start at the content's inset, and boxes (a dock, the
+     composer, a tab, a row's buttons) stand a row's inset outside them, so a
+     column's inset from the panel's edge. The title stands a section's gap
+     over the tabs, the tabs a tight gap over the hairline under them, which
+     stands a block's gap over the first message; the foot's boxes stand a
+     block's gap apart and from the panel's foot. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-places {
+  margin-bottom: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-rule {
+  margin-block: var(--ui-space-8) calc(var(--ui-space-8) - 1px);
+}
+
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-agents-row]
-  > .title-bar-controls[data-edge="end"] {
-  top: calc(var(--frame-bar-height) + 2 * var(--title-bar-middle));
+  .places-shell
+  .desktop-sidebar
+  .ui-group-header
+  > .ui-disclosure-body {
+  padding-top: var(--ui-tight-gap);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  .desktop-sidebar
+  .sidebar-tasks-head
+  > .ui-group-header
+  > .ui-disclosure-body {
+  padding-top: var(--ui-section-gap);
+}
+
+/* An empty section's drop slot stands where its first row would. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-section-slot {
+  padding-top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell .desktop-sidebar .sidebar-foot {
+  margin-bottom: calc(
+    (var(--frame-row-height) - var(--ui-control-height)) /
+    2 -
+    var(--column-inset)
+  );
+}
+
+/* The work's rows: its top row the panel's, a row of tabs under it, and a
+   row's buttons ending a column's inset in from the panel's edge. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main {
+  --desktop-bar-height: var(--frame-row-height);
+  --ui-toolbar-height: var(--frame-row-height);
+  --ui-pane-bar-height: var(--frame-tabs-height);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell:not([data-panel-toggle="true"])
+  > .desktop-main {
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .ui-pane-bar {
+  padding-block: var(--ui-space-2) calc(var(--ui-tight-gap) - 1px);
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .conversation-log {
+  padding-top: var(--ui-block-gap);
+}
+
+/* A task's agents' tabs stand as a Manager's views do: a box a column's
+   inset from the panel's edge, a section's gap under the title's words, and a
+   tight gap over the hairline. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task
+  > .task-tabs {
+  --ui-toolbar-height: var(--frame-tabs-height);
+  --ui-toolbar-top-inset: var(--ui-space-2);
+  --ui-toolbar-block-inset: 0px;
+  --ui-toolbar-start-at: var(--column-inset);
+  /* The side panel's toggle stands on the title's row, so this one keeps it no room. */
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
+/* Note that the row stands its tabs at its top rather than its middle,
+   because the tight gap under them is the row's own room over the hairline. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task
+  > .task-tabs
+  > .ui-toolbar {
+  align-items: flex-start;
+}
+
+:where(:root):not([data-ui-room="narrow"]) .places-shell[data-room] > .desktop-main .task-topbar {
+  --ui-toolbar-start-at: var(--column-inset);
+}
+
+/* While a side panel stands, its toggle has its full-screen button beside it
+   on the title's row, so the row ends short of both, as the agents' row
+   did when the two stood there. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room][data-side-panel]
+  > .desktop-main
+  .task-topbar {
+  --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+}
+
+/* The foot's boxes: on the composer's edges, a block's gap apart and from
+   the panel's foot. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-agent
+  :is(
+    .agent-todos-dock,
+    .agent-published-dock,
+    .agent-threads-dock,
+    .agent-follow-offer-dock,
+    .agent-computer-dock,
+    .agent-queue-dock,
+    .agent-goal-dock,
+    .draft-fork-dock,
+    .agent-composer
+  ) {
+  padding-inline: calc(max(var(--content-inset), var(--reading-room)) - var(--row-inset));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-agent
+  .agent-tab-foot
+  > * {
+  padding-bottom: var(--ui-block-gap);
+}
+
+/* The Inbox's first box stands a block's gap under the top row. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  :is(.inbox-search, .inbox-head-row) {
+  padding-top: var(--ui-block-gap);
 }
