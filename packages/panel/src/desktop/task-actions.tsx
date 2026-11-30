@@ -158,11 +158,12 @@ import {
   type MenuPage,
   type MenuSubmenu,
   rowMenu,
+  rowMenuGroups,
 } from "./action-menu.js";
 import { useMoveTaskDialog } from "./move-task-dialog.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { type OpenMarks, type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
-import { moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
+import { MOVE_TO, moveToSectionEntry, useSectionDialogs } from "./sidebar-sections.js";
 import { chipSubmenu, keyedStatusSubmenu, STANDING_WORDS } from "./standing-submenus.js";
 import {
   SIDEBAR_ROW_REPOSITORY,
@@ -702,8 +703,7 @@ type TaskMenuGrouping = (typeof TASK_MENU_GROUPING)[keyof typeof TASK_MENU_GROUP
 /** What the page a phone's row menu gathers its less used acts on is called, as the iOS app's long press calls it. */
 const MORE = "More";
 
-/** What a task's one Move to is called, and what it names the move out of its workspace, at the foot of its sections. */
-const MOVE_TO = "Move to";
+/** What a task's one Move to names the move out of its workspace, at the foot of its sections. */
 const ANOTHER_WORKSPACE = "Another workspace";
 
 /**
@@ -873,15 +873,15 @@ function taskActionGroups(
     return filled([[rename, ...read], [...doors.standing], [...pin, more], [remove]]);
   }
 
-  return filled([
-    [...copy, ...link],
-    [rename, ...versions, ...read],
-    [...doors.standing],
-    [...relate, ...unparent],
-    [...pin, ...doors.follow, ...move],
-    [repository],
-    [remove],
-  ]);
+  return rowMenuGroups({
+    links: [...copy, ...link],
+    naming: [rename, ...versions, ...read],
+    standing: doors.standing,
+    relations: [...relate, ...unparent],
+    keeping: [...pin, ...doors.follow, ...move],
+    work: [repository],
+    removal: [remove],
+  });
 }
 
 /**

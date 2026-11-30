@@ -55,7 +55,7 @@ import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
 import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
-import { agentMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
+import { agentRowMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-actions.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./sidebar-sections.js";
@@ -94,14 +94,16 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
  *
  * A press opens the agent, and its ⋯, a right-click, a long press, and the
  * menu key offer the agent's one menu over the doors a row has
- * (`agent-actions.tsx`), its moves last where its list reorders it, as
- * Pinned does (`row-moves.tsx`), as a task's row offers the task's wherever it
- * stands, led by Pin, or Unpin once the reader pinned it, the reader's own
- * pin of the agent, which stands it under the sidebar's Pinned (an archived
- * agent's row offers neither, as an archived agent stands under no pin): Copy link, Rename, which turns the row's name into its field
- * until the edit ends, and for a Manager Change face, which opens the same
- * field with the face's picker open beside it, and Settings…, Archive, asking first while a teammate's agent
- * still works, and Permanently delete, asked first. A rename refused is
+ * (`agent-actions.tsx`) in the order a task's row keeps (`agentRowMenuGroups`),
+ * its moves before Permanently delete where its list reorders it, as Pinned
+ * does (`row-moves.tsx`): Copy link and Open in new tab; Rename, which turns
+ * the row's name into its field until the edit ends, and for a Manager
+ * Change face, which opens the same field with the face's picker open beside
+ * it, and Settings…; Archive, asking first while a teammate's agent still
+ * works, where a task's Status stands; Pin, or Unpin once the reader pinned
+ * it, which stands it under the sidebar's Pinned (an archived agent's row
+ * offers neither), and a Manager's Move to, its sections; and last,
+ * Permanently delete, asked first. A rename refused is
  * said under the name. A finger's row draws no ⋯ (`more`), its menu a long
  * press away. Its list chooses its rows together as a task list does, by
  * the box in a row's gutter, ⌘-click, ⇧-click, and ⌘A, and a row chosen
@@ -151,30 +153,30 @@ export const AGENT_ROW_CELLS = [
 /** What an agent's row is, naming its ⋯ and menu "Agent actions". */
 const AGENT_THING = "Agent";
 
-/**
- * Pin or Unpin, whichever the agent is not yet, in a group of its own, for
- * an unarchived agent, and beside it a Manager's Move to section, as a
- * task's stands beside its Pin; none for an archived one, whose pin stands
- * nowhere and which no section keeps.
- */
-function pinGroups(
-  agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
+/** Pin or Unpin, whichever the agent is not yet, for an unarchived agent; none for an archived one, whose pin stands nowhere. */
+function pinEntries(
+  agent: AgentSummary,
   pinned: boolean,
   onPin: (agentId: string, pinned: boolean) => void,
   subject: Parameters<typeof commandAction>[2],
-  sections: { readonly dialogs: SectionDialogs; readonly name: string },
-): MenuEntry[][] {
+): MenuEntry[] {
   if (agent.archivedAt !== undefined) return [];
   const command = pinned ? PANEL_COMMAND.UNPIN_AGENT : PANEL_COMMAND.PIN_AGENT;
+
+  return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
+}
+
+/** A Manager's Move to section, where its workspace is known; none for another agent, or an archived one, which no section keeps. */
+function sectionEntry(
+  agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
+  sections: { readonly dialogs: SectionDialogs; readonly name: string },
+): MenuEntry | undefined {
   const { workspaceId } = agent;
   const manager = agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 
-  const section =
-    !manager || workspaceId === undefined
-      ? []
-      : [moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name)];
+  if (!manager || workspaceId === undefined || agent.archivedAt !== undefined) return undefined;
 
-  return [[commandAction(command, () => onPin(agent.id, !pinned), subject), ...section]];
+  return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
 
 /** One agent's row; see the module's head. */
@@ -378,10 +380,11 @@ export function AgentListRow({
       : rowMenu(
           AGENT_THING,
           withRowMoves(
-            [
-              ...pinGroups(agent, pinned, onPin, menuSubject, { dialogs: sections, name }),
-              ...agentMenuGroups({ ...rowDoors(actions.doors), subject: menuSubject }),
-            ],
+            agentRowMenuGroups(rowDoors(actions.doors), {
+              subject: menuSubject,
+              pin: pinEntries(agent, pinned, onPin, menuSubject),
+              section: sectionEntry(agent, { dialogs: sections, name }),
+            }),
             rowPlace,
           ),
           shown,
