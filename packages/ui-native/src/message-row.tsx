@@ -222,9 +222,11 @@ export function MessageRow({
       </View>
       <View style={styles.body}>
         {opens ? (
-          <View style={styles.head} accessibilityRole="header">
+          <View style={styles.head}>
             <SenderPress name={name} address={address} onOpenLink={onOpenLink}>
+              {/* Note that the name is heard as a heading itself where no press around it is one, as a writer no page names stands, since iOS hears no heading on the view around it. */}
               <Text
+                accessibilityRole="header"
                 numberOfLines={1}
                 style={[styles.name, { fontSize: ROLE_SIZE.WRITER, color: colors.TEXT }]}
               >

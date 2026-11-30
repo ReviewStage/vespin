@@ -494,7 +494,9 @@ export interface TurnHead {
 export type TranscriptItem = {
   readonly place: TranscriptPlace;
   readonly depth: number;
-  /** On the first of an agent's rows that stand under its head (`standsUnderWriter`), the head its turn opens under; none on every other row. */
+  /** Whether it is one of an agent's own rows on its page, which stand under the head its turn opens with, past its seat (`standsUnderWriter`); none for a line sent, a notice, or what the voice said on a call. */
+  readonly underWriter?: boolean | undefined;
+  /** On the first of an agent's rows that stand under its head, the head its turn opens under; none on every other row. */
   readonly opensTurn?: TurnHead | undefined;
 } & (
   | {
@@ -2256,7 +2258,7 @@ function greetingItems(
   ];
 }
 
-/** The rows of an agent's turn that stand under the head its turn opens with (`TurnHead`), past its seat, as a flat message's words stand past its writer's face: what the agent wrote, thought, called, and showed, and its turn's foot. */
+/** The kinds of an agent's rows that stand under the head its turn opens with (`TurnHead`), past its seat, as a flat message's words stand past its writer's face: what the agent wrote, thought, called, and showed, and its turn's foot. */
 const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.WORDS,
   TRANSCRIPT_ITEM.THOUGHT,
@@ -2271,19 +2273,28 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.FOOT,
 ]);
 
-/** Whether a row stands under its turn's head, past its seat, on an agent's own page; a Manager's chat's work stands past its message's seat by its own place (`TranscriptPlace.work`). */
+/** Whether a row stands under its turn's head, past its seat, on an agent's own page (`underWriter`); a Manager's chat's work stands past its message's seat by its own place (`TranscriptPlace.work`). */
 export function standsUnderWriter(item: TranscriptItem): boolean {
-  return item.place.work === undefined && UNDER_WRITER.has(item.kind);
+  return item.underWriter === true;
 }
 
-/** A stretch of an agent's turn with its first row that stands under a head opening the turn (`opensTurn`), saying when it began (`stamp`); the stretch as it is where none of its rows does, as a notice alone. */
+/**
+ * A stretch of an agent's own turn with each row of a kind that stands
+ * under its head marked so (`underWriter`), and the first of them opening
+ * the turn (`opensTurn`), saying when it began (`stamp`); a notice among
+ * them stands at the margin.
+ */
 function underWriter(
   items: readonly TranscriptItem[],
   stamp: string | undefined,
 ): readonly TranscriptItem[] {
-  const first = items.findIndex(standsUnderWriter);
+  const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
 
-  return items.map((item, at) => (at === first ? { ...item, opensTurn: { stamp } } : item));
+  return items.map((item, at) => {
+    if (!UNDER_WRITER.has(item.kind)) return item;
+
+    return { ...item, underWriter: true, opensTurn: at === first ? { stamp } : undefined };
+  });
 }
 
 /**
@@ -2354,15 +2365,20 @@ export function transcriptItems(
       delegated: delegated.has(message.id),
     });
 
+    // Note that what the voice said on a call stands as the agent's words do but under no head of the agent's, since the agent never said it.
+    const own = isAgentTurn(message);
+
     const turn = turnStretches(rows).flatMap((stretch, at) =>
       stretch.line === undefined
-        ? underWriter(
-            rowItems(stretch.rows, message.id, 0, read),
-            // Note that the turn's head says when it began, and a head over its words picking up after a line that reached it says no time.
-            at === 0 && message.startedAt !== undefined
-              ? callHeading(message.startedAt, reading.now)
-              : undefined,
-          )
+        ? own
+          ? underWriter(
+              rowItems(stretch.rows, message.id, 0, read),
+              // Note that the turn's head says when it began, and a head over its words picking up after a line that reached it says no time.
+              at === 0 && message.startedAt !== undefined
+                ? callHeading(message.startedAt, reading.now)
+                : undefined,
+            )
+          : rowItems(stretch.rows, message.id, 0, read)
         : [
             saidItem(
               stretch.line,
@@ -2383,6 +2399,7 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
+              underWriter: own,
               words: workedForText(startedAt, finishedAt, reading.now),
               // Note that the copy is the turn's words whole, as the panel's foot copies them (`messageWords`), so words a closed fold holds are copied too.
               copy: messageWords(message),

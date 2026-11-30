@@ -2118,12 +2118,44 @@ function LineSaid({
 }) {
   const { writers } = drawing;
 
+  // Note that the pictures a line carried that its words name none of stand over its words, as the panel stands a message's photos: one by the media's one rule, several as a set side by side; a picture its words name stands where they name it, as its chip. A line's pictures name who sent it and when in their viewer's bar, and its other files, such as a PDF, stand under them as their chips.
+  const carried = (
+    <>
+      <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+        <PictureSet
+          atEnd={false}
+          pictures={(item.pictures ?? []).map((picture) => ({
+            key: picture.key,
+            source: picture.url ?? saidSource(drawing, picture.pictureId),
+            alt: picture.name,
+            onRetry:
+              picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
+          }))}
+        />
+      </PictureOriginProvider>
+      {(item.files ?? []).map((file) => (
+        <FileChip
+          key={file.key}
+          atEnd={false}
+          held={file.base64 !== undefined}
+          name={file.name}
+          mediaType={file.mediaType}
+          source={sentFileSource(drawing, item.place.row, file)}
+          size={file.size}
+          onRetry={sentFileRetry(drawing, item.place.row, file)}
+        />
+      ))}
+    </>
+  );
+
+  // Note that a card's line stands what it carried over the card, as a sent line stands it over its words, so a description's pictures stand whether or not the card is open.
   if (item.card !== undefined) {
     return (
       <View style={[styles.row, styles.cardRow]}>
         {item.from === undefined ? null : (
           <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
         )}
+        {carried}
         <OpeningCard item={item} card={item.card} drawing={drawing} />
       </View>
     );
@@ -2163,31 +2195,7 @@ function LineSaid({
             drawing={drawing}
           />
         )}
-        {/* Note that the pictures a line carried that its words name none of stand over its words, as the panel stands a message's photos: one by the media's one rule, several as a set side by side; a picture its words name stands where they name it, as its chip. A line's pictures name who sent it and when in their viewer's bar. */}
-        <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
-          <PictureSet
-            atEnd={false}
-            pictures={(item.pictures ?? []).map((picture) => ({
-              key: picture.key,
-              source: picture.url ?? saidSource(drawing, picture.pictureId),
-              alt: picture.name,
-              onRetry:
-                picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
-            }))}
-          />
-        </PictureOriginProvider>
-        {(item.files ?? []).map((file) => (
-          <FileChip
-            key={file.key}
-            atEnd={false}
-            held={file.base64 !== undefined}
-            name={file.name}
-            mediaType={file.mediaType}
-            source={sentFileSource(drawing, item.place.row, file)}
-            size={file.size}
-            onRetry={sentFileRetry(drawing, item.place.row, file)}
-          />
-        ))}
+        {carried}
         {/* Note that a line of no words, files alone or another agent's message whose words were only its head, draws no words, as the panel's draws none. */}
         {item.words.trim() === "" ? null : (
           <MessageMenu

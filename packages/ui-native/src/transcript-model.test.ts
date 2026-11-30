@@ -29,6 +29,7 @@ import {
   SHOWN_MEDIA,
   shownFiles,
   shownMediaIds,
+  standsUnderWriter,
   standsUsagePause,
   TRANSCRIPT_ITEM,
   TRANSCRIPT_NOTICE,
@@ -399,7 +400,7 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toEqual(["picture-9"]);
   });
 
-  it("opens an agent's turn under its head on its first row, saying when it began, and again with no time where its words pick up after a line that reached it", () => {
+  it("opens an agent's turn under its head on its first row, saying when it began, again with no time where its words pick up after a line that reached it, and never over what the voice said on a call", () => {
     const items = transcriptItems(
       [
         { id: "ask", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Go." }] },
@@ -421,18 +422,34 @@ describe("transcriptItems", () => {
           startedAt: 0,
           finishedAt: 1,
         },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "Done, it says." }],
+          metadata: {
+            author: MESSAGE_AUTHOR.VOICE_MODEL,
+            channel: MESSAGE_CHANNEL.VOICE,
+            voice_session_id: "call-1",
+          },
+        },
       ],
       { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
     );
 
     expect(
-      items.map((item) => [item.kind, item.opensTurn !== undefined, item.opensTurn?.stamp]),
+      items.map((item) => [
+        item.kind,
+        standsUnderWriter(item),
+        item.opensTurn !== undefined,
+        item.opensTurn?.stamp,
+      ]),
     ).toEqual([
-      [TRANSCRIPT_ITEM.SAID, false, undefined],
-      [TRANSCRIPT_ITEM.WORDS, true, expect.any(String)],
-      [TRANSCRIPT_ITEM.SAID, false, undefined],
-      [TRANSCRIPT_ITEM.WORDS, true, undefined],
-      [TRANSCRIPT_ITEM.FOOT, false, undefined],
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, expect.any(String)],
+      [TRANSCRIPT_ITEM.SAID, false, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, true, undefined],
+      [TRANSCRIPT_ITEM.FOOT, true, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, false, false, undefined],
     ]);
   });
 
