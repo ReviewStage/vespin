@@ -56,7 +56,14 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
@@ -83,6 +90,7 @@ import {
 } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
+import { ReminderDue } from "./reminder-mark.js";
 import {
   choiceLook,
   filledGroups,
@@ -449,35 +457,6 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
   );
 }
 
-/** When a reminder comes back, in the time's place: the clock in the accent ink and its time as a row says a moment to come, heard as a reminder. */
-function RowDue({ due, now }: { readonly due: number; readonly now: number | undefined }) {
-  const colors = useColors();
-  const words = dueText(due, now ?? Date.now());
-  const clock = useScaledSize(MARK_SIZE.GLYPH - 4);
-
-  return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
-      <Image
-        {...glyphImage(GLYPH.TIME)}
-        size={clock}
-        color={colors.ACCENT_TEXT}
-        modifiers={[accessibilityHidden(true)]}
-      />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME }),
-          monospacedDigit(),
-          foregroundStyle(colors.ACCENT_TEXT),
-          accessibilityLabel(`${REMIND_WORDS.DUE} ${words}`),
-          fixedSize(),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
-  );
-}
-
 /**
  * Where a row stands in its list: on the list's own ground, its content
  * between the system's layout margins (`useRowInset`), the unread dot
@@ -663,7 +642,8 @@ export function RowFrame({
   const open = useContext(RowOpenContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
-  const disclosed = useContext(RowDisclosedContext);
+  const disclosure = useContext(RowDisclosedContext);
+  const disclosed = disclosure !== undefined;
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
   const pickedRows = useContext(RowPickedContext);
@@ -729,6 +709,15 @@ export function RowFrame({
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
+  // Note that a disclosure's label hands its menu to the disclosure rather than standing it itself, because the disclosure is the list's row and SwiftUI never opened a context menu on its label (`RowDisclosure`).
+  const previewed = preview !== undefined;
+  useLayoutEffect(() => {
+    disclosure?.hold(plain ? undefined : { menu: tree, previewed });
+  }, [disclosure, plain, tree, previewed]);
+  useLayoutEffect(() => {
+    if (disclosure !== undefined) disclosure.handed.press = pressMenu;
+  });
+
   const pickedHere = pickedRows?.has(id) === true;
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
@@ -777,7 +766,7 @@ export function RowFrame({
   }
 
   const menu = asking(
-    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
+    disclosed ? shown : <HStack modifiers={[rowMenu(tree, previewed, pressMenu)]}>{shown}</HStack>,
     question,
   );
 
@@ -1166,7 +1155,7 @@ export function ListRow(props: ListRowProps) {
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
       {due !== undefined ? (
-        <RowDue due={due} now={now} />
+        <ReminderDue at={due} now={now} />
       ) : at === undefined ? null : (
         <RowTime at={at} now={now} />
       )}
@@ -1415,8 +1404,18 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   }
 }
 
-/** Whether a row stands as a disclosure's label, after which the system stands the disclosure's chevron. */
-const RowDisclosedContext = createContext(false);
+/** A disclosure's label row's long press menu as the native module reads it (`rowMenu`). */
+type DisclosedMenu = { readonly menu: string; readonly previewed: boolean };
+
+/** What a disclosure's label row hands its disclosure: its menu, or none where it offers none, and its menu's press, which the disclosure's menu runs (`pressAt`). */
+type RowDisclosureHold = {
+  readonly hold: (menu: DisclosedMenu | undefined) => void;
+  readonly handed: { press: (path: readonly number[]) => void };
+  readonly pressAt: (path: readonly number[]) => void;
+};
+
+/** The disclosure a row stands as the label of, after which the system stands the disclosure's chevron; none for a row that stands as no label. */
+const RowDisclosedContext = createContext<RowDisclosureHold | undefined>(undefined);
 
 /** The room the system's disclosure chevron takes after its label, in points at the default text size, the gap before it included, measured on the iPad (j10090r2), which a selected label's fill reaches under. */
 const DISCLOSURE_CHEVRON_ROOM = 7;
@@ -1429,6 +1428,9 @@ const DISCLOSURE_CHEVRON_ROOM = 7;
  * expanded or collapsed. Its holder keeps whether it stands open, since a
  * recycled row holds no state (`RowForEach`). Note that the label is the
  * row's own press, which opens what the row is, so only the chevron folds.
+ * Its long press menu is the label row's, which the row hands up, standing
+ * on the disclosure, since SwiftUI never opened a context menu on a
+ * disclosure's label in a list.
  */
 export function RowDisclosure({
   open,
@@ -1442,6 +1444,13 @@ export function RowDisclosure({
   readonly children: ReactNode;
 }) {
   const inset = useRowInset();
+  const [menu, setMenu] = useState<DisclosedMenu | undefined>(undefined);
+
+  const [hold] = useState<RowDisclosureHold>(() => {
+    const handed: RowDisclosureHold["handed"] = { press: () => undefined };
+
+    return { hold: setMenu, handed, pressAt: (path) => handed.press(path) };
+  });
 
   // Note that the disclosure, not its label, is the list's row, so it takes the row's ground and its insets here: the label's own (`RowFrame`) stood ignored, setting the parent's ring in from every other row's and drawing the list's selection in the screen's ink behind it; its trailing inset keeps the chevron off the column's edge, and the system sets its rows in under the parent's name. A selected label's fill reaches on under the chevron (`RowDisclosedContext`), since a view modifier here would fall on every row nested under it too.
   return (
@@ -1453,10 +1462,12 @@ export function RowDisclosure({
         listRowBackground("clear"),
         // Note that the system heads a disclosure's label as a heading, which stood a parent task in VoiceOver's Headings rotor beside the list's sections; a parent is a row like any other, and the rows under it are no headings either, so the trait is taken off the whole disclosure.
         accessibilityRemoveTraits(["isHeader"]),
+        // Note that the label's menu stands here, on the list's row, because a long press on a disclosure's label opened no menu while the label stood it (#10090 to Nov 30); the rows nested under it, which a modifier here also falls on, stand their own menus nearer their words, which a long press on one opens instead, as `maestro/parent-row-menu.yaml` checks.
+        ...(menu === undefined ? [] : [rowMenu(menu.menu, menu.previewed, hold.pressAt)]),
       ]}
     >
       <DisclosureGroup.Label>
-        <RowDisclosedContext value={true}>{label}</RowDisclosedContext>
+        <RowDisclosedContext value={hold}>{label}</RowDisclosedContext>
       </DisclosureGroup.Label>
       {children}
     </DisclosureGroup>

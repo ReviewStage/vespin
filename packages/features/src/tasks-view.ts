@@ -189,6 +189,14 @@ export const tasksViewSchema = EffectSchema.Struct({
   pendingTasks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   listStatus: tasksReadSchema,
   /**
+   * What failed beneath the list's read where it stands failed, as the
+   * first read of a run of them that went unanswered said, so the window
+   * that shows it reports a read that got no answer, as one a Mac waking
+   * from sleep sends before its network is back, as the network's failure
+   * rather than the app's (`shown-failure.ts`). Only beside `FAILED`.
+   */
+  listFailure: EffectSchema.optionalKey(failureFactsSchema),
+  /**
    * Whether the task list's lists have been drawn, as they are from the
    * list's first drawing, from disk or followed live: what a reader waiting
    * on the list's agents or pull requests reads, since the lists themselves

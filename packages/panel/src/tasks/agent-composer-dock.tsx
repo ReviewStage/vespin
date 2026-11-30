@@ -22,7 +22,6 @@ import {
 import type { TranscriptCards } from "./agent-tab.js";
 import { ArchivedComposerNote } from "./archived-note.js";
 import { SuggestionChip } from "./fork-action.js";
-import type { MoveCarry } from "./move-agent.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import type { HeldComposer } from "./use-agent-composer.js";
@@ -65,7 +64,6 @@ function DrawnComposerDock({
   skills,
   replyDoor,
   closedRemedy,
-  onMoveToCloud,
   queue,
   place,
   wording,
@@ -95,8 +93,6 @@ function DrawnComposerDock({
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   /** What mends the box once it closed for good. */
   closedRemedy: ReactNode;
-  /** Moves the agent to the cloud, carrying the message its Mac did not take; none where Move to would not. */
-  onMoveToCloud: ((carry?: MoveCarry) => void) | undefined;
   /** The agent's queue: whether the reader changes it, whether the agent works, and the box's edit of a queued message; none where the box queues nothing, as a Manager's chat's thread's does. */
   queue:
     | { readonly controls: boolean; readonly working: boolean; readonly editing: QueueEditing }
@@ -166,7 +162,6 @@ function DrawnComposerDock({
               skills={skills}
               replyDoor={replyDoor}
               closedRemedy={closedRemedy}
-              onContinueInCloud={onMoveToCloud}
               // Note that a box filled in from a suggestion queues nothing, because its words go once, through the suggestion.
               wording={wording}
               queueing={

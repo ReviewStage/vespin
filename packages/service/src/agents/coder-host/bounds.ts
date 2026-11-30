@@ -46,6 +46,16 @@ export const CODER = {
   /** How often a held transcript read looks for a new message. */
   MESSAGES_POLL: Duration.millis(500),
   /**
+   * The most messages a transcript's newest page carries, which a tab opens
+   * on, where every page below it carries `AGENT_BOUNDS.MESSAGES_PAGE`. Note
+   * that it is a quarter of those, because the newest page is what a tab
+   * waits on before it draws: 50 messages are about 25 turns, and the
+   * shortest turn a log draws stands about 144 pixels tall, so the page
+   * stands taller than the tallest log a Mac's screen holds, and a log that
+   * stands short of a screen past its top asks for the page below at once.
+   */
+  NEWEST_PAGE: 50,
+  /**
    * How many of a transcript read's independent queries run at once. The
    * function's pool holds five connections (`db/index.ts`), so one read
    * takes at most four and leaves one for the request's other reads.

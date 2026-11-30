@@ -112,10 +112,7 @@ how to reach you by `message_agent`.
 Make every PR's subtask up front, as the table says, its `description` the
 brief's first item (below) under `##` headings, and draw the dependency
 graph on them with blocks. Make no sidebar section for the rollout; the
-subtasks stand under your task. Where the workspace has Task descriptions
-off, `create_task` offers no `description` and `start_agent` refuses a start
-with no `prompt`: make each subtask by its name alone, and start its worker
-with the brief's first item as `prompt` instead.
+subtasks stand under your task.
 
 Start one worker per subtask, but only for PRs whose base exists. Kick off
 every PR that starts from `main` now. Do not kick off a PR that builds on

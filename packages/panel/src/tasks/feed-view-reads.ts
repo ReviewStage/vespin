@@ -30,6 +30,8 @@ const VIEW_TICK_MS = 200;
 export interface FeedViewReads {
   /** Watches `element`, the card of `key`, until the answer is called. */
   readonly watch: (element: Element, key: string) => () => void;
+  /** Holds the card of `key` as viewed for the rest of its stay in view, as a card the reader marked unread on screen stands, so a second not yet up never reads it back. */
+  readonly keep: (key: string) => void;
 }
 
 const FeedViewReadsContext = createContext<FeedViewReads | undefined>(undefined);
@@ -203,6 +205,9 @@ export function useFeedViewReads({
           held.told.delete(key);
           follow();
         };
+      },
+      keep: (key) => {
+        if (held.since.has(key)) held.told.set(key, doors.current.activityOf(key));
       },
     };
   }, [root]);

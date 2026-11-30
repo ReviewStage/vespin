@@ -31,7 +31,11 @@
  * given under its words (`manager-chat-reactions.tsx`). The first message
  * after the reader's mark, where the chat stood unread as the page opened
  * or where the reader marked one of its messages unread, stands under New
- * (`manager-chat-looks.ts`).
+ * (`manager-chat-looks.ts`). A thread opened in its own tab moves the
+ * reader's mark of that thread as they look at it (`useManagerThreadLooks`),
+ * and stands New over the first reply someone else wrote past the mark it
+ * found as it was first shown, held there while it stays shown
+ * (`useThreadNewLine`).
  * The reader's own message offers Edit, which writes its words again where
  * it stands, as a channel's edit does, marking it edited and telling the
  * Manager, and never takes the Manager back (`manager-chat-edit.tsx`). No
@@ -71,6 +75,13 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
+import {
+  type NewLineMark,
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  paneNewLineOf,
+} from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -87,6 +98,7 @@ import {
 import {
   Conversation,
   ConversationContent,
+  type ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
@@ -156,16 +168,16 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
-import { useManagerChatLooks } from "./manager-chat-looks.js";
+import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
+  useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMoveToCloud } from "./move-agent.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -359,7 +371,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
-  const { remind, reminded } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -391,6 +403,8 @@ function ManagerMessage({
             continues={!place.opens}
             open={thread.open}
             reminded={reminded}
+            remindedAt={remindedAt}
+            onRemoveReminder={onRemoveReminder}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -509,7 +523,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
-  const { remind, reminded } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -531,6 +545,8 @@ function PersonMessageRow({
         continues={!place.opens}
         open={thread.open}
         reminded={reminded}
+        remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
@@ -1009,7 +1025,6 @@ function useManagerChatBox({
 
   const box = useAgentBox({ agentId: agent.id, agent, agents: control });
   const pictures = useAgentPictureDoor(agent.id);
-  const moveToCloud = useMoveToCloud(agent, control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1018,8 +1033,6 @@ function useManagerChatBox({
     control,
     composer,
     starter,
-    hostLost: transcript.hostLost,
-    moveToCloud,
     onOpenTarget,
     shown,
   });
@@ -1120,7 +1133,6 @@ function useManagerChatBox({
         keywords={control.keywords}
         skills={control.readSkills}
         closedRemedy={ends.closedRemedy}
-        onMoveToCloud={moveToCloud}
         queue={wiring.queue}
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}
@@ -1205,6 +1217,8 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
+  // Where the chat's page keeps it scrolled across visits, where one does.
+  const place = useChatPlace();
 
   const doors = useMemo(
     () =>
@@ -1413,7 +1427,7 @@ export function ManagerChatTab({
     if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
-      <Conversation list={list} onNearTop={onNearTop}>
+      <Conversation list={list} onNearTop={onNearTop} place={place}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent>
           <ConversationRows
@@ -1463,6 +1477,105 @@ export function ManagerChatTab({
   );
 }
 
+/** A thread the reader's threads read does not hold, which stands nothing new. */
+const NOT_IN_THREADS = { mark: { unread: false, readThrough: null }, replies: [] } as const;
+
+/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
+function threadLineMessage(
+  message: ManagerChatLiveMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  const { id, createdAt, authorUserId } = message;
+
+  return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
+}
+
+/** The reader's mark of a thread as a card's press opened its tab, which that press reads, and the door that lets its holder go of it once the tab took it, so the tab drawn again later weighs the mark it then finds. */
+export interface ThreadOpening {
+  readonly mark: NewLineMark;
+  readonly taken: () => void;
+}
+
+/** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, the thread's root and replies as the chat holds them, oldest first, and the mark it was opened on, where the press that opened it read it. */
+interface ThreadNewLooking {
+  readonly agentId: string;
+  readonly root: string;
+  readonly readerId: string | undefined;
+  readonly shown: boolean;
+  readonly rootLine: ManagerChatLine | undefined;
+  readonly replies: readonly ManagerChatLine[];
+  readonly opened: ThreadOpening | undefined;
+}
+
+/**
+ * The id of the reply a thread's tab stands New over: the first reply
+ * someone else wrote past the reader's own mark of the thread (`thread_read`,
+ * as the threads read carries it, or as it stood as a card's press opened
+ * the tab, `opened`, since that press reads it, for that stay alone), or the first of theirs
+ * where the thread holds no mark of its own, as it stood the first time the
+ * tab was shown with the thread drawn and its mark read; never its root
+ * (`paneNewLineOf`). It weighs every reply the chat or the threads read
+ * holds, so one the threads read delivers first still takes New, which
+ * stands over it once the chat draws it. It holds there while the tab stays
+ * shown, so the tab's own looks moving the mark (`useManagerThreadLooks`)
+ * leave it, and a reply landing meanwhile stands under it, as Slack's New
+ * line stands; the tab shown again weighs it afresh. None where nothing
+ * stood new, or the threads read does not hold the thread.
+ */
+function useThreadNewLine({
+  agentId,
+  root,
+  readerId,
+  shown,
+  rootLine,
+  replies,
+  opened,
+}: ThreadNewLooking): string | undefined {
+  const { data: held } = useQuery({
+    ...managerThreadsQuery(readerId),
+    select: (page) => {
+      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      return thread === undefined
+        ? NOT_IN_THREADS
+        : {
+            mark: { unread: thread.unread, readThrough: thread.readThrough },
+            replies: [...thread.askedEarlier, ...thread.replies],
+          };
+    },
+  });
+
+  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
+
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
+
+  // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
+  const takenOpening = opened?.taken;
+  useEffect(() => {
+    takenOpening?.();
+  }, [takenOpening]);
+
+  const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
+  const mark = stay.opened ?? held?.mark;
+
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
+
+  // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
+  const line = stay.holds.line(
+    root,
+    shown && rootLine !== undefined && mark !== undefined,
+    mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
+  );
+
+  const at = newLineAt(lines, line);
+
+  return at === undefined ? undefined : replies[at]?.message.id;
+}
+
 /** What a thread's box draws of what the Manager has cost and what its model holds: nothing, since a reply is no turn of its own. */
 const THREAD_USAGE = {
   usage: undefined,
@@ -1499,9 +1612,21 @@ export function ManagerThreadTab({
   root,
   onOpenTarget,
   cards,
+  onGone,
+  place,
+  opened,
+  takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
+  /** The reader's mark of the thread as a card's press opened the tab, which that press reads, and New stands by for the stay it opened; none where nothing read it on opening, and the threads read's mark stands. */
+  opened?: ThreadOpening | undefined;
+  /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
+  onGone?: (() => void) | undefined;
+  /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
+  place?: ConversationPlace | undefined;
+  /** Whether its box takes the caret as it opens, as a thread the reader opens does; not one standing again as its page opens, whose chat's box takes it. */
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1528,6 +1653,12 @@ export function ManagerThreadTab({
     if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, before });
   }, [lacksRoot, before, readOlder, agent.id]);
 
+  // Note that a root read for to the chat's start and not found is gone, which a holder that lets the thread go hears once.
+  const gone = !read.isError && chat !== undefined && !lacksRoot && rootLine === undefined;
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone]);
+
   /** Asks the page the root may stand in again, where the last ask did not answer. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
 
@@ -1548,17 +1679,40 @@ export function ManagerThreadTab({
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   // The thread's messages by id, its root first, any of which may carry the ask its box holds.
   const replies = view.threads.get(root);
+  // Note that the reader's own mark of the thread moves as they look at it here, so the Inbox reads it read once they read it.
+  useManagerThreadLooks({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown: shown && rootLine !== undefined,
+    newestAt: replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
+  });
 
   const threadIds = useMemo(
     () => [root, ...(replies ?? NO_LINES).map((line) => line.message.id)],
     [root, replies],
   );
 
+  const newId = useThreadNewLine({
+    agentId: agent.id,
+    root,
+    readerId: control.me,
+    shown,
+    rootLine,
+    replies: replies ?? NO_LINES,
+    opened,
+  });
+
+  const newKey =
+    newId === undefined
+      ? undefined
+      : rows.find((row) => row.kind === CHAT_ROW.MESSAGE && row.line.message.id === newId)?.key;
+
   const ownLast = ownLastOf(rows, control.me);
   const finding = useFindOpen();
   const findRows = useMemo(() => (finding ? rows.map(findRowOf) : NO_FIND_ROWS), [finding, rows]);
   useVirtualFind({ root: list, rows: findRows, handle: rowsHandle, findable: keys.length > 0 });
-  const rowClassOf = useChatRowClass(rows);
+  const rowClassOf = useChatRowClass(rows, newKey);
 
   // Note that a link to a reply is the chat's to find, which opens its thread here to land on it, so the thread never says one gone.
   const replyKeys = useMemo(() => rowKeysById(rows, root), [rows, root]);
@@ -1604,7 +1758,15 @@ export function ManagerThreadTab({
       );
     }
 
-    return drawLine(row.line, doors);
+    // Note that the reply under New opens a run of its own, under its sender's name, as the chat's own New does.
+    return row.key === newKey ? (
+      <>
+        <NewMessagesRule />
+        {drawLine({ ...row.line, place: { ...row.line.place, opens: true } }, doors)}
+      </>
+    ) : (
+      drawLine(row.line, doors)
+    );
   };
 
   // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
@@ -1631,7 +1793,7 @@ export function ManagerThreadTab({
       {THREAD_GONE_WORDS}
     </EmptyState>
   ) : (
-    <Conversation list={list}>
+    <Conversation list={list} place={place}>
       <ConversationContent>
         <ConversationRows
           keys={keys}
@@ -1674,6 +1836,7 @@ export function ManagerThreadTab({
                 talks: false,
                 inThread: true,
                 replyScope: logDrawn ? list : undefined,
+                takesFocus,
               })}
             />
           </AgentTabFoot>

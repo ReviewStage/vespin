@@ -127,12 +127,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -295,7 +290,7 @@ import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -372,14 +367,12 @@ const SEARCH_TITLE = "Search";
 
 /** The command each place Go to lists runs, the one its "Go to" row under Commands runs. */
 const GO_TO_COMMAND = {
-  [GO_TO.MERGE_QUEUE]: APP_COMMAND.MERGE_QUEUE,
   [GO_TO.AUTOMATIONS]: APP_COMMAND.AUTOMATIONS,
   [GO_TO.SETTINGS]: APP_COMMAND.SETTINGS,
 } as const satisfies Record<GoTo, AppCommand>;
 
 /** The glyph each place Go to lists leads with, the one its sidebar row or its page leads with. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: <GLYPH.QUEUED />,
   [GO_TO.AUTOMATIONS]: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
   [GO_TO.SETTINGS]: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />,
 } as const satisfies Record<GoTo, React.JSX.Element>;
@@ -1435,7 +1428,6 @@ const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
   APP_COMMAND.ADMIN,
-  APP_COMMAND.MERGE_QUEUE,
 ]);
 
 /**
@@ -1550,9 +1542,9 @@ function actionRows(
 
 /**
  * The places a phone's Search page goes to before anything is typed, as
- * the iOS app's Go to lists them: the Merge queue, Automations, and
- * Settings, each the window reaches now, by its page's name, running the
- * command its "Go to" row under Commands runs.
+ * the iOS app's Go to lists them: Automations and Settings, each the
+ * window reaches now, by its page's name, running the command its "Go to"
+ * row under Commands runs.
  */
 function goToRows(
   run: (command: AppCommand) => void,
@@ -1808,7 +1800,7 @@ function taskPinRows(
 /**
  * The plan on screen's own commands, as its ⋯ menu offers them
  * (`task-actions.tsx`'s `taskActionGroups`): Rename where its page offers
- * the door its ⋯ asks, Version history while Descriptions is on, New sub-task, Add task relation, which
+ * the door its ⋯ asks, Version history, New sub-task, Add task relation, which
  * opens the head's add menu as S opens the status menu, Remove parent on a
  * task with a parent, Cancel task on a task not already canceled, and
  * Change repository; each runs what its menu item runs, Version history
@@ -1824,7 +1816,6 @@ function taskCommandRows(
   reads: ReadMarks,
   rename: OpenTaskRename | undefined,
   choose: (run: () => void) => void,
-  historyOffered: boolean,
 ): readonly PaletteRow[] {
   const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
 
@@ -1833,9 +1824,7 @@ function taskCommandRows(
 
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
-    ...(historyOffered
-      ? [{ item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) }]
-      : []),
+    { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
     {
       item: PANEL_COMMAND.NEW_CHILD_TASK,
       run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
@@ -2473,12 +2462,6 @@ export function CommandPalette({
 
   const reads = useReadMarks();
 
-  // The watched task's history is its description's, which stands by its own workspace's choice.
-  const historyOffered = useWorkspaceExperiment(
-    reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched)?.workspaceId,
-    EXPERIMENT.DESCRIPTIONS,
-  );
-
   const renameOffer = useTaskRenameOffer();
   const relationWrites = useTaskRelationWrites();
   const pins = usePinWrites(tasks.typedNamesNow);
@@ -2583,13 +2566,10 @@ export function CommandPalette({
   const agentsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them, while its Managers experiment is on.
-  const managersListed =
-    useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them.
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && (pageEmpty || agentsAsked),
+    tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
   );
 
@@ -2721,16 +2701,7 @@ export function CommandPalette({
         ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
         ...readMarkRows(tasks, reads, choose),
         ...taskPinRows(tasks, rows, pins, reads, choose),
-        ...taskCommandRows(
-          tasks,
-          rows,
-          relationWrites,
-          standing,
-          reads,
-          renameOffer,
-          choose,
-          historyOffered,
-        ),
+        ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
         ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
         ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),

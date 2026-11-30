@@ -10,6 +10,7 @@ import {
   FEED_LIST,
   FEED_NEED,
   type FeedAgent,
+  feedEntryRead,
   feedListed,
   feedNeedsYouCount,
   feedOrder,
@@ -167,8 +168,8 @@ describe("inboxFeedEntries", () => {
     expect(entry).toMatchObject({
       remindAt: NOW + 9_000,
       due: true,
-      dueAsks: ["due"],
-      threadDue: false,
+      dueAt: NOW - 1_000,
+      dueAsks: [{ itemId: "due", dueAt: NOW - 1_000 }],
     });
   });
 
@@ -202,8 +203,37 @@ describe("inboxFeedEntries", () => {
     const entryOf = (each: ManagerThreadView) =>
       inboxFeedEntries({ groups: [], threads: [each], agents: [], readerId: READER, now: NOW })[0];
 
-    expect(entryOf(due)).toMatchObject({ activityAt: 9_000, unread: true, due: true });
+    expect(entryOf(due)).toMatchObject({
+      activityAt: 9_000,
+      unread: true,
+      due: true,
+      dueAt: 9_000,
+    });
     expect(entryOf(read)).toMatchObject({ unread: false, due: false });
+    expect(entryOf(read)).not.toHaveProperty("dueAt");
+  });
+});
+
+describe("feedEntryRead", () => {
+  it("reads a card past its reminders come due, the thread's own and an ask's, and leaves one still ahead standing", () => {
+    const due = item("due", { agentId: MANAGER, key: ROOT, remindAt: NOW - 1_000 });
+    const later = item("later", { agentId: MANAGER, key: "1a2b3c4d", remindAt: NOW + 9_000 });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [due, later] }],
+      threads: [thread({ remindAt: 9_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    if (entry === undefined) throw new Error("The thread lists no entry.");
+    const read = feedEntryRead(entry);
+
+    expect(read.mark).toEqual({ agentId: MANAGER, thread: ROOT });
+    expect(read.dueItems.map(({ item: { id }, dueAt }) => ({ id, dueAt }))).toEqual([
+      { id: "due", dueAt: NOW - 1_000 },
+    ]);
   });
 });
 
@@ -369,12 +399,17 @@ describe("the message a reminder stands on", () => {
     [
       "ahead",
       thread({ remindAt: NOW + 1, remindThrough: 5_000, remindMessageId: REPLY }),
-      { messageId: REPLY, due: false },
+      { messageId: REPLY, due: false, at: NOW + 1 },
     ],
     [
-      "come due, and still marked once the thread is read after it",
+      "come due",
+      thread({ remindAt: 9_000, remindThrough: 5_000, remindMessageId: REPLY }),
+      { messageId: REPLY, due: true, at: 9_000 },
+    ],
+    [
+      "come due and settled by the thread read after it",
       thread({ remindAt: 9_000, remindThrough: 5_000, readThrough: 9_500, remindMessageId: REPLY }),
-      { messageId: REPLY, due: true },
+      undefined,
     ],
     [
       "set on the thread as a whole",
@@ -390,12 +425,18 @@ describe("the message a reminder stands on", () => {
     expect(threadMessageReminder(each, NOW)).toEqual(standing);
   });
 
-  it("reads an item's reminder come due on its message whether or not the item still carries its time, and none on the item as a whole", () => {
+  it("reads an item's reminder come due on its message whether or not the item still carries its time, at the time its entry kept where given, and none on the item as a whole", () => {
     expect([
       itemMessageReminder(item("ahead", { remindAt: NOW + 1, remindMessageId: REPLY }), NOW),
       itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW),
+      itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW, NOW - 1),
       itemMessageReminder(item("whole", { remindAt: NOW - 1 }), NOW),
-    ]).toEqual([{ messageId: REPLY, due: false }, { messageId: REPLY, due: true }, undefined]);
+    ]).toEqual([
+      { messageId: REPLY, due: false, at: NOW + 1 },
+      { messageId: REPLY, due: true },
+      { messageId: REPLY, due: true, at: NOW - 1 },
+      undefined,
+    ]);
   });
 });
 

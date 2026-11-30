@@ -50,7 +50,6 @@ import {
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_KIND,
-  AGENT_MACHINE,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentQueueChange,
@@ -151,11 +150,6 @@ import type {
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
-import {
-  MERGE_QUEUE_ENTRY_STATE,
-  type MergeQueueAnswer,
-  type MergeQueueEntry,
-} from "@repo/features/merge-queue-wire";
 import {
   MODEL_PROVIDER,
   MODEL_SPEED,
@@ -263,11 +257,7 @@ import {
   fixtureOrchestratorAgent,
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
-import {
-  FIXTURE_PULL_REQUEST,
-  fixtureChanges,
-  fixtureGeneratedChapters,
-} from "./fixture-pull-requests.js";
+import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
@@ -361,11 +351,9 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, Merge queue's, whose page reads the fixture's queues ({@link MERGE_QUEUES}), and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
+/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.SKILLS]: true,
-  [EXPERIMENT.MOVE_AGENTS]: true,
-  [EXPERIMENT.MERGE_QUEUE]: true,
   [EXPERIMENT.GOALS]: true,
 } as const;
 
@@ -1788,7 +1776,7 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Task descriptions and Managers on. */
+/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -1798,27 +1786,7 @@ const FIXTURE_WORKSPACE: Workspace = {
   personal: true,
   memberCount: 1,
   pictureUrl: PICTURE.ADA,
-  experiments: [
-    {
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    {
-      experiment: EXPERIMENT.MANAGERS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-    // Note that the app's Settings lists Memory only while the workspace has it on, as the panel's sidebar does, and the Memory flows open it there.
-    {
-      experiment: EXPERIMENT.MEMORY,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-  ],
+  experiments: [],
 };
 
 /** The fixture workspace's people, as Settings › Workspace lists them: the account, its owner, an admin, and a member. */
@@ -3338,7 +3306,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run on, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3497,107 +3465,6 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installed: true,
   repositories: [listedRepository("ada/relay", "relay"), listedRepository("ada/ledger", "ledger")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
-};
-
-/** One pull request of the fixture's merge queues, at `position`, joined `ago` before the run landed. */
-function queuedEntry(
-  position: number,
-  repository: string,
-  pullRequest: { readonly number: number; readonly title: string; readonly author: string | null },
-  standing: Pick<MergeQueueEntry, "state" | "checks" | "estimatedMergeAt">,
-  ago: number,
-): MergeQueueEntry {
-  return {
-    position,
-    ...standing,
-    enqueuedAt: LANDED - ago,
-    pullRequest: {
-      number: pullRequest.number,
-      title: pullRequest.title,
-      url: `https://github.com/${repository}/pull/${pullRequest.number}`,
-      // Note that an author's picture is left empty, so a run reads nothing from GitHub and draws their letter.
-      author: pullRequest.author === null ? null : { login: pullRequest.author, avatarUrl: "" },
-    },
-    task: null,
-  };
-}
-
-/** The fixture workspace's merge queues, as the Merge queue page reads them: relay's front merging, one checking, one failing, one waiting its turn by a deleted account, and ledger's one checking. */
-const MERGE_QUEUES: MergeQueueAnswer = {
-  repositories: [
-    {
-      repository: "ada/relay",
-      url: "https://github.com/ada/relay/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/relay",
-          { number: INVITES_PULL_REQUEST.number, title: INVITES_PULL_REQUEST.title, author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.MERGEABLE,
-            checks: { total: 12, passed: 12, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 4 * MINUTE,
-          },
-          40 * MINUTE,
-        ),
-        // Note that second in the queue is the pull request whose own page says Queued #2 (`fixture-pull-requests.ts`), so its state chip's View merge queue opens on its row.
-        queuedEntry(
-          2,
-          "ada/relay",
-          {
-            number: FIXTURE_PULL_REQUEST.QUEUED,
-            title: "Send the invite email from the workspace",
-            author: "ada",
-          },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: { total: 12, passed: 7, failedCount: 0, failed: [] },
-            estimatedMergeAt: LANDED + 18 * MINUTE,
-          },
-          25 * MINUTE,
-        ),
-        queuedEntry(
-          3,
-          "ada/relay",
-          { number: 133, title: "Retry the billing webhook on a 502", author: "linus-t" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.UNMERGEABLE,
-            checks: { total: 12, passed: 10, failedCount: 2, failed: ["End-to-end"] },
-            estimatedMergeAt: null,
-          },
-          20 * MINUTE,
-        ),
-        queuedEntry(
-          4,
-          "ada/relay",
-          { number: 134, title: "Rename the audit job", author: null },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.QUEUED,
-            checks: null,
-            estimatedMergeAt: LANDED + 40 * MINUTE,
-          },
-          5 * MINUTE,
-        ),
-      ],
-    },
-    {
-      repository: "ada/ledger",
-      url: "https://github.com/ada/ledger/queue/main",
-      entries: [
-        queuedEntry(
-          1,
-          "ada/ledger",
-          { number: 57, title: "Close the books at month end", author: "ada" },
-          {
-            state: MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS,
-            checks: null,
-            estimatedMergeAt: LANDED + 9 * MINUTE,
-          },
-          12 * MINUTE,
-        ),
-      ],
-    },
-  ],
 };
 
 /** Main's settings with the account's staged experiments on, the same object for the same settings. */
@@ -4646,7 +4513,6 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
 }
 
 const ANSWERS: StagedAnswers = {
-  [ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: () => MERGE_QUEUES,
   // Note that an automation's switch is taken as the service takes one, the automation answered turned, though nothing here moves; the iOS run lays it over the list itself (`inboxAutomationsAppState`).
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {
     const automation = AUTOMATIONS.find((each) => each.id === automationId);
@@ -4962,24 +4828,6 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
-  },
-  // Note that a move is taken as the service takes one, answered with the agent where it now runs, on the device named or in the cloud.
-  [ACT_KIND.AGENTS_MOVE]: ({ agentId, runsOn }) => {
-    const held = stagedAgent(agentId);
-
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const { machine: _machine, mac: _mac, ...cloud } = held;
-
-    if (runsOn.machine === AGENT_MACHINE.VERCEL) return { agent: cloud };
-    const host = HOSTS.find((each) => each.id === runsOn.deviceId);
-
-    return {
-      agent: {
-        ...cloud,
-        machine: AGENT_MACHINE.DEVICE,
-        mac: { name: host?.name ?? "", deviceId: runsOn.deviceId },
-      },
-    };
   },
   // Note that a change of model, of permission mode, of servers, of name, or of pin is taken as the service takes one, answered with the agent as it then stands; the iOS run lays it over the list itself (`chosenTasksView`).
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {

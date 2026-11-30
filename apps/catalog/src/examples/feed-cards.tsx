@@ -15,8 +15,9 @@ import {
   NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  TEXT_BUTTON_TONE,
   Text,
-  ThreadReplies,
+  TextButton,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
@@ -105,8 +106,10 @@ function FeedCards(): React.JSX.Element {
                 </Text>
               </LineClamp>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                12 earlier replies
+              </TextButton>
             </div>
             <NewMessagesRule />
             <ChannelMessage
@@ -136,15 +139,36 @@ function FeedCards(): React.JSX.Element {
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies
-                count={3}
-                faces={[]}
-                label="Show fewer replies"
-                open
-                onOpen={() => {}}
-              />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                Show fewer replies
+              </TextButton>
             </div>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-reminder"
+        title="A card a reminder brought back: the clock, Reminder, and when it was for after its place in the attention ink, and the message it was set on tinted and marked with the same time"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            unread
+            need="Reminder"
+            reminder={{ at: SENT_AT }}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              reminded
+              remindedAt={SENT_AT}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
           </FeedCard>
         </div>
       </CatalogSection>

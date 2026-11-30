@@ -13,6 +13,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -35,13 +36,16 @@ import {
   answeredBy,
   attachedNames,
   BILLING,
+  checkedOptions,
   EXPIRY,
+  FEED_LIST_KEY,
   gatedAnswers,
   INVITES,
   item,
   mount,
   noticeOf,
   openOptions,
+  pressKey,
   pushAgain,
   READER,
   repliedOn,
@@ -51,6 +55,7 @@ import {
   sidebarInboxCount,
   TEAMMATE,
   THRESHOLD,
+  takenCloses,
   threadMessage,
   world,
 } from "../testing/desktop-inbox.js";
@@ -157,6 +162,34 @@ test("the sidebar's Inbox counts the cards that need the reader, an ask waiting 
 
   assert.deepEqual(marked.toSorted(), ["·Asked you", "·Mentioned you"]);
   assert.equal(sidebarInboxCount(page), 2);
+});
+
+test("a fresh profile's feed opens on Needs you, says the reader is caught up where nothing needs them with a way on to the unread, and opens again on the list chosen", async () => {
+  window.localStorage.removeItem(FEED_LIST_KEY);
+  world.inboxes = new Map([
+    [INVITES.id, [{ ...noticeOf(EXPIRY), unread: true, startedBy: READER }]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [] } } },
+    }),
+  );
+
+  await settle();
+
+  assert.deepEqual(cardPlaces(page), [], "an unread update needs nothing of the reader");
+  assert.match(page.textContent ?? "", /You're all caught up/);
+  press(page, "Show unread (1)");
+  await settle();
+  assert.deepEqual(cardPlaces(page), [INVITES.name]);
+
+  act(() => world.setInboxOpen(false));
+  await settle();
+  act(() => world.setInboxOpen(true));
+  await settle();
+  assert.deepEqual(cardPlaces(page), [INVITES.name], "the feed opens again on Unread");
 });
 
 test("lists a Manager's thread and a task's thread by latest activity, and keeps a card read in place where it stood until the Inbox is opened again", async () => {
@@ -299,10 +332,10 @@ test("a long feed draws its first cards and a box only in those near the screen,
   assert.equal(boxed(first.at(-1)), false, "a card far down the feed holds none");
 
   const unreads = [...page.querySelectorAll("button")].find((button) =>
-    (button.textContent ?? "").startsWith("Unreads"),
+    (button.textContent ?? "").startsWith("Unread"),
   );
 
-  assert.equal(unreads?.textContent, `Unreads${held}`, "Unreads counts every card, drawn or not");
+  assert.equal(unreads?.textContent, `Unread${held}`, "Unread counts every card, drawn or not");
 
   const last = first.at(-1);
   assert.ok(last);
@@ -362,21 +395,21 @@ async function reply(within: HTMLElement, words: string): Promise<void> {
   pressInComposer(within, "Enter");
 }
 
-test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unreads hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
+test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unread hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
   await settle();
   const { sent, answer } = gatedAnswers();
 
-  // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
+  // The thread opens beside the feed, read; Unread then leaves its card out while its tab stands.
   press(page.querySelector("[data-place-key]") ?? assert.fail("the card"), CHAT_THREAD_WORDS.REPLY);
   await settle();
-  press(page, "Unreads");
+  press(page, "Unread");
   await settle();
   assert.equal(
     page.querySelectorAll("[data-place-key]").length,
     0,
-    "Unreads leaves the read card out",
+    "Unread leaves the read card out",
   );
 
   // Note that an answer goes as a reply does but draws no line of its own while it goes.
@@ -391,7 +424,7 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   press(page, "Close Thread");
   await settle();
   assert.equal(page.querySelector(".side-panel-content"), null);
-  press(page, "Unreads");
+  press(page, "All");
   await settle();
   const card = page.querySelector<HTMLElement>("[data-place-key]") ?? assert.fail("the card back");
   await reply(card, "Second");
@@ -1067,7 +1100,24 @@ test("a card read by viewing it stays unread once it is marked unread on screen,
   assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`, `read:${THRESHOLD.id}`]);
 });
 
-test("viewing a Manager thread's card whose reminder came due leaves the thread's mark, so its reminder stands", async () => {
+test("E closes nothing while the keyboard stands outside the feed, as on a focused sidebar row", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), THRESHOLD.id);
+
+  // A button outside the feed takes the keyboard, as a sidebar row would.
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.focus();
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  outside.remove();
+  assert.deepEqual(sent.closes, [], "the feed's E stands aside");
+});
+
+test("a Manager thread's card whose reminder came due says when it was for, and viewing it reads the thread past it, which settles its reminder", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
@@ -1098,11 +1148,23 @@ test("viewing a Manager thread's card whose reminder came due leaves the thread'
   );
   await settle();
 
-  viewFor(cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title")));
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+
+  assert.equal(
+    card.querySelector(".ui-feed-card-place time")?.getAttribute("dateTime"),
+    new Date(reminded.remindAt ?? assert.fail("the reminder's time")).toISOString(),
+    "the card's head says when the reminder was for",
+  );
+
+  viewFor(card);
   vi.useRealTimers();
   await settle();
 
-  assert.deepEqual(marksSent, [], "the thread's mark stays behind its reminder");
+  assert.deepEqual(
+    marksSent.map((sent) => sent.payload),
+    [{ agentId: MANAGER_ID, readMark: READ_MARK.READ, thread: THREAD.rootId }],
+    "viewing it moves the thread's mark",
+  );
 });
 
 test("a Manager thread card's reply offers Remind me about this on its bar, whose time sets the thread's one reminder on that reply", async () => {
@@ -1146,6 +1208,114 @@ test("a Manager thread card's reply offers Remind me about this on its bar, whos
   await settle();
 
   assert.deepEqual(reminders, [[ROOT, "1a2b3c4d"]]);
+});
+
+/** The reader's mark on a thread as its card is first drawn: past its root, or none of the thread's own, as a thread read with its whole chat comes, which reads its replies alone unread. */
+const FIRST_MARKS = [
+  { mark: "past its root", readThrough: 4_500 },
+  { mark: "none of its own", readThrough: null },
+] as const;
+
+test.each(FIRST_MARKS)(
+  "a card's New, its thread's mark $mark, stays over the first reply someone else wrote while the feed stays open, though the reader's mark moves past it and a reply lands after",
+  async ({ readThrough }) => {
+    const reply = (id: string, at: number, text: string) => ({
+      ...chatMessage(id, ROOT, at),
+      text,
+    });
+
+    const first = reply("1a2b3c4d", 5_000, "Cut it at noon.");
+    const { page } = mount({ drawnWhileOpen: true });
+
+    /** Delivers the Manager's one thread as the threads read holds it. */
+    const deliver = (thread: ManagerThreadView) =>
+      act(() =>
+        world.deliverParts({
+          [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [thread] } } },
+        }),
+      );
+
+    /** The words of each reply New stands over. */
+    const newOver = () =>
+      [...page.querySelectorAll(".ui-new-messages-rule")].map(
+        (rule) => rule.parentElement?.querySelector(".ui-channel-message-words")?.textContent,
+      );
+
+    deliver({ ...THREAD, unread: true, readThrough, replies: [first] });
+    await settle();
+    assert.deepEqual(newOver(), ["Cut it at noon."]);
+
+    // The reader's mark moves past the reply, as viewing the card reads it, and the Manager replies after.
+    deliver({
+      ...THREAD,
+      unread: true,
+      readThrough: 6_000,
+      lastActivityAt: 7_000,
+      latestSeq: 11,
+      replyCount: 2,
+      replies: [first, reply("2b3c4d5e", 7_000, "Cut.")],
+    });
+    await settle();
+
+    assert.deepEqual(newOver(), ["Cut it at noon."]);
+  },
+);
+
+test("a Manager thread card whose own reminder came due offers Remove reminder on its messages' right-click, which removes the thread's reminder and reads nothing", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (
+        request.kind === ACT_KIND.AGENTS_REMIND_THREAD ||
+        request.kind === ACT_KIND.AGENTS_MARK_READ
+      ) {
+        sent.push(request);
+      }
+
+      return previous(request);
+    },
+  });
+
+  // The reminder was set on the thread as a whole, so it stands on no message of it, and has since come due.
+  const reminded: ManagerThreadView = {
+    ...THREAD,
+    remindAt: THREAD.lastActivityAt + 1,
+    remindThrough: THREAD.lastActivityAt,
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [reminded] } } },
+    }),
+  );
+  await settle();
+
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+  const root = card.querySelector(`[data-message-id="${ROOT}"]`) ?? assert.fail("the root");
+
+  act(() => {
+    root
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+
+  const remove =
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (each) => each.querySelector(".ui-menu-item-label")?.textContent === REMIND_WORDS.REMOVE,
+    ) ?? assert.fail("the right-click offers Remove reminder");
+
+  act(() => remove.click());
+  await settle();
+
+  assert.deepEqual(
+    sent.map((request) => [request.kind, request.payload]),
+    [[ACT_KIND.AGENTS_REMIND_THREAD, { agentId: MANAGER_ID, thread: ROOT, until: null }]],
+  );
 });
 
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
@@ -1261,6 +1431,59 @@ test("a Manager thread, as its card and as its tab beside the feed, draws an ans
   await vi.waitFor(() => assert.deepEqual(answerRows(tab), read));
 });
 
+test("a Manager thread opened beside the feed from its card stands New by the mark the card held as it was pressed, and drawn again from the strip's tab, once read, stands none", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  // The Manager's reply stands past the reader's mark of the thread.
+  const unread = { ...THREAD, unread: true, readThrough: 4_500 };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [unread] } } },
+      [LIVE_READ.MANAGER_CHAT]: {
+        // Note that the chat's read carries its messages newest first.
+        [MANAGER_ID]: {
+          rows: { messages: [...unread.replies].reverse().concat(unread.root), sending: [] },
+        },
+      },
+    }),
+  );
+  await settle();
+
+  /** The card whose place names `title`. */
+  const cardOf = (title: string | undefined) =>
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === title,
+    ) ?? assert.fail(`the card of ${title}`);
+
+  /** How many New rules the side panel's tab stands. */
+  const tabNews = () =>
+    page.querySelector(".side-panel-content")?.querySelectorAll(".ui-new-messages-rule").length;
+
+  press(cardOf(THREAD.managerTitle ?? undefined), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const opened = tabNews();
+
+  // The press read the thread, and the task's thread opens beside it in a tab of its own.
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: {
+        [READER.userId]: { rows: { threads: [{ ...unread, unread: false, readThrough: 5_000 }] } },
+      },
+    }),
+  );
+  press(cardOf(BILLING.name), CHAT_THREAD_WORDS.REPLY);
+  await settle();
+
+  // The Manager's thread is drawn again from its tab in the strip.
+  const [managerTab] = page.querySelectorAll<HTMLElement>("[role=tab]");
+  act(() => managerTab?.click());
+  await settle();
+
+  assert.deepEqual([opened, tabNews()], [1, 0]);
+});
+
 test("a member's reply on a Manager thread card draws the picture its words name where its marker stands, as the chat and the Inbox's thread draw it, never the marker's words", async () => {
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
@@ -1343,6 +1566,103 @@ test("an ask answered from a Manager thread card's box lets the box go to a plai
   await settle();
   assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
   await vi.waitFor(() => composerEditor(card));
+});
+
+/** The key of the card the keyboard stands on, none where it stands on none. */
+function stoodOn(page: HTMLElement): string | undefined {
+  return page.querySelector('[aria-current="true"]')?.closest<HTMLElement>("[data-place-key]")
+    ?.dataset.placeKey;
+}
+
+test("J and K step between the cards, and E resolves the card stood on, closing its ask, and stands on the next", async () => {
+  // Note that each card asks the reader something still open, Expiry's the later.
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page).map((card) => card.dataset.placeKey);
+  assert.deepEqual([first, second], [EXPIRY.id, THRESHOLD.id]);
+  assert.equal(stoodOn(page), undefined, "the feed opens standing on no card");
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second);
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first);
+
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  assert.deepEqual(
+    sent.closes.map((close) => close.itemId),
+    [first],
+  );
+  assert.equal(stoodOn(page), second, "E stands on the next card");
+});
+
+test("a number picks that option of the open ask on the card the keyboard stands on, and on no other card", async () => {
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page);
+  assert.ok(first !== undefined && second !== undefined, "two cards");
+  await vi.waitFor(() => assert.equal(openOptions(second).length, 2, "the second card's options"));
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second.dataset.placeKey);
+  assert.deepEqual(
+    openOptions(first).map((option) => option.getAttribute("aria-keyshortcuts")),
+    [null, null],
+    "a card the keyboard is not on wears no numbers",
+  );
+
+  pressKey("2");
+  assert.deepEqual(checkedOptions(second), ["Retry once"]);
+  assert.deepEqual(checkedOptions(first), [], "the other card's ask is left as it stands");
+});
+
+test("a number picks the option of a thread opened beside the feed, whose column holds the keys, and never the card the keyboard stands on", async () => {
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+  await settle();
+  const [first, second] = cardsOf(page);
+  assert.ok(first !== undefined && second !== undefined, "two cards");
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), first.dataset.placeKey);
+
+  // The other card's thread opens beside the feed, which hands the panel the keys.
+  press(second, CHAT_THREAD_WORDS.REPLY);
+  await settle();
+  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
+  await vi.waitFor(() => assert.equal(openOptions(tab).length, 2, "the thread's options"));
+  assert.deepEqual(
+    openOptions(first).map((option) => option.getAttribute("aria-keyshortcuts")),
+    [null, null],
+    "the card the keyboard stands on wears no numbers while the panel holds the keys",
+  );
+
+  pressKey("2");
+  assert.deepEqual(checkedOptions(tab), ["Retry once"]);
+  assert.deepEqual(checkedOptions(first), [], "the card's ask is left as it stands");
+
+  // K steps the feed again, which hands its column the keys back, so a number picks on the card it stands on.
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first.dataset.placeKey);
+  pressKey("1");
+  assert.deepEqual(checkedOptions(first), ["Retry 3 times over an hour"]);
+  assert.deepEqual(checkedOptions(tab), ["Retry once"], "the thread's ask is left as it stands");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {

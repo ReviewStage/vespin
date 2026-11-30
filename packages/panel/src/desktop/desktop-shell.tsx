@@ -12,7 +12,6 @@ import {
   CALL_CARD_SURFACE,
   COLLECTION_STATE,
   CollectionPage,
-  DetailPage,
   DrawerScrim,
   IconButton,
   joinRefs,
@@ -56,9 +55,7 @@ import { OffersLeft, useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { MERGE_QUEUE_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
-import { useMergeQueueOn } from "../merge-queue-route.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
@@ -67,7 +64,6 @@ import {
   useAutomationsDoor,
   useBoardDoor,
   useInboxDoor,
-  useMergeQueueDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
@@ -97,7 +93,7 @@ import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { DesktopHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
-import { MergeQueueSkeleton } from "./merge-queue-frame.js";
+import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewTaskButton } from "./new-task-button.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
@@ -559,8 +555,6 @@ function usePlaceCommands(
   const board = useBoardDoor(tasks);
   const admin = useAdminDoor(tasks);
   const automations = useAutomationsDoor(tasks);
-  const mergeQueue = useMergeQueueDoor(tasks);
-  const mergeQueueOn = useMergeQueueOn();
   const inbox = useInboxDoor(tasks);
 
   // A chord's door moves the window first and the Tasks tab is brought forward once it lands, so the one move a page's
@@ -609,11 +603,6 @@ function usePlaceCommands(
   useAppCommand(
     APP_COMMAND.AUTOMATIONS,
     pastGate && tasks.signedIn ? () => automations.open() : undefined,
-  );
-  // The Merge queue page stands behind the account's experiment, so ⌘K offers it only while that is on.
-  useAppCommand(
-    APP_COMMAND.MERGE_QUEUE,
-    pastGate && tasks.signedIn && mergeQueueOn ? () => mergeQueue.open() : undefined,
   );
   const { onReopenClosedTab } = tasks;
   useAppCommand(
@@ -669,10 +658,6 @@ function titleSubject(
 
   if (place === ROUTED_PLACE.BOARD) {
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
-  }
-
-  if (place === ROUTED_PLACE.MERGE_QUEUE) {
-    return { signedIn, subject: MERGE_QUEUE_WORDS, workspace: tasks.workspace };
   }
 
   // A workspace not there for the reader names none, the listed one least of all.
@@ -770,6 +755,8 @@ interface ShellPlacesInput {
   readonly inboxKept: boolean;
   /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
   readonly tasksPagesHeld: TasksPagesHeld;
+  /** What each Manager's page holds across its visits (`manager-page-held.ts`). */
+  readonly managerPagesHeld: ManagerPagesHeld;
   readonly adminAccess: boolean;
   readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
@@ -859,6 +846,7 @@ export function DesktopShell({
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
+  const [managerPagesHeld] = useState(() => new ManagerPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
@@ -905,7 +893,6 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
-    place === ROUTED_PLACE.MERGE_QUEUE ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
@@ -1103,6 +1090,7 @@ export function DesktopShell({
     standingIn,
     inboxKept,
     tasksPagesHeld,
+    managerPagesHeld,
     adminAccess,
     adminPending,
     setToggleRoom,
@@ -1311,12 +1299,19 @@ export function InboxPlace(): null {
  * Changes', or a message's, which a step on a task's tab is written at.
  */
 export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar } = useShellPlaces();
+  const { tasks, room, away, sidebar, managerPagesHeld } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
 
   if (ownPage === undefined) return <StatePlace />;
 
-  return <AgentRoutePage tasks={tasks} away={phoneAway(room, away)} staged={sidebar.staged} />;
+  return (
+    <AgentRoutePage
+      tasks={tasks}
+      held={managerPagesHeld}
+      away={phoneAway(room, away)}
+      staged={sidebar.staged}
+    />
+  );
 }
 
 /**
@@ -1456,15 +1451,6 @@ export function AutomationsRouteLoading(): React.JSX.Element {
   const { room } = useShellPlaces();
 
   return <AutomationsLoading room={room} />;
-}
-
-/** The Merge queue page's frame while its chunk loads. */
-export function MergeQueueRouteLoading(): React.JSX.Element {
-  return (
-    <DetailPage frame={PAGE_FRAME.PAGE} title={MERGE_QUEUE_WORDS}>
-      <MergeQueueSkeleton />
-    </DetailPage>
-  );
 }
 
 /** A person's page's frame while its chunk loads. */

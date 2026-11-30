@@ -60,8 +60,10 @@ import {
   AskControls,
   DraftQuestion,
   HeldControls,
+  OptionKeysContext,
   QuestionResolve,
   sendFromPane,
+  useOptionNumbers,
   WaitingMarker,
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
@@ -114,22 +116,34 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
+/** How many answers the Inbox gave a thread's asks, and when the latest came; none before any. */
+export interface ThreadAnswers {
+  readonly count: number;
+  readonly lastAt: number | undefined;
+}
+
+const NO_ANSWERS: ThreadAnswers = { count: 0, lastAt: undefined };
+
 /**
  * The answers given in the Inbox to the asks the thread's `messages` carry,
  * which the thread lays among its replies as their writers' own
- * (`threadRowsOf`), so its summary counts what its tab draws; none outside
- * a Manager's page or card.
+ * (`threadRowsOf`), so its summary counts what its tab draws and says when
+ * the latest came; none outside a Manager's page or card.
  */
-export function useThreadAnswerCount(messages: readonly string[]): number {
+export function useThreadAnswers(messages: readonly string[]): ThreadAnswers {
   const asks = useContext(ManagerAsksContext);
 
-  if (asks === undefined) return 0;
+  if (asks === undefined) return NO_ANSWERS;
 
-  return messages.reduce((count, id) => {
-    const thread = asks.byMessage.get(id)?.thread ?? [];
+  const answers = messages.flatMap((id) =>
+    (asks.byMessage.get(id)?.thread ?? []).filter((message) => message.answers !== undefined),
+  );
 
-    return count + thread.filter((message) => message.answers !== undefined).length;
-  }, 0);
+  return {
+    count: answers.length,
+    lastAt:
+      answers.length === 0 ? undefined : Math.max(...answers.map((message) => message.createdAt)),
+  };
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
@@ -296,6 +310,16 @@ export function ItemReplyBox({
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+  // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
+  const keys = useContext(OptionKeysContext);
+
+  useOptionNumbers({
+    box: pane,
+    ask: keys === undefined ? undefined : ask,
+    draft: inbox.draftOf(item),
+    onPicks: onDraft,
+    hears: () => keys?.() === true,
+  });
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
@@ -318,6 +342,7 @@ export function ItemReplyBox({
             },
             onDraft,
           }}
+          numbered={keys !== undefined}
         />
       </DraftQuestion>
     );

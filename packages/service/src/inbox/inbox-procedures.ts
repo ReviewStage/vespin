@@ -32,7 +32,7 @@ import {
   INBOX_TAKE_BACK,
   type InboxAnswers,
   type InboxItem,
-  type InboxRemindRequest,
+  type InboxItemRemindRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -860,15 +860,22 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is: its id and read state, or not found where they reach no such item or its thread holds no such message. */
+/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is, the one that came due at `dueAt` alone where it is named: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
   messageId: string | null = null,
+  dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until), messageId),
+    remindInboxItem(
+      userId,
+      itemId,
+      until === null ? null : new Date(until),
+      messageId,
+      dueAt === undefined ? undefined : new Date(dueAt),
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -879,11 +886,17 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** The reminder a request's body names, set on the item its path names. */
 const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  input: { readonly params: { readonly id: string }; readonly body: InboxRemindRequest },
+  input: { readonly params: { readonly id: string }; readonly body: InboxItemRemindRequest },
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until, input.body.messageId ?? null);
+  return yield* remindAsMember(
+    userId,
+    itemId,
+    input.body.until,
+    input.body.messageId ?? null,
+    input.body.dueAt,
+  );
 });
 
 /**

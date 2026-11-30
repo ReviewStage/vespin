@@ -1,7 +1,7 @@
 import { type ReactNode, type Ref, useState } from "react";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
-import { useBlobUrl } from "../video-player/video-player.js";
+import { VideoStill } from "../video-player/video-still.js";
 
 /**
  * page-thumb.tsx -- a small, inert preview of a page or a picture in a frame of a page's shape.
@@ -63,31 +63,6 @@ export interface PageThumbFrame {
   lazy?: boolean | undefined;
 }
 
-/** A video's first frame, still, filling the thumb once its bytes are made an address it may load. */
-function VideoStill({
-  dataUrl,
-  fit,
-}: {
-  dataUrl: string;
-  fit: PageThumbFit;
-}): React.JSX.Element | null {
-  const url = useBlobUrl(dataUrl);
-
-  if (url === undefined) return null;
-
-  return (
-    <video
-      className={`ui-page-thumb-image pointer-events-none size-full ${FIT_CLASS[fit]}`}
-      src={url}
-      muted
-      playsInline
-      preload="metadata"
-      tabIndex={-1}
-      aria-hidden="true"
-    />
-  );
-}
-
 /** A page, a picture, or a video's first frame, small and inert. */
 export function PageThumb({
   size = PAGE_THUMB_SIZE.CARD,
@@ -141,7 +116,12 @@ export function PageThumb({
             draggable={false}
           />
         )}
-        {video === undefined ? null : <VideoStill dataUrl={video} fit={fit} />}
+        {video === undefined ? null : (
+          <VideoStill
+            dataUrl={video}
+            className={`ui-page-thumb-image size-full ${FIT_CLASS[fit]}`}
+          />
+        )}
         {frame === undefined ? null : (
           <iframe
             ref={frameRef}

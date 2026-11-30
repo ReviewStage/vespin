@@ -11,8 +11,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import type { Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import {
   type DescriptionCommentsControl,
   DescriptionCommentsProvider,
@@ -221,7 +220,7 @@ function heldFiles(card: HTMLElement): (string | null)[] {
 
 test("a refused reply goes back above the words typed while it was out, and neither is dropped", async () => {
   const answer = Promise.withResolvers<boolean>();
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   const card = drawn(() => answer.promise);
   const field = composerEditor(card);
   writeInComposer(field, "Not for v1.");
@@ -236,7 +235,7 @@ test("a refused reply goes back above the words typed while it was out, and neit
 
 test("a refused reply's files go back before the files added while it was out", async () => {
   const answer = Promise.withResolvers<boolean>();
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   const card = drawn(() => answer.promise);
   const field = composerEditor(card);
   writeInComposer(field, "Like this.");
@@ -255,7 +254,7 @@ test("a refused reply's files go back before the files added while it was out", 
 async function refusedBesideNewer(refused: string, newer: string, account: Identity = DEAN) {
   const answer = Promise.withResolvers<boolean>();
   const asked: DescriptionCommentActionRequest[] = [];
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   const landing = () => (asked.length === 1 ? answer.promise : Promise.resolve(true));
   const card = drawn(landing, asked, account);
   const field = composerEditor(card);
@@ -352,7 +351,7 @@ test("a reply refused while only the reader's address was known stands with its 
   const answer = Promise.withResolvers<boolean>();
   const asked: DescriptionCommentActionRequest[] = [];
   const landing = () => (asked.length === 1 ? answer.promise : Promise.resolve(true));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const card = drawn(landing, asked, {
     email: DEAN.email,

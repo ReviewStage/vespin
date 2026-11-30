@@ -196,7 +196,6 @@ export interface WorkspacesClient {
     | "saveVariables"
     | "deleteVariable"
     | "sandboxSetup"
-    | "mergeQueue"
     | "machines"
     | "putInstallScript"
     | "putRepositorySetup"
@@ -1526,19 +1525,6 @@ function workspaceEnvironmentActs(
   };
 }
 
-/** A workspace's merge queues' act: every pull request they hold, read. */
-function workspaceMergeQueueActs(
-  reach: WorkspacesReach,
-): Pick<HostActTable<typeof WORKSPACE_ACTS>, "WORKSPACE_MERGE_QUEUE_READ"> {
-  const { client } = reach.dependencies;
-
-  // Note that the queues are asked of the service on each act and held nowhere here, because the page reads them again while it stands.
-  return {
-    WORKSPACE_MERGE_QUEUE_READ: ({ workspaceId }) =>
-      workspaceAsked(reach, client.workspaces.mergeQueue(workspaceId)),
-  };
-}
-
 /** A workspace's machines' act: its members' machines read, or one member's. */
 function workspaceMachinesActs(
   reach: WorkspacesReach,
@@ -1712,7 +1698,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspaceSandboxSetupActs(reach),
       ...workspaceSandboxSizeActs(reach),
       ...workspaceBillingActs(reach),
-      ...workspaceMergeQueueActs(reach),
       ...workspaceMachinesActs(reach),
       ...github.acts,
       ...adminActs(reach),

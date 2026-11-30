@@ -358,6 +358,8 @@ function agentTabs(input: {
             tab: draftTab(draft),
             look: look(draftTab(draft), {
               ...tabLook({ kind: TAB_KIND.DRAFT }),
+              // Note that the draft's tab draws no "+", because the strip's own "+" stands right beside it; its switcher card keeps it.
+              glyphless: true,
               labelReplayUnmasked: true,
               endMark: draftHolds && !chosen(draftTab(draft)) ? <DraftMark /> : undefined,
             }),

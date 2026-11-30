@@ -322,19 +322,22 @@
 
   /* Folded to glyphs, a tab other than the chosen one narrower than 72px is
      its glyph alone, centered: its label, its detail, its end mark, and its
-     × give way, and its hint says its name. Note that under the pointer,
+     × give way, and its hint says its name. A tab with no glyph keeps its label, since
+     nothing else would name it. Note that under the pointer,
      folded or not, a tab that narrow wears no fade at its end, because the
      fade makes room for a × it no longer has, or is wider than the glyph's
      whole side of the pill. */
   /* off-scale: 72px, a tab that is only its glyph and a pill's padding */
   @container ui-tab (width < 72px) {
     .ui-tabs[data-fold="glyph"]
-      .ui-tab:not([data-selected="true"])
+      .ui-tab:not([data-selected="true"], [data-glyph="false"])
       :is(.ui-tab-label, .ui-tab-end-mark, .ui-tab-close) {
       display: none;
     }
 
-    .ui-tabs[data-fold="glyph"] .ui-tab:not([data-selected="true"]) .ui-tab-button {
+    .ui-tabs[data-fold="glyph"]
+      .ui-tab:not([data-selected="true"], [data-glyph="false"])
+      .ui-tab-button {
       justify-content: center;
       padding: 0;
     }

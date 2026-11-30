@@ -18,6 +18,16 @@
  * no attribute can carry a message's words or a credential. A keystroke's
  * span says how long it waited and nothing of the key or the words, and a
  * row press's says how long it waited and nothing of the row.
+ *
+ * A key is split past its handlers too, since most of a slow key's wait
+ * falls between their end and the paint and the long frames say nothing of
+ * a frame under 50 ms: the wait for the frame that draws it, that frame's
+ * own work on the main thread (style, layout, paint and its commit), and
+ * from there to the paint (raster, the GPU and the display), beside the
+ * display's refresh interval, which says how many frames the wait is. Each
+ * key in a timed box asks one animation frame and one task after it; only a
+ * key the browser reports, one past a frame, asks the frames its refresh
+ * interval is read from.
  */
 
 import { SENTRY_LOOP_STALL_ATTRIBUTE } from "@repo/features/sentry-tracing";
@@ -98,6 +108,14 @@ export const PANEL_SPAN_ATTRIBUTE = {
   INPUT_DELAY: "keystroke.input_delay_ms",
   /** How long a keystroke's handlers ran, in milliseconds. */
   PROCESSING: "keystroke.processing_ms",
+  /** From a keystroke's handlers ending to the frame that draws it starting, in milliseconds: another task run first, or the display's next frame waited for. */
+  FRAME_WAIT: "keystroke.frame_wait_ms",
+  /** The frame that draws a keystroke, on the main thread, in milliseconds: its animation callbacks, style, layout, paint, and its commit. */
+  FRAME_MAIN: "keystroke.frame_main_ms",
+  /** From that frame's work on the main thread ending to the paint, in milliseconds: raster, the GPU, and the display. */
+  PRESENT: "keystroke.present_ms",
+  /** The display's refresh interval as the window's frames came after a keystroke, in milliseconds. */
+  REFRESH_INTERVAL: "keystroke.refresh_interval_ms",
   /** How long a row's press waited before its handlers ran, in milliseconds: the window busy with something else. */
   PRESS_INPUT_DELAY: "press.input_delay_ms",
   /** How long a row's press's handlers ran, in milliseconds. */
@@ -137,6 +155,16 @@ const EVENTS_OBSERVED: PerformanceObserverInit & { readonly durationThreshold: n
 };
 
 /**
+ * How many keystrokes' frames wait on their timing at most: a key painted
+ * within a frame is never reported, so the oldest is let go as later ones
+ * come.
+ */
+const KEYS_AWAITED = 8;
+
+/** How many frames apart the refresh interval is read across, the shortest of them taken, so a frame the window dropped does not count as one. */
+const REFRESH_FRAMES = 3;
+
+/**
  * How many row presses wait on their timing at most: a press painted within
  * a frame is never reported, so the oldest waiting is let go as later ones
  * come.
@@ -157,6 +185,19 @@ const timedBoxes = new Map<Element, KeystrokeSpanName>();
 /** What hears the browser's keystroke timings, from the first time a box is timed. */
 let keystrokeObserver: PerformanceObserver | undefined;
 
+/** The frame that drew a key: when its animation frame ran, and when its work on the main thread was done; each unset until it was. */
+interface KeyFrame {
+  frameAt?: number;
+  drawnAt?: number;
+}
+
+/** The frames of the keys pressed in a timed box and not yet timed, by the key's event time stamp, which its timing's start is. */
+const keyFrames = new Map<number, KeyFrame>();
+
+/** The work waiting on the task after a frame, oldest first, and the channel that posts that task; made with the first. */
+const afterFrame: (() => void)[] = [];
+let afterFrameChannel: MessageChannel | undefined;
+
 /** When each row press not yet timed happened, as its event's time stamp, which its timing's start is. */
 const awaitedPresses: number[] = [];
 
@@ -170,6 +211,82 @@ const awaitedPresses: number[] = [];
  */
 function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
+}
+
+/**
+ * Runs `work` in the task after the current one, by a posted message rather
+ * than a timer, since a timer may wait past the next frame. Asked from an
+ * animation frame, it runs once that frame's work on the main thread is done.
+ */
+function inNextTask(work: () => void): void {
+  if (afterFrameChannel === undefined) {
+    afterFrameChannel = new MessageChannel();
+    afterFrameChannel.port1.onmessage = () => afterFrame.shift()?.();
+  }
+
+  afterFrame.push(work);
+  afterFrameChannel.port2.postMessage(undefined);
+}
+
+/** Notes the frame that draws a key pressed in a timed box, until the browser reports its timing or later keys let it go. */
+function noteKeyFrame(event: Event): void {
+  const frame: KeyFrame = {};
+  keyFrames.set(event.timeStamp, frame);
+
+  for (const oldest of keyFrames.keys()) {
+    if (keyFrames.size <= KEYS_AWAITED) break;
+    keyFrames.delete(oldest);
+  }
+
+  requestAnimationFrame(() => {
+    frame.frameAt = performance.now();
+    inNextTask(() => {
+      frame.drawnAt = performance.now();
+    });
+  });
+}
+
+/** The display's refresh interval, in milliseconds, once the frames it is read across have come. */
+interface RefreshInterval {
+  interval?: number;
+}
+
+/** The display's refresh interval, read across the next frames, shortest apart; unset until they have come. */
+function refreshInterval(): RefreshInterval {
+  const read: RefreshInterval = {};
+  const frames: number[] = [];
+
+  const next = (at: number) => {
+    frames.push(at);
+
+    if (frames.length < REFRESH_FRAMES) {
+      requestAnimationFrame(next);
+
+      return;
+    }
+
+    const gaps = frames.slice(1).map((each, index) => each - (frames[index] ?? each));
+    read.interval = Math.round(Math.min(...gaps) * 10) / 10;
+  };
+
+  requestAnimationFrame(next);
+
+  return read;
+}
+
+/** A reported key's wait past its handlers, split at its frame, where its frame was noted; the paint's time is its timing's end. */
+function frameSplit(
+  entry: PerformanceEventTiming,
+  frame: KeyFrame | undefined,
+): Partial<Record<PanelSpanAttribute, number>> {
+  if (frame?.frameAt === undefined || frame.drawnAt === undefined) return {};
+
+  // Note that a timing's duration is rounded to 8 ms while the frame's marks are not, so what is left to the paint is held at zero.
+  return {
+    [PANEL_SPAN_ATTRIBUTE.FRAME_WAIT]: Math.max(0, frame.frameAt - entry.processingEnd),
+    [PANEL_SPAN_ATTRIBUTE.FRAME_MAIN]: frame.drawnAt - frame.frameAt,
+    [PANEL_SPAN_ATTRIBUTE.PRESENT]: Math.max(0, entry.startTime + entry.duration - frame.drawnAt),
+  };
 }
 
 /** The span a keystroke on `target` is timed under: the timed box it was pressed in, if any. */
@@ -200,6 +317,10 @@ function recordKeystrokes(list: PerformanceObserverEntryList): void {
     const startedAt = epochOf(entry.startTime);
     const delay = entry.processingStart - entry.startTime;
     const processing = entry.processingEnd - entry.processingStart;
+    const split = frameSplit(entry, keyFrames.get(entry.startTime));
+    keyFrames.delete(entry.startTime);
+    // Note that the refresh interval is read only for a key whose frame was noted, and said once its frames have come, as a recorder that reads attributes a little after the span ends finds it.
+    const refresh: RefreshInterval = Object.keys(split).length === 0 ? {} : refreshInterval();
     recordPanelSpan({
       name,
       startedAt,
@@ -207,6 +328,10 @@ function recordKeystrokes(list: PerformanceObserverEntryList): void {
       attributes: () => ({
         [PANEL_SPAN_ATTRIBUTE.INPUT_DELAY]: delay,
         [PANEL_SPAN_ATTRIBUTE.PROCESSING]: processing,
+        ...split,
+        ...(refresh.interval === undefined
+          ? undefined
+          : { [PANEL_SPAN_ATTRIBUTE.REFRESH_INTERVAL]: refresh.interval }),
       }),
     });
   }
@@ -230,6 +355,7 @@ function reportsEventTiming(): boolean {
 function timeKeystrokes(box: Element, name: KeystrokeSpanName): () => void {
   if (recorder === undefined || !reportsEventTiming()) return () => undefined;
   timedBoxes.set(box, name);
+  box.addEventListener("keydown", noteKeyFrame, { capture: true, passive: true });
 
   if (keystrokeObserver === undefined) {
     keystrokeObserver = new PerformanceObserver(recordKeystrokes);
@@ -238,6 +364,7 @@ function timeKeystrokes(box: Element, name: KeystrokeSpanName): () => void {
 
   return () => {
     timedBoxes.delete(box);
+    box.removeEventListener("keydown", noteKeyFrame, { capture: true });
   };
 }
 
@@ -301,8 +428,13 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
   recorder = installed;
   const stopPresses = timeRowPresses();
 
+  // Note that the channel the task after a frame is posted through goes with the recorder, and the frames it was to stamp with it.
   return () => {
     stopPresses();
+    afterFrameChannel?.port1.close();
+    afterFrameChannel = undefined;
+    afterFrame.length = 0;
+    keyFrames.clear();
 
     if (recorder === installed) recorder = undefined;
   };

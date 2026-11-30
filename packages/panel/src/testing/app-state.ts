@@ -161,12 +161,17 @@ const CASE_WORKSPACES: readonly { readonly id: string; readonly slug?: string }[
 /**
  * A tasks' view with the workspace experiments among `experiments` on in
  * every workspace it lists that chose none of its own, and in each of
- * `CASE_WORKSPACES` it does not list: as it stands where none of them is on.
+ * `CASE_WORKSPACES` it does not list: as it stands where none of them is on,
+ * unless `listed` asks for the case's workspaces all the same.
  */
-function withWorkspaceExperiments(view: TasksView, experiments: ExperimentChoices): TasksView {
+function withWorkspaceExperiments(
+  view: TasksView,
+  experiments: ExperimentChoices,
+  listed: boolean,
+): TasksView {
   const chosen = WORKSPACE_EXPERIMENT_LIST.filter((experiment) => experiments[experiment] === true);
 
-  if (chosen.length === 0) return view;
+  if (chosen.length === 0 && !listed) return view;
 
   const on = chosen.map((experiment) => ({
     experiment,
@@ -298,8 +303,9 @@ function inCaseWorkspaces(
   snapshot: AppStateSnapshot,
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState>,
+  listed = false,
 ): AppStateSnapshot {
-  const tasks = withWorkspaceExperiments(snapshot.tasks, experiments);
+  const tasks = withWorkspaceExperiments(snapshot.tasks, experiments, listed);
 
   if (tasks === snapshot.tasks) return snapshot;
   const automations = Object.fromEntries(tasks.workspaces.map(({ id }) => [id, { rows: [] }]));
@@ -336,6 +342,14 @@ export function stateWith(
   patch: Partial<ListedAppState>,
 ): AppStateSnapshot {
   return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch);
+}
+
+/** Main's document as `stateWith` makes it, the workspaces the cases file tasks under listed whatever workspace experiment is on, as a mention's place reads them. */
+export function stateWithCaseWorkspaces(
+  experiments: ExperimentChoices,
+  patch: Partial<ListedAppState>,
+): AppStateSnapshot {
+  return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch, true);
 }
 
 /**
@@ -416,7 +430,11 @@ export function handState(
   experiments: ExperimentChoices,
   patch: Partial<ListedAppState> = {},
 ): void {
-  const snapshot = stateWith(experiments, patch);
+  handDocument(stateWith(experiments, patch));
+}
+
+/** Hands the window main's document as given, as `handState` does. */
+export function handDocument(snapshot: AppStateSnapshot): void {
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
     onAppState: () => () => undefined,

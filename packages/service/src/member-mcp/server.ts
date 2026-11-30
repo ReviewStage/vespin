@@ -38,12 +38,7 @@ import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
-import {
-  listedMemberMcpTool,
-  MEMBER_MCP_TOOLS,
-  type MemberMcpServices,
-  type MemberMcpToolResult,
-} from "./tools.js";
+import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
 
 /** The name the server gives itself to a client, and the version it names. */
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
@@ -121,7 +116,7 @@ async function throughDoor(
   return exit.value;
 }
 
-/** The server for one request: every tool of `MEMBER_MCP_TOOLS` but those of a workspace experiment none of the member's workspaces has on, each in the words of the experiments one of them has on (`listedMemberMcpTool`), and run as the admitted member on the handed services and the agent's sandbox. */
+/** The server for one request: every tool of `MEMBER_MCP_TOOLS` but those of a workspace experiment none of the member's workspaces has on, run as the admitted member on the handed services and the agent's sandbox. */
 export function memberMcpServer(
   services: Context.Context<MemberMcpRequestServices>,
   agentSandbox: MemberMcpAgentSandbox,
@@ -135,7 +130,11 @@ export function memberMcpServer(
     if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;
     server.registerTool(
       tool.name,
-      { ...listedMemberMcpTool(tool, experimentsOn), annotations: tool.annotations },
+      {
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations,
+      },
       (input) =>
         throughDoor(services, agentSandbox, workspaces, member, tool.name, tool.run(input)),
     );

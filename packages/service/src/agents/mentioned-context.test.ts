@@ -64,7 +64,7 @@ const section = (heading: string) =>
     PLACE,
   );
 
-test("a section the words mention is handed as it stands, under the part's heading, and nothing of it to an agent whose starter has Descriptions off", () => {
+test("a section the words mention is handed as it stands, under the part's heading", () => {
   const words = `Do what ${section("Rollout")} says.`;
   const part = mentionedContext(words, TASK);
 
@@ -72,7 +72,6 @@ test("a section the words mention is handed as it stands, under the part's headi
     part,
     `${MENTIONED_HEADING}\n\nThe description's section "Rollout":\n\n## Rollout\n\nStore first, then the desktop.`,
   );
-  assert.equal(mentionedContext(words, TASK, undefined, false), undefined);
 });
 
 test("the whole description the words mention is handed as an agent started on it is", () => {
@@ -393,7 +392,7 @@ test.each([
     const words = `Check the build in ${link}.`;
 
     assert.match(mentionedContext(words, TASK) ?? "", note);
-    assert.equal(mentionedContext(words, TASK, undefined, true, false), undefined);
+    assert.equal(mentionedContext(words, TASK, undefined, false), undefined);
   },
 );
 
@@ -410,7 +409,7 @@ test("a machine is handed by its name and id, with how to have it picked, Comput
     /pointed you at the machine "Ada's Mac mini" \(id `6f1c0d2e-machine`\).*take no machine.*ask the developer to make "Ada's Mac mini" this agent's machine/u;
 
   assert.match(mentionedContext(words, TASK) ?? "", note);
-  assert.match(mentionedContext(words, TASK, undefined, true, false) ?? "", note);
+  assert.match(mentionedContext(words, TASK, undefined, false) ?? "", note);
 });
 
 test("the servers the words mention, by themselves or by a tool, are named each once, and nothing else is", () => {
@@ -657,7 +656,7 @@ test("a person the words mention is handed by their name and role in the workspa
 
   assert.equal(
     part,
-    `${MENTIONED_HEADING}\n\nThe developer pointed you at Dana Reyes, an admin of your workspace. No tool of yours reaches them, so where the work needs them, name them in what you write, as the developer's mention of them is written.`,
+    `${MENTIONED_HEADING}\n\nThe developer pointed you at Dana Reyes, an admin of your workspace. Where the work needs them, reach them with a tool of yours that takes a member, or name them in what you write, as the developer's mention of them is written.`,
   );
 });
 

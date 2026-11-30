@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { BLOCK_MENU_GROUP } from "@repo/ui";
 import type { Editor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
@@ -20,7 +19,7 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { MarkdownEditor, type MarkdownEditorProps } from "./markdown-editor.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * markdown-editor.test.ts -- the description's editor mounted by a document that

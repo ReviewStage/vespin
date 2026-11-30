@@ -85,6 +85,8 @@ function postingSlack(calls: SlackCall[]): SlackWebApi {
         return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
       case "users.lookupByEmail":
         return Effect.succeed({ ok: true, user: { id: MEMBER_SLACK_ID } });
+      case "conversations.open":
+        return Effect.succeed({ ok: true, channel: { id: "D0001" } });
       case "chat.postMessage":
         return Effect.succeed({ ok: true, channel: "D0001", ts: "1700000000.000100" });
       case "files.getUploadURLExternal":
@@ -179,7 +181,7 @@ const openAgent = (connected: boolean) =>
       }),
     ).agent;
 
-    return { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+    return { kind: AGENT_CALLER.AGENT, agent } as const;
   });
 
 /** The address this deployment answers at, which a Manager's face's picture is served from. */
@@ -219,7 +221,7 @@ const openManagerDeanAsked = Effect.gen(function* () {
     { member: dean },
   ]);
 
-  return { dean, caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const };
+  return { dean, caller: { kind: AGENT_CALLER.AGENT, agent } as const };
 });
 
 it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {
@@ -288,9 +290,11 @@ it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {
 
       assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
       const posted = calls.find((call) => call.method === "chat.postMessage");
+      // Note that Slack files a message posted to the user id under a name of its own in their Slackbot conversation.
       assert.deepEqual(
-        [posted?.args.username, posted?.args.icon_url],
+        [posted?.args.channel, posted?.args.username, posted?.args.icon_url],
         [
+          "D0001",
           "Release captain",
           "https://vespin.test/api/slack/manager-face?character=ghost&color=yellow&v=1",
         ],

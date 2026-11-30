@@ -61,42 +61,42 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
       const userId = yield* openAccount;
 
       const turnedOn = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: true },
+        experiments: { [EXPERIMENT.GOALS]: true },
       });
 
-      assert.deepEqual(turnedOn.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(turnedOn.experiments, { [EXPERIMENT.GOALS]: true });
 
       // An empty patch asks nothing of what stood.
       const untouched = yield* writeAccountPreferences(userId, { experiments: {} });
-      assert.deepEqual(untouched.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(untouched.experiments, { [EXPERIMENT.GOALS]: true });
 
       yield* writeAccountPreferences(userId, { preferences: {} });
       const afterShared = yield* readAccountPreferences(userId);
-      assert.deepEqual(afterShared?.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(afterShared?.experiments, { [EXPERIMENT.GOALS]: true });
 
       const turnedOff = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: false },
+        experiments: { [EXPERIMENT.GOALS]: false },
       });
 
-      assert.deepEqual(turnedOff.experiments, { [EXPERIMENT.MEMORY]: false });
+      assert.deepEqual(turnedOff.experiments, { [EXPERIMENT.GOALS]: false });
     }),
   );
 
   it.effect("a stored key no build lists any more reads as nothing, and the rest still reads", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
-      yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
+      yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.GOALS]: true } });
       const db = yield* Database;
       yield* db
         .update(accountPreference)
         // A key written by a build that listed an experiment this one no longer does.
         .set({
-          experiments: sql`${JSON.stringify({ [EXPERIMENT.MEMORY]: true, graduated: true })}::jsonb`,
+          experiments: sql`${JSON.stringify({ [EXPERIMENT.GOALS]: true, graduated: true })}::jsonb`,
         })
         .where(eq(accountPreference.userId, userId));
 
       const read = yield* readAccountPreferences(userId);
-      assert.deepEqual(read?.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(read?.experiments, { [EXPERIMENT.GOALS]: true });
     }),
   );
 
@@ -123,7 +123,7 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
       const userId = yield* openAccount;
 
       const written = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: true },
+        experiments: { [EXPERIMENT.GOALS]: true },
       });
 
       assert.equal(written.updatedAt, undefined);
@@ -137,7 +137,7 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
       Effect.gen(function* () {
         const userId = yield* openAccount;
         assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
+        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.GOALS]: true } });
         assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
         yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
         assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), true);
@@ -151,12 +151,12 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const other = yield* openAccount;
-      yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.MEMORY]: true } });
+      yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.GOALS]: true } });
       yield* writeAccountPreferences(other, { preferences: {} });
 
       assert.deepEqual((yield* readAccountPreferences(other))?.experiments, {});
       assert.deepEqual((yield* readAccountPreferences(owner))?.experiments, {
-        [EXPERIMENT.MEMORY]: true,
+        [EXPERIMENT.GOALS]: true,
       });
     }),
   );
@@ -246,7 +246,7 @@ it.layer(getTestDB())("the account store's chapters model", (it) => {
         assert.equal(chosen.updatedAt, undefined);
 
         yield* writeAccountPreferences(userId, { preferences: {} });
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
+        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.GOALS]: true } });
         assert.equal((yield* readAccountPreferences(userId))?.chaptersModel, CHAPTERS_MODEL.OPUS);
 
         const other = yield* openAccount;

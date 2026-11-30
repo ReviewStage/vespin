@@ -11,7 +11,6 @@
     "packages/database/src/usage-vocabulary.ts": ["SandboxSessionFiguresSchema"],
     "packages/features/src/admin-wire.ts": ["isUtcMonthKey"],
     "packages/features/src/agent-credentials-model.ts": ["limitWords"],
-    "packages/features/src/agent-move-model.ts": ["MOVE_WORDS"],
     "packages/features/src/agent-view.ts": [
       "agentChangesAnswerViewSchema",
       "agentPullRequestWriteAnswerViewSchema",
@@ -48,7 +47,6 @@
     "packages/features/src/markdown-alert.ts": ["ALERT_MARKER"],
     "packages/features/src/memory-settings-words.ts": ["MEMORY_NEW_DAYS"],
     "packages/features/src/mention-offer.ts": ["MENTION_OFFER_GROUP"],
-    "packages/features/src/merge-queue-model.ts": ["mergeQueueChecksWords"],
     "packages/features/src/sandbox-size.ts": ["SANDBOX_VCPUS"],
     "packages/features/src/search-found-model.ts": ["SEARCH_EVERYTHING"],
     "packages/features/src/sentry-long-frames.ts": ["LONG_FRAME_ATTRIBUTE", "longFrameAttributes"],
