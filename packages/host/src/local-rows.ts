@@ -204,10 +204,12 @@ function storedOf(connection: LocalDatabaseConnection, name: KeptName): StoredRe
 }
 
 /**
- * How many held keys a load reads in its first slice, before it knows how
- * large the read's rows run, and the fewest and most any later slice reads.
+ * How many held keys a load reads in its first slice, few enough that even
+ * rows of tens of kilobytes stay inside one slice's budget before the load
+ * knows how large the read's rows run, and the fewest and most any later
+ * slice reads.
  */
-const LOAD_SLICE_KEYS = { FIRST: 256, FEWEST: 16, MOST: 4096 } as const;
+const LOAD_SLICE_KEYS = { FIRST: 32, FEWEST: 16, MOST: 4096 } as const;
 
 /**
  * The rows of a slice of held keys, in the order the keys are given, read in
