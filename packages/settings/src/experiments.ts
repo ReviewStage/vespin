@@ -26,8 +26,6 @@ export const EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
   /** Goals: `/goal` in a box written to an agent, which runs its harness's own goal (Claude Code's `/goal`, Codex's thread goal), the goal's row over the box, and its moves in the transcript. */
   GOALS: "goals",
-  /** Move agents: an agent's Move to ›, its place chip's menu of places, and Move to cloud, each continuing the agent in the cloud or on another of the member's devices. */
-  MOVE_AGENTS: "move-agents",
   /** Cursor: Cursor as a third harness, its models in the picker and its API key in Settings › Agents, while it is being built. */
   CURSOR: "cursor",
   /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
@@ -133,15 +131,6 @@ export const EXPERIMENTS = [
     detail: "Run agents on Cursor's models, with your own Cursor API key.",
     owner: "Dean",
     since: "2026-11-16",
-  },
-  {
-    key: EXPERIMENT.MOVE_AGENTS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Move agents",
-    detail: "Move an agent between the cloud and your machines, picking up where it left off.",
-    owner: "Charles",
-    since: "2026-11-13",
   },
   {
     key: EXPERIMENT.GOALS,

@@ -168,7 +168,6 @@ import {
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMoveToCloud } from "./move-agent.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -1016,7 +1015,6 @@ function useManagerChatBox({
 
   const box = useAgentBox({ agentId: agent.id, agent, agents: control });
   const pictures = useAgentPictureDoor(agent.id);
-  const moveToCloud = useMoveToCloud(agent, control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1025,8 +1023,6 @@ function useManagerChatBox({
     control,
     composer,
     starter,
-    hostLost: transcript.hostLost,
-    moveToCloud,
     onOpenTarget,
     shown,
   });
@@ -1127,7 +1123,6 @@ function useManagerChatBox({
         keywords={control.keywords}
         skills={control.readSkills}
         closedRemedy={ends.closedRemedy}
-        onMoveToCloud={moveToCloud}
         queue={wiring.queue}
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}

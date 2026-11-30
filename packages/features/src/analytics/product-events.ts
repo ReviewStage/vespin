@@ -443,6 +443,7 @@ export const PRODUCT_EXPERIMENT = {
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   VOICE: "voice",
   GOALS: "goals",
+  /** Removed with Move agents, so no build sends it now; kept because an older build's batch still may, and one unread value refuses the batch. */
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
   MANAGERS: "managers",
