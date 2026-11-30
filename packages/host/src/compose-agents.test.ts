@@ -598,20 +598,9 @@ it.effect(
 );
 
 it.effect(
-  "a transcript's reads say the connection each went out on and how long the process stood still, from the seams the platform provided beside the composer, and a page read past a newest page says the newest page's own read",
+  "a transcript's reads say how long the process stood still, from the loop stalls the platform provided beside the composer, and a page read past a newest page says the newest page's own read",
   () =>
     Effect.gen(function* () {
-      // The platform opens its connection for the newest page, the first read the follow asks, and every read after it goes out on that one.
-      let reads = 0;
-
-      const connection = {
-        across: <A, E, R>(read: Effect.Effect<A, E, R>) =>
-          Effect.map(
-            read,
-            (answer) => [answer, { protocolVersion: 2, reused: reads++ > 0 }] as const,
-          ),
-      };
-
       const {
         acts,
         held,
@@ -620,7 +609,6 @@ it.effect(
         pageNewest,
         live,
       } = yield* subject({
-        connection,
         stalls: { worstWithin: () => 7 },
       });
 
@@ -631,17 +619,15 @@ it.effect(
       yield* settled;
       transcriptRows(live, 2);
       yield* settled;
-      const opened = { protocolVersion: 2, reused: false };
 
       assert.deepEqual(
         held().map((rows) => rows?.read),
         [
-          { ...UNMOVED_READ, stalledMs: 7, connection: opened },
+          { ...UNMOVED_READ, stalledMs: 7 },
           {
             ...UNMOVED_READ,
             stalledMs: 7,
-            connection: { protocolVersion: 2, reused: true },
-            newest: { askedAt: 0, answeredAt: 0, laidAt: 0, connection: opened, pastAskedAt: 0 },
+            newest: { askedAt: 0, answeredAt: 0, laidAt: 0, pastAskedAt: 0 },
           },
         ],
       );

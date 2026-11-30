@@ -34,7 +34,6 @@
  * header, or credential reaches it.
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import diagnostics from "node:diagnostics_channel";
 import { Option, Predicate, Schema } from "effect";
 import type { Agent, Dispatcher, RetryHandler } from "undici";
@@ -70,17 +69,6 @@ const SEND_HEADERS_CHANNEL = "undici:client:sendHeaders";
 /** What a span is told of a connection: its attributes by name. */
 interface AttributedSpan {
   readonly setAttribute: (key: string, value: string | boolean) => void;
-}
-
-/** The connection one call went out on: the HTTP version it speaks, and whether an earlier call had already sent on it. */
-export interface CallConnection {
-  readonly protocolVersion: number;
-  readonly reused: boolean;
-}
-
-/** Where a call asks to be told the connection it went out on, which its fetch fills as the call is answered (`withConnectionSlot`). */
-export interface ConnectionSlot {
-  connection?: CallConnection;
 }
 
 /** The fetch a process's calls to the service go out on, and its connection's care. */
@@ -145,47 +133,12 @@ function transportOver(undici: Undici, connect: Agent.Options["connect"]): Trans
     }
   }
 
-  /**
-   * One call's way to the connection standing, which names its slot to each
-   * request undici makes of it as it makes it, its retries among them, since
-   * the retries go back through it.
-   */
-  class SlottedDispatcher extends undici.Dispatcher {
-    readonly #slot: ConnectionSlot;
-
-    constructor(slot: ConnectionSlot) {
-      super();
-      this.#slot = slot;
-    }
-
-    override dispatch(
-      options: Dispatcher.DispatchOptions,
-      handler: Dispatcher.DispatchHandler,
-    ): boolean {
-      return dispatchingFor(this.#slot, () => connections.dispatch(options, handler));
-    }
-
-    override close(): Promise<void> {
-      return Promise.resolve();
-    }
-
-    override destroy(): Promise<void> {
-      return Promise.resolve();
-    }
-  }
-
   const connections = new ReplaceableDispatcher();
-  const retried = undici.interceptors.retry(RETRIED);
-  const unslotted = connections.compose(retried);
+  const dispatcher = connections.compose(undici.interceptors.retry(RETRIED));
 
   // Note that the HTTP client hands a URL and plain options, never a `Request`, whose own options would be lost here.
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : input;
-    const slot = slotOf(init);
-
-    const dispatcher =
-      slot === undefined ? unslotted : new SlottedDispatcher(slot).compose(retried);
-
     // SAFETY: undici's fetch takes the WHATWG options Node's own does, which the DOM's types name apart only by their body and header types.
     const options = { ...(init as Parameters<Undici["fetch"]>[1]), dispatcher };
     const answered: object = await undici.fetch(url, options);
@@ -253,55 +206,6 @@ const decodeSentHeaders = Schema.decodeUnknownOption(sentHeadersSchema);
 /** A socket that negotiated HTTP/2. */
 const speaksHttp2 = Schema.is(Schema.Struct({ alpnProtocol: Schema.Literal(ALPN_HTTP2) }));
 
-/** The diagnostics channel undici names each request on as it makes it, inside the dispatch that asked for it. */
-const CREATE_CHANNEL = "undici:request:create";
-
-/**
- * The slot of the call whose dispatch is making requests now, which undici
- * makes within the dispatch, or later in its async context where a pool
- * queues it (`QueuedRequest`'s `runInAsyncScope`).
- */
-const dispatching = new AsyncLocalStorage<ConnectionSlot>();
-
-/** `dispatch` run as `slot`'s call's, so each request undici makes of it is named that slot. */
-function dispatchingFor<A>(slot: ConnectionSlot, dispatch: () => A): A {
-  return dispatching.run(slot, dispatch);
-}
-
-/** The slot each request undici made fills, by the request, for the requests of a call that asked to be told its connection. */
-const slotsOfRequests = new WeakMap<object, ConnectionSlot>();
-
-const decodeCreated = Schema.decodeUnknownOption(
-  Schema.Struct({ request: Schema.declare(Predicate.isObject) }),
-);
-
-/** Names each request undici makes to the slot of the call dispatching it, where that call asked to be told its connection. */
-const noteCreated: diagnostics.ChannelListener = (message) => {
-  const created = decodeCreated(message);
-  const slot = dispatching.getStore();
-
-  if (slot === undefined || Option.isNone(created)) return;
-  slotsOfRequests.set(created.value.request, slot);
-};
-
-/** The key a call's options carry the token of its slot under, which survives the options being spread on their way to the fetch. */
-const CONNECTION_SLOT = Symbol("@repo/features/node/connection-slot");
-
-/** The slots handed out, by the token their call's options carry. */
-const slotsByToken = new WeakMap<object, ConnectionSlot>();
-
-/** Options that carry a slot's token. */
-const decodeSlotted = Schema.decodeUnknownOption(
-  Schema.Struct({ [CONNECTION_SLOT]: Schema.declare(Predicate.isObject) }),
-);
-
-/** The slot a call's options carry, where `withConnectionSlot` gave them one. */
-function slotOf(init: RequestInit | undefined): ConnectionSlot | undefined {
-  const slotted = decodeSlotted(init);
-
-  return Option.isSome(slotted) ? slotsByToken.get(slotted.value[CONNECTION_SLOT]) : undefined;
-}
-
 /** Notes, as each call's headers are sent, the socket it went out on: its protocol and whether an earlier call used it. */
 const noteSentHeaders: diagnostics.ChannelListener = (message) => {
   const sent = decodeSentHeaders(message);
@@ -310,51 +214,17 @@ const noteSentHeaders: diagnostics.ChannelListener = (message) => {
   const { request, socket } = sent.value;
   const reused = socketsUsed.has(socket);
   socketsUsed.add(socket);
-  const protocolVersion = speaksHttp2(socket) ? 2 : 1.1;
   connectionsOfCalls.set(request, { protocol: speaksHttp2(socket) ? "2" : "1.1", reused });
-  // Note that a request a retry made in its place says over what the one before it said, so the call is told the connection it was answered on.
-  const slot = slotsOfRequests.get(request);
-
-  if (slot !== undefined) slot.connection = { protocolVersion, reused };
 };
 
 /**
  * Hears which connection each call goes out on, for `spanWithConnection` to
- * say and a call's slot to be told, until the answer it returns is run.
+ * say, until the answer it returns is run.
  */
 export function followConnections(): () => void {
-  diagnostics.subscribe(CREATE_CHANNEL, noteCreated);
   diagnostics.subscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
 
-  return () => {
-    diagnostics.unsubscribe(CREATE_CHANNEL, noteCreated);
-    diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
-  };
-}
-
-/**
- * `init` asking that the call made with it be told, in `slot`, the
- * connection it went out on, as the socket its own request's headers were
- * sent on says, the last of them where it was asked again; the call's slot
- * stays empty where nothing heard which connection it went out on
- * (`followConnections`). Note that a slot is filled from its own call's
- * requests alone, so another call to the same path, a read asked in the
- * place of one let go among them, never fills or empties it.
- */
-export function withConnectionSlot(
-  init: RequestInit | undefined,
-  slot: ConnectionSlot,
-): RequestInit {
-  const token = {};
-  slotsByToken.set(token, slot);
-
-  // Note that the token rides under a key of its own, which a fetch's options keep as they are spread and no fetch reads.
-  const asked: RequestInit & { readonly [CONNECTION_SLOT]: object } = {
-    ...init,
-    [CONNECTION_SLOT]: token,
-  };
-
-  return asked;
+  return () => diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
 }
 
 /** Tells a call's span the connection it went out on, as `followConnections` heard it; nothing where it heard none. */

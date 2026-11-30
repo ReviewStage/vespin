@@ -280,7 +280,7 @@ test("an agent that ended stays held while its tab is shown, so the lines a call
   assert.deepEqual(telling.closed, [], "the ended agent's hold is never let go while shown");
 });
 
-test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held, where the host's read of it spent the wait, the connection each read went out on, and the newest page the follow opened with", async () => {
+test("a hold is timed to its first page drawn and to the page that caught it up, by what the transcript held, where the host's read of it spent the wait, and the newest page the follow opened with", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
   const spans: PanelSpan[] = [];
@@ -290,13 +290,8 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
   await draw(true);
   vi.setSystemTime(1_000_400);
 
-  // The host asked 50 ms into the hold, the service answered 200 ms later on a connection opened for it, the host laid it 10 ms after, while its process stood still 120 ms.
-  const newestRead = {
-    askedAt: 1_000_050,
-    answeredAt: 1_000_250,
-    laidAt: 1_000_260,
-    connection: { protocolVersion: 2, reused: false },
-  };
+  // The host asked 50 ms into the hold, the service answered 200 ms later, the host laid it 10 ms after, while its process stood still 120 ms.
+  const newestRead = { askedAt: 1_000_050, answeredAt: 1_000_250, laidAt: 1_000_260 };
 
   const first: ToldPage = {
     ...newestOf(["m-1"], "1"),
@@ -306,7 +301,7 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
   await push(AGENT, first);
   vi.setSystemTime(1_000_900);
 
-  // The page past the newest page's cursor was first asked 340 ms after it was laid, as the live read's first rows landed, asked again at 700 ms, and answered on the same connection 150 ms later.
+  // The page past the newest page's cursor was first asked 340 ms after it was laid, as the live read's first rows landed, asked again at 700 ms, and answered 150 ms later.
   const caughtUp: ToldPage = {
     ...pageOf("m-1", "x"),
     messages: [],
@@ -316,7 +311,6 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
       askedAt: 1_000_700,
       answeredAt: 1_000_850,
       laidAt: 1_000_860,
-      connection: { protocolVersion: 2, reused: true },
       newest: { ...newestRead, pastAskedAt: 1_000_600 },
     },
   };
@@ -345,8 +339,6 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
           // Drawn at 400 ms, 140 ms after the host laid it.
           [PANEL_SPAN_ATTRIBUTE.WINDOW]: 140,
           [PANEL_SPAN_ATTRIBUTE.HOST_STALL]: 120,
-          [PANEL_SPAN_ATTRIBUTE.REQUEST_PROTOCOL]: 2,
-          [PANEL_SPAN_ATTRIBUTE.REQUEST_REUSED]: 0,
         },
       },
       {
@@ -361,12 +353,8 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
           [PANEL_SPAN_ATTRIBUTE.LAY]: 10,
           // Drawn at 900 ms, 40 ms after the host laid it.
           [PANEL_SPAN_ATTRIBUTE.WINDOW]: 40,
-          [PANEL_SPAN_ATTRIBUTE.REQUEST_PROTOCOL]: 2,
-          [PANEL_SPAN_ATTRIBUTE.REQUEST_REUSED]: 1,
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: 200,
           [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: 340,
-          [PANEL_SPAN_ATTRIBUTE.NEWEST_PROTOCOL]: 2,
-          [PANEL_SPAN_ATTRIBUTE.NEWEST_REUSED]: 0,
         },
       },
     ],

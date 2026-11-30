@@ -27,11 +27,9 @@ import { join } from "node:path";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { afterEach, test } from "vitest";
 import {
-  type ConnectionSlot,
   followConnections,
   hostedFetchOverUndici,
   spanWithConnection,
-  withConnectionSlot,
 } from "./hosted-fetch-over-undici.js";
 
 /** How many reads the desktop holds open at once, as its live reads stand. */
@@ -200,32 +198,16 @@ test("a burst of calls beside twelve held reads is answered at once, every call 
   assert.equal(served.sessions.length, 1);
 });
 
-test("a GOAWAY under twelve held reads lets each finish on the drained connection, and a call after it goes out on a new one at once, each told the connection it went out on", async (t) => {
+test("a GOAWAY under twelve held reads lets each finish on the drained connection, and a call after it goes out on a new one at once", async (t) => {
   const served = await serving(t);
   const { fetch } = fetching();
-  const stop = followConnections();
-  closers.push(async () => stop());
-  const heldSlot: ConnectionSlot = {};
-  const afterSlot: ConnectionSlot = {};
 
   const holds = holding(fetch, served.origin);
-
-  const lastHold = asked(
-    fetch,
-    `${served.origin}/hold-last`,
-    withConnectionSlot(undefined, heldSlot),
-  );
-
-  await served.heard(HELD_READS + 1);
+  await served.heard(HELD_READS);
   // The edge drains the connection, saying it will answer every stream it took.
   served.sessions[0]?.goaway(0, 2 ** 31 - 1);
   await new Promise((landed) => setTimeout(landed, 50));
-
-  const after = await asked(
-    fetch,
-    `${served.origin}/after`,
-    withConnectionSlot(undefined, afterSlot),
-  );
+  const after = await asked(fetch, `${served.origin}/after`);
 
   assert.equal(after.body, "/after");
   assert.ok(after.ms < HOLD_MS, "the call waits on none of the holds");
@@ -233,42 +215,7 @@ test("a GOAWAY under twelve held reads lets each finish on the drained connectio
     (await holds).map((call) => call.body),
     Array.from({ length: HELD_READS }, (_, index) => `/hold-${index}`),
   );
-  assert.equal((await lastHold).body, "/hold-last");
   assert.equal(served.sessions.length, 2);
-  // The hold finished on the connection the earlier holds opened, though a new one opened while it waited; the call after went out on that new one.
-  assert.deepEqual(heldSlot.connection, { protocolVersion: 2, reused: true });
-  assert.deepEqual(afterSlot.connection, { protocolVersion: 2, reused: false });
-});
-
-test("a read canceled as it is asked again on the same path leaves the read in its place told its connection", async (t) => {
-  const served = await serving(t);
-  const { fetch } = fetching();
-  const stop = followConnections();
-  closers.push(async () => stop());
-  const canceled: ConnectionSlot = {};
-  const replacement: ConnectionSlot = {};
-  const asking = new AbortController();
-
-  const first = asked(fetch, `${served.origin}/hold-again`, {
-    ...withConnectionSlot(undefined, canceled),
-    signal: asking.signal,
-  });
-
-  await served.heard(1);
-
-  const second = asked(
-    fetch,
-    `${served.origin}/hold-again`,
-    withConnectionSlot(undefined, replacement),
-  );
-
-  await served.heard(2);
-  // The first read is let go only once the read in its place has been sent.
-  asking.abort();
-
-  assert.ok((await first).failed !== undefined);
-  assert.equal((await second).body, "/hold-again");
-  assert.deepEqual(replacement.connection, { protocolVersion: 2, reused: true });
 });
 
 test("a connection that stops answering costs no held read once the network comes back: each is asked again on a new one", async (t) => {
