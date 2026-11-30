@@ -83,6 +83,7 @@ import {
   feedListed,
   feedNeedsYouCount,
   feedOrder,
+  feedReminderMark,
   feedUnreadCount,
   inboxFeedEntries,
   itemMessageReminder,
@@ -1141,6 +1142,7 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      reminder={feedReminderMark(entry)}
     >
       <TaskThread
         holder={holder}
@@ -1255,6 +1257,7 @@ function ThreadMessageLine({
   onMarkUnread,
   remind,
   reminded,
+  remindedAt,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1269,6 +1272,8 @@ function ThreadMessageLine({
   remind: MessageRemind | undefined;
   /** Whether the reader's reminder on the thread stands on this message and came due. */
   reminded: boolean;
+  /** When that reminder was for. */
+  remindedAt?: number | undefined;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1306,6 +1311,7 @@ function ThreadMessageLine({
       message={message}
       writer={writer}
       reminded={reminded}
+      remindedAt={remindedAt}
       actions={actions}
       under={
         <>
@@ -1619,6 +1625,7 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      reminder={feedReminderMark(entry)}
     >
       {manager === undefined ? (
         body

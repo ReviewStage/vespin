@@ -147,6 +147,31 @@ function FeedCards(): React.JSX.Element {
           </FeedCard>
         </div>
       </CatalogSection>
+      <CatalogSection
+        id="feed-card-reminder"
+        title="A card a reminder brought back: the clock, Reminder, and when it was for after its place in the attention ink, and the message it was set on tinted and marked with the same time"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            unread
+            need="Reminder"
+            reminder={{ at: SENT_AT }}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              reminded
+              remindedAt={SENT_AT}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
       <CatalogSection id="feed-card-skeleton" title="Being read, in the card's own frame">
         <div className="catalog-frame">
           <ReadCardSkeleton />

@@ -168,6 +168,7 @@ describe("inboxFeedEntries", () => {
     expect(entry).toMatchObject({
       remindAt: NOW + 9_000,
       due: true,
+      dueAt: NOW - 1_000,
       dueAsks: [{ itemId: "due", dueAt: NOW - 1_000 }],
     });
   });
@@ -202,8 +203,14 @@ describe("inboxFeedEntries", () => {
     const entryOf = (each: ManagerThreadView) =>
       inboxFeedEntries({ groups: [], threads: [each], agents: [], readerId: READER, now: NOW })[0];
 
-    expect(entryOf(due)).toMatchObject({ activityAt: 9_000, unread: true, due: true });
+    expect(entryOf(due)).toMatchObject({
+      activityAt: 9_000,
+      unread: true,
+      due: true,
+      dueAt: 9_000,
+    });
     expect(entryOf(read)).toMatchObject({ unread: false, due: false });
+    expect(entryOf(read)).not.toHaveProperty("dueAt");
   });
 });
 
@@ -392,12 +399,12 @@ describe("the message a reminder stands on", () => {
     [
       "ahead",
       thread({ remindAt: NOW + 1, remindThrough: 5_000, remindMessageId: REPLY }),
-      { messageId: REPLY, due: false },
+      { messageId: REPLY, due: false, at: NOW + 1 },
     ],
     [
       "come due",
       thread({ remindAt: 9_000, remindThrough: 5_000, remindMessageId: REPLY }),
-      { messageId: REPLY, due: true },
+      { messageId: REPLY, due: true, at: 9_000 },
     ],
     [
       "come due and settled by the thread read after it",
@@ -423,7 +430,11 @@ describe("the message a reminder stands on", () => {
       itemMessageReminder(item("ahead", { remindAt: NOW + 1, remindMessageId: REPLY }), NOW),
       itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW),
       itemMessageReminder(item("whole", { remindAt: NOW - 1 }), NOW),
-    ]).toEqual([{ messageId: REPLY, due: false }, { messageId: REPLY, due: true }, undefined]);
+    ]).toEqual([
+      { messageId: REPLY, due: false, at: NOW + 1 },
+      { messageId: REPLY, due: true },
+      undefined,
+    ]);
   });
 });
 

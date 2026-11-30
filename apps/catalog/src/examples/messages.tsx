@@ -274,7 +274,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-reminded"
-        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name"
+        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name with when it was for"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -282,6 +282,7 @@ function Messages(): React.JSX.Element {
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             reminded
+            remindedAt={SENT_AT}
           >
             <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
           </ChannelMessage>

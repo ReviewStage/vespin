@@ -1115,7 +1115,7 @@ test("E closes nothing while the keyboard stands outside the feed, as on a focus
   assert.deepEqual(sent.closes, [], "the feed's E stands aside");
 });
 
-test("viewing a Manager thread's card whose reminder came due reads the thread past it, which settles its reminder", async () => {
+test("a Manager thread's card whose reminder came due says when it was for, and viewing it reads the thread past it, which settles its reminder", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
@@ -1146,7 +1146,15 @@ test("viewing a Manager thread's card whose reminder came due reads the thread p
   );
   await settle();
 
-  viewFor(cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title")));
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+
+  assert.equal(
+    card.querySelector(".ui-feed-card-place time")?.getAttribute("dateTime"),
+    new Date(reminded.remindAt ?? assert.fail("the reminder's time")).toISOString(),
+    "the card's head says when the reminder was for",
+  );
+
+  viewFor(card);
   vi.useRealTimers();
   await settle();
 
