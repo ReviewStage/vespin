@@ -2,7 +2,7 @@
  * agent-goal-model.test.ts -- an agent's goal as its transcript's goal notices leave it: set, judged, settled and seen, or cleared, with a project's own Stop hook moving nothing.
  */
 
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { GOAL_EVENT, GOAL_PART, type GoalNotice } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
@@ -171,19 +171,27 @@ describe("readGoal", () => {
     expect(goalOf(unnamed)).toBeUndefined();
   });
 
-  it("lets a goal whose harness says no end of it (Claude Code) go at the next line that opens a turn, but not at a line steered into its own", () => {
+  it("marks a goal whose harness says no end of it (Claude Code) ended, kept, at the next line that opens a turn, but not at a line steered into its own or a caller's word on a call", () => {
     const set = [{ ...turn("t1", [notice(GOAL_EVENT.SET)]), finishedAt: 2_000 }];
     const steered = { ...line("s"), arrivedIn: { journalId: "t1", afterStep: 0 } };
     const woken = { ...line("w"), sentBy: { kind: AGENT_SENDER.APP, name: "Vespin" } };
 
-    expect(readGoal([...set, steered], false, GOAL_REACH.SETS).goal).toMatchObject({
+    const spoken = {
+      ...line("v"),
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call" },
+    };
+
+    for (const later of [steered, spoken]) {
+      expect(readGoal([...set, later], false, GOAL_REACH.SETS).goal?.ended).toBeUndefined();
+    }
+
+    expect(readGoal([...set, woken], false, GOAL_REACH.SETS).goal).toMatchObject({
+      condition: CONDITION,
       state: AGENT_GOAL_STATE.ACTIVE,
+      ended: true,
     });
-    expect(readGoal([...set, woken], false, GOAL_REACH.SETS).goal).toBeUndefined();
-    // A harness that says how its goal ended (Codex) keeps it standing past the line.
-    expect(readGoal([...set, line("l2")], false, GOAL_REACH.PAUSES).goal).toMatchObject({
-      state: AGENT_GOAL_STATE.ACTIVE,
-    });
+    // A harness that says how its goal ended (Codex) keeps it running past the line.
+    expect(readGoal([...set, line("l2")], false, GOAL_REACH.PAUSES).goal?.ended).toBeUndefined();
   });
 });
 

@@ -6,11 +6,15 @@
  * alone, it asks where the goal stands, which moves nothing. Note that its
  * documented grammar knows no pause or resume, so `/goal pause` would set a
  * goal whose condition is that word, which is why the service hands such a
- * line to Claude Code as words (`harness-commands.ts`). The evaluator's verdicts, and whether a goal
- * was met or judged impossible, are said in no documented form, so a launch
- * posts neither: in a session such as ours, which is not interactive, the
- * goal's loop runs within the turn it was set in, and the panel reads the
- * goal as running only while that turn runs (`agent-goal-model.ts`).
+ * line to Claude Code as words (`harness-commands.ts`). A goal set is
+ * posted once the turn its line opened ends, as that turn's `result` says the
+ * CLI took it (`goalSetIn`), since a `/goal` the project's settings make
+ * unavailable is answered as a command and sets nothing. The evaluator's
+ * verdicts, and whether a goal was met or judged impossible, are said in no
+ * documented form, so a launch posts neither: in a session such as ours,
+ * which is not interactive, the goal's loop runs within the turn it was set
+ * in, and the panel reads the goal as running only through that turn
+ * (`agent-goal-model.ts`).
  */
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -55,6 +59,39 @@ export function goalLineMove(text: string, standing: string | undefined): Runner
   return condition.length > GOAL_CONDITION_MAX
     ? undefined
     : goalMove(GOAL_EVENT.SET, condition, null);
+}
+
+/** A `/goal` line handed to the CLI that sets a goal, by the prompt it went as, held until the turn it opened ends (`goalSetIn`). */
+export interface GoalAsked {
+  readonly prompt: string;
+  readonly move: RunnerGoal;
+}
+
+/** The name the SDK's `result` gives a turn `/goal` completed without entering the agent loop (`local_command`). */
+const GOAL_COMMAND = "goal";
+
+/**
+ * Where the `result` of a turn answers the held `/goal` line, the goal it
+ * set, if any (`set`); none where it answers another line. Claude Code documents that a goal
+ * set starts a turn toward it, which enters the agent loop, and the SDK's
+ * `result` names `local_command` only on a turn a command completed without
+ * entering it: so a `/goal` the CLI would not set, as where the project's
+ * settings disable hooks (`disableAllHooks`), answers with `goal` there, and
+ * sets nothing. Note that a `result` naming no line it answers is taken as
+ * the line's.
+ */
+export function goalSetIn(
+  result: Extract<SDKMessage, { type: "result" }>,
+  asked: GoalAsked,
+): { readonly set: RunnerGoal | undefined } | undefined {
+  const prompts =
+    result.user_message_uuids ??
+    (result.user_message_uuid === undefined ? undefined : [result.user_message_uuid]);
+
+  if (prompts !== undefined && !prompts.includes(asked.prompt)) return undefined;
+  const refused = result.subtype === "success" && result.local_command === GOAL_COMMAND;
+
+  return { set: refused ? undefined : asked.move };
 }
 
 /** The goal a message of the CLI's says it cleared, where it is the documented warning of an error that clears it, said as the SDK's banner for a warning (`SDKInformationalMessage`); none for any other message. */

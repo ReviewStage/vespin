@@ -76,9 +76,9 @@ function countsTurns(goal: AgentGoal): boolean {
   return goal.tokens === null;
 }
 
-/** Whether the goal stands set but no turn runs toward it. */
+/** Whether the goal stands set but no turn runs toward it, as far as its harness says: none, or one after the turn it was set in, where its harness says nothing of how it ended (`AgentGoal.ended`). */
 function stoppedGoal(goal: AgentGoal, working: boolean): boolean {
-  return goal.state === AGENT_GOAL_STATE.ACTIVE && !working;
+  return goal.state === AGENT_GOAL_STATE.ACTIVE && (!working || goal.ended === true);
 }
 
 /** The tone of a goal that wants the developer: paused or out of budget in the attention tone, blocked in the danger tone. */
@@ -138,13 +138,13 @@ function GoalStanding({
       return <span className={`${STANDING_CLASS} font-label text-attention`}>Budget reached</span>;
     default:
       // Note that a goal whose agent stopped working is still set where its harness says how goals end (Codex), and picks up again on the next message; Claude Code's says nothing of how it ended.
-      return working ? (
+      return stoppedGoal(goal, working) ? (
         <span className={`${STANDING_CLASS} text-muted-foreground`}>
-          {goal.setAt === undefined ? null : <Time at={goal.setAt} look={TIME_LOOK.DURATION} />}
+          {reach === GOAL_REACH.SETS ? "Ended" : "Stopped"}
         </span>
       ) : (
         <span className={`${STANDING_CLASS} text-muted-foreground`}>
-          {reach === GOAL_REACH.SETS ? "Ended" : "Stopped"}
+          {goal.setAt === undefined ? null : <Time at={goal.setAt} look={TIME_LOOK.DURATION} />}
         </span>
       );
   }
@@ -153,7 +153,7 @@ function GoalStanding({
 /** What the card says of a goal set but not run toward: Claude Code says nothing of whether its goal was met, where Codex's goal stands set. */
 function stoppedWords(reach: GoalReach): string {
   return reach === GOAL_REACH.SETS
-    ? "The agent's turn toward the goal ended. Claude Code doesn't say whether it was met: send /goal to ask."
+    ? "Claude Code doesn't say whether this goal was met. If it's still set, the agent works toward it again after your next message. Send /goal to ask, or clear it."
     : "The agent stopped before the goal was met. Your next message picks it up again.";
 }
 
@@ -249,9 +249,11 @@ export function GoalDock({
   if (goal === undefined || !goalsOn) return null;
   const paused = goal.state === AGENT_GOAL_STATE.PAUSED;
   const resume = paused ? onResume : undefined;
-  // Note that a goal no turn runs toward has nothing to pause.
-  const pause = goal.state === AGENT_GOAL_STATE.ACTIVE && working ? onPause : undefined;
   const clear = goalSettled(goal) ? undefined : onClear;
+
+  // Note that a goal no turn runs toward has nothing to pause.
+  const pause =
+    goal.state === AGENT_GOAL_STATE.ACTIVE && !stoppedGoal(goal, working) ? onPause : undefined;
 
   const acts =
     resume === undefined && pause === undefined && clear === undefined ? undefined : (

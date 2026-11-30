@@ -84,7 +84,7 @@ import {
 } from "./approvals.js";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import { ClaudeCode, type ClaudeCodeService, type ClaudeCodeSession } from "./claude-code.js";
-import { goalClearedBy, goalLineMove } from "./claude-goals.js";
+import { type GoalAsked, goalClearedBy, goalLineMove, goalSetIn } from "./claude-goals.js";
 import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
@@ -511,6 +511,8 @@ interface Launch {
   readonly inFlight: MutableRef.MutableRef<InFlight | undefined>;
   /** The condition of the goal the launch last set, which a clear names (`claude-goals.ts`); none before it set one. */
   readonly goal: MutableRef.MutableRef<string | undefined>;
+  /** The `/goal` line handed to the CLI that sets a goal, held until the `result` of the turn it opened (`goalSetIn`). */
+  readonly goalAsked: MutableRef.MutableRef<GoalAsked | undefined>;
   /** Whether the CLI is in a turn: from a message the service sent, or from the CLI's own output, a wakeup's turn included. */
   readonly turnRunning: Ref.Ref<boolean>;
   /** The messages the service sent that no `result` has answered yet, by their uuid. */
@@ -614,11 +616,14 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
     uuid,
     ...(snapshot === undefined ? undefined : { snapshot }),
   });
-  // A `/goal` line that sets or clears the goal moves it as the CLI takes it, as Claude Code documents the command, in the turn the line opens.
+  // A `/goal` line that clears the goal moves it as the CLI takes it; one that sets it waits on the `result` of the turn it opens, which says whether the CLI set it (`goalSetIn`).
   const move = goalLineMove(commandTextOf(content), MutableRef.get(launch.goal));
 
-  if (move !== undefined) {
-    MutableRef.set(launch.goal, move.event === GOAL_EVENT.SET ? move.condition : undefined);
+  if (move?.event === GOAL_EVENT.SET) MutableRef.set(launch.goalAsked, { prompt, move });
+
+  if (move?.event === GOAL_EVENT.CLEARED) {
+    MutableRef.set(launch.goal, undefined);
+    MutableRef.set(launch.goalAsked, undefined);
     yield* launch.sink.emit(move);
   }
 
@@ -812,6 +817,19 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
         Effect.andThen(Ref.update(launch.heard, (count) => count + 1)),
       ),
     );
+  }
+
+  // A goal set is said ahead of the `result` of the turn its line opened, so it lands in that turn.
+  if (message.type === SDK_MESSAGE.RESULT) {
+    const asked = MutableRef.get(launch.goalAsked);
+    const set = asked === undefined ? undefined : goalSetIn(message, asked);
+
+    if (set !== undefined) MutableRef.set(launch.goalAsked, undefined);
+
+    if (set?.set !== undefined) {
+      MutableRef.set(launch.goal, set.set.condition);
+      yield* launch.sink.emit(set.set);
+    }
   }
 
   // The documented warning of an error that cleared the goal is said ahead of the banner itself.
@@ -1182,6 +1200,7 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
     trace,
     inFlight,
     goal: MutableRef.make<string | undefined>(undefined),
+    goalAsked: MutableRef.make<GoalAsked | undefined>(undefined),
     turnRunning: yield* Ref.make(false),
     unanswered: yield* Ref.make<ReadonlySet<string>>(new Set()),
     heard: yield* Ref.make(0),

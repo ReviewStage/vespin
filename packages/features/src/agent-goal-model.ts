@@ -5,8 +5,8 @@
  * the transcript keeps each move of it, so the goal is read back from those
  * moves in order rather than held anywhere of the service's own. Claude
  * Code's moves are read only from what its docs say (`claude-goals.ts`): a
- * goal set or cleared, never its verdicts or how it ended, so its goal stands
- * only until a later line opens a turn (`readGoal`). Note that a transcript
+ * goal set or cleared, never its verdicts or how it ended, so its goal reads
+ * as running only through the turn it was set in (`readGoal`). Note that a transcript
  * kept before then may hold Claude Code's verdicts, which it said in the
  * same shape as a project's own blocking Stop hook, so a verdict counts only
  * where its condition is a goal's. A `/goal` line the developer sent moves the goal as shown at once,
@@ -32,6 +32,7 @@ import {
   type AgentTranscriptMessage,
 } from "./agent-wire.js";
 import { leadingCommand, SLASH_COMMAND } from "./slash-command.js";
+import { opensTurn } from "./voice-call-lines.js";
 
 /** Where a goal stands. */
 export const AGENT_GOAL_STATE = {
@@ -98,6 +99,8 @@ export interface AgentGoal {
   readonly tokenBudget: number | null;
   /** The checker's newest reason; null before it gave one. */
   readonly reason: string | null;
+  /** Whether a later line opened a turn after the one it was set in, where its harness says no word of how it ended (Claude Code), so whether it still stands is not known. */
+  readonly ended?: true;
 }
 
 /** How long a goal line moves the goal as shown before the harness answers it: both harnesses answer an ask they take at once, so one this old was refused. */
@@ -415,8 +418,9 @@ export interface GoalRead {
  * older pages stand unread, where a move the harness said of a goal set on
  * them stands for its setting (`takenUp`). Note that a harness that only
  * sets a goal (`GOAL_REACH.SETS`, Claude Code) says no documented word of how
- * it ended, and runs it within the turn it was set in, so any line that
- * opens a turn after it lets it go.
+ * it ended, and runs it within the turn it was set in, so a line that opens a
+ * turn after it marks it ended (`opensTurn`), its goal kept, since Claude Code
+ * keeps one it stopped short of, working toward it again on the next line.
  */
 export function readGoal(
   messages: readonly AgentTranscriptMessage[],
@@ -441,7 +445,10 @@ export function readGoal(
 
   for (const { message, arrived } of placedMessages(messages)) {
     if (message.role === MESSAGE_ROLE.USER) {
-      if (reach === GOAL_REACH.SETS) goal = undefined;
+      if (reach === GOAL_REACH.SETS && goal !== undefined && opensTurn(message)) {
+        goal = { ...goal, ended: true };
+      }
+
       seen(message);
       continue;
     }

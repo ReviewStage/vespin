@@ -73,6 +73,7 @@ import {
   CREDENTIAL_REFUSED_TURN,
   FOLLOW_UP_TURNS,
   GOAL_CLEARED_TURN,
+  GOAL_REFUSED_TURN,
   SHORT_TURN,
   STOPPED_COMMAND,
   STOPPED_TURN,
@@ -362,15 +363,17 @@ it.effect(
 );
 
 it.effect.each([
-  { content: ["/goal every billing test passes"], goal: [GOAL_EVENT.SET] },
+  { content: ["/goal every billing test passes"], steps: SHORT_TURN, goal: [GOAL_EVENT.SET] },
   // Handed as words, the turn's words after it, the CLI runs no command, so the goal moves nowhere.
-  { content: ["/goal pause", "The turn's words."], goal: [] },
+  { content: ["/goal pause", "The turn's words."], steps: SHORT_TURN, goal: [] },
+  // A /goal the CLI answers without entering the agent loop set no goal.
+  { content: ["/goal every billing test passes"], steps: GOAL_REFUSED_TURN, goal: [] },
 ])(
-  "posts a goal's move only for a /goal line the CLI runs as a command: $content",
-  ({ content, goal }) =>
+  "posts a goal set only for a /goal line the CLI runs as a command and takes: $content",
+  ({ content, steps, goal }) =>
     Effect.gen(function* () {
       const service = fakeService([], "Done.");
-      const { write, run } = yield* launch(SHORT_TURN, service);
+      const { write, run } = yield* launch(steps, service);
       yield* write(CONFIG);
       yield* write({
         type: INPUT_LINE.MESSAGE,
