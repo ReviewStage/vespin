@@ -5,17 +5,24 @@
  * held rather than written, then laid over the list the read answers,
  * because writing it at once would keep the pick alone and drop what the
  * account had picked before on every device, as the panel's own Recent
- * lays a pick over the account's list (`manager-face-recent.tsx`).
+ * lays a pick over the account's list (`manager-face-recent.tsx`). The held
+ * picks are kept for the app's life rather than by the picker that took
+ * them, so a sheet put away before the read answers, as a Manager's
+ * Settings is on Done, loses none: the next reader of the list to see the
+ * read answered, such as the Tasks root's face picker, lays them over it.
  */
 
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
 import { Option } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useViewChoice } from "./view-choices.js";
 
 /** One item of a list view choice's value. */
 type Item<Key extends ViewChoiceKey> =
   ViewChoiceValue<Key> extends readonly (infer One)[] ? One : never;
+
+/** The picks taken before the account's read answered, oldest first, by the list they wait to join, kept for the app's life. */
+const waiting = new Map<ViewChoiceKey, unknown[]>();
 
 /** The list the account picked last, newest first, and the door that puts a pick at its head. */
 export interface RecentChoice<Key extends ViewChoiceKey> {
@@ -36,21 +43,21 @@ export function useRecentChoice<Key extends ViewChoiceKey>(
 ): RecentChoice<Key> {
   const { value, answered, choose } = useViewChoice(key, null, refused);
   const recent = Option.getOrElse(value, () => none);
-  const waiting = useRef<Item<Key>[]>([]);
 
   // Note that the picks held while the read was on its way are laid over the list it answered, oldest first, so the newest stands at the head.
   useEffect(() => {
-    if (!answered || waiting.current.length === 0) return;
+    const held = waiting.get(key);
 
-    const held = waiting.current;
+    if (!answered || held === undefined) return;
 
-    waiting.current = [];
-    void choose(held.reduce(add, recent));
-  }, [answered, recent, choose, add]);
+    waiting.delete(key);
+    // SAFETY: only `keep` for this key holds picks under it, each an item of its list.
+    void choose((held as Item<Key>[]).reduce(add, recent));
+  }, [answered, key, recent, choose, add]);
 
   const keep = (picked: Item<Key>) => {
     if (!answered) {
-      waiting.current.push(picked);
+      waiting.set(key, [...(waiting.get(key) ?? []), picked]);
 
       return;
     }
