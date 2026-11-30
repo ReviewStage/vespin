@@ -70,7 +70,6 @@ import {
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { ACME, menuItem, SHOW_KEY, WHOSE_KEY } from "../testing/desktop-inbox.js";
 import { overListedTasks } from "../testing/desktop-sidebar.js";
-import { pointerCross } from "../testing/pointer-cross.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -977,7 +976,7 @@ test("an answer to a Manager's ask in its chat's thread that did not go stands o
   );
 });
 
-test("a Manager's open ask in its chat's thread is resolved without an answer as the Inbox resolves one: from the menu of the message it stands on, and from the × over its controls, which closes its item at the revision shown", async () => {
+test("a Manager's open ask in its chat's thread is resolved without an answer as the Inbox resolves one: from the right-click menu of the message it stands on, and from the × over its controls, which closes its item at the revision shown", async () => {
   const closed: { itemId: string; revision: number }[] = [];
   const previous = fakeActsAnswer();
   fakeActs({
@@ -997,15 +996,14 @@ test("a Manager's open ask in its chat's thread is resolved without an answer as
     thread.querySelector(`[data-message-id="${CHAT_ASKING.key}"]`) ??
     assert.fail("the message the ask stands on");
 
-  pointerCross(document.body, asking);
-
-  const more =
-    asking.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]') ??
-    assert.fail("the message's bar opens its menu");
-
-  act(() => more.click());
+  act(() => {
+    asking
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
+      );
+  });
   menuItem("Resolve");
-  act(() => more.click());
 
   const close =
     box.querySelector<HTMLButtonElement>('button[aria-label="Resolve"]') ??
