@@ -76,8 +76,9 @@ export const NEW_MANAGER = "New Manager";
 /** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
-/** What the card says where Create is pressed with no name. */
+/** What the card says where Create is pressed with no name, or with no repository picked and none to default to. */
 const NAME_ASKED = "Name the Manager.";
+const REPOSITORY_ASKED = "Choose a repository for the Manager, or No repository.";
 
 /** What a refused Create says, by why: a Start's words, but for the refusals a Manager's Create means otherwise. */
 function createFailureWords(failure: AgentCallFailure): string {
@@ -329,6 +330,9 @@ export function useNewManagerDialog({
 
       if (trimmed === "") return refused(NAME_ASKED);
 
+      // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, since a list still read or refreshed may name one yet.
+      if (picks === undefined && repositories.length === 0) return refused(REPOSITORY_ASKED);
+
       if (workspaceId === undefined || choice === undefined) {
         return refused(createFailureWords(AGENT_CALL_FAILURE.UNANSWERED));
       }
@@ -373,14 +377,7 @@ export function useNewManagerDialog({
   );
 
   const valid =
-    name.trim() !== "" &&
-    // Note that a default of none waits on what it is read from, the tasks and the repositories, so a Create before them never makes a Manager in none by accident; No repository picked goes at once.
-    (picks !== undefined ||
-      repositoryDefault.repository !== null ||
-      (repositoryDefault.listed && chooser.reading !== true)) &&
-    choice !== undefined &&
-    workspaceId !== undefined &&
-    !devicesUnread;
+    name.trim() !== "" && choice !== undefined && workspaceId !== undefined && !devicesUnread;
 
   const form = useFormDialog(confirm, valid);
 

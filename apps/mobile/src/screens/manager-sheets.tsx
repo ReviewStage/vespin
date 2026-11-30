@@ -205,7 +205,7 @@ function FaceRow({
  * pick, all let go for a Manager in none, as a task may start in none; where it runs, the cloud until a device is picked; its model and
  * effort, on the account's default until a pick; and its face, none until a
  * pick, so the service picks one no other Manager of the workspace wears,
- * as the desktop's card leaves it. Create, lit once a name stands and the repositories are read,
+ * as the desktop's card leaves it. Create, lit once a name and a repository or No repository stand,
  * makes it in the workspace the phone works in (`useCreateManager`) and,
  * once made, closes the sheet and opens the Manager's chat; a refusal says
  * why under the name and keeps the sheet, with what was picked kept for
@@ -232,11 +232,9 @@ export function NewManagerScreen() {
   const choice = model.shown;
   const trimmed = name.trim();
 
-  // Note that Create waits on the repositories' read where nothing stands picked, so a Create before it never makes a Manager in none by accident; No repository picked goes at once.
+  // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, as the desktop's card makes it.
   const ready =
-    trimmed !== "" &&
-    (picks !== undefined || chosen.length > 0 || repositories.read) &&
-    choice !== undefined;
+    trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
 
   // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();

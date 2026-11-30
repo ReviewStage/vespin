@@ -802,17 +802,13 @@ test("a Create sent again after an edit is a request of its own, under a key of 
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
 });
 
-test("with no repository to default to, Create waits on the repositories' read, then makes a Manager in none", async () => {
-  const { created, reads, button, press, name } = await mountNewManager(
+test("with no repository to default to, Create asks for one or No repository, even once the repositories are read, and No repository makes a Manager in none", async () => {
+  const { created, reads, press, name } = await mountNewManager(
     newManagerTask({ repositoriesIn: () => ({ ...NO_REPOSITORIES, recent: [] }) }),
   );
 
   press("New Manager");
   name("Alpha");
-
-  const create = () => button("Create Manager");
-
-  assert.equal(create().disabled || create().getAttribute("aria-disabled") === "true", true);
   // The host lays the repositories the workspace's GitHub reaches: none.
   act(() =>
     reads.deliverRepositoryLists({
@@ -825,9 +821,23 @@ test("with no repository to default to, Create waits on the repositories' read, 
       },
     }),
   );
+  await settleQueries();
+  press("Create Manager");
   await vi.waitFor(() =>
-    assert.equal(create().disabled || create().getAttribute("aria-disabled") === "true", false),
+    assert.ok(
+      document.body.textContent?.includes("Choose a repository for the Manager, or No repository."),
+    ),
   );
+  assert.equal(created.length, 0, "a default of none makes no Manager on its own");
+
+  press("No repository");
+
+  const none = [
+    ...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="dialog"] *'),
+  ].find((each) => each.textContent === "No repository" && each.children.length === 0);
+
+  assert.ok(none, "the chip's menu offers No repository");
+  act(() => none.click());
   press("Create Manager");
   await vi.waitFor(() => assert.equal(created.length, 1));
 
