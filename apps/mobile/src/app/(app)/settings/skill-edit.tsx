@@ -99,6 +99,13 @@ function draftView(
   return drafted.data;
 }
 
+/** The lines said under the instructions, each its own paragraph; none where none is said. */
+function joinedLines(lines: readonly (string | undefined)[]): string | undefined {
+  const said = lines.filter((line) => line !== undefined);
+
+  return said.length === 0 ? undefined : said.join("\n\n");
+}
+
 /** The skill the host holds of the workspace's, by id, as a `select`; none until read or where it is gone. */
 function heldSkill(workspaceId: string, skillId: string) {
   return (state: AppStateSnapshot) =>
@@ -135,13 +142,19 @@ function EditSkill({
     select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
   });
 
+  // Note that the skill is read afresh each time Edit opens and kept for no later page, since a read held from before a save would write the old words back.
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
     queryFn: () => acts[ACT_KIND.INSTALLED_SKILLS_READ]({ skillId }),
     retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
   });
 
-  const content = read.data !== undefined && !("failure" in read.data) ? read.data : undefined;
+  const content =
+    read.data !== undefined && !("failure" in read.data) && !read.isFetching
+      ? read.data
+      : undefined;
 
   if (summary !== undefined && content !== undefined) {
     return <SkillForms workspace={workspace} editing={{ summary, content }} />;
@@ -229,6 +242,8 @@ function SkillForms({
       }),
     enabled: drafting !== undefined,
     retry: false,
+    // Note that a draft is kept for no later page, since the app's cache outlives a sign-out and a source reads by the account asking.
+    gcTime: 0,
   });
 
   const state = drafting === undefined ? undefined : draftState(draftView(drafted));
@@ -278,8 +293,11 @@ function SkillForms({
       {
         refused: (answer) => ("failure" in answer ? failureLine(answer) : undefined),
         unanswered: failureLine(UNANSWERED),
-        // Note that a refusal says why under the instructions, as the panel's form says it.
-        inPlace: setNote,
+        // Note that a refusal says why under the instructions, as the panel's form says it, so Preview gives way to the form that says it.
+        inPlace: (refusal) => {
+          setNote(refusal);
+          setPreviewing(false);
+        },
         went: BUZZ.SUCCESS,
       },
     ).then((went) => {
@@ -299,11 +317,19 @@ function SkillForms({
   };
 
   // The words under Instructions: a refusal, a draft's wait or failure, the scripts a draft left out, or what saving drops.
+  const draftLine =
+    state !== undefined && state.kind !== DRAFT_STATE.CHOOSE && state.kind !== DRAFT_STATE.FILLED
+      ? state.line
+      : undefined;
+
+  // Note that what saving drops stands beside what a draft left out, since a paste over a skill with files still drops them.
   const instructionsFooter =
     note ??
-    (state !== undefined && state.kind !== DRAFT_STATE.CHOOSE && state.kind !== DRAFT_STATE.FILLED
-      ? state.line
-      : (leftOutLine(leftOut) ?? (editing === undefined ? undefined : dropsLine(editing.content))));
+    draftLine ??
+    joinedLines([
+      leftOutLine(leftOut),
+      editing === undefined ? undefined : dropsLine(editing.content),
+    ]);
 
   const choosing =
     state?.kind === DRAFT_STATE.CHOOSE ? (
