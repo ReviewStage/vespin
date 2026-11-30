@@ -2169,6 +2169,7 @@ function feedView(
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
       unreadsOnly={held.unreadsOnly}
+      messageMenu={held.remind.messageMenu}
       empty={
         shown.entries.length === 0 ? (
           <FeedEmpty screen={screen} unreadsOnly={held.unreadsOnly} />

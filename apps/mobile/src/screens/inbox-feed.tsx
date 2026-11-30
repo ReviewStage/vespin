@@ -76,6 +76,7 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
+import type { RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -243,20 +244,28 @@ interface FeedDoors {
   readonly writerOpen: ReturnType<typeof useWriterOpen>;
   /** Each card's door telling the feed whether it stands in view, by its key, which reads it as the reader views it (`useFeedViewReads`). */
   readonly inView: (key: string) => (inView: boolean) => void;
+  /** Remind me about this on a card's messages, each the thread's one reminder (`useRemind`'s `messageMenu`). */
+  readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu">;
 }
 
-/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks. */
-function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
-  return [
-    [
-      {
-        label: INBOX_READ_MARK.UNREAD,
-        symbol: GLYPH.MARK_UNREAD,
-        tone: ROW_ACTION_TONE.READ,
-        onPress,
-      },
-    ],
-  ];
+/** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, and Remind me about this on it (`remind`) where it offers one. */
+function messageMenu(onPress: () => void, remind: RemindMenu | undefined): ThreadMessage["menu"] {
+  const markUnread = {
+    label: INBOX_READ_MARK.UNREAD,
+    symbol: GLYPH.MARK_UNREAD,
+    tone: ROW_ACTION_TONE.READ,
+    onPress,
+  };
+
+  return [remind === undefined ? [markUnread] : [markUnread, remind]];
+}
+
+/** Whether a Manager thread's reminder stands on its message `messageId`: one set there that no change of the thread since has ended, as the feed weighs it. */
+function threadHolds(thread: ManagerThreadView, messageId: string): boolean {
+  const { remindAt, remindThrough, remindMessageId, lastActivityAt } = thread;
+  const ended = remindThrough !== null && lastActivityAt > remindThrough;
+
+  return remindAt !== null && !ended && remindMessageId === messageId;
 }
 
 /**
@@ -264,15 +273,19 @@ function markUnreadMenu(onPress: () => void): ThreadMessage["menu"] {
  * each under its writer, a press on whom opens their page; the answer a
  * reply carries stamped at its head, as the thread stamps it ("Chose
  * Both"); and Mark as unread in its long press, which marks the whole item,
- * since an item keeps one read mark, as the panel's card marks it.
+ * since an item keeps one read mark, as the panel's card marks it, beside
+ * Remind me about this, which sets the item's reminder on that message,
+ * where `reminds`: a task's card offers it, while a Manager's card, whose one
+ * reminder is its chat thread's, offers it on the thread's own messages
+ * alone, as the panel's Manager card does.
  */
 function itemCardMessages(
   item: InboxRow,
   agent: { readonly name: string; readonly harness: ModelProvider | undefined },
   doors: FeedDoors,
-  markUnread: () => void,
+  actions: { readonly markUnread: () => void; readonly reminds: boolean },
 ): readonly ThreadMessage[] {
-  const { readerId, pictureOf, writerOpen } = doors;
+  const { readerId, pictureOf, writerOpen, remind } = doors;
   // Note that the latest answer is stamped by the ask its whole thread holds (`digest.answeredAsk`), since its ask may stand before the tail the row carries.
   const latest = item.digest.tail.at(-1);
 
@@ -300,7 +313,16 @@ function itemCardMessages(
           harness: message.writer.agent ? agent.harness : undefined,
           onOpen: writerOpen(item.agentId, message.writer),
         },
-        menu: markUnreadMenu(markUnread),
+        menu: messageMenu(
+          actions.markUnread,
+          actions.reminds
+            ? remind.messageMenu({
+                item,
+                messageId: message.id,
+                holds: item.remindMessageId === message.id,
+              })
+            : undefined,
+        ),
       };
     },
   );
@@ -349,7 +371,10 @@ function TaskThreadCard({
 
   const messages = useMemo(
     () =>
-      itemCardMessages(item, { name: agentName, harness }, doors, () => inboxActs.mark(item, true)),
+      itemCardMessages(item, { name: agentName, harness }, doors, {
+        markUnread: () => inboxActs.mark(item, true),
+        reminds: true,
+      }),
     [item, agentName, harness, doors, inboxActs],
   );
 
@@ -545,11 +570,19 @@ function ManagerThreadCard({
 
   const inboxMessages = new Map(
     asks.flatMap(({ item }) =>
-      itemCardMessages(item, { name, harness: undefined }, doors, () =>
-        inboxActs.mark(item, true),
-      ).map((message) => [message.id, message] as const),
+      itemCardMessages(item, { name, harness: undefined }, doors, {
+        markUnread: () => inboxActs.mark(item, true),
+        reminds: false,
+      }).map((message) => [message.id, message] as const),
     ),
   );
+
+  const reminder = {
+    agentId,
+    rootId,
+    remindAt: entry.remindAt,
+    asks: asks.map(({ item }) => item),
+  };
 
   const messages = lines.flatMap((line) => {
     const drawn =
@@ -562,7 +595,14 @@ function ManagerThreadCard({
             (pictured.get(line.message.id) ?? []).map((picture) =>
               chatPictureMedia(picture, refOf, retry),
             ),
-            markUnreadMenu(() => mark(READ_MARK.UNREAD, line.message)),
+            messageMenu(
+              () => mark(READ_MARK.UNREAD, line.message),
+              doors.remind.messageMenu({
+                thread: reminder,
+                messageId: line.message.id,
+                holds: threadHolds(thread, line.message.id),
+              }),
+            ),
           )
         : inboxMessages.get(line.message.id);
 
@@ -697,6 +737,7 @@ export function InboxFeedList({
   onRefresh,
   empty,
   unreadsOnly,
+  messageMenu,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
   /** Whether the feed lists its unread threads alone, which brings in no card counted as new as it turns. */
@@ -706,6 +747,8 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
+  /** Remind me about this on a message, from the Remind me its root holds above the layouts, so a picker open across a rotation or a fold stays open (`InboxListScreen`). */
+  readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
@@ -713,16 +756,17 @@ export function InboxFeedList({
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
   const inView = useFeedViewReads(entries);
+  const remind = useMemo(() => ({ messageMenu }), [messageMenu]);
 
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
         key={entry.key}
         entry={entry}
-        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView }}
+        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView],
+    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind],
   );
 
   return (
