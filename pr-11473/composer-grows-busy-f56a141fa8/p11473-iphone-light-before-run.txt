@@ -1,0 +1,15 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+ > Flow .kbd-composer-grows-busy
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, agent=81e2a425-6d3f-4a07-92df-9eafb0c1d2e8, busyRender=20000})... COMPLETED
+Assert that id: composer-field is visible... COMPLETED
+Tap on id: composer-field... COMPLETED
+Run flow when "Speed up your typing.*" is visible...
+Run flow when "Speed up your typing.*" is visible... SKIPPED
+RIG: the software keyboard stands before the first inputText... COMPLETED
+Input text Note... COMPLETED
+Assert that "Send", enabled is visible... COMPLETED
+Input text  that the release waits on the migration, which the queue holds until the floor is raised, so every client must be released first and each tag's build must reach testers before step three... COMPLETED
+Take screenshot composer-grows-busy... COMPLETED
