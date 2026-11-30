@@ -1,0 +1,11 @@
+-- jfeednew4262: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 6808ca4387
+== bundle PJjfeednew4262 base 6808ca4387d
+  built 6808ca4387d base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 6808ca4387 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-inbox-feed: fails 1 shots 3 Assert that "Hold for the audit log" is visible... FAILED
+  iphone-light-inbox-feed shots: inbox-feed-more.png inbox-feed.png 
