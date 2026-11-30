@@ -1,0 +1,9 @@
+rel 1c82e80f67: iphone ipad x new-task new-agent agent probe-relation
+rel 1c82e80f67 iphone-new-task: fails 1 shots 4 Assert that "Describe the task" is not visible... FAILED
+rel 1c82e80f67 iphone-new-agent: fails 0 shots 5 
+rel 1c82e80f67 iphone-agent: fails 0 shots 35 
+rel 1c82e80f67 iphone-probe-relation: fails 1 shots 1 Assert that "PROBE-NEVER-THERE" is visible... FAILED
+rel 1c82e80f67 ipad-new-task: fails 1 shots 5 Tap on "Teammate invitations", Right of id: new-task-attach... FAILED
+rel 1c82e80f67 ipad-new-agent: fails 0 shots 5 
+rel 1c82e80f67 ipad-agent: fails 0 shots 36 
+rel 1c82e80f67 ipad-probe-relation: fails 1 shots 1 Assert that "Activity" is visible... FAILED
