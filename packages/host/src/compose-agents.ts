@@ -66,7 +66,7 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem, InboxRemindRequest } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxItemRemindRequest } from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -495,9 +495,15 @@ const INBOX_QUEUED_WRITE = {
   READ_ALL: "agents.inboxReadAll",
 } as const;
 
-/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, so a clear, or a reminder on the whole thread, sends what a client before messages could be named sent. */
-function reminderBody(until: number | null, messageId: string | undefined): InboxRemindRequest {
-  return until === null || messageId === undefined ? { until } : { until, messageId };
+/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, and the instant a cleared one came due at only where one is named, so a clear, or a reminder on the whole thread, sends what a client before either sent. */
+function reminderBody(
+  until: number | null,
+  messageId: string | undefined,
+  dueAt: number | undefined,
+): InboxItemRemindRequest {
+  if (until === null) return dueAt === undefined ? { until } : { until, dueAt };
+
+  return messageId === undefined ? { until } : { until, messageId };
 }
 
 /** The transcript a window holds, as the slice keys it. */
@@ -1499,7 +1505,9 @@ function composed(
         managerThreads.remindingThread({ agentId, thread, until, messageId }),
         Effect.map(
           Effect.tap(
-            asked(client.remindThread(agentId, thread, reminderBody(until, messageId), key)),
+            asked(
+              client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key),
+            ),
             (answered) => ("thread" in answered ? Effect.void : managerThreads.redrawn),
           ),
           (answered) =>
@@ -1726,8 +1734,8 @@ function composed(
         until,
         messageId: until === null ? undefined : messageId,
       }),
-      ({ itemId, until, messageId }, key) =>
-        asked(client.remindInboxItem(itemId, reminderBody(until, messageId), key)),
+      ({ itemId, until, messageId, dueAt }, key) =>
+        asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
       {
         name: INBOX_QUEUED_WRITE.REMIND,
         input: agentInboxRemindParamsSchema,

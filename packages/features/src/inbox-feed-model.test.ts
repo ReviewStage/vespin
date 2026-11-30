@@ -168,7 +168,7 @@ describe("inboxFeedEntries", () => {
     expect(entry).toMatchObject({
       remindAt: NOW + 9_000,
       due: true,
-      dueAsks: ["due"],
+      dueAsks: [{ itemId: "due", dueAt: NOW - 1_000 }],
     });
   });
 
@@ -224,7 +224,9 @@ describe("feedEntryRead", () => {
     const read = feedEntryRead(entry);
 
     expect(read.mark).toEqual({ agentId: MANAGER, thread: ROOT });
-    expect(read.dueItems.map(({ id }) => id)).toEqual(["due"]);
+    expect(read.dueItems.map(({ item: { id }, dueAt }) => ({ id, dueAt }))).toEqual([
+      { id: "due", dueAt: NOW - 1_000 },
+    ]);
   });
 });
 

@@ -2646,9 +2646,11 @@ const upsertUnread = SqlSchema.findOneOption({
  * unread by no one, which reads the item as having none does
  * (`unreadFor`). A change after it ends the reminder (`remindAtFor`). A
  * reminder canceled is none, so the item stands where it stood before it
- * was set, never as come due. A reminder set on a message of the item's
- * thread names it, and one set on a message of no such thread writes
- * nothing, as an item the account does not reach does.
+ * was set, never as come due; a cancel naming the instant the reminder it
+ * saw came due at (`dueAt`) writes nothing where the marker holds another,
+ * so a reminder set again since stands. A reminder set on a message of the
+ * item's thread names it, and one set on a message of no such thread
+ * writes nothing, as an item the account does not reach does.
  */
 const upsertReminder = SqlSchema.findOneOption({
   Request: Schema.Struct({
@@ -2656,9 +2658,10 @@ const upsertReminder = SqlSchema.findOneOption({
     itemId: Schema.String,
     until: Schema.NullOr(Schema.Date),
     messageId: Schema.NullOr(Schema.String),
+    dueAt: Schema.NullOr(Schema.Date),
   }),
   Result: MarkedSchema,
-  execute: ({ userId, itemId, until, messageId }) =>
+  execute: ({ userId, itemId, until, messageId, dueAt }) =>
     Database.use((db) =>
       db
         .insert(inboxItemRead)
@@ -2697,6 +2700,9 @@ const upsertReminder = SqlSchema.findOneOption({
             remindThrough: excluded(inboxItemRead.remindThrough),
             remindMessageId: excluded(inboxItemRead.remindMessageId),
           },
+          ...(until === null && dueAt !== null
+            ? { setWhere: eq(inboxItemRead.remindAt, dueAt) }
+            : undefined),
         })
         .returning({ itemId: inboxItemRead.itemId, txid: CURRENT_TXID }),
     ),
@@ -3706,20 +3712,29 @@ export function markInboxItemUnread(
  * alone; the transaction that wrote it and whether the item is unread for
  * them, or false where the account reaches no such item, or its thread
  * holds no such message. The member's one reminder on the item moves to
- * wherever it is set last. Another member's marker is never touched.
+ * wherever it is set last. A cancel naming `dueAt` cancels the reminder
+ * that came due then alone, leaving one set again since. Another member's
+ * marker is never touched.
  */
 export function remindInboxItem(
   userId: string,
   itemId: string,
   until: Date | null,
   messageId: string | null = null,
+  dueAt?: Date,
 ): InboxStoreEffect<(InboxMarked & { readonly unread: boolean }) | false> {
   const request = { userId, itemId };
 
   return Effect.gen(function* () {
     // Note that a reminder canceled stands on no message, whichever one the caller named.
     const on = until === null ? null : messageId;
-    const written = yield* upsertReminder({ ...request, until, messageId: on });
+
+    const written = yield* upsertReminder({
+      ...request,
+      until,
+      messageId: on,
+      dueAt: until === null ? (dueAt ?? null) : null,
+    });
 
     // Note that a message of no thread of the item writes nothing, which reads as no such item rather than a reminder already standing.
     if (Option.isNone(written) && on !== null) return false;

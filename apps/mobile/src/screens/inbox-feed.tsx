@@ -240,7 +240,7 @@ function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
 
 /** The Inbox items whose reminder came due, which reading `entry` lets go of, as the feed model weighs them (`feedEntryRead`). */
 export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
-  return feedEntryRead(entry).dueItems.map(({ id }) => id);
+  return feedEntryRead(entry).dueItems.map(({ item }) => item.id);
 }
 
 /** Clears the reminders `itemIds` name as one write, as reading their entries does, since an item keeps no mark that would read it past its reminder; nothing where none came due. */

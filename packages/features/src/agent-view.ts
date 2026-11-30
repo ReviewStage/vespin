@@ -1511,6 +1511,8 @@ export const agentInboxRemindParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
   messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  /** On a cancel, the instant the reminder seen came due at, which cancels that one alone, so a reminder set again since stands. */
+  dueAt: EffectSchema.optionalKey(countedNumber),
 });
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;

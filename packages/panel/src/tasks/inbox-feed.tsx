@@ -327,6 +327,8 @@ interface FeedActs {
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
   }) => void;
+  /** Lets go of an item's reminder that came due at `dueAt`, as reading its card does, leaving one set again since. */
+  readonly letGo: (itemId: string, dueAt: number) => void;
   /** Sets the reader's one reminder on a Manager's chat thread on its message `messageId`, or removes it where `until` is null. */
   readonly remindThread: (input: {
     readonly agentId: string;
@@ -340,14 +342,16 @@ interface FeedActs {
 function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
+  const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
 
   return useMemo(
     () => ({
       marks,
       markAgent: (input) => markAgent(input),
+      letGo: (itemId, dueAt) => remind({ itemId, until: null, dueAt }),
       remindThread: (input) => remindThread(input),
     }),
-    [marks, markAgent, remindThread],
+    [marks, markAgent, remind, remindThread],
   );
 }
 
@@ -424,7 +428,8 @@ function readSeen(
 
   readItems(items, by, acts, drafted);
 
-  for (const item of dueItems) void acts.marks.onRemind(item, null, { quiet: true });
+  // Note that each names when its reminder came due, so a reminder set again since, on another device or while this one was offline, stands.
+  for (const { item, dueAt } of dueItems) acts.letGo(item.id, dueAt);
 }
 
 /** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`). */

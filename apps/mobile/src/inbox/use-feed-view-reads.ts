@@ -1,7 +1,7 @@
 // use-feed-view-reads.ts -- the iOS Inbox feed's cards read as the reader views them, as the panel's feed reads them: a card half on screen for a second, while the app is in front, reads what of it is unread and lets its reminder come due go.
 
 import { feedViewDwell } from "@repo/features/feed-view-dwell";
-import { feedEntryRead } from "@repo/features/inbox-feed-model";
+import { type FeedDueItem, feedEntryRead } from "@repo/features/inbox-feed-model";
 import { isUnread } from "@repo/features/inbox-list-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
@@ -49,10 +49,13 @@ export function useFeedViewReads(entries: readonly PhoneFeedEntry[]): FeedViewRe
     byKey.current = new Map(entries.map((entry) => [entry.key, entry]));
   }, [entries]);
 
+  // Note that each names when its reminder came due, so a reminder set again since, on another device or while the phone was offline, stands.
   const letGo = useCallback(
-    (dueItems: readonly { readonly id: string }[]) => {
-      for (const item of dueItems) {
-        acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId: item.id, until: null }).catch(markRefused);
+    (dueItems: readonly FeedDueItem<{ readonly id: string }>[]) => {
+      for (const { item, dueAt } of dueItems) {
+        acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId: item.id, until: null, dueAt }).catch(
+          markRefused,
+        );
       }
     },
     [acts],

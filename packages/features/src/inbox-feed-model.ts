@@ -164,6 +164,14 @@ export interface FeedTaskThread<Holder extends InboxAnyHolder, Item extends Inbo
   extends FeedStanding,
     FeedItem<Holder, Item> {
   readonly kind: typeof FEED_ENTRY.TASK_THREAD;
+  /** When the reader's reminder on it came due, while it stands due; absent otherwise. */
+  readonly dueAt?: number;
+}
+
+/** An Inbox item whose reminder came due, and the instant it came due at, which letting it go names so a reminder set again since stands. */
+export interface FeedDueItem<Item> {
+  readonly item: Item;
+  readonly dueAt: number;
 }
 
 /** A Manager's chat thread, with the Inbox items its Manager keyed by its messages, the oldest posted first. */
@@ -172,8 +180,8 @@ export interface FeedManagerThread<Holder extends InboxAnyHolder, Item extends I
   readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
   readonly thread: ManagerThreadView;
   readonly asks: readonly FeedItem<Holder, Item>[];
-  /** The asks among them whose reminder came due, by id, which reading the entry lets go of (the module's head). */
-  readonly dueAsks: readonly string[];
+  /** The asks among them whose reminder came due, by id, each with the instant it came due at, which reading the entry lets go of (the module's head). */
+  readonly dueAsks: readonly { readonly itemId: string; readonly dueAt: number }[];
 }
 
 /** What the feed reads of an agent the task list carries. */
@@ -504,7 +512,11 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
     ),
     thread,
     asks: asks.map(({ holder, item }) => ({ holder, item: inboxItemAtNow(item, now) })),
-    dueAsks: asks.flatMap(({ item }, at) => (asked[at]?.due === true ? [item.id] : [])),
+    dueAsks: asks.flatMap(({ item }, at) =>
+      asked[at]?.due === true && item.remindAt !== undefined
+        ? [{ itemId: item.id, dueAt: item.remindAt }]
+        : [],
+    ),
   };
 }
 
@@ -523,6 +535,7 @@ function itemEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
     activityAt: reminder.activityAt,
     unread: isUnread(item) || reminder.due,
     ...reminderFields(reminder),
+    ...(reminder.due && item.remindAt !== undefined ? { dueAt: item.remindAt } : undefined),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
       mention: readerId !== undefined && itemMentions(item, readerId),
@@ -690,6 +703,7 @@ export function threadMessageReminder(
 ): MessageReminder | undefined {
   const { remindAt, remindThrough, remindMessageId, lastActivityAt, readThrough } = thread;
   const ended = remindThrough !== null && lastActivityAt > remindThrough;
+
   const settled =
     remindAt !== null && remindAt <= now && readThrough !== null && readThrough >= remindAt;
 
@@ -832,8 +846,8 @@ export interface FeedEntryRead<Item extends InboxRow> {
   readonly mark: { readonly agentId: string; readonly thread: string | undefined } | undefined;
   /** Its Inbox items: a task thread's own, or the asks folded into a Manager thread. */
   readonly items: readonly Item[];
-  /** Those of them whose reminder came due, which the read lets go of, since an item keeps no mark it could be read past. */
-  readonly dueItems: readonly Item[];
+  /** Those of them whose reminder came due, each with the instant it came due at, which the read lets go of, since an item keeps no mark it could be read past. */
+  readonly dueItems: readonly FeedDueItem<Item>[];
 }
 
 /**
@@ -853,7 +867,7 @@ export function feedEntryRead<
       return {
         mark: undefined,
         items: [entry.item],
-        dueItems: entry.due ? [entry.item] : [],
+        dueItems: entry.dueAt === undefined ? [] : [{ item: entry.item, dueAt: entry.dueAt }],
       };
     case FEED_ENTRY.MANAGER_THREAD: {
       const items = entry.asks.map(({ item }) => item);
@@ -861,7 +875,11 @@ export function feedEntryRead<
       return {
         mark: { agentId: entry.thread.agentId, thread: entry.thread.rootId },
         items,
-        dueItems: items.filter((item) => entry.dueAsks.includes(item.id)),
+        dueItems: entry.dueAsks.flatMap(({ itemId, dueAt }) => {
+          const item = items.find((each) => each.id === itemId);
+
+          return item === undefined ? [] : [{ item, dueAt }];
+        }),
       };
     }
 
