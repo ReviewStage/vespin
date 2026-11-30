@@ -1,6 +1,9 @@
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   installedSkillContentViewSchema,
+  installedSkillCreateParamsSchema,
+  installedSkillDraftParamsSchema,
+  installedSkillDraftViewSchema,
   installedSkillFollowParamsSchema,
   installedSkillIdParamsSchema,
   installedSkillImportParamsSchema,
@@ -9,6 +12,8 @@ import {
   installedSkillPreviewParamsSchema,
   installedSkillPreviewViewSchema,
   installedSkillRemovedViewSchema,
+  installedSkillUpdateParamsSchema,
+  installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT } from "@repo/sync";
@@ -43,6 +48,30 @@ export const INSTALLED_SKILL_ACTS = declaredActs({
     refusal: "Could not read what that paste would install on this system.",
     panelOnly: true,
     door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  INSTALLED_SKILLS_DRAFT: hostAct({
+    input: installedSkillDraftParamsSchema,
+    output: installedSkillDraftViewSchema,
+    refusal: "Could not read that paste on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  INSTALLED_SKILLS_CREATE: hostAct({
+    input: installedSkillCreateParamsSchema,
+    output: installedSkillWrittenViewSchema,
+    refusal: "Could not create the skill on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  INSTALLED_SKILLS_UPDATE: hostAct({
+    input: installedSkillUpdateParamsSchema,
+    output: installedSkillWrittenViewSchema,
+    refusal: "Could not save the skill on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
   }),
   INSTALLED_SKILLS_INSTALL: hostAct({

@@ -285,6 +285,7 @@ export const SERVER_AGENT_SETTING = {
 /** What a member did to an installed skill. */
 export const SERVER_SKILL_ACTION = {
   INSTALL: "install",
+  UPDATE: "update",
   REMOVE: "remove",
 } as const;
 

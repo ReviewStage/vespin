@@ -3,14 +3,19 @@ import { installedSkillsContract } from "./contract/installed-skills.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import { answerView, failureSetOf } from "./hosted-failure.js";
 import {
+  installedSkillCreateRequestSchema,
+  installedSkillDraftRequestSchema,
+  installedSkillDraftSchema,
   installedSkillImportRequestSchema,
   installedSkillInstallAnswerSchema,
   installedSkillInstallRequestSchema,
   installedSkillPreviewRequestSchema,
   installedSkillPreviewSchema,
+  installedSkillWrittenAnswerSchema,
 } from "./installed-skill-route-wire.js";
 import { INSTALLED_SKILL_REFUSAL } from "./installed-skill-wire.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
+import { skillFormSchema } from "./skill-form.js";
 
 /**
  * installed-skill-view.ts -- the skills a member installs into the app as one window hears them: each call's answer whole, or why there is none.
@@ -22,7 +27,7 @@ import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
  * procedures' declared refusals (`hosted-failure.ts`), but a skill's files
  * refused, which the window hears by the store's reason for it. Settings › Skills
  * draws the skills the host holds for it (`installed-skill-live.ts`), and
- * its Add skill dialog previews and installs a paste.
+ * its Create skill form drafts a paste, creates a skill, and changes one.
  */
 
 /** The failures installed skills shipped under spellings of their own, by the refusal each stands for. */
@@ -68,6 +73,22 @@ export const installedSkillInstallParamsSchema = installedSkillInstallRequestSch
 /** What an install sends: the paste, whose the skills are, and for a source the skills chosen and the commit previewed, for text its name and description. */
 export type InstalledSkillInstallParams = typeof installedSkillInstallParamsSchema.Type;
 
+/** A paste read into the form, as the service takes it. */
+export const installedSkillDraftParamsSchema = installedSkillDraftRequestSchema;
+
+/** A skill created from the form, as the service takes it. */
+export const installedSkillCreateParamsSchema = installedSkillCreateRequestSchema;
+
+export type InstalledSkillCreateParams = typeof installedSkillCreateParamsSchema.Type;
+
+/** A skill written over from the form, by id. */
+export const installedSkillUpdateParamsSchema = EffectSchema.Struct({
+  skillId: wireUuidSchema,
+  form: skillFormSchema,
+});
+
+export type InstalledSkillUpdateParams = typeof installedSkillUpdateParamsSchema.Type;
+
 /** One skill's folder read from a Mac, installed as the service takes it. */
 export const installedSkillImportParamsSchema = installedSkillImportRequestSchema;
 
@@ -96,6 +117,22 @@ export const installedSkillInstallViewSchema = EffectSchema.Union([
   installedSkillInstallAnswerSchema,
   pasteFailed,
 ]);
+
+/** What a paste fills the form with, or why the service did not say. */
+export const installedSkillDraftViewSchema = EffectSchema.Union([
+  installedSkillDraftSchema,
+  pasteFailed,
+]);
+
+export type InstalledSkillDraftView = typeof installedSkillDraftViewSchema.Type;
+
+/** A skill created or changed, or why it was not. */
+export const installedSkillWrittenViewSchema = EffectSchema.Union([
+  installedSkillWrittenAnswerSchema,
+  pasteFailed,
+]);
+
+export type InstalledSkillWrittenView = typeof installedSkillWrittenViewSchema.Type;
 
 /** A skill removed, or why it stands. */
 export const installedSkillRemovedViewSchema = answerView(installedSkillsContract.remove, {

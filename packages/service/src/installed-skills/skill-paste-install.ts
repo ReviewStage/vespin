@@ -1,5 +1,10 @@
 /**
- * skill-paste-install.ts -- a member's paste read on the service, as a preview answers it and as an install makes skills of it.
+ * skill-paste-install.ts -- a member's paste read on the service, as a draft fills Create skill's form from it, as a preview answers it, and as an install makes skills of it; and the skill a form makes.
+ *
+ * Every skill made here is its `SKILL.md` alone: a source's other files,
+ * its scripts among them, are never kept, and a draft says how many it
+ * left out. A form is written as its `SKILL.md` (`skill-form.ts`) and held
+ * to the one check as a paste is.
  *
  * A GitHub source is read whole at the commit its ref stands at
  * (`skill-source.ts`), and each skill folder there is listed by what its
@@ -21,15 +26,20 @@ import {
 } from "@repo/features/installed-skill-check";
 import {
   type InstalledSkillCandidate,
+  type InstalledSkillDraft,
   type InstalledSkillPreview,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
+  UNSUPPORTED_DRAFT,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_MAIN_FILE,
+  INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SOURCE,
 } from "@repo/features/installed-skill-wire";
-import { SKILL_FRONTMATTER } from "@repo/features/skill-file";
+import { SKILL_FILE_BOUNDS, SKILL_FRONTMATTER } from "@repo/features/skill-file";
+import { type SkillForm, skillFileOfForm, skillFormOf } from "@repo/features/skill-form";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../github/github-app.js";
@@ -101,7 +111,8 @@ function madeFromFolder(
   source: ReadSource,
   found: FoundSkill,
 ): Effect.Effect<MadeSkill, HostedRefusal> {
-  const refusal = skillRefusal(found, found.folder.files);
+  const files = found.folder.files.filter((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
+  const refusal = skillRefusal(found, files);
 
   if (refusal !== undefined) {
     return Effect.fail(
@@ -121,7 +132,7 @@ function madeFromFolder(
       ref: source.ref,
       sha: source.sha,
     },
-    files: found.folder.files,
+    files,
   });
 }
 
@@ -200,6 +211,110 @@ function candidateOf(
     fileCount: found.folder.files.length,
     problems: [],
   };
+}
+
+/** The form a skill's `SKILL.md` fills, refused as too large past a `SKILL.md`'s bound, as an install would refuse it. */
+function draftOfText(
+  markdown: string,
+  fallbackName: string,
+  leftOut: number,
+): Effect.Effect<InstalledSkillDraft, HostedRefusal> {
+  if (new TextEncoder().encode(markdown).byteLength > SKILL_FILE_BOUNDS.MAX_FILE_BYTES) {
+    const { name } = skillHead(markdown, fallbackName);
+
+    return Effect.fail(
+      installedSkillRefused(
+        HOSTED_REFUSAL.SKILL_FILES_REFUSED,
+        name || undefined,
+        INSTALLED_SKILL_REFUSAL.TOO_LARGE,
+      ),
+    );
+  }
+
+  return Effect.succeed({
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: skillFormOf(markdown, fallbackName),
+    leftOut,
+  });
+}
+
+/** A source's skill as the form drafts it: its `SKILL.md`, and the count of its other files left out. */
+function draftOfFound(found: FoundSkill): Effect.Effect<InstalledSkillDraft, HostedRefusal> {
+  const main = found.folder.files.find((file) => file.path === INSTALLED_SKILL_MAIN_FILE);
+
+  return draftOfText(
+    main === undefined ? "" : fileText(main.bytes),
+    found.name,
+    found.folder.files.length - (main === undefined ? 0 : 1),
+  );
+}
+
+/**
+ * What a paste fills the form with: a skill's text as it says itself; from
+ * a GitHub source, the skill chosen, else the one its `skills add` line
+ * names, else the one skill there is, and every skill there to choose one
+ * from where none of those holds; nothing for anything else.
+ */
+export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  paste: SkillPaste,
+  chosen: string | undefined,
+): Effect.fn.Return<InstalledSkillDraft, HostedRefusal, SourceServices> {
+  switch (paste.kind) {
+    case SKILL_PASTE_KIND.SOURCE: {
+      const source = yield* readSource(userId, workspaceId, paste, undefined);
+      const [named, ...more] = paste.skills;
+      const wanted = chosen ?? (more.length === 0 ? named : undefined);
+
+      const found =
+        wanted === undefined
+          ? source.skills.length === 1
+            ? source.skills[0]
+            : undefined
+          : source.skills.find((each) => each.name === wanted);
+
+      if (found !== undefined) return yield* draftOfFound(found);
+
+      return {
+        kind: SKILL_DRAFT_KIND.CHOOSE,
+        owner: source.repository.owner,
+        repo: source.repository.name,
+        skills: source.skills.map((each) => ({
+          name: each.name,
+          ...(each.description === "" ? undefined : { description: each.description }),
+          path: each.folder.path,
+        })),
+      };
+    }
+
+    case SKILL_PASTE_KIND.TEXT:
+      return yield* draftOfText(paste.markdown, "", 0);
+    case SKILL_PASTE_KIND.UNSUPPORTED:
+      return UNSUPPORTED_DRAFT;
+  }
+});
+
+/** The one-file skill a form makes, as its `SKILL.md` says of itself; refused for the first check it breaks. */
+export function madeFromForm(form: SkillForm): Effect.Effect<MadeSkill, HostedRefusal> {
+  const written = skillFileOfForm(form);
+  const head = skillHead(written, "");
+  const files = [{ path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(written) }];
+  const refusal = skillRefusal(head, files);
+
+  if (refusal !== undefined) {
+    return Effect.fail(
+      installedSkillRefused(HOSTED_REFUSAL.SKILL_FILES_REFUSED, head.name || undefined, refusal),
+    );
+  }
+
+  return Effect.succeed({
+    name: head.name,
+    description: head.description,
+    userInvocable: head.userInvocable,
+    source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+    files,
+  });
 }
 
 /** What a paste would install, read as an install reads it, installing nothing. */
