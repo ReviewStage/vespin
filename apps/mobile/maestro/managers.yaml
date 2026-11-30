@@ -104,6 +104,12 @@ env:
 # Note that the flow waits on the menu's Change face…, because the preview is
 # drawn natively from the row's tree and its words reach no accessibility
 # element Maestro reads (the preview stands as one element named "Preview").
+# Note that the row is scrolled into view first, because the pinned and
+# placed Managers above can stand it off screen in a regular window and dark.
+- scrollUntilVisible:
+    element: "Release manager"
+    direction: UP
+- waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
     visible: "Change face…"
