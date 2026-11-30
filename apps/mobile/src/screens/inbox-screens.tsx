@@ -1,5 +1,6 @@
 // inbox-screens.tsx -- the Inbox's list and its thread: the Stack's two screens in a compact window, one split view in a regular one.
 
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
@@ -146,6 +147,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -939,18 +941,21 @@ function toolbarMenuActions(menu: BarMenu) {
   ));
 }
 
-/** The name an agent is called by, as the panel names it, the harness its model runs in, whose mark its tile wears, and a Manager's face, as the task list's collections hold them; the unlisted name and no harness or face before the agent is listed. */
-function useAgentLabel(agentId: string): {
+/** What an agent is called by and wears: the name the panel names it by, the harness its model runs in, whose mark its tile wears, and a Manager's face; the unlisted name and no harness or face where `agent` is none. */
+function agentLabelOf(agent: ListedAgent | undefined): {
   readonly name: string;
   readonly harness: ModelProvider | undefined;
   /** A Manager's face, which a menu naming it leads with; none for a coder. */
   readonly face: ManagerFace | undefined;
 } {
-  const agent = useAgentRow(agentId);
-
   return agent === undefined
     ? { name: UNLISTED_AGENT, harness: undefined, face: undefined }
     : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
+}
+
+/** An agent's label (`agentLabelOf`) as the task list's collections hold it, which a list of many rows reads without a read of its own for each. */
+function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
+  return agentLabelOf(useAgentRow(agentId));
 }
 
 /** The threads either side of an open one, in the order it steps through, which it hands on with each step; none at an end. */
@@ -1084,7 +1089,8 @@ function ThreadDetail({
   const workspaceId = holderWorkspaceId(holder);
   // Note that a pull request a thread names opens in the app by its task's workspace.
   const openLink = useOpenLink(workspaceId);
-  const { name: agentName, harness, face: agentFace } = useAgentLabel(item.agentId);
+  // Note that an agent the task list holds none of, such as an archived one, is read once by its id, so its messages still wear its harness's mark and its name.
+  const { name: agentName, harness, face: agentFace } = agentLabelOf(useShownAgent(item.agentId));
   const pictureOf = useMemberPictures();
   // Note that a Manager's face stands in its tile on each message it wrote, read as a chip naming it reads it (`useChipMarkOf`), so the writer line and the app's menus wear one face.
   const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });

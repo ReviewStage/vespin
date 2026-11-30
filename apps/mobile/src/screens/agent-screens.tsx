@@ -184,6 +184,7 @@ import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
@@ -1027,6 +1028,21 @@ const AgentConversation = memo(function AgentConversation({
   // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
   const reacting = useChatReact(id);
 
+  const askLinks = useMemo(
+    () => ({ repository: agent?.repository ?? null, openLink }),
+    [agent?.repository, openLink],
+  );
+
+  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in.
+  const askDrawing = useChatAskDrawing({
+    agentId: chat ? id : undefined,
+    thread: undefined,
+    readerId,
+    managerName: chatFaces?.managerName ?? "",
+    links: askLinks,
+    workspaceId: shown?.workspaceId,
+  });
+
   // The calls the agent holds for the member's answer, whose folds stand open so their rows draw them; a subagent's call has no row of its own.
   const pending = agent?.pendingApprovals;
 
@@ -1611,6 +1627,7 @@ const AgentConversation = memo(function AgentConversation({
           channel={chatFaces?.faces}
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
+          chatAsk={chat ? askDrawing.chatAsk : undefined}
           // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
           onOpenWorker={chat ? undefined : openWorker}
           onOpenThread={openThread}

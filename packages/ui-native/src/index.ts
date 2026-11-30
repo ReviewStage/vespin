@@ -598,6 +598,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  HeldAsk,
+  type MessageParts,
   THREAD_MEDIA,
   type ThreadDrawing,
   type ThreadEvent,
@@ -634,6 +636,7 @@ export {
 
 export {
   type ChatCardPicture,
+  type ChatInboxReply,
   type ChatPictureSource,
   chatCardPictures,
   delegatedWorker,

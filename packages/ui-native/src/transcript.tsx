@@ -92,6 +92,7 @@ import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
+import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
@@ -102,6 +103,7 @@ import {
   CARD_LEAD,
   type CallStanding,
   type CardLead,
+  type ChatInboxReply,
   type ChatSender,
   type EndPress,
   type OriginPart,
@@ -526,6 +528,47 @@ function ChatReactionChips({
 }
 
 /**
+ * A member's message laid into a Manager's thread from one of its asks'
+ * Inbox threads, under its writer's head, as the classic thread draws it:
+ * the answer it carries, the ask's card with its picks checked, then its
+ * files and its words, held for Copy message.
+ */
+function InboxReplyBody({
+  reply,
+  at,
+  width,
+  drawing,
+}: {
+  readonly reply: MessageParts;
+  readonly at: number | undefined;
+  readonly width: number;
+  readonly drawing: RowDrawing;
+}) {
+  return (
+    <>
+      {reply.stamp === undefined &&
+      reply.answered === undefined &&
+      reply.values === undefined ? null : (
+        <InlineHost matchContents={{ vertical: true }}>
+          <MessageAnswer message={reply} />
+        </InlineHost>
+      )}
+      <MessageMenu words={reply.words} at={at} link={undefined} more={[]} groups={[]} width={width}>
+        <MessageBody
+          message={reply}
+          drawing={{
+            repository: drawing.repository,
+            onOpenLink: drawing.onOpenLink,
+            now: drawing.now,
+          }}
+          width={width}
+        />
+      </MessageMenu>
+    </>
+  );
+}
+
+/**
  * A message of a Manager's chat as a channel's row (`ChannelMessage`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
@@ -550,6 +593,9 @@ function ChannelSaid({
   const open = drawing.onOpenChatThread;
   const thread = open === undefined ? undefined : item.thread;
   const wordless = item.words.trim() === "";
+  // Note that a member's message laid in from an ask's Inbox thread draws as the classic thread draws it, and a chat message carrying an ask that waits on another member stands it under its words.
+  const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
+  const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
 
@@ -600,8 +646,11 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
+      {inboxReply === undefined ? null : (
+        <InboxReplyBody reply={inboxReply} at={item.at} width={width} drawing={drawing} />
+      )}
       {/* Note that a message of files alone, or of what the Manager showed alone, draws no words under them. */}
-      {wordless ? null : (
+      {wordless || inboxReply !== undefined ? null : (
         <MessageMenu
           words={item.words}
           at={item.at}
@@ -627,6 +676,9 @@ function ChannelSaid({
             </MessageWords>
           </View>
         </MessageMenu>
+      )}
+      {chatAsk === undefined || chatAsk === null ? null : (
+        <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
@@ -1697,6 +1749,10 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
+  /** On a Manager's thread's own page, what a member's message laid in from one of its asks' Inbox threads is drawn from, as the classic thread draws it: its answer, the ask's card with its picks checked at its head (`MessageAnswer`), then its files and words, read under the ask's own item's pictures (`MessageBody`); none where the page lays none in. */
+  readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
+  /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
+  readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
 }
 
 /** A message whose acts the transcript draws: a sent line, held for its menu, and a finished turn's foot. */

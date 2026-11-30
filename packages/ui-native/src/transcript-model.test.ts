@@ -8,6 +8,7 @@ import {
   PART_CUT_FIELD,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
@@ -1761,6 +1762,49 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+  });
+
+  it("lays a member's answer on an ask's Inbox thread among a thread's own replies by when it was written, as their own line counted among the replies, the Manager's reply after it opening a run of its own", () => {
+    const rows = [
+      row("r1", 3, {
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        text: "On it.",
+        threadRoot: "0a1b2c3d",
+      }),
+      row("0a1b2c3d", 1, { authorKind: MANAGER_CHAT_AUTHOR.AGENT, text: "Ship it?" }),
+    ];
+
+    const view = managerChatView(rows, [], { running: undefined, sending: [] });
+
+    const answer = {
+      id: "answer",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: { userId: "u2", name: "Grace" },
+      text: "Ship it.",
+      createdAt: 2 * minute,
+    };
+
+    const thread = managerThreadItems(view, "0a1b2c3d", [], {
+      writing: false,
+      readerId: "u1",
+      toggles: NO_TOGGLES,
+      now: 4 * minute,
+      pullRequests: [],
+      asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer] }],
+    });
+
+    expect(
+      thread?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? [item.words, item.channel?.name, item.inbox, item.joinsAbove]
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      ["Ship it?", "Pat", undefined, false],
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      ["Ship it.", "Grace", { itemId: "item", messageId: "answer" }, false],
+      ["On it.", "Pat", undefined, false],
+    ]);
   });
 
   it("says each thread's reason after its summary and over its replies, beside Reply in thread on a root asking before anyone answered, and when its last reply came", () => {

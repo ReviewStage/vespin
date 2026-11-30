@@ -2,7 +2,6 @@
 
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { markersAsNames } from "@repo/features/file-marker";
 import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -27,15 +26,14 @@ import {
   inboxThreadMessages,
   knownAsk,
   readersItem,
-  sentStamp,
 } from "@repo/features/inbox-list-model";
-import { inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
 import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  chatAskMessage,
   chatAskOf,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
@@ -49,7 +47,6 @@ import {
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { cardTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -77,15 +74,16 @@ import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
+import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
+import { messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import {
-  type ThreadFiles,
   useInboxActs,
   useInboxThread,
   useThreadMedia,
+  useThreadsMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
@@ -97,7 +95,7 @@ import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
-import { answeredParts } from "./inbox-ask.js";
+import { heldChatAsk, type RowFiles, type RowMessageLinks, rowMessageParts } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 import type { RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
@@ -294,25 +292,18 @@ function reminderOn(standing: MessageReminder | undefined, messageId: string): M
   return { holds, reminded: holds && standing?.due === true };
 }
 
-/** An item's files as its card reads them, and where a video the system's player cannot read opens. */
-interface CardFiles {
-  readonly files: ThreadFiles;
-  readonly openElsewhere: () => void;
-}
-
 /**
  * An Inbox item's messages as a card draws them, `thread` read off its row's
- * tail (`inboxThreadMessages`): each under its writer, a press on whom opens
- * their page; its files as the thread draws them, read through `files`
- * (`messageFiles`), or, where the card reads none, as a Manager's card reads
- * none of its asks' items, each marker said as its file's name; the answer a
- * reply carries as the thread draws it, the ask's card at its head with its
- * picks checked (`answeredParts`); and Mark as unread in its long press,
- * which marks the whole item, since an item keeps one read mark, as the
- * panel's card marks it, beside Remind me about this, which sets the item's
- * reminder on that message, where `reminds`: a task's card offers it, while
- * a Manager's card, whose one reminder is its chat thread's, offers it on the
- * thread's own messages alone, as the panel's Manager card does.
+ * tail (`inboxThreadMessages`), each as the classic thread draws it
+ * (`rowMessageParts`): its files, the pictures its words name as their
+ * chips, and the answer a reply carries, the ask's card at its head with
+ * its picks checked; each under its writer, a press on whom opens their
+ * page; and Mark as unread in its long press, which marks the whole item,
+ * since an item keeps one read mark, as the panel's card marks it, beside
+ * Remind me about this, which sets the item's reminder on that message,
+ * where `reminds`: a task's card offers it, while a Manager's card, whose
+ * one reminder is its chat thread's, offers it on the thread's own messages
+ * alone, as the panel's Manager card does.
  */
 function itemCardMessages(
   item: InboxRow,
@@ -322,58 +313,38 @@ function itemCardMessages(
   actions: {
     readonly markUnread: () => void;
     readonly reminds: boolean;
-    readonly links: Parameters<typeof answeredParts>[2]["links"];
-    readonly files: CardFiles | undefined;
+    readonly links: RowMessageLinks;
+    readonly files: RowFiles;
   },
 ): readonly ThreadMessage[] {
   const { pictureOf, writerOpen, remind } = doors;
-  const { tail, answeredAsk } = item.digest;
-  // Note that the latest answer is stamped, and its card read, by the ask its whole thread holds (`digest.answeredAsk`), since its ask may stand before the tail the row carries.
-  const latest = tail.at(-1);
-  const askedId = latest?.answers?.ask;
-
-  const latestStamp =
-    latest?.answers === undefined || answeredAsk === undefined
-      ? undefined
-      : sentStamp(latest.answers, answeredAsk);
-
-  const answered = inboxAnsweredAsks(
-    tail,
-    askedId === undefined || answeredAsk === undefined
-      ? undefined
-      : new Map([[askedId, answeredAsk]]),
-  );
-
-  const card = { title: cardTitle(item.title), links: actions.links };
   const standing = itemMessageReminder(item, Date.now());
-  const { files } = actions;
 
-  return thread.map((message): ThreadMessage => {
-    const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
-    const on = reminderOn(standing, message.id);
+  return rowMessageParts(item, thread, actions.links, actions.files).map(
+    ({ message, parts }): ThreadMessage => {
+      const on = reminderOn(standing, message.id);
 
-    return {
-      ...message,
-      ...(files === undefined
-        ? { words: markersAsNames(message.words), media: [] }
-        : messageFiles(message, files.files, files.openElsewhere)),
-      ...answeredParts({ stamp, values: message.values }, answered.get(message.id), card),
-      writer: {
-        ...message.writer,
-        id: message.writer.agent ? undefined : message.writer.userId,
-        picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
-        harness: message.writer.agent ? agent.harness : undefined,
-        onOpen: writerOpen(item.agentId, message.writer),
-      },
-      menu: messageMenu(
-        actions.markUnread,
-        actions.reminds
-          ? remind.messageMenu({ item, messageId: message.id, holds: on.holds })
-          : undefined,
-      ),
-      reminded: on.reminded,
-    };
-  });
+      return {
+        id: message.id,
+        at: message.at,
+        ...parts,
+        writer: {
+          ...message.writer,
+          id: message.writer.agent ? undefined : message.writer.userId,
+          picture: message.writer.agent ? undefined : pictureOf(message.writer.userId),
+          harness: message.writer.agent ? agent.harness : undefined,
+          onOpen: writerOpen(item.agentId, message.writer),
+        },
+        menu: messageMenu(
+          actions.markUnread,
+          actions.reminds
+            ? remind.messageMenu({ item, messageId: message.id, holds: on.holds })
+            : undefined,
+        ),
+        reminded: on.reminded,
+      };
+    },
+  );
 }
 
 /**
@@ -411,7 +382,8 @@ function TaskThreadCard({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const inboxActs = useInboxActs();
-  const agent = useAgentRow(item.agentId);
+  // Note that an agent the task list holds none of, such as an archived one, is read once by its id, so its messages still wear its harness's mark and its name.
+  const agent = useShownAgent(item.agentId);
   const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const { readerId } = doors;
@@ -710,7 +682,22 @@ function ManagerThreadCard({
 
   const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
 
-  const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, manager));
+  const place = feedThreadPlace(entry, manager);
+  const drawing = useCardDrawing(doors.drawing, words, place);
+  const openThreadOnWeb = useOpenThreadOnWeb(place?.workspaceId);
+
+  // Each ask's messages as its row's tail holds them, and the files they draw, read under the ask's own item.
+  const askThreads = useMemo(
+    () =>
+      asks.map(({ item }) => {
+        const read = inboxThreadMessages({ ...item, thread: item.digest.tail }, name, readerId);
+
+        return { item, thread: read, itemId: item.id, media: messagesMedia(read) };
+      }),
+    [asks, name, readerId],
+  );
+
+  const filesOf = useThreadsMedia(askThreads);
 
   // Note that a mark goes as the panel's feed sends it, on the thread alone, saying so where it did not go.
   const mark = (
@@ -736,21 +723,29 @@ function ManagerThreadCard({
     asks.map(({ item }) => ({ item, thread: item.digest.tail })),
   );
 
-  // Note that an ask's Inbox lines read none of its item's files, since the card's pictures are the Manager's, so each marker in them is said as its file's name.
+  const askLinks = { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink };
+
+  // Note that an ask's Inbox lines draw their files as its thread does, read under the ask's own item, since the card's pictures are the Manager's.
   const inboxMessages = new Map(
-    asks.flatMap(({ item }) =>
-      itemCardMessages(
-        item,
-        inboxThreadMessages({ ...item, thread: item.digest.tail }, name, readerId),
-        { name, harness: undefined },
-        doors,
-        {
-          markUnread: () => inboxActs.mark(item, true),
-          reminds: false,
-          links: { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink },
-          files: undefined,
+    askThreads.flatMap(({ item, thread: read }) =>
+      itemCardMessages(item, read, { name, harness: undefined }, doors, {
+        markUnread: () => inboxActs.mark(item, true),
+        reminds: false,
+        links: askLinks,
+        files: {
+          files: filesOf(item.id),
+          openElsewhere: () => openThreadOnWeb({ taskId: undefined, itemId: item.id }),
+          scope: (drawn) => (
+            <PicturesProvider
+              owner={PICTURE_OWNER.INBOX}
+              ownerId={item.id}
+              kind={PRODUCT_PICTURE_KIND.INBOX}
+            >
+              {drawn}
+            </PicturesProvider>
+          ),
         },
-      ).map((message) => [message.id, message] as const),
+      }).map((message) => [message.id, message] as const),
     ),
   );
 
@@ -762,6 +757,15 @@ function ManagerThreadCard({
     remindAt: entry.remindAt,
     asks: asks.map(({ item }) => item),
   };
+
+  // Note that a chat message carrying an ask that waits on another member stands it held under its words, as the panel's card does.
+  const askOn = new Map(
+    asks.flatMap(({ item }) => {
+      const messageId = chatAskMessage(item);
+
+      return messageId === undefined ? [] : [[messageId, item] as const];
+    }),
+  );
 
   const messages = lines.flatMap((line) => {
     const drawn =
@@ -783,13 +787,20 @@ function ManagerThreadCard({
           )
         : inboxMessages.get(line.message.id);
 
+    const held =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? heldChatAsk(askOn.get(line.message.id), readerId, askLinks)
+        : undefined;
+
     // Note that a chat line wears the thread's reminder mark, and an Inbox line its item's, as the item's card marks it.
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? reminderOn(standing, line.message.id).reminded
         : drawn?.reminded === true;
 
-    return drawn === undefined ? [] : [{ ...drawn, own: ownMessage(drawn, readerId), reminded }];
+    return drawn === undefined
+      ? []
+      : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
   });
 
   // Note that the reader's replies on their way stand after the thread's messages until their rows land, as the chat's thread stands them, from the same `sending` its page reads.

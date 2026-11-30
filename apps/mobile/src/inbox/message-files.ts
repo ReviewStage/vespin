@@ -127,15 +127,19 @@ export function messageFiles(
  * Opens an Inbox thread on vespin.dev in Safari, by its task and its id,
  * named through the workspace `workspaceId` it stands in: where a video
  * the system's player cannot read plays, wherever the thread's messages
- * stand.
+ * stand. Note that it opens nothing while the workspace is not yet known,
+ * as a Manager's before its row is read, since no link names the thread
+ * without it.
  */
 export function useOpenThreadOnWeb(
-  workspaceId: string,
+  workspaceId: string | undefined,
 ): (thread: { readonly taskId: string | undefined; readonly itemId: string }) => void {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
 
   return useCallback(
-    ({ taskId, itemId }) =>
+    ({ taskId, itemId }) => {
+      if (workspaceId === undefined) return;
+
       openInSafari(
         linkOf(
           // Note that a thread on no task, a Manager's, names none, since a link reads its task by the key alone.
@@ -144,7 +148,8 @@ export function useOpenThreadOnWeb(
             : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
           linkWorkspaceStep(workspaceId, workspaces ?? []),
         ),
-      ),
+      );
+    },
     [workspaceId, workspaces],
   );
 }

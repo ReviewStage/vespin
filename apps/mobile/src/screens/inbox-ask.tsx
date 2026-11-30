@@ -8,6 +8,7 @@ import {
   RESOLVE,
   unnamedStep,
 } from "@repo/features/inbox-ask-words";
+import { type InboxRow, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   doDecision,
   EMPTY_INBOX_DRAFT,
@@ -22,6 +23,7 @@ import {
   withStep,
   withValue,
 } from "@repo/features/inbox-draft";
+import { waitingOnWords } from "@repo/features/inbox-feed-model";
 import {
   ANSWER_TONE,
   decideButtons,
@@ -31,8 +33,9 @@ import {
   type InboxThreadMessage,
   isUnread,
   knownAsk,
+  sentStamp,
 } from "@repo/features/inbox-list-model";
-import type { InboxAnsweredAsk } from "@repo/features/inbox-settled-asks";
+import { type InboxAnsweredAsk, inboxAnsweredAsks } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -56,6 +59,8 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -77,7 +82,9 @@ import {
   ComposerFoot,
   ComposerInCard,
   GLYPH,
+  HeldAsk,
   MentionSuggestions,
+  type MessageParts,
   type PictureRef,
   ResolvableAsk,
   SkillSuggestions,
@@ -90,6 +97,8 @@ import { Predicate } from "effect";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
+import { messageFiles } from "../inbox/message-files.js";
+import type { ThreadFiles } from "../inbox/use-inbox.js";
 import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
@@ -526,6 +535,92 @@ export function answeredParts(
         ? undefined
         : { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
   };
+}
+
+/** What a link or a chip in an Inbox message's words, or its ask's options, opens with. */
+export type RowMessageLinks = Pick<OptionMediaDoors, "repository" | "openLink">;
+
+/** An item's files as a surface away from its thread reads them, where a video the system's player cannot read opens, and what they are read under where the surface's pictures are another owner's (`pictureScope`). */
+export interface RowFiles {
+  readonly files: ThreadFiles;
+  readonly openElsewhere: () => void;
+  readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
+}
+
+/**
+ * An Inbox item's messages, `thread` read off its row's tail
+ * (`inboxThreadMessages`), each as the classic thread draws it wherever it
+ * stands away from its own page, a feed's card or a Manager's thread: its
+ * files over its words and the pictures its words name as their chips, read
+ * through `files` (`messageFiles`), and the answer a reply carries, the
+ * ask's card at its head with its picks checked (`answeredParts`). Note that
+ * the latest answer is stamped, and its card read, by the ask its whole
+ * thread holds (`digest.answeredAsk`), since its ask may stand before the
+ * tail the row carries.
+ */
+export function rowMessageParts(
+  item: InboxRow,
+  thread: readonly InboxThreadMessage[],
+  links: RowMessageLinks,
+  files: RowFiles,
+): readonly { readonly message: InboxThreadMessage; readonly parts: MessageParts }[] {
+  const { tail, answeredAsk } = item.digest;
+  const latest = tail.at(-1);
+  const askedId = latest?.answers?.ask;
+
+  const latestStamp =
+    latest?.answers === undefined || answeredAsk === undefined
+      ? undefined
+      : sentStamp(latest.answers, answeredAsk);
+
+  const answered = inboxAnsweredAsks(
+    tail,
+    askedId === undefined || answeredAsk === undefined
+      ? undefined
+      : new Map([[askedId, answeredAsk]]),
+  );
+
+  const card = { title: cardTitle(item.title), links };
+
+  return thread.map((message) => {
+    const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
+
+    return {
+      message,
+      parts: {
+        words: message.words,
+        typed: message.typed,
+        ...messageFiles(message, files.files, files.openElsewhere),
+        pictureScope: files.scope,
+        ...answeredParts({ stamp, values: message.values }, answered.get(message.id), card),
+      },
+    };
+  });
+}
+
+/**
+ * The ask a Manager's chat message carries while it waits on another member
+ * than the reader, as the panel's chat stands it under the message
+ * (`ChatMessageAsk`): its controls held still, nothing picked, and whom it
+ * waits on (`HeldAsk`); none where it waits on the reader, whose thread's
+ * box holds it, was answered, or asks nothing this build knows.
+ */
+export function heldChatAsk(
+  row: InboxRow | undefined,
+  readerId: string | undefined,
+  links: RowMessageLinks,
+): ReactNode {
+  if (row === undefined) return undefined;
+  const ask = chatAskOf({ ...row, thread: inboxThreadOfRow(row.digest, undefined) }, readerId);
+
+  if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
+
+  return (
+    <HeldAsk
+      card={<HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} />}
+      waiting={waitingOnWords(ask.waitsOn.name)}
+    />
+  );
 }
 
 /** A withdrawn or replaced ask on its own message, stepped back with nothing picked, as the panel's `HeldAsk`. */
