@@ -20,6 +20,7 @@ import { KEPT_GUARD_RULE } from "./shared/kept-guard.ts";
 import { LIVE_QUERY_GUARD_RULE, LIVE_QUERY_HOOK } from "./shared/live-query-guard.ts";
 import { LIVE_REGION_GUARD_RULE } from "./shared/live-region-guard.ts";
 import { LUCIDE_GUARD_RULE } from "./shared/lucide-guard.ts";
+import { MESSAGE_BODY_GUARD_RULE, namesBodyPart } from "./shared/message-body-guard.ts";
 import { MESSAGE_BOX_GUARD_RULE, namesBoxPart } from "./shared/message-box-guard.ts";
 import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-press-guard.ts";
 import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
@@ -71,7 +72,8 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * `settings-row-end`, `row-behavior-in-row`, whose list of row components
  * is the only way past it, on a Settings page's file holding one that would
  * silence `settings-section-declared`, which has no way past it, on any TypeScript file holding one that would
- * silence `one-message-box`, whose list of builders is the only way past it, or
+ * silence `one-message-box`, whose list of builders is the only way past it,
+ * `one-message-body`, whose list of drawers is the only way past it, or
  * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or, where it
  * imports a store model, `store-failure-logged`, which has no way past it, or `async-press-needs-busy`, whose baseline is the
  * only way past it, on a
@@ -193,6 +195,17 @@ const GUARDS = [
     watches: () => true,
     remedy:
       "Build the menu, rename, selection, or muted or unread state inside the row component every list of its kind draws, or name a new row component in tools/oxlint/vespin/row-behavior.json with its reason",
+  },
+  {
+    rule: MESSAGE_BODY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that never names a part has nothing to silence; the guards' own tests spell fixtures.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      namesBodyPart(readFileSync(absolute, "utf8")),
+    remedy:
+      "Draw the message through FeedMessage's rows (feed-message.tsx) or ChatMessageBody (manager-chat-tab.tsx), adding what it lacks there, or name a surface that differs on purpose in tools/oxlint/vespin/message-body.json with its reason",
   },
   {
     rule: MESSAGE_BOX_GUARD_RULE,

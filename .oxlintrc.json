@@ -102,6 +102,7 @@
     "vespin/no-shadcn-focus-ring": "error",
     "vespin/no-shortcut-flag": "error",
     "vespin/no-source-read-in-test": "error",
+    "vespin/one-message-body": "error",
     "vespin/one-message-box": "error",
     "vespin/retired": "error",
     "vespin/row-behavior-in-row": "error",
