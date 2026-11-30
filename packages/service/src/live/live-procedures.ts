@@ -261,6 +261,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
@@ -1064,16 +1065,18 @@ function boundParts<Read extends AnyLiveRead>(
   if (read.delta === undefined) return parts;
 
   // Note that a read followed by sync id asked with none is read whole as a snapshot, as a host asks around a stalled sync id, so its span says so beside the delta path's whole answers, and how far the settled id stood behind, which tells a stall a long transaction held from one nothing did.
-  return Effect.flatMap(Effect.option(syncStanding()), (standing) =>
-    Effect.annotateSpans(parts, {
-      [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
-      [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
-      [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
-      ...Option.match(standing, {
-        onNone: () => undefined,
-        onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
+  return Effect.flatMap(
+    Effect.option(Effect.tapError(syncStanding(), logStoreFailure)),
+    (standing) =>
+      Effect.annotateSpans(parts, {
+        [LIVE_ANSWER_ATTRIBUTE.WHOLE_BECAUSE]: WHOLE_REASON.ASKED_WITHOUT_SYNC,
+        [LIVE_ANSWER_ATTRIBUTE.CLIENT]: client,
+        [LIVE_ANSWER_ATTRIBUTE.HELD]: asked[LIVE_POLL.AFTER] !== undefined,
+        ...Option.match(standing, {
+          onNone: () => undefined,
+          onSome: ({ behind }) => ({ [LIVE_ANSWER_ATTRIBUTE.SETTLED_BEHIND]: behind }),
+        }),
       }),
-    }),
   );
 }
 

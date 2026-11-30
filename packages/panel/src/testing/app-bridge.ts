@@ -39,6 +39,7 @@ import {
   WORKSPACE_ACT_KIND,
 } from "@repo/host/contract";
 import type { WireBoundaryInput } from "@repo/wire";
+import { Record } from "effect";
 import { installActPortClient, installAppBridge } from "../app-bridge.js";
 import { drawAhead } from "../use-app-state.js";
 import { testQueryClientNow } from "./copy-feedback.js";
@@ -380,8 +381,7 @@ export function fakeActPortAnswering(
 ): void {
   const procedures: Partial<FakeActPort> = {};
 
-  // SAFETY: the contract's keys are exactly its kinds.
-  for (const kind of Object.keys(actContract) as PortActKind[]) {
+  for (const kind of Record.keys(actContract)) {
     // Note that each kind is answered alike, whatever its own answer is, so it is assigned rather than typed by the kind.
     Object.assign(procedures, {
       [kind]: (payload: WireBoundaryInput) =>
@@ -454,8 +454,7 @@ export function fakeActs(
   const answered = async (request: PortAct): Promise<PortActResult<PortActKind>> =>
     settled(request.kind, await answer(request));
 
-  // SAFETY: the contract's keys are exactly its kinds.
-  for (const kind of Object.keys(actContract) as PortActKind[]) {
+  for (const kind of Record.keys(actContract)) {
     // Note that each kind is answered alike, whatever its own answer is, so it is assigned rather than typed by the kind.
     Object.assign(procedures, {
       [kind]: async (payload: WireBoundaryInput) => {

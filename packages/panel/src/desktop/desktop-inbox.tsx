@@ -13,6 +13,7 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import type { DescriptionMention } from "@repo/features/mention-link";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -37,10 +38,11 @@ import {
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
+  type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -56,6 +58,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useNamedTask, useTaskListCollections, useTaskNames } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
+import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   INBOX_COLUMNS,
   INBOX_VIEW,
@@ -73,6 +76,7 @@ import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
+import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -226,8 +230,9 @@ export const DesktopInbox = memo(function DesktopInbox(
 
 /**
  * The window's Inbox as one feed (`inbox-feed.tsx`), read as the list reads
- * its items (`use-inbox-listing.ts`), under the Inbox's head: Unreads and
- * Mark all as read at its end, a phone's as glyphs between its corners.
+ * its items (`use-inbox-listing.ts`), under the Inbox's head: the Needs you
+ * · Unread · All switch and Mark all as read at its end, a phone's switch in
+ * a row of its own over the cards.
  */
 function FeedInbox({
   tasks,
@@ -262,17 +267,47 @@ function FeedInbox({
   const views = useTabViews();
   // The panel holds the keys while the focus went into it last, or while it fills the window over the feed.
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  // Note that the number keys pick an open ask's options in the column that holds the keys alone: the feed's card the keyboard stands on, or the thread beside it.
+  const area = useRef<HTMLDivElement | null>(null);
+  const optionKeys = useOptionKeysIn(area);
+
+  const placeArea = useCallback(
+    (element: HTMLDivElement | null) => {
+      area.current = element;
+      onArea(element);
+    },
+    [onArea],
+  );
+
+  const sideOptionKeys = sideFocused ? optionKeys : undefined;
+  const feedKeys = useCallback(() => setFocus(COLUMN.MAIN), [setFocus]);
   // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
   const openedUnread = useRef(new Map<string, boolean>());
+  // Each Manager thread opened beside the feed's mark as it opened, by its Manager and then its root, which its New stands by, since opening it reads it.
+  const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   // A card's View thread opens its thread beside the feed through the window's one door for a press, the panel taking the keys, so ⌘W closes it.
-  const viewThread = ({ tab, unread }: ViewedThread) => {
+  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
     if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
+
+    if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
+      const byRoot = openedMarks.current.get(tab.manager) ?? new Map<string, NewLineMark>();
+      byRoot.set(tab.thread, mark);
+      openedMarks.current.set(tab.manager, byRoot);
+    }
 
     pressTab(
       { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
       { kind: TAB_PRESS.PANEL, tab },
     );
+  };
+
+  /** The mark a Manager thread's card was pressed open on, kept until its tab takes it, which lets it go. */
+  const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
+    const byRoot = openedMarks.current.get(tab.manager);
+    const mark = byRoot?.get(tab.thread);
+
+    return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
   const openTarget = (target: ToolTarget) => {
@@ -305,32 +340,40 @@ function FeedInbox({
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
         {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
-        <FeedThreadsProvider readerId={tasks.me} agents={named}>
+        <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
           <div
-            ref={onArea}
+            ref={placeArea}
             className="desktop-task relative flex min-h-0 flex-1"
             data-panel-open={String(sidePanel.open)}
             data-page="inbox"
           >
-            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts. */}
-            <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE} hidden={sidePanel.fullScreen}>
-              <InboxFeed
-                tasks={tasks}
-                agents={named}
-                groups={shownGroups}
-                whole={shownWhole}
-                marks={marks}
-                reading={reading}
-                failed={failed}
-                onRetry={onRetry}
-                shown={tasks.shown}
-                workspaceId={tasks.workspace?.id}
-                focus={chosen?.item.id}
-                head={head}
-                phone={phone}
-                onViewThread={viewThread}
-              />
-            </Fill>
+            {/* Hidden rather than left out while the panel fills the window, as a plan's column is, so the feed keeps its order and its drafts; ⌘F finds in it while it holds the keys, as in the list. */}
+            <PageFind
+              page={FIND_PAGE.INBOX}
+              active={tasks.shown && !sideFocused}
+              hidden={sidePanel.fullScreen}
+            >
+              <Fill as={FILL_ELEMENT.SECTION} aria-label={INBOX_TITLE}>
+                <InboxFeed
+                  tasks={tasks}
+                  agents={named}
+                  groups={shownGroups}
+                  whole={shownWhole}
+                  marks={marks}
+                  reading={reading}
+                  failed={failed}
+                  onRetry={onRetry}
+                  shown={tasks.shown}
+                  workspaceId={tasks.workspace?.id}
+                  focus={chosen?.item.id}
+                  head={head}
+                  phone={phone}
+                  onViewThread={viewThread}
+                  keysAside={sideFocused}
+                  onFeedKeys={feedKeys}
+                />
+              </Fill>
+            </PageFind>
             {/* Note that the panel stands while its toggle asks for its "+" with nothing to show, drawing the menu alone. */}
             {drawing.panel !== undefined || sidePanel.toggleAsked ? (
               <SidePanel
@@ -353,19 +396,29 @@ function FeedInbox({
                 phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
                 taskOfTab={tasks}
                 thread={(tab) => (
-                  <FeedManagerThreadTab key={tab.thread} tab={tab} tasks={tasks} agents={named} />
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <FeedManagerThreadTab
+                      key={tab.thread}
+                      tab={tab}
+                      tasks={tasks}
+                      agents={named}
+                      opened={openingOf(tab)}
+                    />
+                  </OptionKeysContext.Provider>
                 )}
                 inboxThread={(tab) => (
-                  <InboxThreadTab
-                    key={tab.inboxThread}
-                    itemId={tab.inboxThread}
-                    groups={shownGroups}
-                    whole={shownWhole}
-                    unread={openedUnread.current.get(tab.inboxThread) ?? false}
-                    tasks={tasks}
-                    agents={named}
-                    marks={marks}
-                  />
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <InboxThreadTab
+                      key={tab.inboxThread}
+                      itemId={tab.inboxThread}
+                      groups={shownGroups}
+                      whole={shownWhole}
+                      unread={openedUnread.current.get(tab.inboxThread) ?? false}
+                      tasks={tasks}
+                      agents={named}
+                      marks={marks}
+                    />
+                  </OptionKeysContext.Provider>
                 )}
               />
             ) : null}

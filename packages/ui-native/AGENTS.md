@@ -213,7 +213,8 @@ builds a control of its own.
   stands on the task's own Priority chip, not the row; a parent stands as the
   label of `RowDisclosure`, SwiftUI's own `DisclosureGroup`, whose chevron at
   the line's trailing edge folds its sub-tasks, as Files and Notes fold a
-  folder), and `AgentRow` an agent
+  folder, and which stands the row's long press menu, the list's row being
+  the disclosure rather than its label), and `AgentRow` an agent
   on a task's page; an avatar stands only where the panel's row has one.
 - **Every glyph is the panel's own Lucide glyph for the same place** (the
   developer, Nov 12, 2026), named once in `glyph.ts`'s `GLYPH`, by what it
@@ -408,9 +409,12 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`SCOPE_LOOK.MENU`). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
-  (`ScopePicker`), so another scope is one tap away. The Inbox stands its
-  scopes in its ⋯ menu instead, the one shown checked over its other acts,
-  as Mail's filter does, the checked one saying which is shown. `Chip` is a capsule an act or a choice stands in, such as a
+  (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
+  its scopes in its ⋯ menu instead, the one shown checked over its other
+  acts, as Mail's filter does, the checked one saying which is shown; the
+  Inbox feed (`EXPERIMENT.INBOX_FEED`) stands its lists, Needs you, Unread,
+  and All, as the segmented control under its title, its ⋯ keeping Mark all
+  as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.

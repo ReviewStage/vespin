@@ -45,6 +45,7 @@ import {
   SERVER_WORKSPACE_MEMBER_ACTION,
 } from "../events/server-events.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
@@ -138,9 +139,14 @@ const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
   const mail = yield* Effect.serviceOption(InvitationMail);
 
   if (Option.isNone(mail)) return;
-  const inviter = yield* readAccountPerson(inviterId).pipe(Effect.orElseSucceed(() => undefined));
+
+  const inviter = yield* readAccountPerson(inviterId).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
 
   const accountId = yield* workspaceGitHubAccountId(inviterId, workspace.id).pipe(
+    Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => Option.none<number>()),
   );
 
@@ -150,6 +156,7 @@ const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
   });
 
   const inviterPictureUrl = yield* readAccountPicture(inviterId).pipe(
+    Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
   );
 

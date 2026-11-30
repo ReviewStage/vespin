@@ -2,12 +2,12 @@
 
 import {
   accessibilityIdentifier,
-  font,
   foregroundStyle,
   frame,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
 import { AskRows, useAskRowPadding } from "./ask-card.js";
+import { font } from "./font.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";

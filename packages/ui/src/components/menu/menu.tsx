@@ -2533,18 +2533,28 @@ function MenuSheet({
  * phone's layout, risen as a sheet from the window's foot (`MenuSheet`).
  * Note that the room is read once as the menu is hung, so a menu standing
  * open never turns into the other as the window is resized.
+ *
+ * Note that the whole menu is portaled to the body, not its popup alone,
+ * because Base UI draws a non-modal popup's focus guards and its
+ * `aria-owns` mark where the menu stands in its owner's tree; drawn among
+ * the owner's elements, they made the owner's last element no longer its
+ * last, and a rule set by that place, as a log row's step under all but
+ * its last, pushed the layout as the menu opened. A Tab in the menu closes
+ * it and hands focus back to its opener (`FloatingMenu`), so the guards
+ * have no order of the owner's to keep.
  */
-export function Menu(props: MenuProps): React.JSX.Element {
+export function Menu(props: MenuProps): React.ReactPortal {
   const { placement } = props.menu;
   const sheet = useMemo(() => inNarrowRoom(), [placement]);
 
-  return (
+  return createPortal(
     <MenuReplayUnmasked value={props.replayUnmasked === true}>
       {sheet ? (
         <MenuSheet {...props} />
       ) : (
         <FloatingMenu {...props} groups={inlinePages(props.groups)} />
       )}
-    </MenuReplayUnmasked>
+    </MenuReplayUnmasked>,
+    document.body,
   );
 }

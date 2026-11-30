@@ -112,7 +112,7 @@ import {
 } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
@@ -1039,9 +1039,14 @@ export function TasksList({
   const scroller = useRef<HTMLDivElement | null>(null);
 
   // Every open group's tasks, in the order drawn down the page, those its run leaves undrawn among them; a folded group's are not drawn.
-  const order = groups.flatMap((group) =>
-    folds.folded(group.head) ? [] : group.tasks.map(taskIdOf),
+  const order = useMemo(
+    () => groups.flatMap((group) => (folds.folded(group.head) ? [] : group.tasks.map(taskIdOf))),
+    [groups, folds],
   );
+
+  // Note that a task landing above a reader scrolled down the list leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed, a change of what the list shows or how it groups counting none.
+  const narrowing = useMemo(() => ({ filter, display }), [filter, display]);
+  const newAbove = useMemo(() => ({ keys: order, narrowing }), [order, narrowing]);
 
   const runs = useVirtualRuns();
   // Note that the runs draw only the rows near the view, and every row while a find bar stands open over the page.
@@ -1092,6 +1097,7 @@ export function TasksList({
     <CollectionPage
       frame={PAGE_FRAME.TOOLBAR}
       width={PAGE_WIDTH.FULL}
+      newAbove={newAbove}
       label={TASKS}
       toolbar={frame.toolbar}
       scrollRef={scroller}
@@ -1109,7 +1115,7 @@ export function TasksList({
       }
       error={
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}
           onRetry={tasks.onRetryList}
           placement={ERROR_STATE_PLACEMENT.CENTERED}
         >
@@ -1120,7 +1126,7 @@ export function TasksList({
       {/* A refresh that failed after the tasks were read leaves them drawn, with a line over them. */}
       {tasks.listFailed && listed.length > 0 ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.TASKS_REFRESH)}
+          failure={readFailedShown(FAILURE_SURFACE.TASKS_REFRESH, tasks.listFailure)}
           onRetry={tasks.onRetryList}
         >
           {REFRESH_FAILED_WORDS}

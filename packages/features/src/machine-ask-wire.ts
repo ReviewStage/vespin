@@ -13,6 +13,7 @@
  * owns the machine posts, reads, answers, or takes down its asks.
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { appName, COMPUTER_BOUNDS, MACHINE_COMMAND_BOUNDS } from "./machine-command-wire.js";
 import { wireUuidSchema } from "./service-wire.js";
@@ -124,7 +125,8 @@ export const machineAskIdRequestSchema = EffectSchema.Struct({ id: wireUuidSchem
 
 /** An answer as it stands on an ask: the decision, and for a denial, the owner's words. */
 const standingAnswerSchema = EffectSchema.Struct({
-  decision: machineAskDecisionSchema,
+  /** A decision this build does not know reads as a denial, which runs nothing. */
+  decision: literalsReadingUnknown(Object.values(MACHINE_ASK_DECISION), MACHINE_ASK_DECISION.DENY),
   note: EffectSchema.optionalKey(machineAskNoteSchema),
 });
 

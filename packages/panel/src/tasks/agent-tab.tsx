@@ -5,7 +5,7 @@ import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agen
 import {
   GOAL_REACH,
   goalConditions,
-  goalControlLine,
+  goalControlLines,
   goalControlWords,
   goalReachOf,
 } from "@repo/features/agent-goal-model";
@@ -120,7 +120,6 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
-import { turnLinesOf } from "@repo/features/turn-files";
 import {
   CALL_KIND,
   CALL_WORDS,
@@ -336,7 +335,6 @@ import {
   MessagePlaceProvider,
   useMessageReveal,
 } from "./message-links.js";
-import { type MoveCarry, useMoveToCloud } from "./move-agent.js";
 import { OutOfMemoryOffer } from "./out-of-memory-offer.js";
 import { ReplayCard, type ReplayPlace, replayPlace } from "./replay-card.js";
 import {
@@ -372,6 +370,7 @@ import {
 } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { TurnFilesOn, TurnFilesRow } from "./turn-files.js";
+import { turnLinesOf } from "./turn-lines.js";
 import { keptPieces, PIECE_ROWS, pieceKey, type TurnPiece, turnPieces } from "./turn-pieces.js";
 import {
   UndeliveredLines,
@@ -3335,7 +3334,6 @@ function AgentTabView({
   closedRemedy,
   continuedNote,
   continuable = false,
-  onMoveToCloud,
   bringIn,
   holding = false,
 }: {
@@ -3397,8 +3395,6 @@ function AgentTabView({
   continuedNote?: ReactNode;
   /** Whether the tab offers Continue somewhere, or another agent continued this one, so the end line tells no one to start a new one. */
   continuable?: boolean;
-  /** Moves the agent to the cloud, as Move to's Cloud does, which a launch its Mac's GitHub sign-in could not start offers, and the box's note of its Mac gone offline, carrying the message the Mac did not take; none where Move to would not. */
-  onMoveToCloud?: ((carry?: MoveCarry) => void) | undefined;
 }): React.JSX.Element {
   const { models, servers, mode } = box;
   // Note that the messages a rewind drops are hidden at once, until the transcript reads back without them.
@@ -3412,21 +3408,25 @@ function AgentTabView({
     [transcript.messages, cut],
   );
 
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
+  const goalReach = goalReachOf(agent.runtime);
+  const starterId = agent.startedBy?.userId;
 
-  // Note that a goal's pause, resume, or clear is no message: the row moves at once and the goal's own trail says where.
+  const controls = useMemo(
+    () => goalControlLines(kept, goalReach, starterId),
+    [kept, goalReach, starterId],
+  );
+
+  // Note that a goal's pause, resume, or clear, as its harness takes one, is no message: the row moves at once and the goal's own trail says where.
   const lines = useMemo(
     () =>
-      goalsOn
-        ? agentLines(
-            kept.filter((message) => !goalControlLine(message)),
-            composer.sent.filter(
-              (line) => line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text),
-            ),
-          )
-        : agentLines(kept, composer.sent),
-    [kept, composer.sent, goalsOn],
+      agentLines(
+        kept.filter((message) => !controls.has(message.id)),
+        composer.sent.filter(
+          (line) =>
+            line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text, goalReach),
+        ),
+      ),
+    [kept, composer.sent, goalReach, controls],
   );
 
   const conditions = useMemo(() => goalConditions(kept), [kept]);
@@ -3481,7 +3481,6 @@ function AgentTabView({
   const rewinds = boxOpen && transcript.calls.length === 0;
 
   // Only Codex pauses a goal, Cursor keeps none, and only the agent's starter may change it, while the box can send.
-  const goalReach = goalReachOf(agent.runtime);
   const pausesGoal = controlsQueue && boxOpen && goalReach === GOAL_REACH.PAUSES;
   const onEdit = useSteady(rewinds ? composer.edit : undefined);
   const onCancelEdit = useSteady(composer.dropEdit);
@@ -3589,7 +3588,6 @@ function AgentTabView({
         host: agent.mac,
         repository: published?.repository ?? undefined,
         onRetry,
-        onMoveToCloud: onMoveToCloud === undefined ? undefined : () => onMoveToCloud(),
         copy: copyThroughShell,
       }
     : undefined;
@@ -3831,6 +3829,7 @@ function AgentTabView({
             going={pendingWords}
             older={transcript.hasOlder}
             working={standing.working}
+            reach={goalReach}
             onClear={
               controlsQueue && boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined
             }
@@ -3881,7 +3880,6 @@ function AgentTabView({
           skills={skills}
           replyDoor={replyDoor}
           closedRemedy={closedRemedy}
-          onMoveToCloud={onMoveToCloud}
           queue={dockQueue}
           place={dockPlace}
         />
@@ -4027,7 +4025,6 @@ function AgentTabBody({
     known: control.pullRequests.get(agent.id),
   });
 
-  const moveToCloud = useMoveToCloud(agent, control);
   useForwardToast(agent);
   // Note that the log never waits on the pull request's dock over the box, because its read asks GitHub and would hold every tab's first draw for a second or more.
   // Note that nothing counts as landed before the first page.
@@ -4072,8 +4069,6 @@ function AgentTabBody({
       control,
       composer,
       starter,
-      hostLost: transcript.hostLost,
-      moveToCloud,
       onOpenTarget,
       shown,
     });
@@ -4138,7 +4133,6 @@ function AgentTabBody({
         })}
         endPress={endPress}
         continuable={continuable}
-        onMoveToCloud={moveToCloud}
         endTrail={endTrail}
         continuedNote={continuedNote}
         closedRemedy={closedRemedy}

@@ -19,9 +19,8 @@ import {
   type TasksBrowserTabOpenParams,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { COMMAND_KEY } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { cloudBrowserTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -116,7 +115,7 @@ function draw(element: React.ReactElement): DrawResult {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   act(() => root.render(withQueryClient(element)));
 
   return { rerender: (next) => act(() => root.render(withQueryClient(next))) };

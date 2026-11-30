@@ -1948,6 +1948,8 @@ export interface InboxThreadMessage {
   /** Whether a member typed it, whose line breaks are kept as typed. */
   readonly typed: boolean;
   readonly media: readonly InboxMessageMedia[];
+  /** The pictures a member's words name by their markers ("[Picture 1]"), by name, each drawn where its marker stands as its chip and so left out of `media`, as the panel's message places a member's files (`useWordFiles`); empty for an agent's, whose words write no markers. */
+  readonly named: ReadonlyMap<string, InboxMessageMedia>;
   /** The item's own files its words draw where they name them, a picture or a video it carried, by the attachment each is read by. */
   readonly drawn: readonly InboxDrawnMedia[];
   /** What the answer it carries says it was, in the past, as the panel's stamp says it: "Chose Both", "Done 3/3"; none on a message that answers nothing. */
@@ -1999,7 +2001,10 @@ function mediaKindOf(file: InboxMessageFile): InboxMediaKind {
  * one, and anything else they name is a picture. Note that a WebM stands as the video it is, though
  * the panel draws it where its pictures stand, since a player is what plays
  * it; and that a file of another kind, such as a PDF, stands after the words
- * as its chip whether or not they name it, as the panel's chips stand.
+ * as its chip whether or not they name it, as the panel's chips stand. A
+ * picture a member's marker names stands where the marker does, as its chip
+ * (`named`), the marker kept in the words; any other marker is said as its
+ * file's name.
  */
 export function inboxThreadMessages(
   item: InboxItem,
@@ -2031,21 +2036,36 @@ export function inboxThreadMessages(
 
     const files = inboxCommentFiles(message.files ?? [], message.text, item.id);
 
+    // Note that a member's marker names a picture by its name, the first of that name alone, and an agent's words write none, as the panel reads them.
+    const markers = new Set(
+      agent
+        ? []
+        : fileMarkers(message.text).flatMap(({ name }) => (isPictureName(name) ? [name] : [])),
+    );
+
+    const named = new Map<string, InboxMessageMedia>();
+
     const media = [...files.pictures, ...files.others].flatMap((file): InboxMessageMedia[] => {
       const kind = mediaKindOf(file);
       const drawnInPlace = kind !== INBOX_MEDIA.FILE && drawnIds.has(file.attachmentId);
 
-      return drawnInPlace || onCard.has(file.attachmentId)
-        ? []
-        : [
-            {
-              kind,
-              attachmentId: file.attachmentId,
-              name: file.name,
-              mediaType: file.mediaType,
-              ...carriedSize(file),
-            },
-          ];
+      if (drawnInPlace || onCard.has(file.attachmentId)) return [];
+
+      const shown = {
+        kind,
+        attachmentId: file.attachmentId,
+        name: file.name,
+        mediaType: file.mediaType,
+        ...carriedSize(file),
+      };
+
+      if (kind !== INBOX_MEDIA.PICTURE || !markers.has(file.name) || named.has(file.name)) {
+        return [shown];
+      }
+
+      named.set(file.name, shown);
+
+      return [];
     });
 
     const { answers } = message;
@@ -2061,10 +2081,11 @@ export function inboxThreadMessages(
         userId: agent ? undefined : message.member?.userId,
       },
       at: message.createdAt,
-      // Note that a marker naming one of its files is said as the file's name, since the file stands as its own picture or chip after the words.
-      words: markersAsNames(message.text),
+      // Note that a marker naming one of its pictures stays its marker, drawn as the picture's chip, and any other is said as the file's name, since that file stands as its own picture or chip over the words.
+      words: markersAsNames(message.text, named),
       typed: !agent,
       media,
+      named,
       drawn,
       ...(answers === undefined ? undefined : { stamp: sentStamp(answers, asked?.ask) }),
       ...((answers?.values ?? []).length === 0

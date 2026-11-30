@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -136,7 +136,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips } from "./dock-chips.js";
+export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -175,7 +175,6 @@ export {
 } from "./feed-card.js";
 
 export {
-  earlierRepliesWords,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
@@ -231,7 +230,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -250,6 +249,8 @@ export {
   PICTURE_FILE_EXTENSIONS,
   pictureExtension,
 } from "./keep-model.js";
+
+export { keptMembers, useKept } from "./kept.js";
 
 export {
   NO_WRITES,
@@ -289,6 +290,7 @@ export {
   Markdown,
   type MarkdownFile,
   type MarkdownVideo,
+  type MarkdownWordPicture,
   Picture,
 } from "./markdown.js";
 
@@ -312,7 +314,17 @@ export {
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
 
-export { MergeQueueRow } from "./merge-queue-row.js";
+export {
+  MENTION_PICK,
+  type MentionPick,
+  type MentionPlaceRows,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type SharedAgentMention,
+  type SharedThreadMention,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -322,6 +334,9 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
+  SpeedRow,
+  type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
@@ -397,6 +412,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export type { MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 
@@ -583,6 +600,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  HeldAsk,
+  type MessageParts,
   THREAD_MEDIA,
   type ThreadDrawing,
   type ThreadEvent,
@@ -618,6 +637,10 @@ export {
 } from "./transcript.js";
 
 export {
+  type ChatCardPicture,
+  type ChatInboxReply,
+  type ChatPictureSource,
+  chatCardPictures,
   delegatedWorker,
   drawnCallIds,
   type EndPress,

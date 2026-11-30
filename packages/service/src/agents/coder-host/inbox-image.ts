@@ -12,6 +12,7 @@ import {
   sniffPostedFileType,
 } from "@repo/features/media-signature";
 import { Effect, Option, Result } from "effect";
+import { logStoreFailureAmong } from "../../http/store-failure.js";
 import type { StoredInboxImage } from "../../inbox/inbox-store.js";
 import {
   type AttachmentUploads,
@@ -554,5 +555,8 @@ export function storePhoneCopy(
     yield* store.put(reserved.phoneBlobKey, bytes, copyType);
 
     return { blobKey: reserved.phoneBlobKey, byteCount: bytes.byteLength };
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.orElseSucceed(() => undefined),
+  );
 }

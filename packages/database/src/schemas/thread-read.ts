@@ -13,11 +13,13 @@ import { user } from "./auth.js";
  * a reply leaves the Manager's other threads read. A thread is named by its
  * kind and its id, and the id is unique within its agent alone (a Manager
  * chat thread's root message id, `manager-chat-message.ts`), so the key
- * names the agent too. A member with no mark on a thread reads it through
- * their mark of the whole chat, so the threads that stood before this table
- * read as the chat did. Nothing ties a mark to its thread's root, since the
- * kinds are not one table: a mark outlives a rewound root until its agent
- * or its account goes. The instant is the service's, never a window's
+ * names the agent too. A thread is read by its own mark alone, never
+ * through the member's mark of the whole chat, so one with no mark reads
+ * every reply of it unread; the threads that stood before marks were kept
+ * were each given one from the chat's mark as it then stood. Nothing ties a
+ * mark to its thread's root, since the kinds are not one table: a mark
+ * outlives a rewound root until its agent or its account goes. The instant
+ * is the service's, never a window's
  * clock, and a look only ever moves it forward; Mark unread alone moves it
  * back. Every mark is the member's own, so no member's look moves another's.
  */
@@ -33,7 +35,7 @@ export const threadRead = pgTable(
     threadKind: text("thread_kind").$type<ThreadKind>().notNull(),
     /** The thread's id within its agent: for a Manager's chat, its root message's id. */
     threadId: text("thread_id").notNull(),
-    /** The newest instant of the thread the member looked at; null where they never looked at it on its own, so it reads through their mark of the whole chat. */
+    /** The newest instant of the thread the member looked at; null where they never looked at it on its own, which reads every reply of it unread, whatever their mark of the whole chat. */
     readThrough: timestamptz("read_through"),
     /** Whether the member marked the thread unread and has not opened it since. */
     markedUnread: boolean("marked_unread").notNull().default(false),
@@ -46,6 +48,15 @@ export const threadRead = pgTable(
     remindAt: timestamptz("remind_at"),
     /** The thread's last change as it stood when the member set the reminder: a later change ends the reminder early. Null where `remind_at` is. */
     remindThrough: timestamptz("remind_through"),
+    /**
+     * The message of the thread the member set the reminder on, the root or
+     * a reply (`manager_chat_message.id`), which the reminder marks when it
+     * comes due; null where it was set on the thread as a whole, as every
+     * reminder set before messages could be named, and always where
+     * `remind_at` is. Nothing ties it to its message: a reminder on a
+     * message since deleted marks none.
+     */
+    remindMessageId: text("remind_message_id"),
   },
   (table) => [
     // One mark per member per thread, which every read of a member's marks looks up.
@@ -56,6 +67,10 @@ export const threadRead = pgTable(
     check(
       "thread_read_reminder",
       sql`(${table.remindAt} is null) = (${table.remindThrough} is null)`,
+    ),
+    check(
+      "thread_read_reminder_message",
+      sql`${table.remindMessageId} is null or ${table.remindAt} is not null`,
     ),
   ],
 );

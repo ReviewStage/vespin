@@ -113,8 +113,8 @@ export {
   type SettingsResetScope,
 } from "./schema-types.js";
 
-// The ids themselves live in core, because the product-event vocabulary names
-// the same set and may not depend on anything here.
+// The ids themselves live in `@repo/wire`, because the product-event vocabulary
+// names the same set and may not depend on anything here.
 export { APP_SETTING_ID, isAppSettingId };
 
 /**
@@ -231,8 +231,7 @@ export const APP_SETTING_SCHEMA = {
     label: `Open ${PRODUCT_NAME} at login`,
     default: true,
     // Note that the Mac starts the app, so the switch stands on This Mac and
-    // under no page's reset: Appearance's Reset to defaults once flipped it.
-    // The field and its id are unmoved, so a choice already made is kept.
+    // under no page's reset.
     page: SETTINGS_PAGE.THIS_MAC,
     order: 1,
     visible: desktopAppDrawn,
@@ -358,10 +357,10 @@ export const APP_SETTING_SCHEMA = {
     visible: accountDrawn,
   }),
   /*
-   * Where a press on a pull request opens: its agent's Pull request tab, as
-   * it always did, or its page on GitHub (`pull-request-open.ts`). An
-   * account preference riding a part of the snapshot of its own, as the
-   * link choice beside it does, so every Mac and the web open alike.
+   * Where a press on a pull request opens: its agent's Pull request tab, or
+   * its page on GitHub (`pull-request-open.ts`). An account preference
+   * riding a part of the snapshot of its own, as the link choice beside it
+   * does, so every Mac and the web open alike.
    */
   pullRequestOpen: choiceSetting({
     field: "pullRequestOpen",
@@ -380,9 +379,9 @@ export const APP_SETTING_SCHEMA = {
     visible: accountDrawn,
   }),
   /*
-   * Whether a task New task starts opens, as it always did, or the window
-   * stays on the page it was on and a toast says the task started, with
-   * Open. Kept on this device, as how the window moves is the device's.
+   * Whether a task New task starts opens, or the window stays on the page it
+   * was on and a toast says the task started, with Open. Kept on this
+   * device, as how the window moves is the device's.
    */
   openNewTask: toggleSetting({
     field: "openNewTask",
@@ -428,7 +427,7 @@ export const APP_SETTING_SCHEMA = {
     detail: "Dictation listens on it even when headphones are connected.",
     default: true,
     // Note that it stands on This Mac, under no page's reset, as the switch to
-    // open at login does; the field and its id are unmoved, so a choice already made is kept.
+    // open at login does.
     page: SETTINGS_PAGE.THIS_MAC,
     order: 4,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
@@ -436,9 +435,9 @@ export const APP_SETTING_SCHEMA = {
   }),
   /*
    * What Enter does in an agent's message box while its turn runs: steer it,
-   * as every message did before queueing, or queue the message behind it.
-   * An account preference, as the link choice is: the account carries it to
-   * every Mac and the web, riding a part of the snapshot of its own.
+   * or queue the message behind it. An account preference, as the link
+   * choice is: the account carries it to every Mac and the web, riding a
+   * part of the snapshot of its own.
    */
   agentEnter: choiceSetting({
     field: "agentEnter",
@@ -688,9 +687,9 @@ export const APP_SETTING_SCHEMA = {
     guard: isNewAgentServersOffJson,
   }),
   /*
-   * Whether the account keeps an Inbox: on, as it always was, the agents on
-   * tasks assigned to it, or that it started on a task assigned to no one,
-   * post what they need of it to threads its Inbox lists; off, they are
+   * Whether the account keeps an Inbox: on, the agents on tasks assigned to
+   * it, or that it started on a task assigned to no one, post what they need
+   * of it to threads its Inbox lists; off, they are
    * offered no thread to post and ask in their replies instead, and no
    * window of the account draws the Inbox. Nothing stored reads as on. An
    * account preference riding a part of the snapshot of its own, since the

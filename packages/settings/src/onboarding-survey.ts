@@ -18,7 +18,7 @@
 
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { UnparsedWireValue } from "@repo/wire";
-import { Option, Schema, SchemaTransformation } from "effect";
+import { Record as EffectRecord, Option, Schema, SchemaTransformation } from "effect";
 
 /** The answer every question offers last, which takes the person's own words. */
 export const SURVEY_OTHER = "other";
@@ -203,8 +203,7 @@ export interface SurveyOption<Value extends string> {
 function optionsOf<Value extends string>(
   labels: Readonly<Record<Value, string>>,
 ): readonly SurveyOption<Value>[] {
-  // SAFETY: the keys are exactly the answers the words are declared for.
-  return (Object.keys(labels) as Value[]).map((value) => ({ value, label: labels[value] }));
+  return EffectRecord.keys(labels).map((value) => ({ value, label: labels[value] }));
 }
 
 /** Each question's options, in the order every client offers them. */

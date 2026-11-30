@@ -71,6 +71,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { ownApiKeyOf } from "../accounts/own-api-key.js";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { type OfferedModel, providerModelOf } from "./model-catalog.js";
 
 /** The first hosted API version (`HOSTED_API_VERSION`) whose clients read `cursor` as a provider; a catalog answer to an older one never holds a Cursor entry, which would refuse its whole read. */
@@ -531,6 +532,7 @@ export const cursorModelCatalogLayer = Layer.effect(
     // Note that the read is keyed by the userId it is handed alone, so the key it reads and the list it keeps are always the one account's, whichever call or refresh it runs for.
     const readAndKeep = Effect.fnUntraced(function* (userId: string) {
       const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.CURSOR, environment).pipe(
+        Effect.tapError(logStoreFailure),
         Effect.catch(() => Effect.succeed(undefined)),
       );
 

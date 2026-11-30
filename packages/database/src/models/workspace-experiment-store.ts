@@ -1,11 +1,12 @@
 import {
+  type GraduatedWorkspaceExperiment,
   isExperiment,
   isWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
 } from "@repo/settings";
 import { and, eq, ne } from "drizzle-orm";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -21,7 +22,7 @@ import { InstantColumnSchema } from "./columns.js";
  * for an experiment has it off. Who may change a workspace's experiments is
  * the caller's to hold; this module keeps only the choice, who made it last,
  * and when. A row naming an experiment this build no longer lists, one that
- * graduated, is passed over.
+ * graduated, is passed over by every read but `graduatedOnSince`.
  */
 
 /** One workspace experiment as it stands: on or off, who changed it last, and when. */
@@ -124,6 +125,21 @@ export function workspaceExperimentsOf(
       isExperiment(experiment) && isWorkspaceExperiment(experiment)
         ? [{ experiment, on, changedBy: changedBy ?? undefined, changedAt }]
         : [],
+    ),
+  );
+}
+
+/**
+ * When the workspace last turned a graduated experiment on, where its stored
+ * choice still stands on; none where it never did or turned it back off.
+ */
+export function graduatedOnSince(
+  organizationId: string,
+  experiment: GraduatedWorkspaceExperiment,
+): Effect.Effect<Option.Option<Date>, StoreFailure, DatabaseServices> {
+  return Effect.map(findStandings(organizationId), (rows) =>
+    Option.fromUndefinedOr(rows.find((row) => row.experiment === experiment && row.on)).pipe(
+      Option.map((row) => row.changedAt),
     ),
   );
 }

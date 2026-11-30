@@ -1,24 +1,33 @@
 /**
- * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat while its page stands open.
+ * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat and at each of its threads while its page stands open.
  *
  * A Manager is an agent on no task that its workspace shares, which the
  * task list's live read carries beside the tasks' agents, so the list is
  * the host's listed agents narrowed to the workspace's unarchived Managers,
  * in the account's sort for the workspace, newest started first until one is
  * chosen (`@repo/features/workspace-managers-model`, `manager-sort.ts`), as
- * the desktop's sidebar lists them. It stands only where the workspace has the
- * Managers experiment on, as the sidebar's does, and moves as the live read
+ * the desktop's sidebar lists them. It moves as the live read
  * hears a Manager made, renamed, archived, or at work. New Manager makes one
  * (`useCreateManager`), as the desktop's card does. Its chat heads each
- * message with its sender's face and name (`useChatFaces`).
+ * message with its sender's face and name (`useChatFaces`), and a thread's
+ * page stands New where the reader left off (`useThreadNewLine`).
  */
 
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { ManagerChatLine, ManagerChatView } from "@repo/features/manager-chat-view";
 import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
+import {
+  type NewLine,
+  type NewLineMessage,
+  newLineAt,
+  newLineHolds,
+  paneNewLineOf,
+} from "@repo/features/new-line-model";
 import type { PinPlace } from "@repo/features/pin-order";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import {
@@ -33,15 +42,16 @@ import {
   workspaceManagersOf,
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
@@ -53,37 +63,27 @@ import { useManagerSort } from "./manager-sort.js";
 /** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
+/** No reply, while a thread holds none. */
+const NO_REPLIES: readonly ManagerChatLine[] = [];
+
 /** Says on the console a look the host refused, which the next delivery of the document corrects. */
 function lookRefused(cause: unknown): void {
   console.error("The look at a Manager's chat did not go.", cause);
 }
 
-/** Whether `workspaceId` has the Managers experiment on, which every place that lists or finds a Manager asks. */
-export function useManagersListed(workspaceId: string | undefined): boolean {
-  const { data: listed = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaceExperiment(workspaceId, EXPERIMENT.MANAGERS),
-  });
-
-  return listed;
-}
-
 /**
  * The unarchived Managers of `workspaceId`, in the account's sort for it
- * (`manager-sort.ts`), newest started first until one is chosen; none while
- * it has the Managers experiment off. Note that the live query holds the
- * workspace's unarchived Managers alone, as the panel's sidebar reads them,
- * so a step of any other agent's turn tells it nothing, and nothing is read
- * while the experiment is off.
+ * (`manager-sort.ts`), newest started first until one is chosen. Note that
+ * the live query holds the workspace's unarchived Managers alone, as the
+ * panel's sidebar reads them, so a step of any other agent's turn tells it
+ * nothing.
  */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
-  const listed = useManagersListed(workspaceId);
-
   const held = useAgentWindow(
-    !listed || workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
+    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
-  const { sort } = useManagerSort(listed ? workspaceId : undefined);
+  const { sort } = useManagerSort(workspaceId);
 
   return useMemo(
     () =>
@@ -289,10 +289,148 @@ export function useManagerChatLooks(
   };
 }
 
-/** What New Manager makes: its name, its repositories, the first its checkout, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
+/** A thread's message as New weighs it (`@repo/features/new-line-model`). */
+function threadLineMessage(
+  message: ManagerChatLiveMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  return {
+    id: message.id,
+    at: message.createdAt,
+    own: readerId !== undefined && message.authorUserId === readerId,
+  };
+}
+
+/**
+ * The id of the reply a thread's page stands New over, as the panel's thread
+ * tab does (`manager-chat-tab.tsx`): the first reply someone else wrote past
+ * the reader's own mark of the thread, as their Manager threads carry it, or
+ * the first of theirs where the thread holds no mark of its own, never its
+ * root (`paneNewLineOf`), as it stood when the page came to the front with
+ * the thread and its mark read. It weighs every reply the chat or the
+ * threads read holds, so one the threads read delivers first still takes
+ * New, which stands over it once the chat draws it. It holds there while
+ * the page stays in front, so the page's own looks moving the mark
+ * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
+ * under it, as Slack's New line stands; the page come back to weighs it
+ * afresh. None where nothing stood new, or the reader's threads do not hold
+ * it. Note that the page calls it before its looks, so that coming to the
+ * front takes the line before the look moves the mark.
+ */
+export function useThreadNewLine(
+  agentId: string,
+  root: string,
+  view: ManagerChatView | undefined,
+  readerId: string | undefined,
+): string | undefined {
+  const { page } = useManagerThreads(view !== undefined);
+
+  const rootLine = view?.top.find(
+    (line) => line.message.id === root && line.message.threadRoot === null,
+  );
+
+  const replies = view?.threads.get(root) ?? NO_REPLIES;
+  const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
+  const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const ready = rootLine !== undefined && page !== undefined;
+
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
+
+  const fresh: NewLine = ready
+    ? paneNewLineOf([lines, delivered], {
+        unread: thread?.unread ?? false,
+        readThrough: thread?.readThrough ?? null,
+      })
+    : null;
+
+  // Note that coming to the front takes the line from the page as last drawn, before the look that coming to the front sends moves the mark.
+  const latest = useRef({ ready, fresh });
+  const [holds, setHolds] = useState(newLineHolds);
+
+  useEffect(() => {
+    latest.current = { ready, fresh };
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      const fronted = newLineHolds();
+      fronted.line(root, latest.current.ready, latest.current.fresh);
+      setHolds(fronted);
+    }, [root]),
+  );
+
+  const at = newLineAt(lines, holds.line(root, ready, fresh));
+
+  return at === undefined ? undefined : replies[at]?.message.id;
+}
+
+/**
+ * Moves the reader's own mark of one thread of a Manager's chat, the one
+ * rooted at `root`, while its page stands in front, as the panel's thread
+ * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
+ * which takes back a mark of it as unread, and seen each time a message of
+ * it lands while it stands there (`newestAt` moving), so what it showed the
+ * reader, and nothing after, is read. Nothing while `agentId` names none,
+ * as before the thread's root is read. Note that a page pushed over the
+ * thread leaves its effects running beneath (`tab-stack.tsx`), so the front
+ * is heard through its focus, and a reply landing while it is covered is
+ * read only once the reader comes back to it; on an iPad's inspector, which
+ * stands under no page of its own, its chat closes the thread as it leaves
+ * the front (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
+ * one, is what the Inbox reads it by over the whole chat's, so only a look
+ * at the thread itself reads it, and that each look goes quietly, since no
+ * person pressed for it.
+ */
+export function useManagerThreadLooks(
+  agentId: string | undefined,
+  root: string,
+  newestAt: number | undefined,
+): void {
+  const acts = useHostActs();
+  // Note that focus is kept in a ref, heard through `useFocusEffect`, rather than read with `useIsFocused`, because a read of focus draws the whole thread again as a page is pushed over it.
+  const focused = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === undefined) return undefined;
+
+      focused.current = true;
+      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
+        lookRefused,
+      );
+
+      // Note that leaving sends no look, because a look reads through the service's own clock, past a reply on its way that the reader never saw; each message that landed while it stood in front was seen as it landed.
+      return () => {
+        focused.current = false;
+      };
+    }, [acts, agentId, root]),
+  );
+
+  // Note that what the thread held as it came to the front, its messages landing after the look too, is read by that look, so only a message landing while it stands there is a look of its own.
+  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+
+    if (!focused.current || agentId === undefined || was === undefined) return;
+
+    if (was.agentId !== agentId || was.root !== root) return;
+
+    if (was.newestAt === undefined || was.newestAt === newestAt) return;
+    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
+      lookRefused,
+    );
+  }, [acts, agentId, root, newestAt]);
+}
+
+/** What New Manager makes: its name, its repositories, the first its checkout, or none, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
 export interface ManagerAsk {
   readonly name: string;
-  readonly repositories: readonly [string, ...string[]];
+  readonly repositories: readonly string[];
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;

@@ -1,3 +1,9 @@
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, agentMessageRequestSchema } from "./agent-wire.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
@@ -131,7 +137,11 @@ const descriptionCommentSpanSchema = EffectSchema.Struct({
  * An entry whose member's account is gone names no member.
  */
 const descriptionCommentWriterSchema = EffectSchema.Struct({
-  actor: descriptionCommentActorSchema,
+  /** A writer this build does not know reads as a member, with none named where the answer names none. */
+  actor: literalsReadingUnknown(
+    Object.values(DESCRIPTION_COMMENT_ACTOR),
+    DESCRIPTION_COMMENT_ACTOR.MEMBER,
+  ),
   by: EffectSchema.optionalKey(memberRefSchema),
   agentId: EffectSchema.optionalKey(wireUuidSchema),
 });
@@ -166,14 +176,14 @@ const descriptionCommentFilesSchema = agentMessageRequestSchema.fields.attachmen
 /** One entry of a thread, as the window and the agents read it. */
 const descriptionCommentEntrySchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  kind: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_ENTRY)),
+  kind: itemKind(EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_ENTRY))),
   writer: descriptionCommentWriterSchema,
   /** A comment's words. */
   words: EffectSchema.optionalKey(EffectSchema.String),
   /** The files a comment carries, in the order they were attached; absent where it carries none. */
   files: EffectSchema.optionalKey(EffectSchema.Array(descriptionCommentFileSchema)),
-  /** Who an ask sent the thread to. */
-  asked: EffectSchema.optionalKey(descriptionCommentAskedSchema),
+  /** Who an ask sent the thread to; absent where this build does not know whom. */
+  asked: optionalReadingUnknown(descriptionCommentAskedSchema),
   /** When the entry was written. */
   at: countedNumber,
   /** When a comment's words were last edited, where they were. */
@@ -197,7 +207,11 @@ const descriptionCommentPageSchema = EffectSchema.Struct({
 /** One thread, as the window and the agents read it. */
 const descriptionCommentThreadSchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  scope: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_SCOPE)),
+  /** A scope this build does not know reads as a block, drawn beside its words without quoting them. */
+  scope: literalsReadingUnknown(
+    Object.values(DESCRIPTION_COMMENT_SCOPE),
+    DESCRIPTION_COMMENT_SCOPE.BLOCK,
+  ),
   /** The words the thread was anchored to, as they stood when it was started or last moved; on a page, its element's words, or the version's title for the whole page. */
   quote: EffectSchema.String,
   /** Where the words stand in the description's text now; absent once every one of them was deleted, and on a page. */
@@ -206,8 +220,13 @@ const descriptionCommentThreadSchema = EffectSchema.Struct({
   page: EffectSchema.optionalKey(descriptionCommentPageSchema),
   /** The heading of the section the words stand, or last stood, in; empty before the first heading. */
   section: EffectSchema.String,
-  status: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_STATUS)),
-  entries: EffectSchema.Array(descriptionCommentEntrySchema),
+  /** A status this build does not know reads as open, so the thread still stands where a member may resolve it. */
+  status: literalsReadingUnknown(
+    Object.values(DESCRIPTION_COMMENT_STATUS),
+    DESCRIPTION_COMMENT_STATUS.OPEN,
+  ),
+  /** An entry of a kind this build does not know is left out. */
+  entries: arrayReadingKnown(descriptionCommentEntrySchema),
   createdAt: countedNumber,
   /** When anything about the thread last changed. */
   updatedAt: countedNumber,
@@ -401,12 +420,16 @@ export const descriptionCommentThreadAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     thread: descriptionCommentThreadSchema,
     /** The ones a comment's mentions asked who could not take the thread, an agent whose session is not running say; absent where every one did. */
-    unsent: EffectSchema.optionalKey(EffectSchema.Array(descriptionCommentAskedSchema)),
+    unsent: EffectSchema.optionalKey(arrayReadingKnown(descriptionCommentAskedSchema)),
     txid: writtenTxidSchema,
   }),
   EffectSchema.Struct({ deleted: wireUuidSchema, txid: writtenTxidSchema }),
   EffectSchema.Struct({
-    refused: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_REFUSAL)),
+    /** A refusal this build does not know reads as the write taken by none, which says only that nothing changed. */
+    refused: literalsReadingUnknown(
+      Object.values(DESCRIPTION_COMMENT_REFUSAL),
+      DESCRIPTION_COMMENT_REFUSAL.KEY_TAKEN,
+    ),
   }),
 ]);
 

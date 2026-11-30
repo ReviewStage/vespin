@@ -5,36 +5,30 @@
  * after it, what the task suggests (its own agents, threads, pull requests
  * and pages, as the panel's Suggested holds them) and then the workspace's
  * people, the reader first; with words typed, the date they name, then the
- * workspace's agents, tasks and people, the task's pages, the workspace's
- * threads and the task's pull requests the words find, as
+ * workspace's agents (the task's own first, and archived ones the service
+ * finds once the typing rests), tasks and people, the task's pages, the
+ * workspace's threads and the task's pull requests the words find, as
  * `@repo/features/mention-offer` groups and scores them, each row wearing
  * the mark the chip a pick writes leads with (`useChipMarkOf`), a pull
  * request its state's and a thread its ask's. Every composer draws pills
  * (`PillField`), so the word is the one its caret stands in, as the field
  * tells it; a pick puts the mention's pill in its place, already the link
  * the panel's chip writes, and a kind's row or the crumb rewrites the word
- * (`@people:`, or back to `@`). What the place offers is followed only
- * while its field holds the keyboard or an `@` is being typed.
+ * (`@people:`, or back to `@`). The workspace's rows come from the app's one
+ * source (`useMentionSource`), and the place's own (its task's pages and
+ * pull requests, its repository's paths) are read only while its field
+ * holds the keyboard or an `@` is being typed, so a box that is not in use,
+ * such as a feed card scrolled past, reads nothing.
  */
 
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { automationTriggerText } from "@repo/features/automation-list-model";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { readerZone } from "@repo/features/date-mention";
-import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { type InboxRow, inboxRowsOf } from "@repo/features/inbox-digest";
-import { inboxLineKind } from "@repo/features/inbox-list-model";
-import {
-  LINK_DESTINATION,
-  type LinkDestination,
-  linkWorkspaceStep,
-  MENTION_SIGIL,
-} from "@repo/features/link-grammar";
+import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
 import {
   agentCandidate,
-  automationCandidate,
   dateCandidates,
   descriptionCandidates,
   isKindChoice,
@@ -46,28 +40,21 @@ import {
   type MentionOfferKind,
   type MentionOfferRow,
   type MentionSources,
-  machineCandidates,
   mentionOffer,
   mentionPaths,
-  type PickedMention,
   pageCandidate,
   pathCandidates,
-  personCandidate,
   pullRequestCandidate,
   type RepositoryPath,
-  taskCandidate,
-  threadCandidate,
 } from "@repo/features/mention-offer";
 import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER } from "@repo/features/page-wire";
+import type { Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
-import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   buzz,
@@ -75,23 +62,23 @@ import {
   type ChipMark,
   GLYPH,
   type Glyph,
-  INBOX_LINE_LOOK,
+  MENTION_PICK,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
+  mentionPickOf,
   PULL_REQUEST_LOOK,
+  placeMentionSources,
+  type SharedAgentMention,
   useChipMarkOf,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useMemo } from "react";
-import { useWorkspaceAutomations } from "./automations/use-automations.js";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
-import { useInboxRows } from "./inbox/inbox-rows.js";
-import { useMemberMachines } from "./member-machines.js";
-import { useListedMembers } from "./member-pictures.js";
-import { useAgentWindow, useTaskPullRequestsRow, useTaskWindow } from "./tasks/task-windows.js";
+import { useMentionSource } from "./mention-source.js";
+import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
@@ -153,49 +140,123 @@ async function repositoryPaths(
   }));
 }
 
-/** The task's pages and the account's Inbox threads, as the host holds them, as a `select`. */
-function heldOf(taskId: string | undefined) {
-  return (state: AppStateSnapshot) => ({
-    pages: taskId === undefined ? undefined : state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows,
-    threads: state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK],
+/** The workspace's agents a word typed after an `@` names, archived ones among them, asked of the service for each word the typing rests on. */
+const FOUND_AGENTS_QUERY_ROOT = "mention-found-agents";
+
+/** How long the typing rests on a word before the service is asked for the agents it names, as the panel's `SEARCH_PAUSE`. */
+const AGENT_SEARCH_PAUSE_MS = 250;
+
+/** No agent found, while no word is typed after the `@` or the list is narrowed to another kind. */
+const NO_FOUND: readonly SharedAgentMention[] = [];
+
+/** The words typed after the `@`, or after the kind it narrows to (`agents:`), trimmed: what the panel's list searches by. */
+function mentionTerm(query: string): string {
+  const typed = typedMentionKind(query);
+
+  return (typed === undefined ? query : query.slice(typed.entry.length)).trim();
+}
+
+/** The words the service is asked for the agents they name, once a word is typed; none while the list is narrowed to a kind other than agents. */
+function agentSearchWords(query: string): string | undefined {
+  const typed = typedMentionKind(query);
+
+  if (typed !== undefined && typed.word !== MENTION_FROM.AGENTS) return undefined;
+  const words = mentionTerm(query);
+
+  return words === "" ? undefined : words.slice(0, AGENT_BOUNDS.MAX_SEARCH_CHARS);
+}
+
+/** `words` once the typing has rested on them, or the last words it rested on until then; none while no words are typed. */
+function useRestedWords(words: string | undefined): string | undefined {
+  const [rested, setRested] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (words === undefined) return setRested(undefined);
+    const timer = setTimeout(() => setRested(words), AGENT_SEARCH_PAUSE_MS);
+
+    return () => clearTimeout(timer);
+  }, [words]);
+
+  return words === undefined ? undefined : rested;
+}
+
+/**
+ * The workspace's agents the service finds for `words`, archived ones among
+ * them, as the panel's `@` asks it once the typing rests, so an archived
+ * agent is offered however many the workspace holds; the last words' agents
+ * stand until the next land, and none while no words are typed. Note that
+ * each says its task's name beside it and is found by it, as the panel's
+ * row is, since the service finds an agent by its task's name too.
+ */
+function useFoundAgents(
+  workspaceId: string | undefined,
+  step: string | undefined,
+  words: string | undefined,
+  tasks: ReadonlyMap<string, { readonly name: string }> | undefined,
+): readonly SharedAgentMention[] {
+  const acts = useHostActs();
+  const rested = useRestedWords(words);
+  const models = useModelCatalog()?.models;
+
+  const { data } = useQuery({
+    queryKey: [FOUND_AGENTS_QUERY_ROOT, workspaceId, rested],
+    enabled: workspaceId !== undefined && rested !== undefined,
+    retry: false,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.AGENTS_WORKSPACE_LIST]({
+        workspaceId: workspaceId ?? "",
+        words: rested ?? "",
+        includeArchived: true,
+      });
+
+      if ("failure" in answer) throw new Error(answer.failure);
+
+      return answer.agents;
+    },
   });
-}
 
-/** A thread an `@` offers, and whether it is the task's own, which Suggested holds. */
-interface ThreadCandidate extends MentionCandidate {
-  readonly own: boolean;
-}
-
-/** The entity an agent's, a task's, or a person's row names by its id, whose chip's mark the row wears. */
-const ROW_DESTINATION = {
-  [MENTION_OFFER_KIND.AGENT]: (agentId: string) => ({ kind: LINK_DESTINATION.AGENT, agentId }),
-  [MENTION_OFFER_KIND.TASK]: (taskId: string) => ({ kind: LINK_DESTINATION.TASK, taskId }),
-  [MENTION_OFFER_KIND.PERSON]: (userId: string) => ({ kind: LINK_DESTINATION.PERSON, userId }),
-} as const satisfies Partial<Record<MentionOfferKind, (id: string) => LinkDestination>>;
-
-/** Each agent's, task's and person's row's entity, by the link a pick writes. */
-function namedOf(rows: readonly MentionCandidate[]): ReadonlyMap<string, LinkDestination> {
-  return new Map(
-    rows.flatMap((row): [string, LinkDestination][] =>
-      row.kind === MENTION_OFFER_KIND.AGENT ||
-      row.kind === MENTION_OFFER_KIND.TASK ||
-      row.kind === MENTION_OFFER_KIND.PERSON
-        ? [[row.target, ROW_DESTINATION[row.kind](row.id)]]
-        : [],
-    ),
+  return useMemo(
+    () =>
+      words === undefined || step === undefined || data === undefined
+        ? NO_FOUND
+        : data.map(
+            (agent): SharedAgentMention => ({
+              ...agentCandidate(
+                {
+                  id: agent.id,
+                  name: agentName(agent, models),
+                  detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
+                },
+                step,
+              ),
+              taskId: agent.taskId ?? undefined,
+              archived: agent.archivedAt !== undefined && agent.archivedAt !== null,
+            }),
+          ),
+    [words, step, data, models, tasks],
   );
+}
+
+/** No page read, while the place's field is not in use or it stands on no task. */
+const selectNoPages = (): undefined => undefined;
+
+/** The pages of the task `taskId`, as the host holds them, as a `select`. */
+function pagesOf(taskId: string) {
+  return (state: AppStateSnapshot) => state[LIVE_READ.PAGES][PAGE_OWNER.TASK][taskId]?.rows;
 }
 
 /** No offer: what stands before the place's workspace is known, or before the words typed are taken up. */
 const NO_OFFER: MentionOffered = { narrowed: undefined, groups: [] };
 
-/** The rows an `@` may offer in the place, built once each time what the place reads moves rather than at each key, and what each row's mark is worked out from as it is drawn. */
+/** No kind still being read. */
+const NONE_PENDING: ReadonlySet<MentionOfferFrom> = new Set();
+
+/** The rows an `@` may offer in the place, built once each time what the place reads moves rather than at each key. */
 interface Candidates {
   /** Every kind's rows but the description's sections and the dates, which the words typed shape. */
   readonly sources: Omit<MentionSources, "description" | "dates">;
-  /** The entity each row's link names, whose chip's mark its row wears, worked out only for the rows drawn. */
-  readonly named: ReadonlyMap<string, LinkDestination>;
-  /** The mark a row wears that is no entity's chip mark, as a thread's ask and a pull request's state, by the link a pick writes. */
+  /** The mark a pull request's row wears, its state's, by the link a pick writes. */
   readonly marks: ReadonlyMap<string, ChipMark>;
 }
 
@@ -233,7 +294,7 @@ export interface MentionPills {
   readonly word: { readonly query: string } | undefined;
   /** Whether the field holds the keyboard, from which what an `@` offers is read, so its rows stand read by the time one is typed. */
   readonly focused?: boolean | undefined;
-  readonly pick: (mention: PickedMention) => void;
+  readonly pick: (pill: Pill) => void;
   /** Writes plain words in the `@` word's place, the caret after them, as a kind's row writes `@people:`. */
   readonly rewrite: (words: string) => void;
 }
@@ -242,13 +303,14 @@ export interface MentionPills {
  * What the `@` word the caret of the field drawing `pills` stands in
  * offers in the place, a pick putting the mention's pill there; none while
  * no `@` word stands, or before the place's workspace is known. Note that
- * what the place offers is read from the moment its field takes the
- * keyboard, so its kinds stand read when the `@` is typed rather than
- * popping in under it, and a kind still being read keeps its row in place
- * (`pending`). The rows are built once each time what is read moves, and
- * each key only searches them, on a deferred copy of the words, so a
- * keystroke never waits on the account's thousands of tasks; a row's mark
- * is worked out only for the rows drawn.
+ * the workspace's rows come from the app's one source, wanted from the
+ * moment the field takes the keyboard, so its kinds stand read when the `@`
+ * is typed rather than popping in under it, and the place's own rows (its
+ * task's pages and pull requests, its repository's paths) are read from
+ * then too, never by a box not in use. The rows are built once each time
+ * what is read moves, and each key only searches them, on a deferred copy
+ * of the words, so a keystroke never waits on the account's thousands of
+ * tasks; a row's mark is worked out only for the rows drawn.
  */
 export function useMentionOffer(
   place: {
@@ -268,55 +330,23 @@ export function useMentionOffer(
   const asking = word !== undefined && workspaceId !== undefined;
   // Note that the place's rows are read while its field holds the keyboard as well as while an `@` is typed, and nothing is read otherwise, so a change to any of the account's while the field is idle, as each step of a working agent's turn makes, draws the composer's page nothing again.
   const reading = asking || (pills.focused === true && workspaceId !== undefined);
-  const readWorkspace = reading ? workspaceId : undefined;
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
-  const step = linkWorkspaceStep(workspaceId, workspaces);
-  const workspace = workspaces.find(({ id }) => id === workspaceId);
+  const shared = useMentionSource(workspaceId, reading, asking);
   const acts = useHostActs();
-  const members = useListedMembers(readWorkspace);
-  const automations = useWorkspaceAutomations(readWorkspace).rows;
-  const machines = useMemberMachines(readWorkspace);
+  const readTask = reading ? taskId : undefined;
 
-  // Note that the workspace's agents not archived and its tasks are what it offers, each a window of the list read only while the field holds the keyboard.
-  const agents = useAgentWindow(
-    readWorkspace === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.WORKSPACE, workspaceId: readWorkspace, archived: false },
-  );
+  useLiveFollow(readTask, (id) => acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }));
 
-  const tasks = useTaskWindow(
-    readWorkspace === undefined
-      ? undefined
-      : { kind: TASK_WINDOW.WORKSPACE, workspaceId: readWorkspace },
-  );
+  const pages = useQuery({
+    ...appStateQuery,
+    select: useMemo(() => (readTask === undefined ? selectNoPages : pagesOf(readTask)), [readTask]),
+  }).data;
 
-  useLiveFollow(reading ? taskId : undefined, (id) =>
-    acts[ACT_KIND.TASKS_PAGES_FOLLOW]({ taskId: id }),
-  );
-  const held = useQuery({ ...appStateQuery, select: useMemo(() => heldOf(taskId), [taskId]) }).data;
-  const told = useQuery({ ...appStateQuery, select: selectInboxHoldings }).data;
-  // Note that where the account's database keeps the Inbox, its threads are read from there, every one, only while an `@` is typed.
-  const keptRows = useInboxRows(reading && told?.stored === true ? INBOX_WHOLE : undefined);
-
-  // Note that each thread is read as its row, the digest its Inbox row draws its mark from: as kept where the account's database keeps the Inbox, and taken from its whole item otherwise.
-  const heldThreads = useMemo(
-    (): Readonly<Record<string, readonly InboxRow[]>> | undefined =>
-      told?.stored === true
-        ? Object.fromEntries(inboxHoldingsOfRows(keptRows ?? [], told).read)
-        : held?.threads === undefined
-          ? undefined
-          : Object.fromEntries(
-              Object.entries(held.threads).map(([holder, items]) => [holder, inboxRowsOf(items)]),
-            ),
-    [told, keptRows, held],
-  );
-  // Note that the task's repository's paths are read once and held while the app runs, as the panel holds them, since a repository's files rarely move while a word is typed.
-
-  const current = tasks.find((task) => task.id === taskId);
+  const current = taskId === undefined ? undefined : shared?.tasks.get(taskId);
   // Note that a place no task holds reads its repository's tree through its workspace, as the panel's does.
   const repository = current?.repository ?? place.repository ?? null;
   const readsPaths = reading && workspaceId !== undefined && repository !== null;
 
+  // Note that the task's repository's paths are read once and held while the app runs, as the panel holds them, since a repository's files rarely move while a word is typed.
   const { data: paths, isPending: pathsPending } = useQuery({
     queryKey: [PATHS_QUERY_ROOT, workspaceId, taskId, repository],
     enabled: readsPaths,
@@ -331,78 +361,39 @@ export function useMentionOffer(
       ),
   });
 
-  const taskPullRequests = useTaskPullRequestsRow(taskId);
+  // Note that the task's pull requests are read only while the field is in use, so a box no one types in reads none of its own.
+  const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
-  // Note that an agent with no title is named by its model as the catalog calls it, as the panel's rows name it, so a pick writes the name the desktop's would.
-  const catalog = useModelCatalog();
 
-  // The kinds whose rows are still on their way, which Browse keeps in place until they land.
-  const pending = useMemo(() => {
-    const unread: readonly [MentionOfferFrom, boolean][] = [
-      [MENTION_FROM.AUTOMATIONS, automations === undefined],
-      [MENTION_FROM.MACHINES, machines === undefined],
-      [MENTION_FROM.PAGES, taskId !== undefined && held?.pages === undefined],
-      [MENTION_FROM.FILES, readsPaths && pathsPending],
-    ];
+  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile.
+  const query = useDeferredValue(word?.query);
+  const agentWords = asking && query !== undefined ? agentSearchWords(query) : undefined;
+  const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords, shared?.tasks);
+  // Note that an archived agent is offered only once a word is typed, as the panel's list offers it.
+  const typed = query !== undefined && mentionTerm(query) !== "";
 
-    return new Set(unread.flatMap(([from, waits]) => (waits ? [from] : [])));
-  }, [automations, machines, taskId, held?.pages, readsPaths, pathsPending]);
+  // The entity each found agent's row names, by the link a pick writes, whose chip's mark its row wears.
+  const foundNamed = useMemo(
+    () =>
+      new Map(
+        found.map((agent) => [
+          agent.target,
+          { kind: LINK_DESTINATION.AGENT, agentId: agent.id } as const,
+        ]),
+      ),
+    [found],
+  );
 
   const candidates = useMemo((): Candidates | undefined => {
-    if (!asking || step === undefined) return undefined;
+    if (!asking || shared === undefined) return undefined;
+    const { step } = shared.rows;
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
 
-    const ownAgents = agents.filter(
-      (agent) =>
-        agent.workspaceId === workspaceId && agent.archivedAt === undefined && agent.id !== agentId,
-    );
-
-    const agentRow = (agent: (typeof ownAgents)[number]): MentionCandidate =>
-      agentCandidate({ id: agent.id, name: agentName(agent, catalog?.models) }, step);
-
-    const ownTasks = tasks.filter((task) => task.workspaceId === workspaceId);
-    const taskNamed = new Map(ownTasks.map((task) => [task.id, task.name]));
-
-    const keyOf = (number: number | undefined) =>
-      workspace === undefined || number === undefined ? undefined : taskKey(workspace.name, number);
-
-    // Note that a description's task stands as its description whole rather than among the tasks, as the panel's does.
-    const describing = description === undefined ? undefined : taskId;
-
-    const taskRows = ownTasks.flatMap((task): MentionCandidate[] =>
-      task.id === describing ? [] : [taskCandidate(task, keyOf(task.number), step)],
-    );
-
-    const pages =
+    const pageRows =
       taskId === undefined
         ? []
-        : (held?.pages ?? []).map((page) => pageCandidate(page, taskId, now, step));
-
-    // Note that the task's own threads come first, then the newest changed, as the panel's list orders them.
-    const threads = Object.entries(heldThreads ?? {})
-      .flatMap(([threadTaskId, items]) => {
-        const holder = taskNamed.get(threadTaskId);
-
-        return holder === undefined
-          ? []
-          : items.map((item) => ({ item, holder, own: threadTaskId === taskId }));
-      })
-      .sort(
-        (one, other) =>
-          Number(other.own) - Number(one.own) || other.item.updatedAt - one.item.updatedAt,
-      )
-      .map(({ item, holder, own }): ThreadCandidate => {
-        const row = threadCandidate(item, holder, step);
-        // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
-        const look = INBOX_LINE_LOOK[inboxLineKind(item)];
-
-        if (look !== undefined) {
-          marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
-        }
-
-        return { ...row, own };
-      });
+        : (pages ?? []).map((page) => pageCandidate(page, taskId, now, step));
 
     // Note that a pull request with no address yet offers nothing, since a pick writes its GitHub address.
     const pullRequests = (taskPullRequests?.pullRequests ?? []).flatMap(
@@ -410,88 +401,63 @@ export function useMentionOffer(
         const { url } = pullRequest;
 
         if (url === undefined) return [];
-        const publisher = ownAgents.find((agent) => agent.id === pullRequest.agentId);
         const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
         marks.set(url, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
 
         return [
           pullRequestCandidate(
             { url, number: pullRequest.number, title: pullRequest.title },
-            publisher === undefined ? undefined : agentName(publisher),
+            pullRequest.agentId === undefined
+              ? undefined
+              : shared.agentNames.get(pullRequest.agentId),
           ),
         ];
       },
     );
 
-    const sources = {
-      suggested: [
-        ...ownAgents.filter((agent) => agent.taskId === taskId).map(agentRow),
-        ...threads.filter((thread) => thread.own),
-        ...pullRequests,
-        ...pages,
-      ],
-      agents: ownAgents.map(agentRow),
-      tasks: taskRows,
-      people: members.map((member) => personCandidate(member, member.you, step)),
-      pages,
-      files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
-      threads,
-      automations: (automations ?? []).map((automation) =>
-        automationCandidate(
-          automation,
-          automationTriggerText(automation.trigger, automation.repositories ?? []),
-          step,
-        ),
-      ),
+    // The place's kinds still on their way, which Browse keeps in place until they land.
+    const unread: readonly [MentionOfferFrom, boolean][] = [
+      [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
+      [MENTION_FROM.FILES, readsPaths && pathsPending],
+    ];
+
+    const pending = unread.some(([, waits]) => waits)
+      ? new Set(unread.flatMap(([from, waits]) => (waits ? [from] : [])))
+      : NONE_PENDING;
+
+    const sources = placeMentionSources(shared.rows, {
+      taskId,
+      agentId,
+      typed,
+      found,
+      describing: description !== undefined,
+      followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
+      pages: pageRows,
       pullRequests,
-      machines: machineCandidates(
-        (machines ?? []).map((machine) => ({
-          id: machine.id,
-          name: machine.name,
-          ownerId: machine.userId,
-          terms: [
-            members.find((member) => member.userId === machine.userId)?.name,
-            DEVICE_PLATFORM_NAME[machine.platform],
-          ].filter((term) => term !== undefined),
-        })),
-        {
-          readerId: members.find((member) => member.you)?.userId,
-          followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
-        },
-        { workspace: step, repository: null },
-      ),
+      files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
       pending,
-    };
+    });
 
-    // Note that only the workspace's agents, tasks and people wear their entity's chip mark, never the description whole, which names its task too.
-    const named = namedOf([...sources.agents, ...sources.tasks, ...sources.people]);
-
-    return { sources, named, marks };
+    return { sources, marks };
   }, [
-    catalog,
     asking,
-    step,
-    agents,
-    tasks,
-    members,
-    automations,
-    machines,
-    paths,
-    repository,
-    current,
-    workspaceId,
+    shared,
     taskId,
     agentId,
     description,
-    workspace,
-    held,
-    heldThreads,
+    current,
+    pages,
     taskPullRequests,
-    pending,
+    paths,
+    repository,
+    readsPaths,
+    pathsPending,
+    typed,
+    found,
   ]);
 
-  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile.
-  const query = useDeferredValue(word?.query);
+  const step = shared?.rows.step;
+  const workspaceName = shared?.workspaceName;
   const describedName = current?.name;
   const describedNumber = current?.number;
 
@@ -506,9 +472,9 @@ export function useMentionOffer(
               taskId,
               name: describedName,
               key:
-                workspace === undefined || describedNumber === undefined
+                workspaceName === undefined || describedNumber === undefined
                   ? undefined
-                  : taskKey(workspace.name, describedNumber),
+                  : taskKey(workspaceName, describedNumber),
             },
             description,
             { workspace: step, repository: null },
@@ -519,7 +485,7 @@ export function useMentionOffer(
       dateCandidates(words, Date.now(), readerZone(), { workspace: step, repository: null });
 
     return mentionOffer({ ...candidates.sources, description: sections, dates }, query);
-  }, [candidates, step, query, description, taskId, describedName, describedNumber, workspace]);
+  }, [candidates, step, query, description, taskId, describedName, describedNumber, workspaceName]);
 
   if (!asking || query === undefined) return undefined;
   const { groups, narrowed } = offer;
@@ -527,30 +493,30 @@ export function useMentionOffer(
   // Note that once the words run past a space with nothing found, the offer closes, as the panel's list closes, so a sentence that began with an `@` goes on unhindered.
   if (groups.length === 0 && query.includes(" ")) return undefined;
 
-  // The `@` word written anew as `@` and `words`, as a kind's row narrows the list and its crumb widens it.
-  const retype = (words: string) => pills.rewrite(`${MENTION_SIGIL}${words}`);
+  const narrowedBy = typedMentionKind(query);
 
-  const typed = typedMentionKind(query);
-
-  // A drawn row's mark: the one it was handed, else its entity's chip mark, worked out now for the few rows drawn.
+  // A drawn row's mark: a pull request's state, else a thread's ask, else its entity's chip mark, worked out now for the few rows drawn.
   const markOfTarget = (target: string): ChipMark | undefined => {
-    const own = candidates?.marks.get(target);
+    const own = candidates?.marks.get(target) ?? shared?.marks.get(target);
 
     if (own !== undefined) return own;
-    const destination = candidates?.named.get(target);
+    const destination = shared?.named.get(target) ?? foundNamed.get(target);
 
     return destination === undefined ? undefined : markOf(entityOfDestination(destination));
   };
 
   const crumb =
-    narrowed === undefined || typed === undefined
+    narrowed === undefined || narrowedBy === undefined
       ? undefined
       : {
           name: narrowed.name,
           glyph: FROM_GLYPH[narrowed.from],
           // Note that the way back keeps the words searched and deletes the `kind:`, as the panel's crumb does.
           // Note that a folder walked into steps back out to the folder it stands in.
-          onBack: () => retype(narrowed.back ?? query.slice(typed.entry.length)),
+          onBack: () =>
+            pills.rewrite(
+              `${MENTION_SIGIL}${narrowed.back ?? query.slice(narrowedBy.entry.length)}`,
+            ),
         };
 
   return {
@@ -561,17 +527,13 @@ export function useMentionOffer(
     empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
     crumb,
     pick: (title, id) => {
-      const row = groups
-        .find((group) => group.title === title)
-        ?.rows.find((each) => (isKindChoice(each) ? each.query : each.id) === id);
+      const picked = mentionPickOf(offer, title, id);
 
-      if (row === undefined) return;
+      if (picked === undefined) return;
       buzz(BUZZ.SELECTION);
 
-      if (isKindChoice(row)) return retype(row.query);
-
-      if (row.walk !== undefined) return retype(row.walk);
-      pills.pick({ name: row.written ?? row.name, target: row.target });
+      if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
+      pills.pick(picked.pill);
     },
   };
 }

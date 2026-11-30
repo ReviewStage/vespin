@@ -115,7 +115,6 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -616,7 +615,7 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   };
 });
 
-/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, its brief or name in place of its document where its workspace has Task descriptions off, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
+/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
@@ -649,11 +648,9 @@ const landingOf = Effect.fnUntraced(function* (
     };
   }
 
-  // A workspace with Task descriptions off hands no description: the task's brief in its place, or else its name.
-  const words =
-    brief === undefined && !(yield* experimentOnIn(task.workspaceId, EXPERIMENT.DESCRIPTIONS))
-      ? (read.value.brief ?? task.name)
-      : brief;
+  // Note that a task whose description was never written hands its saved brief in its place, so a start that names no prompt still hands the assignment; one someone cleared does not bring the brief back.
+  const unwritten = task.description.body.trim() === "" && task.lastEdit === undefined;
+  const words = brief ?? (unwritten ? (read.value.brief ?? undefined) : undefined);
 
   const handed = yield* handedOf(words ?? descriptionMarkdown(task), place, fitter, noteFiles);
 
@@ -911,11 +908,11 @@ const machineOfStart = Effect.fnUntraced(function* (
 
 /**
  * The account's own Mac an agent of its is asked to run on, as a Start's
- * place and a move's (`move.ts`) admit it: refused as away where its row is
+ * place admits it: refused as away where its row is
  * gone, as `not-owner` where it is another member's, naming it and whose it
  * is, and by name where its owner removed its host.
  */
-export const ownDeviceOf = Effect.fnUntraced(function* (
+const ownDeviceOf = Effect.fnUntraced(function* (
   userId: string,
   deviceId: string | null | undefined,
 ): Effect.fn.Return<

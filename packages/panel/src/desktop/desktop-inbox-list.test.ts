@@ -79,6 +79,7 @@ import {
   SHOW_KEY,
   settle,
   showScope,
+  sidebarInboxCount,
   standKeymap,
   TEAMMATE,
   THRESHOLD,
@@ -456,18 +457,6 @@ test("a plan main says changed is read again, so an item answered on another Mac
   assert.deepEqual(scopes(page), ["Inbox", "Questions", "Open", "[All]"]);
   assert.deepEqual(listed(page), everything);
 });
-
-/** The number the window's sidebar draws on its Inbox row; none where it draws none. */
-function sidebarInboxCount(page: HTMLElement): number | undefined {
-  const row =
-    [...page.querySelectorAll<HTMLElement>(".sidebar-places .ui-nav-item")].find(
-      (each) => each.querySelector(".ui-nav-item-name")?.textContent === "Inbox",
-    ) ?? assert.fail("the sidebar draws its Inbox row");
-
-  const count = row.textContent?.match(/\d+/u)?.[0];
-
-  return count === undefined ? undefined : Number(count);
-}
 
 /** How many rows the list draws. */
 function toDoRows(page: HTMLElement): number {

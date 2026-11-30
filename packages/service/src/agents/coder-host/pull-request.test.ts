@@ -42,9 +42,9 @@ import { openPullRequest } from "./pull-request.js";
  * the App where it writes as the App; and as the App in the developer's
  * place where GitHub refuses their token, the agent's row recording why;
  * and on its starter's own token alone where that is its credential. A
- * Manager's agent opens as its task's assignee, and a Manager's own pull
- * request as the member who asked for its turn, each as the App naming them
- * where GitHub refuses their token.
+ * Manager's agent opens as its own account, never its task's assignee, and
+ * a Manager's own pull request as the member who asked for its turn, as the
+ * App naming them where GitHub refuses their token.
  * A refusal of the pull request itself opens nothing and moves nothing.
  * GitHub is a script and the store PGlite; synthetic accounts and tokens
  * throughout.
@@ -246,8 +246,8 @@ const openAgentBesideDocs = (installationId: number) =>
     };
   });
 
-/** The token the assignee's own GitHub sign-in left on their row. */
-const ASSIGNEE_TOKEN = "ghu_assignee";
+/** The token the teammate's own GitHub sign-in left on their row. */
+const TEAMMATE_TOKEN = "ghu_teammate";
 
 /** A signed-in account renamed as given, so a line naming it reads it apart. */
 const openNamedGithubUser = (name: string, row?: GitHubAccountRow) =>
@@ -272,7 +272,7 @@ const openManagersAgent = (installationId: number) =>
     const owner = yield* openNamedGithubUser("Dana Owner");
 
     const assignee = yield* openNamedGithubUser("Avery Assignee", {
-      accessToken: ASSIGNEE_TOKEN,
+      accessToken: TEAMMATE_TOKEN,
       refreshToken: "ghr_assignee",
       accessTokenExpiresAt: new Date(now + 7 * GITHUB_FIXTURE.HOUR_MS),
       refreshTokenExpiresAt: new Date(now + 170 * 24 * GITHUB_FIXTURE.HOUR_MS),
@@ -332,48 +332,20 @@ const openManagersAgent = (installationId: number) =>
 
 it.layer(getTestDB())("a coding agent's pull request", (it) => {
   it.effect(
-    "a Manager's agent on a task assigned to a teammate opens on the assignee's own token, its description as the agent wrote it",
+    "a Manager's agent on a task assigned to a teammate opens as its own account, never on the assignee's token",
     () =>
       Effect.gen(function* () {
         const managers = yield* openManagersAgent(51);
 
-        const { result, openings, author } = yield* open(managers, managers.target, opened);
+        const { result, openings } = yield* open(managers, managers.target, opened);
 
         assert.ok(result.status === ACTION_RESULT_STATUS.ACCEPTED);
-        assert.equal(result.openedAs, "assignee");
+        assert.equal(result.openedAs, "developer");
         assert.deepEqual(
           openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${ASSIGNEE_TOKEN}`],
+          [`Bearer ${DEVELOPER_TOKEN}`],
         );
         assert.equal(JSON.parse(openings[0]?.body ?? "{}").body, INPUT.body);
-        assert.equal(author, AGENT_AUTHOR.DEVELOPER, "the row is left as it stood");
-      }),
-  );
-
-  it.effect(
-    "where GitHub refuses the assignee's token, the App opens it in their place, its description ending on who it was requested by, and never on the owner's token",
-    () =>
-      Effect.gen(function* () {
-        const managers = yield* openManagersAgent(52);
-
-        const appOnly = (bearer: string) =>
-          bearer === `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`
-            ? opened()
-            : Response.json({ message: "Bad credentials" }, { status: 401 });
-
-        const { result, openings, author } = yield* open(managers, managers.target, appOnly);
-
-        assert.ok(result.status === ACTION_RESULT_STATUS.ACCEPTED);
-        assert.equal(result.openedAs, "app");
-        assert.deepEqual(
-          openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${ASSIGNEE_TOKEN}`, `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`],
-        );
-        assert.equal(
-          JSON.parse(openings[1]?.body ?? "{}").body,
-          `${INPUT.body}\n\nRequested by Avery Assignee.`,
-        );
-        assert.equal(author, AGENT_AUTHOR.DEVELOPER, "the row is left as it stood");
       }),
   );
 
@@ -397,13 +369,13 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
         assert.equal(asTeammate.result.openedAs, "asker");
         assert.deepEqual(
           asTeammate.openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${ASSIGNEE_TOKEN}`],
+          [`Bearer ${TEAMMATE_TOKEN}`],
         );
         assert.ok(asApp.result.status === ACTION_RESULT_STATUS.ACCEPTED);
         assert.equal(asApp.result.openedAs, "app");
         assert.deepEqual(
           asApp.openings.map((sent) => sent.headers.get("authorization")),
-          [`Bearer ${ASSIGNEE_TOKEN}`, `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`],
+          [`Bearer ${TEAMMATE_TOKEN}`, `Bearer ${GITHUB_FIXTURE_INSTALLATION_TOKEN}`],
         );
         assert.equal(
           JSON.parse(asApp.openings[1]?.body ?? "{}").body,

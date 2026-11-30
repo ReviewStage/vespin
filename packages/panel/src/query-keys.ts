@@ -33,8 +33,6 @@ export const QUERY_ROOT = {
   WORKSPACE_SANDBOX_SIZE: "workspace-sandbox-size",
   /** A workspace's billing as its owners and admins read it (`billing.ts`). */
   WORKSPACE_BILLING: "workspace-billing",
-  /** The Merge queue page: every pull request a workspace's merge queues hold (`desktop/merge-queue-page.tsx`). */
-  MERGE_QUEUE: "merge-queue",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
   /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
@@ -93,6 +91,8 @@ export const QUERY_ROOT = {
   TASK_REVISION: "task-revision",
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
   PICTURE: "picture",
+  /** Slack's names for every emoji, loaded as a Manager chat message's reaction picker first picks one (`tasks/manager-chat-reactions.tsx`). */
+  SLACK_EMOJI: "slack-emoji",
   /** A person's page: how many of their tasks and agents the service counts, their newest read into the task list (`desktop/person-page.tsx`). */
   PERSON_PAGE: "person-page",
 } as const;
@@ -121,7 +121,6 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,
   QUERY_ROOT.WORKSPACE_SANDBOX_SIZE,
   QUERY_ROOT.WORKSPACE_BILLING,
-  QUERY_ROOT.MERGE_QUEUE,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,

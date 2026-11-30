@@ -11,8 +11,7 @@ import { pageFrameUrl } from "@repo/features/page-frame";
 import type { PageLine } from "@repo/features/page-wire";
 import { TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import {
   agentTab,
   changesTab,
@@ -138,7 +137,7 @@ beforeAll(() => Effect.runPromise(markdownHtmlParserLanded));
 
 beforeEach(() => {
   installScrollIntoView();
-  handCapabilities(DESKTOP_CAPABILITIES, experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handCapabilities(DESKTOP_CAPABILITIES, NO_EXPERIMENTS);
 });
 
 afterEach(() => {
@@ -247,7 +246,7 @@ function taskDrawn(shown: Shown) {
 
   return windowRouter().provide(
     withExperiments(
-      experimentsOn(EXPERIMENT.DESCRIPTIONS),
+      NO_EXPERIMENTS,
       createElement(
         ChipCards,
         { value: chipCards },

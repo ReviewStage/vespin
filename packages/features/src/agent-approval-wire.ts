@@ -24,7 +24,7 @@
  * rule its transcript is.
  */
 
-import { WireValueSchema } from "@repo/wire";
+import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
@@ -41,6 +41,12 @@ export type AgentPermissionMode =
 
 export const agentPermissionModeSchema = EffectSchema.Literals(
   Object.values(AGENT_PERMISSION_MODE),
+);
+
+/** A permission mode as a reader decodes it: one this build does not know reads as asking, so the agent is never shown running unasked when it may ask. */
+export const agentPermissionModeReadSchema = literalsReadingUnknown(
+  Object.values(AGENT_PERMISSION_MODE),
+  AGENT_PERMISSION_MODE.ASK,
 );
 
 /**
@@ -84,7 +90,11 @@ export const APPROVAL_STATUS = {
 
 export type ApprovalStatus = (typeof APPROVAL_STATUS)[keyof typeof APPROVAL_STATUS];
 
-const approvalStatusSchema = EffectSchema.Literals(Object.values(APPROVAL_STATUS));
+/** Where an ask stands as a reader decodes it: one this build does not know reads as expired, settled with nothing of the answer's reaching the agent. */
+const approvalStatusSchema = literalsReadingUnknown(
+  Object.values(APPROVAL_STATUS),
+  APPROVAL_STATUS.EXPIRED,
+);
 
 /**
  * What settled an ask: a member's answer, a message the member sent while

@@ -11,8 +11,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateDelivery, AppStateSnapshot } from "@repo/host/app-state";
 import { type AppBridge, bridgeEntries } from "@repo/host/bridge";
 import { PUSH_METHOD } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -270,7 +269,7 @@ const ACME_SEVEN = {
 };
 
 /** Main's document listing Acme's task numbered 7, its access read and Descriptions on, whose version history stands. */
-const WITH_SEVEN: AppStateSnapshot = stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+const WITH_SEVEN: AppStateSnapshot = stateWith(NO_EXPERIMENTS, {
   tasks: { ...IDLE_TASKS_VIEW, workspaces: [ACME], tasks: [ACME_SEVEN] },
   access: { admin: false },
 });

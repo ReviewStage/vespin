@@ -1448,7 +1448,7 @@ function ReplyField({
         held: files.reading || unsent.length > 0,
       }}
       // Note that a failed send is said over the box's own notes, a refused file, a dictation's, a cut paste, or an editor that did not load, unless it stands on the not-sent line.
-      note={
+      notes={[
         unsent.length === 0 && failure !== undefined
           ? {
               words: failure,
@@ -1458,8 +1458,8 @@ function ReplyField({
                 refused: true,
               }),
             }
-          : undefined
-      }
+          : undefined,
+      ]}
     />
   );
 }

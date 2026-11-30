@@ -72,6 +72,10 @@ export type InboxChange =
       readonly itemId: string;
       /** When, in epoch milliseconds; null where the reminder is canceled. */
       readonly until: number | null;
+      /** The message of the item's thread it is set on; absent where it is set on the item as a whole, or canceled. */
+      readonly messageId?: string | undefined;
+      /** On a cancel, the instant the reminder it saw came due at, which cancels that one alone, as the service does; absent to cancel whichever stands. */
+      readonly dueAt?: number | undefined;
     }
   | { readonly kind: typeof INBOX_CHANGE.ANSWERED; readonly item: InboxItem };
 
@@ -82,17 +86,31 @@ export interface InboxWritten {
   readonly kept: boolean;
 }
 
-/** The item as a reminder change leaves it, with none where the change cancels it, as the service cancels one; none where it stands so already. */
+/** Whether a reminder change leaves a reminder standing at `remindAt` alone: a cancel naming another that came due (`dueAt`), so a reminder set again since stands, as the service leaves it. */
+export function remindPassesOver(
+  change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.REMINDED }>,
+  remindAt: number | null | undefined,
+): boolean {
+  return change.until === null && change.dueAt !== undefined && remindAt !== change.dueAt;
+}
+
+/** The item as a reminder change leaves it, with none where the change cancels it, as the service cancels one; none where it stands so already, or the cancel names another reminder (`remindPassesOver`). */
 function remindedItem(
   item: InboxItem,
   change: Extract<InboxChange, { readonly kind: typeof INBOX_CHANGE.REMINDED }>,
 ): InboxItem | undefined {
+  if (remindPassesOver(change, item.remindAt)) return undefined;
   const until = change.until ?? undefined;
+  const messageId = until === undefined ? undefined : change.messageId;
 
-  if (item.remindAt === until) return undefined;
-  const { remindAt: _was, ...rest } = item;
+  if (item.remindAt === until && item.remindMessageId === messageId) return undefined;
+  const { remindAt: _was, remindMessageId: _wasOn, ...rest } = item;
 
-  return until === undefined ? rest : { ...rest, remindAt: until };
+  if (until === undefined) return rest;
+
+  return messageId === undefined
+    ? { ...rest, remindAt: until }
+    : { ...rest, remindAt: until, remindMessageId: messageId };
 }
 
 /**

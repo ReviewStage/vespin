@@ -533,7 +533,7 @@ const KEYED_WRITES: readonly KeyedWrite[] = [
   {
     write: "a reminder",
     route: `PUT /api/inbox/${KEYED_ITEM_ID}/remind`,
-    retried: (key: string) => client().remindInboxItem(KEYED_ITEM_ID, null, key),
+    retried: (key: string) => client().remindInboxItem(KEYED_ITEM_ID, { until: null }, key),
   },
   {
     write: "every item marked read",

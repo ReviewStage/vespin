@@ -86,7 +86,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -183,14 +182,14 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
       const { owner, ask } = yield* openAccounts;
       assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), {});
 
-      const turnedOn = yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: true } }));
-      assert.deepEqual(partOf(turnedOn, "experiments"), { [EXPERIMENT.MEMORY]: true });
+      const turnedOn = yield* ask(request(owner, { experiments: { [EXPERIMENT.SKILLS]: true } }));
+      assert.deepEqual(partOf(turnedOn, "experiments"), { [EXPERIMENT.SKILLS]: true });
 
       // The shared part's own write leaves the experiments standing.
       const shared = yield* ask(request(owner, { preferences: {} }));
-      assert.deepEqual(partOf(shared, "experiments"), { [EXPERIMENT.MEMORY]: true });
-      const turnedOff = yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: false } }));
-      assert.deepEqual(partOf(turnedOff, "experiments"), { [EXPERIMENT.MEMORY]: false });
+      assert.deepEqual(partOf(shared, "experiments"), { [EXPERIMENT.SKILLS]: true });
+      const turnedOff = yield* ask(request(owner, { experiments: { [EXPERIMENT.SKILLS]: false } }));
+      assert.deepEqual(partOf(turnedOff, "experiments"), { [EXPERIMENT.SKILLS]: false });
     }),
   );
 
@@ -199,18 +198,18 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
       const { owner, ask } = yield* openAccounts;
 
       const newer = yield* ask(
-        request(owner, { experiments: { [EXPERIMENT.MEMORY]: true, newer: true } }),
+        request(owner, { experiments: { [EXPERIMENT.SKILLS]: true, newer: true } }),
       );
 
-      assert.deepEqual(partOf(newer, "experiments"), { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(partOf(newer, "experiments"), { [EXPERIMENT.SKILLS]: true });
 
-      const refused = yield* ask(request(owner, { experiments: [EXPERIMENT.MEMORY] }));
+      const refused = yield* ask(request(owner, { experiments: [EXPERIMENT.SKILLS] }));
       assert.deepEqual(refused, {
         status: HOSTED_HTTP_STATUS.BAD_REQUEST,
         body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
       });
       assert.deepEqual(partOf(yield* ask(request(owner)), "experiments"), {
-        [EXPERIMENT.MEMORY]: true,
+        [EXPERIMENT.SKILLS]: true,
       });
     }),
   );
@@ -218,7 +217,7 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
   it.effect("answers the bearer's own account's choices and no other's", () =>
     Effect.gen(function* () {
       const { owner, other, ask } = yield* openAccounts;
-      yield* ask(request(owner, { experiments: { [EXPERIMENT.MEMORY]: true } }));
+      yield* ask(request(owner, { experiments: { [EXPERIMENT.SKILLS]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), {});
     }),
   );

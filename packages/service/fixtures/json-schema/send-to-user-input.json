@@ -13,10 +13,6 @@
       "maxLength": 200,
       "description": "The parent message's id, to make this message a reply in its thread."
     },
-    "reply_broadcast": {
-      "type": "boolean",
-      "description": "Also post the reply to the chat."
-    },
     "ask": {
       "anyOf": [
         {

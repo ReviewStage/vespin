@@ -15,7 +15,7 @@
  * (`WaitingRow`); nothing while none waits. Under it stand two
  * columns. The first lists its agents, each the row a task's agents stand
  * in (`AgentListRow`), and the pull requests they opened, each in a task
- * row's anatomy as the Merge queue page draws one, opening in its Pull
+ * row's anatomy, opening in its Pull
  * request tab. The second lists its open tasks and those done this week,
  * each the Tasks page's own row (`RecentTasks`). A section with nothing to
  * list stands nowhere, and a list longer than its cap shows its first rows
@@ -328,7 +328,7 @@ function PullRequestKey({ number }: { number: number }): React.JSX.Element {
 
 /**
  * Pull requests: those the Manager's agents opened, the open ones first,
- * each a task's row's anatomy as the Merge queue page stands its own: its
+ * each in a task's row's anatomy: its
  * number where a task's key stands, its mark where its status does, its
  * title, and how many lines it changes, a press opening it in its Pull
  * request tab on its task.

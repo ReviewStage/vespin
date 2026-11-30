@@ -10,8 +10,9 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 /**
  * The Inbox's row, after Home's. At its end it counts what the Inbox's chosen
  * view lists, Questions what waits on the developer and Open what they are
- * not done with (`useInboxViewCount`), in that view's tone, as the phone's
- * bar counts it (`mobile-bar.tsx`). A press opens the window's Inbox
+ * not done with, in that view's tone, or, with the Inbox feed on, the feed's
+ * cards that need them (`useInboxViewCount`), as the phone's bar counts it
+ * (`mobile-bar.tsx`). A press opens the window's Inbox
  * (`desktop-inbox.tsx`). Note that it opens no menu: Mark all as read stands
  * on the Inbox's own head, where its reader looks for it.
  */
@@ -22,7 +23,7 @@ export function SidebarInboxRow({
   onOpen,
   onOpenInTab,
 }: {
-  /** What the Inbox's chosen view lists (`useInboxViewCount`). */
+  /** What the Inbox's chosen view lists, or the feed's cards that need the reader (`useInboxViewCount`). */
   count: NavCount;
   current: boolean;
   disabled: boolean;

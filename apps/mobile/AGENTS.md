@@ -71,12 +71,13 @@ cloud device service, and never dispatch `ios-simulators.yml` from an agent.
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
   image) runs only by hand, never from an agent. It generates
-  the native project, builds the Release simulator app, runs the Maestro flows
-  on the iPhone 18 Pro, the iPhone Duo as it boots, and the iPad Pro 11-inch,
-  each a job of its own on its own runner, in parallel, and uploads each
-  simulator's screenshots as an artifact of its own,
-  `mobile-screenshots-<simulator slug>`, kept whether or not the flows
-  passed.
+  the native project and builds the Release simulator app once, then runs the
+  Maestro flows on the iPhone 18 Pro, the iPhone Duo as it boots, and the iPad
+  Pro 11-inch, each simulator's flows split into shards of at most 20, each
+  shard a job of its own on its own runner, in parallel, and uploads each
+  shard's screenshots as an artifact of its own,
+  `mobile-screenshots-<simulator slug>-<shard>`, kept whether or not the flows
+  passed, or ran past their limit.
 
 A pull request merges on the Linux checks alone, with no device check first;
 device problems show in the TestFlight builds. For screenshots, ask the Mac
@@ -89,7 +90,8 @@ gh run download <run id> --pattern 'mobile-screenshots-*' --dir /tmp/mobile-scre
 ```
 
 Each simulator's pictures, in each appearance, are under
-`/tmp/mobile-screenshots/mobile-screenshots-<slug>/<light|dark>/debug/<flow>/takeScreenshot/`,
+`/tmp/mobile-screenshots/mobile-screenshots-<slug>-<shard>/<light|dark>/debug/<flow>/takeScreenshot/`,
+in whichever of its shards ran the flow,
 named as the flow's `takeScreenshot` steps name them; a failed step's own
 screenshot is under `debug/<flow>/screenshots/` beside them, with the screen's
 tree at that step under `debug/<flow>/screen-hierarchy/` and Maestro's log
@@ -205,8 +207,9 @@ Each thread, task, agent, and pull request screen advertises an
 its title and its vespin.dev page, so Handoff offers it on the member's other
 devices (`useScreenActivity`, `src/system-activity/`). While an account is
 signed in, the chosen workspace's tasks and Inbox threads stand in the app's
-own Core Spotlight index, each named by its vespin.dev link, emptied on
-sign-out. What is built from the document, the activities, the items, and the
+own Core Spotlight index, each named by its vespin.dev link, built only while
+the app is out of front (`src/system-activity/spotlight-index.tsx`), and
+emptied on sign-out. What is built from the document, the activities, the items, and the
 route a continued activity or a tapped item opens, is
 `@repo/features/ios-system-activity`; the app's native module, autolinked
 from `modules/system-activity/`, sets the activity, writes the index, and
@@ -226,7 +229,7 @@ group's header in the Tasks list, or onto Pinned or a section in the iPad's side
 an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
-controller, so a tab root's large title collapses as the list scrolls. A row's long press menu, its preview, and its swipes are SwiftUI's own,
+controller, so a tab root's large title collapses as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
 none of their views. A view handed a modifier the build does not register draws as it
@@ -267,7 +270,7 @@ four pictures: a share
 extension `app.config.ts` adds beside the other two, whose Swift is under
 `share-extension/`. An extension runs with no React Native and no host, so
 its sheet is plain SwiftUI, drawn from a snapshot the app keeps in their
-App Group (`src/share-sheet.ts`, `@repo/features/ios-share-wire`): the
+App Group (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`): the
 workspace the phone works in, each workspace, and the repositories each
 reaches, and where Start is sent. Start sends the task as New task does
 (`share-extension/ShareStart.swift`), under the account's current access

@@ -286,7 +286,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: Redacted.make(RING),
@@ -2021,7 +2020,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a message opening with a command the CLI runs goes bare, and one that would change the agent's row goes behind words",
+    "a message opening with a command the CLI runs goes bare, and one that would change the agent's row, or a /goal pause Claude Code's documented /goal has no word for, goes behind words",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -2041,8 +2040,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         yield* sessions.send(opened.sessionId, message(agent, "/compact keep the plan"));
         yield* sessions.send(opened.sessionId, message(agent, "/effort low"));
+        yield* sessions.send(opened.sessionId, message(agent, "/goal pause"));
+        yield* sessions.send(opened.sessionId, message(agent, "/goal every test passes"));
 
-        const [compact, effort] = (yield* launchRead(api.commands[0], readClaudeCodeConfig)).lines
+        // A teammate's line, its sender's label leading it.
+        yield* sessions.send(opened.sessionId, {
+          ...message(agent, ""),
+          message: [
+            { type: "text", text: "Ada wrote:" },
+            { type: "text", text: "/goal resume" },
+          ],
+        });
+
+        const [compact, effort, pause, goal, resume] = (yield* launchRead(
+          api.commands[0],
+          readClaudeCodeConfig,
+        )).lines
           .filter(
             (line): line is Extract<InputLine, { type: "message" }> =>
               line.type === INPUT_LINE.MESSAGE,
@@ -2053,6 +2066,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The CLI runs a command from the last text block alone, so the turn's words after it leave it words.
         assert.deepEqual(effort?.content[0], { type: "text", text: "/effort low" });
         assert.equal(effort?.content.length, 2);
+        // Run, a pause would set a goal whose condition is the word, so the turn's words go after it, wherever it stands.
+        assert.equal(pause?.content.length, 2);
+        assert.notDeepEqual(resume?.content.at(-1), { type: "text", text: "/goal resume" });
+        assert.deepEqual(goal?.content, [{ type: "text", text: "/goal every test passes" }]);
       }),
   );
 
@@ -2829,15 +2846,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   /**
    * An agent whose session opened with every experiment of its workspace off
    * and took one step, its runner since ended, and whose workspace then
-   * turned Task descriptions on: the next message finds the session opened
-   * on experiments no longer standing; or, where it is asked, whose agent
-   * moved to another place since (`move.ts`), or whose session opened while
-   * Done and follow-ups stood (`turnEnd`), its experiments left standing.
+   * turned Reply buttons on: the next message finds the session opened on
+   * experiments no longer standing; or, where it is asked, whose agent moved
+   * to another place since (`turn-context.ts`'s `moved`), or whose session
+   * opened while Done and follow-ups stood (`turnEnd`) or while Task
+   * descriptions was off in its workspace (`descriptionsOff`), its
+   * experiments left standing.
    */
   const flippedSession = (
     api: ReturnType<typeof runnerSandboxApi>,
     moved = false,
     turnEnd = false,
+    descriptionsOff = false,
   ) =>
     Effect.gen(function* () {
       const { userId, agent } = yield* openAgent;
@@ -2857,9 +2877,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       // The session opened with every experiment of its workspace off, and took one step.
       yield* recordNativeTurnHanded(target, {
         experiments: {
-          descriptionsOn: false,
-          memoryOn: false,
+          replyButtonsOn: false,
           ...(turnEnd && { turnEndOn: true }),
+          ...(descriptionsOff && { descriptionsOn: false }),
         },
         ...(moved ? { moved: { from: { onMac: true }, to: { onMac: false } } } : undefined),
       });
@@ -2880,10 +2900,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       );
       api.idleStop();
 
-      if (!moved && !turnEnd) {
+      if (!moved && !turnEnd && !descriptionsOff) {
         yield* setWorkspaceExperiment({
           organizationId: agent.organizationId,
-          experiment: EXPERIMENT.DESCRIPTIONS,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: userId,
         });
@@ -2893,16 +2913,23 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     });
 
   it.effect.each([
-    ["whose workspace's experiments changed since its session opened", false, false],
-    ["moved to another place since its session opened", true, false],
-    ["whose session opened while Done and follow-ups stood", false, true],
+    ["whose workspace's experiments changed since its session opened", false, false, false],
+    ["moved to another place since its session opened", true, false, false],
+    ["whose session opened while Done and follow-ups stood", false, true, false],
+    ["whose session opened while its workspace had Task descriptions off", false, false, true],
   ] as const)(
     "a message to an agent %s opens a fresh session, its conversation so far replayed ahead of the turn's words",
-    ([, moved, turnEnd]) =>
+    ([, moved, turnEnd, descriptionsOff]) =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
-        const { userId, agent, sessions, opened } = yield* flippedSession(api, moved, turnEnd);
+
+        const { userId, agent, sessions, opened } = yield* flippedSession(
+          api,
+          moved,
+          turnEnd,
+          descriptionsOff,
+        );
 
         const sent = yield* sentAndDelivered(sessions, opened.sessionId, agent, "Now the emails.");
 
@@ -3011,10 +3038,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent, sessions, opened } = yield* flippedSession(api);
-        // The session opened on what the workspace now has: Task descriptions on alone.
+        // The session opened on what the workspace now has: Reply buttons on alone.
         yield* recordNativeTurnHanded(
           { userId, conversationId: agent.conversationId },
-          { experiments: { descriptionsOn: true, memoryOn: false } },
+          { experiments: { replyButtonsOn: true } },
         );
         const db = yield* Database;
         const line = yield* writtenLine(agent, "Now the emails.");
