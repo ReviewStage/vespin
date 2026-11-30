@@ -346,7 +346,7 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toContain("mail-icon");
   });
 
-  it("draws the pictures a line carried over its words, one its words name where they name it, one kept apart read by its id, and its other files as chips under them", () => {
+  it("draws each picture a person's line carried as its chip in its words, one its words name where they name it and one they never named at their start, one kept apart read by its id, and its other files as chips under them", () => {
     const shot = "data:image/png;base64,iVBORw0KGgo=";
 
     const items = transcriptItems(
@@ -385,9 +385,10 @@ describe("transcriptItems", () => {
 
     expect(items[0]).toMatchObject({
       kind: TRANSCRIPT_ITEM.SAID,
-      words: "The button is cut off in [Picture 1].",
-      pictures: [{ name: "bug.png", url: shot, pictureId: undefined }],
+      words: "[Picture 2] The button is cut off in [Picture 1].",
+      pictures: [],
       wordPictures: new Map([
+        ["Picture 2", { key: "0", name: "Picture 2", url: shot, pictureId: undefined }],
         ["Picture 1", { key: "4", name: "Picture 1", url: undefined, pictureId: "picture-9" }],
       ]),
       files: [
@@ -1637,20 +1638,25 @@ describe("managerChatItems", () => {
       ["Fix the login.", "Pat", false, false],
       ["On it.", "Pat", true, false],
       ["", "Pat", true, true],
-      ["And the signup.", "Grace", true, false],
+      ["[Picture 1] And the signup.", "Grace", true, false],
       ["Thanks!", "Pat", false, false],
-      ["One more thing.", "Ada", false, false],
+      ["[Picture 1] One more thing.", "Ada", false, false],
       [TRANSCRIPT_ITEM.WORKING, "Pat is working…"],
     ]);
     // Note that what the Manager showed stands on its own line, over its words, as the panel's chat stands it.
     expect(items[3]).toMatchObject({ shown: [{ id: "shot", label: "Picture" }] });
     expect(items[4]).toMatchObject({
-      pictures: [{ name: "signup.png", pictureId: "kept-shot", url: undefined }],
+      pictures: [],
+      wordPictures: new Map([
+        ["Picture 1", { key: "0", name: "Picture 1", pictureId: "kept-shot", url: undefined }],
+      ]),
       files: [{ name: "notes.txt", base64: "YQpi", size: "2 lines" }],
     });
-    // Note that a line on its way draws its picture from the bytes it carries, before its row lands.
+    // Note that a line on its way draws its picture's chip from the bytes it carries, before its row lands.
     expect(items[6]).toMatchObject({
-      pictures: [{ name: "Picture 1", url: "data:image/png;base64,iVBORw0KGgo=" }],
+      wordPictures: new Map([
+        ["Picture 1", { key: "0", name: "Picture 1", url: "data:image/png;base64,iVBORw0KGgo=" }],
+      ]),
     });
   });
 
@@ -2033,19 +2039,23 @@ describe("managerChatItems", () => {
 
 describe("chatCardPictures", () => {
   it("draws a chat message's still pictures as its chat does: a kept one by its id at its size, named by its caption, and a carried image by its bytes; never a recording or another file", () => {
-    const { pictures } = chatCardPictures("", [
-      {
-        id: "shot",
-        mediaType: "image/png",
-        caption: "Before, light",
-        width: 1170,
-        height: 2532,
-      },
-      { id: "kept-unnamed", mediaType: "image/jpeg" },
-      { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
-      { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
-      { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
-    ]);
+    const { pictures } = chatCardPictures({
+      text: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      attachments: [
+        {
+          id: "shot",
+          mediaType: "image/png",
+          caption: "Before, light",
+          width: 1170,
+          height: 2532,
+        },
+        { id: "kept-unnamed", mediaType: "image/jpeg" },
+        { id: "clip", mediaType: "video/webm", caption: "Scrolling the feed" },
+        { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AA==" },
+        { name: "notes.txt", mediaType: "text/plain", url: "data:text/plain;base64,AA==" },
+      ],
+    });
 
     expect(pictures.map(({ source, alt, size }) => ({ source, alt, size }))).toEqual([
       { source: { pictureId: "shot" }, alt: "Before, light", size: { width: 1170, height: 2532 } },
@@ -2054,17 +2064,25 @@ describe("chatCardPictures", () => {
     ]);
   });
 
-  it("draws a picture a member's words name by its picture marker where the marker stands, and only the rest over the words, one a file's marker names among them", () => {
-    const { pictures, wordPictures } = chatCardPictures(
-      "Like [Picture 1]? See [File: sketch.png].",
-      [
+  it("draws every picture a member put in as its chip in their words: one they named where its marker stands, one a file's marker names marked there as a picture, and one they never named at the start", () => {
+    const { words, pictures, wordPictures } = chatCardPictures({
+      text: "Like [Picture 1]? See [File: sketch.png].",
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      attachments: [
         { name: "Picture 1", mediaType: "image/png", url: "data:image/png;base64,AA==" },
         { name: "Picture 2", mediaType: "image/png", url: "data:image/png;base64,AB==" },
         { name: "sketch.png", mediaType: "image/png", url: "data:image/png;base64,AC==" },
       ],
-    );
+    });
 
-    expect(pictures.map(({ name }) => name)).toEqual(["Picture 2", "sketch.png"]);
-    expect(wordPictures?.get("Picture 1")?.source).toEqual({ url: "data:image/png;base64,AA==" });
+    expect(words).toBe("[Picture 2] Like [Picture 1]? See [Picture 3].");
+    expect(pictures).toEqual([]);
+    expect(
+      [...(wordPictures?.entries() ?? [])].map(([name, { source }]) => [name, source]),
+    ).toEqual([
+      ["Picture 1", { url: "data:image/png;base64,AA==" }],
+      ["Picture 2", { url: "data:image/png;base64,AB==" }],
+      ["Picture 3", { url: "data:image/png;base64,AC==" }],
+    ]);
   });
 });

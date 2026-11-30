@@ -327,3 +327,120 @@ export function placedFiles<T>(
 
   return { unplaced, runs };
 }
+
+/** How `markedPictures` reads and renames a message's files, whatever shape its caller keeps them in. */
+export interface MarkedPicturesOf<T> {
+  readonly nameOf: (file: T) => string;
+  readonly isPicture: (file: T) => boolean;
+  readonly renamed: (file: T, name: string) => T;
+}
+
+/** A person's words and files as `markedPictures` answers them: every picture named as a picture and marked in the words, and the picture's name each marker it rewrote names it by now, by the name the marker was written with. */
+export interface MarkedPictures<T> {
+  readonly words: string;
+  readonly files: readonly T[];
+  readonly moved: ReadonlyMap<string, string>;
+}
+
+/** Whether the words open on a Markdown block of their own, a heading, a list, a quote, a fence, or a table, which a marker written before it on its line would turn into words. */
+const OPENS_BLOCK = /^\s*(?:[#>*+|`~-]|\d+[.)]\s)/u;
+
+/**
+ * A person's words and files with each picture named as a picture and
+ * marked in the words, so every surface draws each as the chip its own
+ * marker draws: a picture a marker names keeps its place, its marker
+ * rewritten as a picture's where the box named it by its own name
+ * ("[File: mockup.png]" becomes "[Picture 2]"), and a picture no marker
+ * names, as a Slack message's or a line of pictures alone, is marked at the
+ * start of the words, or alone where there are none. Note that a new name
+ * numbers past every picture's the message holds, so it never names another
+ * file, and that the files keep their order and every file that is no
+ * picture keeps its name.
+ */
+export function markedPictures<T>(
+  words: string,
+  files: readonly T[],
+  of: MarkedPicturesOf<T>,
+): MarkedPictures<T> {
+  const markers = fileMarkers(words);
+  const names = [...markers.map((marker) => marker.name), ...files.map(of.nameOf)];
+  let next = Number(PICTURE_NAME.exec(nextPictureName(names))?.[1] ?? 1);
+
+  const fresh = () => {
+    const name = pictureName(next);
+    next += 1;
+
+    return name;
+  };
+
+  const renamed = new Map<number, string>();
+  const placed = new Set<number>();
+  const moved = new Map<string, string>();
+  let written = "";
+  let at = 0;
+
+  // Note that a marker names the first file of its name not yet placed, a picture's marker an image alone, as the panel's words place them.
+  for (const marker of markers) {
+    const index = files.findIndex(
+      (file, place) =>
+        !placed.has(place) &&
+        of.nameOf(file) === marker.name &&
+        (!isPictureName(marker.name) || of.isPicture(file)),
+    );
+
+    let name = moved.get(marker.name);
+
+    if (index !== -1) {
+      placed.add(index);
+      const file = files[index];
+
+      if (file !== undefined && of.isPicture(file) && !isPictureName(marker.name)) {
+        name = fresh();
+        renamed.set(index, name);
+        moved.set(marker.name, name);
+      }
+    }
+
+    if (name === undefined) continue;
+    written += words.slice(at, marker.start) + fileMarker(name);
+    at = marker.end;
+  }
+
+  written += words.slice(at);
+
+  // Note that a picture's own name is kept where no picture placed before it holds it, so its marker names it alone.
+  const taken = new Set(
+    files.flatMap((file, index) =>
+      placed.has(index) ? [renamed.get(index) ?? of.nameOf(file)] : [],
+    ),
+  );
+
+  const lead: string[] = [];
+
+  files.forEach((file, index) => {
+    if (placed.has(index) || !of.isPicture(file)) return;
+    const own = of.nameOf(file);
+    const name = isPictureName(own) && !taken.has(own) ? own : fresh();
+
+    if (name !== own) renamed.set(index, name);
+    taken.add(name);
+    lead.push(fileMarker(name));
+  });
+
+  const led =
+    lead.length === 0
+      ? written
+      : written.trim() === ""
+        ? lead.join(" ")
+        : `${lead.join(" ")}${OPENS_BLOCK.test(written) ? "\n\n" : " "}${written}`;
+
+  return {
+    words: led,
+    moved,
+    files: files.map((file, index) => {
+      const name = renamed.get(index);
+
+      return name === undefined ? file : of.renamed(file, name);
+    }),
+  };
+}

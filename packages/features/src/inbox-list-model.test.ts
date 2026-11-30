@@ -141,7 +141,7 @@ describe("inboxThreadMessages", () => {
     expect(message?.words).toBe("The plan is in plan.pdf.");
   });
 
-  it("keeps a member's marker naming one of their pictures in the words, drawn there as its chip rather than after them, and says any other marker as its file's name", () => {
+  it("keeps a member's marker naming one of their pictures in the words, drawn there as its chip, marks a picture they never named at the start of the words, and says any other marker as its file's name", () => {
     const item: InboxItem = {
       id: ITEM,
       agentId: "agent-1",
@@ -170,7 +170,7 @@ describe("inboxThreadMessages", () => {
 
     const [message] = inboxThreadMessages(item, "Agent", undefined);
 
-    expect(message?.words).toBe("Like [Picture 1], see plan.pdf.");
+    expect(message?.words).toBe("[Picture 2] Like [Picture 1], see plan.pdf.");
     expect([...(message?.named.entries() ?? [])]).toEqual([
       [
         "Picture 1",
@@ -183,8 +183,17 @@ describe("inboxThreadMessages", () => {
           height: 3,
         },
       ],
+      [
+        "Picture 2",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: SHOT,
+          name: "Picture 2",
+          mediaType: "image/png",
+        },
+      ],
     ]);
-    expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([SHOT, PLAN_PDF]);
+    expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([PLAN_PDF]);
   });
 
   it("keeps the values an answer filled, in the order it sent them, a yes or no as its word, so a settled thread still says what was answered", () => {

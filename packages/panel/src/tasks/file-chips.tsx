@@ -1,5 +1,10 @@
 import { chipBase64, type FileChip } from "@repo/features/attachment-model";
-import { fileMarkers, isPictureName } from "@repo/features/file-marker";
+import {
+  fileMarkers,
+  isPictureName,
+  type MarkedPictures,
+  markedPictures,
+} from "@repo/features/file-marker";
 import { AttachmentRef } from "@repo/ui";
 import { Predicate } from "effect";
 import { createContext, Fragment, type ReactNode, useState } from "react";
@@ -41,6 +46,29 @@ function namedBy(file: FileChip, name: string): boolean {
 /** The files a message carries as a copy of it finds them, by the name its words' markers give each (`useMessageCopy`). */
 export function filesByName(files: readonly FileChip[]): Pick<WordFiles, "file"> {
   return { file: (name) => files.find((each) => namedBy(each, name)) };
+}
+
+/** A file of a person's message as its words name it. */
+interface NamedFile {
+  readonly name: string;
+  readonly mediaType: string;
+}
+
+/**
+ * A person's words and files with each picture marked in the words as a
+ * picture (`markedPictures`), so each picture they put in draws as its chip
+ * on every surface, one their words never named, as a Slack message's or a
+ * line of pictures alone, at the start of the words.
+ */
+export function markedPictureFiles<File extends NamedFile>(
+  words: string,
+  files: readonly File[],
+): MarkedPictures<File> {
+  return markedPictures(words, files, {
+    nameOf: (file) => file.name,
+    isPicture: (file) => file.mediaType.startsWith("image/"),
+    renamed: (file, name) => ({ ...file, name }),
+  });
 }
 
 /** A file's pill: a picture's thumbnail, or any other file's type, and its open where its bytes are here; without `onOpen`, an inert pill hanging nothing, as a row's line draws it. */
@@ -162,10 +190,12 @@ export function useWordFiles(
   files: readonly FileChip[],
   words: string,
   uploading = false,
+  moved?: ReadonlyMap<string, string>,
 ): ShownWordFiles {
   const placed = filesInWords(files, words);
   const viewer = useWordFileViewer(placed.filter((file) => file.url !== ""));
-  const file = (name: string) => files.find((each) => namedBy(each, name));
+  // Note that a marker its words were sent with still finds its picture once marked as one (`markedPictures`), so a copy of the words carries it.
+  const file = (name: string) => files.find((each) => namedBy(each, moved?.get(name) ?? name));
 
   const chip = (name: string) => (
     <WordFileChip name={name} file={file(name)} onOpen={viewer.open} uploading={uploading} />

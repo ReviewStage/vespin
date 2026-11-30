@@ -22,7 +22,13 @@
 import { Predicate } from "effect";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
-import { fileMarker, fileMarkers, isPictureName, markersAsNames } from "./file-marker.js";
+import {
+  fileMarker,
+  fileMarkers,
+  isPictureName,
+  markedPictures,
+  markersAsNames,
+} from "./file-marker.js";
 import { fillInWords, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -1990,6 +1996,13 @@ function mediaKindOf(file: InboxMessageFile): InboxMediaKind {
   return INBOX_MEDIA.FILE;
 }
 
+/** How a member's files are read and renamed as pictures, as their words mark each (`markedPictures`). */
+const MEMBER_PICTURES = {
+  nameOf: (file: InboxMessageFile) => file.name,
+  isPicture: (file: InboxMessageFile) => mediaKindOf(file) === INBOX_MEDIA.PICTURE,
+  renamed: (file: InboxMessageFile, name: string) => ({ ...file, name }),
+};
+
 /**
  * Each message of an item's thread, in its order, as a client draws it
  * without the panel's member directory: the agent's under `agentName`, a
@@ -2013,9 +2026,15 @@ export function inboxThreadMessages(
 ): readonly InboxThreadMessage[] {
   return (item.thread ?? []).map((message) => {
     const agent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-    const carried = new Map((message.files ?? []).map((file) => [file.attachmentId, file]));
 
-    const drawn = picturesDrawn(message.text, item.id).map(({ attachmentId }) => {
+    // Note that each picture a member put in is marked in their words as a picture, so it stands as its chip there whether they named it or not, as the panel draws it (`markedPictures`).
+    const { words: text, files: sent } = agent
+      ? { words: message.text, files: message.files ?? [] }
+      : markedPictures(message.text, message.files ?? [], MEMBER_PICTURES);
+
+    const carried = new Map(sent.map((file) => [file.attachmentId, file]));
+
+    const drawn = picturesDrawn(text, item.id).map(({ attachmentId }) => {
       const file = carried.get(attachmentId);
 
       const kind = file === undefined ? INBOX_MEDIA.PICTURE : mediaKindOf(file);
@@ -2034,13 +2053,11 @@ export function inboxThreadMessages(
     const onCard =
       message.ask?.status === INBOX_ASK_STATUS.OPEN ? optionFileIds(message.ask) : new Set();
 
-    const files = inboxCommentFiles(message.files ?? [], message.text, item.id);
+    const files = inboxCommentFiles(sent, text, item.id);
 
     // Note that a member's marker names a picture by its name, the first of that name alone, and an agent's words write none, as the panel reads them.
     const markers = new Set(
-      agent
-        ? []
-        : fileMarkers(message.text).flatMap(({ name }) => (isPictureName(name) ? [name] : [])),
+      agent ? [] : fileMarkers(text).flatMap(({ name }) => (isPictureName(name) ? [name] : [])),
     );
 
     const named = new Map<string, InboxMessageMedia>();
@@ -2082,7 +2099,7 @@ export function inboxThreadMessages(
       },
       at: message.createdAt,
       // Note that a marker naming one of its pictures stays its marker, drawn as the picture's chip, and any other is said as the file's name, since that file stands as its own picture or chip over the words.
-      words: markersAsNames(message.text, named),
+      words: markersAsNames(text, named),
       typed: !agent,
       media,
       named,

@@ -26,7 +26,7 @@ import {
 import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { KeptFileChips, WordFilesOf } from "./agent-pictures.js";
 import { CommandRef, sentCommands } from "./command-ref.js";
-import { WordFilesContext } from "./file-chips.js";
+import { markedPictureFiles, WordFilesContext } from "./file-chips.js";
 import type { SkillSource } from "./skill-picker.js";
 import { opensFile, SkillRef, type SkillSubject, type SkillWithFile } from "./skill-ref.js";
 import { type TranscriptElement, TranscriptWords } from "./transcript-blocks.js";
@@ -325,8 +325,11 @@ export interface SentMessageBody {
 
 /**
  * A message a person sent, as every surface draws one: each file its words
- * name stands in them as its chip, the rest in its files' row, and its Copy
- * carries them. While it is on its way its files wear the upload's cover.
+ * name stands in them as its chip, and each picture as its chip whether
+ * they named it or not, one they never named at their start
+ * (`markedPictureFiles`); the other files stand in its files' row, and its
+ * Copy carries them. While it is on its way its files wear the upload's
+ * cover.
  */
 export function SentMessage({
   files,
@@ -339,11 +342,13 @@ export function SentMessage({
   sending?: boolean;
   children: (body: SentMessageBody) => ReactNode;
 }): ReactNode {
+  const marked = useMemo(() => markedPictureFiles(words, files), [words, files]);
+
   return (
-    <WordFilesOf files={files} words={words} sending={sending}>
+    <WordFilesOf files={marked.files} words={marked.words} sending={sending} moved={marked.moved}>
       {children({
-        files: <KeptFileChips files={files} sending={sending} />,
-        words: words === "" ? null : <SentWords text={words} />,
+        files: <KeptFileChips files={marked.files} sending={sending} />,
+        words: marked.words === "" ? null : <SentWords text={marked.words} />,
       })}
     </WordFilesOf>
   );

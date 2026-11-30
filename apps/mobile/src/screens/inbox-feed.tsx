@@ -527,7 +527,7 @@ function chatPictures(
   placed: ReturnType<typeof chatCardPictures> | undefined,
   refOf: ReturnType<typeof usePictures>["refOf"],
   retry: ReturnType<typeof usePictures>["retry"],
-): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> {
+): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> & { readonly words?: string } {
   const wordPictures = placed?.wordPictures;
 
   const wordPicture = (name: string): MarkdownWordPicture | undefined => {
@@ -540,6 +540,8 @@ function chatPictures(
   };
 
   return {
+    // Note that a person's words are drawn as marked, each picture they put in named there as its chip (`chatCardPictures`).
+    ...(placed === undefined ? undefined : { words: placed.words }),
     media: (placed?.pictures ?? []).map((picture) => chatPictureMedia(picture, refOf, retry)),
     wordPictures,
     wordPicture,
@@ -604,7 +606,7 @@ function chatMessage(
   manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
   pictureOf: PictureOf,
   writerOpen: FeedDoors["writerOpen"],
-  pictures: Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture">,
+  pictures: ReturnType<typeof chatPictures>,
   menu: ThreadMessage["menu"],
 ): ThreadMessage {
   const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
@@ -693,10 +695,7 @@ function ManagerThreadCard({
   const pictured = useMemo(
     () =>
       new Map(
-        [thread.root, ...thread.replies].map((message) => [
-          message.id,
-          chatCardPictures(message.text, message.attachments),
-        ]),
+        [thread.root, ...thread.replies].map((message) => [message.id, chatCardPictures(message)]),
       ),
     [thread],
   );
@@ -860,12 +859,15 @@ function ManagerThreadCard({
 
   // Note that the reader's replies on their way stand after the thread's messages until their rows land, as the chat's thread stands them, from the same `sending` its page reads.
   const sending = going.map((sent) => {
+    // Note that a reply on its way draws its pictures from the bytes it carries, as its row will once it lands.
+    const message = sendingMessage(sent, agentId, readerId, memberOf);
+
     const drawn = chatMessage(
-      sendingMessage(sent, agentId, readerId, memberOf),
+      message,
       { name, face: thread.managerFace },
       pictureOf,
       writerOpen,
-      { media: [] },
+      chatPictures(chatCardPictures(message), refOf, retry),
       undefined,
     );
 
