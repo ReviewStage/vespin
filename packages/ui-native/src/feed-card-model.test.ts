@@ -37,13 +37,18 @@ describe("feedCardBody", () => {
     { name: "over every reply drawn where a folded one is new", readThrough: 1.5, newAt: 0 },
     { name: "past the reader's own reply, which is never new", readThrough: 2.5, newAt: 1 },
     { name: "nowhere where the root itself is new", readThrough: -1, newAt: undefined },
+    {
+      name: "over every reply drawn where the thread keeps no mark of its own and its first reply is folded",
+      readThrough: null,
+      newAt: 0,
+    },
   ])("stands New $name", ({ readThrough, newAt }) => {
     const body = drawn({
       root,
       replies,
       replyCount: replies.length,
       unread: true,
-      readThrough: readThrough * 60_000,
+      readThrough: readThrough === null ? null : readThrough * 60_000,
     });
 
     expect(body.newAt).toBe(newAt);

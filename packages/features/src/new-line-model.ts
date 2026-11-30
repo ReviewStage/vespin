@@ -12,8 +12,10 @@
  * afresh.
  *
  * A Manager's chat thread keeps a mark (`readThrough`), and New stands over
- * the first reply someone else sent after it, never where the thread was
- * never read or its root itself is new, since then the whole thread is. An
+ * the first reply someone else sent after it, never where its root itself is
+ * new, since then the whole thread is; one with no mark of its own (null) is
+ * unread from its replies alone, its root read with its chat, and New stands
+ * over its first reply someone else sent. An
  * Inbox item keeps only whether it is unread, and New stands over its newest
  * reply someone else sent while it is. Where the first new reply is one the
  * view folds or does not hold, New stands over every reply it shows, since
@@ -39,7 +41,7 @@ export interface NewLineThread {
   readonly replyCount?: number | undefined;
   /** Whether something of the thread is new to the reader. */
   readonly unread: boolean;
-  /** The instant the reader read the thread through, null where they never read it; none where the thread keeps no such mark, as an Inbox item keeps only whether it is unread. */
+  /** The instant the reader read the thread through, null where they keep no mark of it of its own; none where the thread keeps no such mark at all, as an Inbox item keeps only whether it is unread. */
   readonly readThrough?: number | null | undefined;
 }
 
@@ -63,17 +65,20 @@ export function newLineOf(thread: NewLineThread): NewLine {
 
   if (!unread) return null;
   const others = replies.filter((reply) => !reply.own);
+  // Note that a reply the view does not hold is older than every one it holds, so New over the first held stands over every reply drawn.
+  const unheld = replyCount !== undefined && replyCount > replies.length;
 
   if (readThrough === undefined) return lineAt(others.at(-1));
 
-  if (readThrough === null || (root !== undefined && root.at > readThrough)) return null;
+  // Note that a thread with no mark of its own is unread from its replies alone, its root read with the chat, so New stands before every reply: over the first someone else sent, or over every one drawn where the view does not hold them all.
+  if (readThrough === null) return lineAt(unheld ? replies[0] : others[0]);
+
+  if (root !== undefined && root.at > readThrough) return null;
   const first = others.find((reply) => reply.at > readThrough);
 
   if (first !== undefined) return lineAt(first);
 
-  // Note that a thread unread past every reply the view holds is new in one it does not, older than them all.
-  const unheld = replyCount !== undefined && replyCount > replies.length;
-
+  // Note that a thread unread past every reply the view holds is new in one it does not.
   return unheld ? lineAt(replies[0]) : null;
 }
 

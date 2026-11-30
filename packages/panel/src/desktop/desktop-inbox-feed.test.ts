@@ -1148,43 +1148,56 @@ test("a Manager thread card's reply offers Remind me about this on its bar, whos
   assert.deepEqual(reminders, [[ROOT, "1a2b3c4d"]]);
 });
 
-test("a card's New stays over the reply it first stood over while the feed stays open, though the reader's mark moves past it and a reply lands after", async () => {
-  const reply = (id: string, at: number, text: string) => ({ ...chatMessage(id, ROOT, at), text });
-  const first = reply("1a2b3c4d", 5_000, "Cut it at noon.");
-  const { page } = mount({ drawnWhileOpen: true });
+/** The reader's mark on a thread as its card is first drawn: past its root, or none of the thread's own, as a thread read with its whole chat comes, which reads its replies alone unread. */
+const FIRST_MARKS = [
+  { mark: "past its root", readThrough: 4_500 },
+  { mark: "none of its own", readThrough: null },
+] as const;
 
-  /** Delivers the Manager's one thread as the threads read holds it. */
-  const deliver = (thread: ManagerThreadView) =>
-    act(() =>
-      world.deliverParts({
-        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [thread] } } },
-      }),
-    );
+test.each(FIRST_MARKS)(
+  "a card's New, its thread's mark $mark, stays over the first reply someone else wrote while the feed stays open, though the reader's mark moves past it and a reply lands after",
+  async ({ readThrough }) => {
+    const reply = (id: string, at: number, text: string) => ({
+      ...chatMessage(id, ROOT, at),
+      text,
+    });
 
-  /** The words of each reply New stands over. */
-  const newOver = () =>
-    [...page.querySelectorAll(".ui-new-messages-rule")].map(
-      (rule) => rule.parentElement?.querySelector(".ui-channel-message-words")?.textContent,
-    );
+    const first = reply("1a2b3c4d", 5_000, "Cut it at noon.");
+    const { page } = mount({ drawnWhileOpen: true });
 
-  deliver({ ...THREAD, unread: true, readThrough: 4_500, replies: [first] });
-  await settle();
-  assert.deepEqual(newOver(), ["Cut it at noon."]);
+    /** Delivers the Manager's one thread as the threads read holds it. */
+    const deliver = (thread: ManagerThreadView) =>
+      act(() =>
+        world.deliverParts({
+          [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [thread] } } },
+        }),
+      );
 
-  // The reader's mark moves past the reply, as viewing the card reads it, and the Manager replies after.
-  deliver({
-    ...THREAD,
-    unread: true,
-    readThrough: 6_000,
-    lastActivityAt: 7_000,
-    latestSeq: 11,
-    replyCount: 2,
-    replies: [first, reply("2b3c4d5e", 7_000, "Cut.")],
-  });
-  await settle();
+    /** The words of each reply New stands over. */
+    const newOver = () =>
+      [...page.querySelectorAll(".ui-new-messages-rule")].map(
+        (rule) => rule.parentElement?.querySelector(".ui-channel-message-words")?.textContent,
+      );
 
-  assert.deepEqual(newOver(), ["Cut it at noon."]);
-});
+    deliver({ ...THREAD, unread: true, readThrough, replies: [first] });
+    await settle();
+    assert.deepEqual(newOver(), ["Cut it at noon."]);
+
+    // The reader's mark moves past the reply, as viewing the card reads it, and the Manager replies after.
+    deliver({
+      ...THREAD,
+      unread: true,
+      readThrough: 6_000,
+      lastActivityAt: 7_000,
+      latestSeq: 11,
+      replyCount: 2,
+      replies: [first, reply("2b3c4d5e", 7_000, "Cut.")],
+    });
+    await settle();
+
+    assert.deepEqual(newOver(), ["Cut it at noon."]);
+  },
+);
 
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
 const NOTICE_OPENINGS = [
