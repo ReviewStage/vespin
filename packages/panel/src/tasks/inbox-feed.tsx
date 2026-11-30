@@ -66,6 +66,7 @@
 
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -87,6 +88,7 @@ import {
   feedUnreadCount,
   inboxFeedEntries,
   itemMessageReminder,
+  type MessageReminder,
   threadMessageReminder,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
@@ -527,6 +529,42 @@ function threadLineMessage(
 
 /** The New lines the feed holds while it stays open, by its cards' keys; none outside a feed, where a thread holds its own. */
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
+
+/** The reminders come due the feed's cards hold while it stays open, by their threads' keys; none outside a feed, where a thread draws what stands. */
+const HeldRemindersContext = createContext<HeldReminders | undefined>(undefined);
+
+/**
+ * The reminder the thread of `key` marks its message with: `fresh`, or the
+ * one come due the feed held as the thread stood `ready` for the reader,
+ * once viewing it let that go (`@repo/features/held-reminder-model`), so
+ * the line saying it does not drop out from under the reader.
+ */
+function useHeldReminder(
+  key: string,
+  ready: boolean,
+  fresh: MessageReminder | undefined,
+): MessageReminder | undefined {
+  const feed = useContext(HeldRemindersContext);
+
+  return feed === undefined ? fresh : feed.reminder(key, ready, fresh);
+}
+
+/** Lets go of the reminder the feed holds for the thread of `key`, as the reader setting or removing one on it does, since what they did is what stands. */
+function useReminderLetGo(key: string): () => void {
+  const feed = useContext(HeldRemindersContext);
+
+  return () => feed?.letGo(key);
+}
+
+/** `act`, letting go first (`useReminderLetGo`); none where it is none. */
+function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => void) | undefined {
+  return act === undefined
+    ? undefined
+    : () => {
+        letGo();
+        act();
+      };
+}
 
 /**
  * Where New stands in the thread of `key`: where it stood the first time the
@@ -1074,10 +1112,19 @@ function TaskThreadBody({
       />
     ) : null;
 
-  const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader.
+  const standing = useHeldReminder(
+    row.id,
+    item !== undefined && boxed,
+    item === undefined ? undefined : itemMessageReminder(item, now, dueAt),
+  );
 
-  const remindOn = (until: number | null, messageId: string) =>
+  const letGo = useReminderLetGo(row.id);
+
+  const remindOn = (until: number | null, messageId: string) => {
+    letGo();
     void marks.onRemind(row, until, undefined, messageId);
+  };
 
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
@@ -1156,6 +1203,8 @@ function TaskThreadCard({
   const now = useMinute();
   const { holder } = entry;
   const current = useCurrentCard(entry.key);
+  // Note that removing the reminder come due lets go of the one the feed holds for the thread too, so its mark goes.
+  const removeDue = lettingGo(useReminderLetGo(entry.item.id), removeDueOf(entry, acts, now));
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1196,7 +1245,7 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
+      reminder={feedReminderMark(entry, removeDue)}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1210,7 +1259,7 @@ function TaskThreadCard({
           marks={acts.marks}
           allReplies={false}
           onView={viewThread}
-          onRemoveDue={removeDueOf(entry, acts, now)}
+          onRemoveDue={removeDue}
           boxed={near}
           frame={(messages, box) => (
             <>
@@ -1609,17 +1658,20 @@ function ManagerThreadCard({
     (message) => message.id,
   );
 
-  const standing = threadMessageReminder(thread, now);
+  // Note that a reminder come due stays marked while the feed stays open, once viewing the card lets it go, so its line does not drop out from under the reader.
+  const standing = useHeldReminder(entry.key, near, threadMessageReminder(thread, now));
+  const letGo = useReminderLetGo(entry.key);
+  const onRemoveDue = lettingGo(letGo, removeDueOf(entry, acts, now));
 
-  const onRemoveDue = removeDueOf(entry, acts, now);
-
-  const remindOn = (until: number | null, messageId: string) =>
+  const remindOn = (until: number | null, messageId: string) => {
+    letGo();
     acts.remindThread({
       agentId: thread.agentId,
       thread: thread.rootId,
       until,
       ...(until === null ? undefined : { messageId }),
     });
+  };
 
   const line = (message: ManagerThreadMessage) => (
     <ThreadMessageLine
@@ -1698,7 +1750,7 @@ function ManagerThreadCard({
       onOpenPlace={openManager}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
+      reminder={feedReminderMark(entry, onRemoveDue)}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -2435,6 +2487,8 @@ function OpenedFeed({
 
   // Note that each card's New stands where it stood as the card first stood near the screen while this opening of the feed stands, so a card read by viewing keeps it (`useNewLine`).
   const [newLines] = useState(newLineHolds);
+  // Note that each card keeps the reminder come due it marked while this opening stands, once viewing it lets that go (`useHeldReminder`).
+  const [reminders] = useState(heldReminders);
 
   const viewReads = useFeedViewReads({
     root: stream,
@@ -2568,25 +2622,27 @@ function OpenedFeed({
             ) : (
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
-                  <CurrentCardContext.Provider value={triage.current}>
-                    <KeysAsideContext.Provider value={keysAside}>
-                      <FeedCards>
-                        {drawn.map((entry, at) => (
-                          <FeedSlot
-                            key={entry.key}
-                            entry={entry}
-                            whole={whole}
-                            doors={doors}
-                            onNear={
-                              at === drawn.length - 1 && drawn.length < cards.length
-                                ? nextPage
-                                : undefined
-                            }
-                          />
-                        ))}
-                      </FeedCards>
-                    </KeysAsideContext.Provider>
-                  </CurrentCardContext.Provider>
+                  <HeldRemindersContext.Provider value={reminders}>
+                    <CurrentCardContext.Provider value={triage.current}>
+                      <KeysAsideContext.Provider value={keysAside}>
+                        <FeedCards>
+                          {drawn.map((entry, at) => (
+                            <FeedSlot
+                              key={entry.key}
+                              entry={entry}
+                              whole={whole}
+                              doors={doors}
+                              onNear={
+                                at === drawn.length - 1 && drawn.length < cards.length
+                                  ? nextPage
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </FeedCards>
+                      </KeysAsideContext.Provider>
+                    </CurrentCardContext.Provider>
+                  </HeldRemindersContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
