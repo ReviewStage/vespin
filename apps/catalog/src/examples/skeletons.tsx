@@ -1,4 +1,7 @@
 import {
+  AVATAR_OUTLINE,
+  AVATAR_SIZE,
+  AvatarSkeleton,
   GAP,
   Inline,
   PdfPagesSkeleton,
@@ -16,7 +19,7 @@ import { CatalogSection } from "../section";
 /**
  * skeletons.tsx -- each shape, lines set in a heading's and the body's type
  * so they stand where those lines will, a list's rows while it is read, and
- * a PDF while pdf.js opens it in the file viewer, one blank page in the
+ * an avatar's disc and a workspace's tile on their way, a PDF while pdf.js opens it in the file viewer, one blank page in the
  * column its pages scroll in, each drawn by a `*Skeleton` component, as
  * every skeleton is.
  */
@@ -35,6 +38,8 @@ function KindsSkeleton(): React.JSX.Element {
         <Skeleton kind={SKELETON_KIND.CONTROL} />
       </span>
       <Skeleton kind={SKELETON_KIND.CIRCLE} />
+      <AvatarSkeleton size={AVATAR_SIZE.ROW} />
+      <AvatarSkeleton size={AVATAR_SIZE.ROW} outline={AVATAR_OUTLINE.TILE} />
       <span className="catalog-skeleton-block">
         <Skeleton kind={SKELETON_KIND.BLOCK} />
       </span>
