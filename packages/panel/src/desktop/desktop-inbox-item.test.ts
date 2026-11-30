@@ -839,7 +839,7 @@ test("a thread draws a comment's files: an agent's pictures stand once, where it
   assert.deepEqual(alts(agent), ["older.png", "Before", "After"], "each picture stands once");
   assert.deepEqual(alts(member), [], "a member's picture is no thumbnail");
   assert.deepEqual(attachedNames(agent), []);
-  assert.deepEqual(attachedNames(member), ["spec.pdf", "Picture 1"], "but its chip in their words");
+  assert.deepEqual(attachedNames(member), ["spec.pdf", "mine.png"], "but its chip in their words");
 
   // What the message carried stands over its words, as every message's files do.
   for (const [comment, carried] of [

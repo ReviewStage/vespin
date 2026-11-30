@@ -386,10 +386,10 @@ describe("transcriptItems", () => {
     expect(items[0]).toMatchObject({
       kind: TRANSCRIPT_ITEM.SAID,
       words: "The button is cut off in [Picture 1].",
-      drawn: "[Picture 2] The button is cut off in [Picture 1].",
+      drawn: "[File: bug.png] The button is cut off in [Picture 1].",
       pictures: [],
       wordPictures: new Map([
-        ["Picture 2", { key: "0", name: "Picture 2", url: shot, pictureId: undefined }],
+        ["bug.png", { key: "0", name: "bug.png", url: shot, pictureId: undefined }],
         ["Picture 1", { key: "4", name: "Picture 1", url: undefined, pictureId: "picture-9" }],
       ]),
       files: [
@@ -1647,10 +1647,10 @@ describe("managerChatItems", () => {
     // Note that what the Manager showed stands on its own line, over its words, as the panel's chat stands it.
     expect(items[3]).toMatchObject({ shown: [{ id: "shot", label: "Picture" }] });
     expect(items[4]).toMatchObject({
-      drawn: "[Picture 1] And the signup.",
+      drawn: "[File: signup.png] And the signup.",
       pictures: [],
       wordPictures: new Map([
-        ["Picture 1", { key: "0", name: "Picture 1", pictureId: "kept-shot", url: undefined }],
+        ["signup.png", { key: "0", name: "signup.png", pictureId: "kept-shot", url: undefined }],
       ]),
       files: [{ name: "notes.txt", base64: "YQpi", size: "2 lines" }],
     });

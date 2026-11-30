@@ -984,8 +984,8 @@ test("an image a line's row names by the picture it was kept as is read through 
 
   await vi.waitFor(() =>
     assert.deepEqual(wordChips(container), [
-      ["Open Picture 1", "data:image/png;base64,iVBORw=="],
-      ["Open Picture 2", "data:image/png;base64,AAAA"],
+      ["Open flow.png", "data:image/png;base64,iVBORw=="],
+      ["Open old.png", "data:image/png;base64,AAAA"],
     ]),
   );
   assert.deepEqual(rowChips(container), []);

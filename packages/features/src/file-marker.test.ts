@@ -29,6 +29,23 @@ describe("markedPictures", () => {
       names: ["Picture 1"],
     },
     {
+      kind: "a picture no marker names keeps its own file's name, as the box would attach it",
+      words: "Look at this.",
+      files: [{ name: "invite-preview.png", mediaType: PNG }],
+      marked: "[File: invite-preview.png] Look at this.",
+      names: ["invite-preview.png"],
+    },
+    {
+      kind: "two such pictures of one name each keep a name of their own",
+      words: "",
+      files: [
+        { name: "mockup.png", mediaType: PNG },
+        { name: "mockup.png", mediaType: PNG },
+      ],
+      marked: "[File: mockup.png] [File: mockup 2.png]",
+      names: ["mockup.png", "mockup 2.png"],
+    },
+    {
       kind: "a line of a picture alone is its marker alone",
       words: "",
       files: [{ name: "Picture 1", mediaType: PNG }],

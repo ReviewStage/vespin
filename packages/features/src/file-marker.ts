@@ -349,11 +349,13 @@ const OPENS_BLOCK = /^(?: {4}|\t|\s*(?:[#>*+|`~-]|\d+[.)]\s))/u;
  * marker in the words, so every surface draws each as the chip its marker
  * draws: a picture a marker already names stands where it is named, and one
  * no marker names, as a Slack message's or a line of pictures alone, is
- * marked at the start of the words, or alone where there are none, as a
- * picture ("[Picture 2]"). Note that a new name numbers past every
- * picture's the message holds, so it never names another file; the files
- * keep their order, and a file a marker names, or that is no picture, keeps
- * its name.
+ * marked at the start of the words, or alone where there are none, under
+ * the name the box would attach it as (`attachedPictureName`): its own file's
+ * name where it has one ("[File: invite-preview.png]"), and the next
+ * picture's for a nameless paste, Slack's "image.png" among them
+ * ("[Picture 2]"). Note that a new name is one no marker or other file of the
+ * message holds, so it never names another file; the files keep their order,
+ * and a file a marker names, or that is no picture, keeps its name.
  */
 export function markedPictures<T>(
   words: string,
@@ -361,8 +363,6 @@ export function markedPictures<T>(
   of: MarkedPicturesOf<T>,
 ): MarkedPictures<T> {
   const markers = fileMarkers(words);
-  const names = [...markers.map((marker) => marker.name), ...files.map(of.nameOf)];
-  let next = Number(PICTURE_NAME.exec(nextPictureName(names))?.[1] ?? 1);
   const placed = new Set<number>();
 
   // Note that a marker names the first file of its name alone, a picture's marker an image alone, as the panel's words place them, so a later file of that name is marked on its own.
@@ -374,20 +374,35 @@ export function markedPictures<T>(
     if (index !== -1) placed.add(index);
   }
 
-  // Note that a picture's own name is kept where no file placed before it holds it, so its marker names it alone.
-  const taken = new Set(
-    files.flatMap((file, index) => (placed.has(index) ? [of.nameOf(file)] : [])),
-  );
+  // Note that every name a marker or a placed file holds is taken, and every picture's name the files hold, so a new one names nothing else.
+  const taken = new Set([
+    ...markers.map((marker) => marker.name),
+    ...files.flatMap((file, index) => {
+      const name = of.nameOf(file);
+
+      return placed.has(index) || isPictureName(name) ? [name] : [];
+    }),
+  ]);
 
   const lead: string[] = [];
 
   const marked = files.map((file, index) => {
     if (placed.has(index) || !of.isPicture(file)) return file;
     const own = of.nameOf(file);
-    const free = isPictureName(own) && !taken.has(own);
-    const name = free ? own : pictureName(next);
 
-    if (!free) next += 1;
+    const placedOwn = files.some(
+      (other, at) => at !== index && placed.has(at) && of.nameOf(other) === own,
+    );
+
+    // Note that a picture keeps its own name where it is free, as the box names one (`attachedPictureName`): a real file's name, or the picture's it was attached as, and a nameless paste, "image.png", the next picture's.
+    const free = !placedOwn && !lead.includes(fileMarker(own));
+
+    const name = isPictureName(own)
+      ? free
+        ? own
+        : nextPictureName(taken)
+      : attachedPictureName(own, taken);
+
     taken.add(name);
     lead.push(fileMarker(name));
 
