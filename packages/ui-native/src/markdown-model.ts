@@ -15,6 +15,8 @@ import {
   fileMarker,
   fileMarkers,
   isPictureName,
+  nextPictureName,
+  pictureName,
   writtenMarkers,
 } from "@repo/features/file-marker";
 import { githubAutolinks } from "@repo/features/github-autolinks";
@@ -304,6 +306,8 @@ interface Reader {
   readonly definitions: Definitions;
   /** Every marker spelled outside code in the words read, in order; none where no picture is drawn by its marker. */
   readonly spelled?: readonly SpelledMarker[] | undefined;
+  /** The file's name each picture's marker the reader wrote in a file's marker's place stands in for (`picturesKept`). */
+  readonly kept?: ReadonlyMap<string, string> | undefined;
   /** How many of GitHub's HTML tags stand around the pieces read (`MAX_HTML_DEPTH`); none outside any. */
   readonly htmlDepth?: number | undefined;
   /** Whether the words read are a link's own, which link nothing more inside them. */
@@ -562,28 +566,36 @@ function wordsOrLinks(text: string, marks: WordMarks, reader: Reader): MarkdownR
   return [...runs, ...wordsRun(text.slice(at), marks)];
 }
 
-/** Markdown's marks a file's name may hold, which would read as emphasis, code, or HTML where its marker stands. */
-const NAME_MARKS = /[\\`*_~<>&!]/gu;
+/** The words read, each file's marker naming a picture standing as a picture's marker, and the file's name each such marker stands in for. */
+interface KeptPictures {
+  readonly words: string;
+  readonly names: ReadonlyMap<string, string>;
+}
 
 /**
  * The words with each file's marker naming a picture the message carries
- * kept whole through the parse, the Markdown marks its name holds escaped,
- * so "[File: _preview_.png]" reads as its marker rather than emphasis, and
- * stands as its chip. Note that a picture's own marker, "[Picture 1]",
- * holds none.
+ * written as a picture's marker no other marker of the words names, which
+ * Markdown reads whole, and the file's name each stands in for, so
+ * "[File: _preview_.png]" or "[File: mockup@2x.png]" stands as its chip
+ * rather than as emphasis or a link cut out of its words.
  */
-function picturesKept(words: string, pictures: Pick<ReadonlySet<string>, "has">): string {
+function picturesKept(words: string, pictures: Pick<ReadonlySet<string>, "has">): KeptPictures {
+  const markers = fileMarkers(words);
+  let next = Number(/\d+$/u.exec(nextPictureName(markers.map((marker) => marker.name)))?.[0]);
+  const names = new Map<string, string>();
   let kept = "";
   let at = 0;
 
-  for (const marker of fileMarkers(words)) {
+  for (const marker of markers) {
     if (isPictureName(marker.name) || !pictures.has(marker.name)) continue;
-    const name = marker.name.replace(NAME_MARKS, (mark) => `\\${mark}`);
+    const name = pictureName(next);
+    next += 1;
+    names.set(name, marker.name);
     kept += words.slice(at, marker.start) + fileMarker(name);
     at = marker.end;
   }
 
-  return kept + words.slice(at);
+  return { words: kept + words.slice(at), names };
 }
 
 /** Every marker spelled outside code in the words, in order, each escaped where a backslash makes it words (`@repo/features/file-marker`). */
@@ -636,9 +648,11 @@ function wordsWithPictures(
   let at = 0;
 
   for (const [index, marker] of markers.entries()) {
-    if (escaped[index] === true || !pictures.has(marker.name)) continue;
+    const name = reader.kept?.get(marker.name) ?? marker.name;
+
+    if (escaped[index] === true || !pictures.has(name)) continue;
     runs.push(...wordsOrLinks(text.slice(at, marker.start), marks, reader));
-    runs.push({ kind: MARKDOWN_RUN.PICTURE, name: marker.name });
+    runs.push({ kind: MARKDOWN_RUN.PICTURE, name });
     at = marker.end;
   }
 
@@ -1484,12 +1498,18 @@ export function markdownBlocks(
   reading: MarkdownReading,
 ): readonly MarkdownBlock[] {
   if (markdownTooDeep(written)) return [{ kind: MARKDOWN_BLOCK.CODE, text: written }];
-  const words = reading.pictures === undefined ? written : picturesKept(written, reading.pictures);
+  const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
+
+  const words = kept?.words ?? written;
   const tree = markdownTree(words);
+  const spelled = kept === undefined ? undefined : spelledMarkers(words);
 
-  const spelled = reading.pictures === undefined ? undefined : spelledMarkers(words);
-
-  const blocks = blocksOf(tree.children, { reading, definitions: definitionsIn(tree), spelled });
+  const blocks = blocksOf(tree.children, {
+    reading,
+    definitions: definitionsIn(tree),
+    spelled,
+    kept: kept?.names,
+  });
 
   // Note that words that read as no block, such as a link's definition alone, stand as they were written, rather than as an empty bubble or body; HTML hidden on purpose still draws nothing.
   const unread =
