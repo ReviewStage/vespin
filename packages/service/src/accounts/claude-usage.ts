@@ -37,6 +37,7 @@ import {
 import { DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { logStoreFailure } from "../http/store-failure.js";
 
 /** The one request a refresh sends, as Claude Code's quota check sends it on a plan's token. */
 const CLAUDE_QUOTA_CHECK = {
@@ -162,6 +163,6 @@ export function rereadClaudeUsage(userId: string, ring: KeyRing, row: ProviderKe
         heard,
         row.id,
       );
-    }),
+    }).pipe(Effect.tapError(logStoreFailure)),
   );
 }

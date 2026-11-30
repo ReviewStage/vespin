@@ -35,6 +35,7 @@ import {
   githubRead,
   repositoryParts,
 } from "../../github/github-app.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
 
@@ -501,7 +502,9 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
       : answerOf(asMember, OPENED_AS.DEVELOPER);
   }
 
-  const forMember = yield* Effect.result(openedFor(target, agent));
+  const forMember = yield* Effect.result(
+    Effect.tapError(openedFor(target, agent), logStoreFailureAmong),
+  );
 
   if (Result.isFailure(forMember)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
 
@@ -602,7 +605,9 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
   agent: WithRepository<Agent>,
   input: UnparsedWireValue,
 ): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices> {
-  const repositories = yield* Effect.result(readAgentRepositories(target.userId, agent.id));
+  const repositories = yield* Effect.result(
+    Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
+  );
 
   if (Result.isFailure(repositories)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
   const read = readInput(input);

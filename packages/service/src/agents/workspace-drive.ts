@@ -89,6 +89,7 @@ import {
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import {
@@ -531,13 +532,18 @@ const prunedFor = (workspace: Option.Option<BaseDriveWorkspace>) =>
 /** The workspace's drive pruned past the answer, as a repository leaves it; a workspace the store could not read prunes nothing. */
 export const workspaceDrivePruned = (workspaceId: string) =>
   Effect.flatMap(
-    Effect.orElseSucceed(workspaceDriveOwner(workspaceId), () => Option.none()),
+    Effect.orElseSucceed(Effect.tapError(workspaceDriveOwner(workspaceId), logStoreFailure), () =>
+      Option.none(),
+    ),
     prunedFor,
   );
 
 /** The drive of the workspace an installation is linked to pruned past the answer, as GitHub says repositories left it. */
 export const installationDrivePruned = (installationId: number) =>
   Effect.flatMap(
-    Effect.orElseSucceed(baseDriveWorkspaceOfInstallation(installationId), () => Option.none()),
+    Effect.orElseSucceed(
+      Effect.tapError(baseDriveWorkspaceOfInstallation(installationId), logStoreFailure),
+      () => Option.none(),
+    ),
     prunedFor,
   );

@@ -19,6 +19,7 @@ import { readAccountPerson } from "../accounts/account-person.js";
 import { PRODUCT_PLATFORM } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   type PosthogBatchItem,
   type PosthogGroupFields,
@@ -757,6 +758,7 @@ const productAnalyticsOfEnvironment = Layer.effect(
             onSome: (face) => [workspaceGroupItem(userId, workspaceId, face, now, deployment)],
           }),
         ),
+        Effect.tapError(logStoreFailure),
         Effect.orElseSucceed((): PosthogBatchItem[] => []),
       );
 
@@ -806,7 +808,7 @@ const productAnalyticsOfEnvironment = Layer.effect(
             [item],
             now,
           );
-        }).pipe(Effect.ignore),
+        }).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
       respond: (response: SurveyResponse) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
