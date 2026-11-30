@@ -50,6 +50,7 @@ import {
   launchRefusesWrites,
   launchResetCredits,
   launchSetupOwed,
+  launchStreamTurn,
   launchStubsAuthServer,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
@@ -310,6 +311,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureResetCredits: launchResetCredits(),
     fixtureRefusesWrites: launchRefusesWrites(),
     fixtureMediaOrigin: launchMediaOrigin(),
+    fixtureStreamTurn: launchStreamTurn(),
     appVersion: APP_VERSION,
     stateRoot: hostStateRoot(),
   };

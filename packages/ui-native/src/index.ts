@@ -250,6 +250,8 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
+export { keptMembers, useKept } from "./kept.js";
+
 export {
   NO_WRITES,
   newestValue,
@@ -323,8 +325,6 @@ export {
   type SharedThreadMention,
   type WorkspaceMentions,
 } from "./mention-source-model.js";
-
-export { MergeQueueRow } from "./merge-queue-row.js";
 
 export { useMinute, useToday } from "./minute.js";
 
@@ -412,6 +412,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export type { MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 

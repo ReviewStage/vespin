@@ -65,6 +65,7 @@ import {
   OneLine,
   TEXT_LINK_LOOK,
   TextLink,
+  useCardChoice,
   useMinute,
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
@@ -650,6 +651,7 @@ function MentionChip({
     (github !== undefined && pull !== undefined) || keyed || WHOLE_KINDS.has(mention.kind);
 
   const state = mentionState(mention, doors);
+  const chooseCard = useCardChoice();
   const machineId = mention.kind === MENTION_KIND.MACHINE ? mention.machineId : undefined;
   const machineWorkspace = readLink(target)?.workspace ?? doors.place.workspace;
   const machinePress = useMachinePress(machineId, machineWorkspace);
@@ -702,9 +704,10 @@ function MentionChip({
         press === undefined
           ? undefined
           : (event) => {
-              // Note that the press stops here, because a click into a section opens its editor.
+              // Note that the press stops here, because a click into a section opens its editor, so a card the chip stands in is told it was chosen.
               event.stopPropagation();
               press();
+              chooseCard?.();
             }
       }
       card={card}

@@ -126,7 +126,7 @@ function callOf(agent: Agent): AgentCall {
   const { sessions } = fakeAgentSessions();
 
   return {
-    caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: true },
+    caller: { kind: AGENT_CALLER.AGENT, agent },
     agentSessions: sessions,
     agentSessionsAs: () => sessions,
     writer: storeWriter({ tools: CODER_TOOL_SET }),

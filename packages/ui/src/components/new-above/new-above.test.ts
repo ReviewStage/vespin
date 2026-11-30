@@ -34,8 +34,17 @@ function rect(top: number, height: number): DOMRect {
   return DOMRect.fromRect({ x: 0, y: top, width: 600, height });
 }
 
-/** The feed under test: its cards by key, in a scroller, the pill over it. */
-function Feed({ keys }: { keys: readonly string[] }): ReactNode {
+/** No card holds parts. */
+const NO_PARTS: ReadonlyMap<string, readonly string[]> = new Map();
+
+/** The feed under test: its cards by key, each holding its parts where `parts` names some, in a scroller, the pill over it. */
+function Feed({
+  keys,
+  parts,
+}: {
+  keys: readonly string[];
+  parts: ReadonlyMap<string, readonly string[]>;
+}): ReactNode {
   const scroller = useRef<HTMLDivElement>(null);
   const newAbove = useNewAbove({ scroller, keys, narrowing: false });
 
@@ -49,7 +58,15 @@ function Feed({ keys }: { keys: readonly string[] }): ReactNode {
       createElement(
         "div",
         null,
-        keys.map((key) => createElement("div", { key, "data-place-key": key }, key)),
+        keys.map((key) =>
+          createElement(
+            "div",
+            { key, "data-place-key": key },
+            (parts.get(key) ?? []).map((part) =>
+              createElement("div", { key: part, "data-place-part": part }, part),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -63,17 +80,31 @@ interface DrawnFeed {
   readonly card: (key: string) => HTMLElement;
 }
 
-/** Draws a feed of `keys`, each card `CARD` tall unless `heights` says otherwise, in a `VIEW`-tall scroller laid out as jsdom will not. */
-function drawFeed(keys: readonly string[]): DrawnFeed {
+/** Draws a feed of `keys`, each card `CARD` tall unless `heights` says otherwise, or as tall as its `parts` stand one under another, each `heights` says, in a `VIEW`-tall scroller laid out as jsdom will not. */
+function drawFeed(
+  keys: readonly string[],
+  parts: ReadonlyMap<string, readonly string[]> = NO_PARTS,
+): DrawnFeed {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(createElement(Feed, { keys })));
+  act(() => root.render(createElement(Feed, { keys, parts })));
   const box = host.querySelector<HTMLElement>("[data-scroller]") ?? assert.fail("the scroller");
   const heights = new Map<string, number>();
   const cards = () => [...box.querySelectorAll<HTMLElement>("[data-place-key]")];
-  const height = (card: HTMLElement) => heights.get(card.dataset.placeKey ?? "") ?? CARD;
+
+  const partsOf = (card: HTMLElement) => [
+    ...card.querySelectorAll<HTMLElement>("[data-place-part]"),
+  ];
+
+  const partHeight = (part: HTMLElement) => heights.get(part.dataset.placePart ?? "") ?? 0;
+
+  const height = (card: HTMLElement) =>
+    partsOf(card).length > 0
+      ? partsOf(card).reduce((sum, part) => sum + partHeight(part), 0)
+      : (heights.get(card.dataset.placeKey ?? "") ?? CARD);
+
   let top = 0;
 
   Object.defineProperty(box, "scrollTop", {
@@ -90,15 +121,28 @@ function drawFeed(keys: readonly string[]): DrawnFeed {
     this: HTMLElement,
   ) {
     if (this === box) return rect(0, VIEW);
-    const before = cards().slice(0, cards().indexOf(this));
 
-    return rect(before.reduce((sum, card) => sum + height(card), 0) - top, height(this));
+    const card = this.closest<HTMLElement>("[data-place-key]") ?? assert.fail("a card");
+
+    const cardTop = cards()
+      .slice(0, cards().indexOf(card))
+      .reduce((sum, each) => sum + height(each), 0);
+
+    if (this === card) return rect(cardTop - top, height(card));
+
+    // Note that a part stands where the parts before it in its card put it.
+    const before = partsOf(card).slice(0, partsOf(card).indexOf(this));
+
+    return rect(
+      before.reduce((sum, part) => sum + partHeight(part), cardTop) - top,
+      partHeight(this),
+    );
   });
 
   return {
     box,
     heights,
-    draw: (next) => act(() => root.render(createElement(Feed, { keys: next }))),
+    draw: (next) => act(() => root.render(createElement(Feed, { keys: next, parts }))),
     card: (key) => cards().find((card) => card.dataset.placeKey === key) ?? assert.fail(key),
   };
 }
@@ -154,4 +198,19 @@ test("a card landing while the reader stands at the top is seen there, with no p
 
   assert.equal(feed.box.scrollTop, 0);
   assert.equal(pill(), undefined);
+});
+
+test("a reply laid in above the part of a card the reader reads, its top above the view, leaves that part where it stood", () => {
+  // "b" holds its message and its box, 150px each; the reader reads its box, the message above the view.
+  const feed = drawFeed(["a", "b", "c", "d"], new Map([["b", ["b-message", "b-box"]]]));
+
+  feed.heights.set("b-message", 150);
+  feed.heights.set("b-box", 150);
+  scrollTo(feed.box, CARD + 160);
+
+  // A reply 60px tall lands between them, above the box.
+  feed.heights.set("b-message", 210);
+  act(() => relayout([feed.card("b")]));
+
+  assert.equal(feed.box.scrollTop, CARD + 160 + 60);
 });

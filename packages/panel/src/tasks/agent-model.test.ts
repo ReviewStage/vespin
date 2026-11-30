@@ -851,7 +851,7 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
   );
 });
 
-test("a message to an agent whose device is away offers to continue it in the cloud under the composer, and says it in a Start's words in the Inbox, which offers no move", () => {
+test("a message to an agent whose device is away says it is offline under the composer, offering no remedy, and says it in a Start's words in the Inbox", () => {
   const refused = {
     failure: AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED,
     localAgentRefusal: LOCAL_AGENT_REFUSAL.MAC_AWAY,
@@ -864,10 +864,10 @@ test("a message to an agent whose device is away offers to continue it in the cl
     [note, remedyLabel(note), messageFailureWords(AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED)],
     [
       {
-        reason: FAILURE_REASON.CONTINUE_IN_CLOUD,
+        reason: FAILURE_REASON.OTHER,
         text: "Studio is offline. Unpushed changes stay on it.",
       },
-      "Continue in the cloud",
+      undefined,
       "Your device is offline, so this agent can't start there. Wake it and log in on it, or start it in the cloud.",
     ],
   );

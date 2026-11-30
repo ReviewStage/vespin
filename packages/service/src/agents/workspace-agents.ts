@@ -1,6 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
+  listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   readAgent,
   readVisibleAgent,
@@ -307,6 +308,20 @@ export const workspaceAgent = (
     agentId === callerId ? readAgent(userId, agentId) : readVisibleAgent(userId, agentId),
     (found) => Option.filter(found, (agent) => agent.organizationId === workspaceId),
   );
+
+/**
+ * The workspace's agents whose id opens with the prefix, as a member may
+ * read them, archived or not, newest started first and at most `limit`: how
+ * a tool reads an id a model shortened to its first characters or mistyped
+ * past them. The prefix is lowercase hex and hyphens alone.
+ */
+export const workspaceAgentsByIdPrefix = (
+  userId: string,
+  workspaceId: string,
+  prefix: string,
+  limit: number,
+): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> =>
+  listVisibleAgentsByIdPrefix(userId, workspaceId, prefix, limit);
 
 /** The task one agent stands on, read as the account; null for one the account cannot read. */
 export const agentTaskOf = (

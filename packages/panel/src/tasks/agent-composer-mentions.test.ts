@@ -38,7 +38,7 @@ import {
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { EXPERIMENT, HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import { experimentsOn } from "@repo/settings/testing";
 import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
@@ -64,6 +64,7 @@ import {
   holdIntegrationTools,
   holdMembers,
   stateWith,
+  stateWithCaseWorkspaces,
   type WrittenTasksView,
 } from "../testing/app-state.js";
 import {
@@ -399,7 +400,7 @@ beforeEach(() => {
   fakeActs({
     act: answer,
     requestAppState: () =>
-      Promise.resolve(stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), { tasks: tasksView() })),
+      Promise.resolve(stateWithCaseWorkspaces(NO_EXPERIMENTS, { tasks: tasksView() })),
   });
   // Every connected server lists the same tools, three of them under names a mention cannot carry.
   const reads = handHostReads({});
@@ -501,7 +502,7 @@ function Box({ sender, skills }: { sender: MessageSender; skills: SkillSource })
 function drawing(
   node: ReactNode,
   page: TaskMentionsValue | undefined,
-  state = stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), {}),
+  state = stateWithCaseWorkspaces(NO_EXPERIMENTS, {}),
 ) {
   writeAppState(state);
   const container = document.createElement("div");
@@ -864,7 +865,7 @@ test("with Computer use on, on the Mac the agent's calls go to, an @ in the box 
   };
 
   // The reader's Studio, which the agent's calls go to.
-  const state = stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS, EXPERIMENT.COMPUTER_USE), {
+  const state = stateWithCaseWorkspaces(experimentsOn(EXPERIMENT.COMPUTER_USE), {
     tasks: tasksView(),
     machineCommands: { asks: [], deviceId: STUDIO_ID },
     [LIVE_READ.WORKSPACE_TOOLS]: {
@@ -923,10 +924,10 @@ test.each(Object.values(OFF_THAT_MAC))(
       return new Promise<AgentAgentAnswer>(ignore);
     };
 
-    const experiments = experimentsOn(EXPERIMENT.DESCRIPTIONS, EXPERIMENT.COMPUTER_USE);
-    const idle = stateWith(experiments, {});
+    const experiments = experimentsOn(EXPERIMENT.COMPUTER_USE);
+    const idle = stateWithCaseWorkspaces(experiments, {});
 
-    const state = stateWith(
+    const state = stateWithCaseWorkspaces(
       experiments,
       window === OFF_THAT_MAC.NO_COMMANDS
         ? {
@@ -1313,7 +1314,7 @@ async function workspaceBox() {
   const { container } = drawing(
     createElement(WorkspacePage, null, createElement(Box, { sender, skills: noSkills })),
     undefined,
-    stateWith(experimentsOn(EXPERIMENT.DESCRIPTIONS), { tasks: tasksView() }),
+    stateWithCaseWorkspaces(NO_EXPERIMENTS, { tasks: tasksView() }),
   );
 
   await settle();
@@ -1614,8 +1615,17 @@ it.effect(
         document.querySelector(".ui-tooltip-card") ?? assert.fail("the row hangs a card");
 
       assert.equal(card.querySelector(".ui-hover-card-name")?.textContent, "Bill by seat");
-      assert.match(card.textContent ?? "", new RegExp(`On ${BILLING.name}`, "u"));
-      assert.equal(told.length, reads, "the card is drawn from the agent the list read");
+      assert.equal(
+        card.querySelector("[data-mention-ref] .ui-inline-ref-label")?.textContent,
+        BILLING.name,
+        "the card names the agent's task by its chip",
+      );
+      // Note that the task's chip reads its task into the list where the window holds it not, as every task chip does (`useTaskReadIn`).
+      assert.deepEqual(
+        told.slice(reads),
+        [{ kind: ACT_KIND.TASKS_LOAD, payload: { taskId: BILLING.id } }],
+        "the card is drawn from the agent the list read, and only its task's chip reads its task in",
+      );
     }),
 );
 

@@ -79,3 +79,27 @@ export const failureFactsSchema: Schema.Codec<FailureFacts> = Schema.Struct({
   traceId: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(Schema.suspend((): Schema.Codec<FailureFacts> => failureFactsSchema)),
 });
+
+/**
+ * Whether two failures' facts name the same failure, the one beneath
+ * compared alike. Note that the trace is left out, because it names the
+ * attempt rather than the failure, so the same failure asked again is the
+ * same failure.
+ */
+export function sameFailureFacts(
+  one: FailureFacts | undefined,
+  other: FailureFacts | undefined,
+): boolean {
+  if (one === undefined || other === undefined) return one === other;
+
+  return (
+    one._tag === other._tag &&
+    one.refusal === other.refusal &&
+    one.fault === other.fault &&
+    one.status === other.status &&
+    one.code === other.code &&
+    one.errorName === other.errorName &&
+    one.reason === other.reason &&
+    sameFailureFacts(one.cause, other.cause)
+  );
+}

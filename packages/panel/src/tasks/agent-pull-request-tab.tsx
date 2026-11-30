@@ -182,7 +182,6 @@ import {
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
 } from "../live-reads.js";
-import { useMergeQueueOpener } from "../merge-queue-route.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
 import { SHELL_ROOM } from "../shell-room.js";
@@ -3372,8 +3371,6 @@ function PullRequestTabBody({
       : source.published;
 
   const held = headerPullRequestOf(landed(parts.pullRequest), landed(parts.checks), published);
-  // The pill offers the Merge queue page while the account has it on.
-  const openMergeQueue = useMergeQueueOpener();
 
   // A workspace that no longer reaches the pull request's repository reads none of its parts, so it says so once, in their place, with the press that mends it.
   const unreachable =
@@ -3587,11 +3584,6 @@ function PullRequestTabBody({
                           queued={headerQueuedOf(overview, published, held.number)}
                           shown={shown}
                           writes={writes}
-                          onViewQueue={
-                            openMergeQueue === undefined
-                              ? undefined
-                              : () => openMergeQueue(held.url)
-                          }
                         />
                       </div>
                     )}

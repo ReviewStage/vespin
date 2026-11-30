@@ -35,7 +35,9 @@
  *   (`@repo/ui/virtual-rows`) stays its one writer.
  *
  * What the log itself scrolls to away from its end, as a link to one of its
- * lines does, lets go first (`release`).
+ * lines does, lets go first (`release`). A log drawn again where the reader
+ * left it scrolled up opens let go of its end (`opensStuck`), as a chat app
+ * keeps a channel's place, until the reader reaches its end again.
  */
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -58,6 +60,11 @@ const SCROLL_KEYS = new Set([
 /** How far, in pixels, a box stands above its end. */
 function gapOf(box: HTMLElement): number {
   return box.scrollHeight - box.clientHeight - box.scrollTop;
+}
+
+/** Whether a log's box stands at its end, or near enough that a scroll there rounds to it. */
+export function standsAtEnd(box: HTMLElement): boolean {
+  return gapOf(box) <= END_PX;
 }
 
 /** Whether `shown`, an element or a range, stands within what `box` shows. */
@@ -102,19 +109,25 @@ export interface EndAnchor {
  * Anchors the log `scroller` scrolls to its end, as this file's header
  * says: `content` is what it holds, heard as it grows and shrinks; `toEnd`
  * takes it to its end and answers whether it could, the box's own scroll
- * taking it there where it could not or none is handed.
+ * taking it there where it could not or none is handed; `opensStuck`, read
+ * as it is first drawn, says whether it opens keeping to its end, as it does
+ * unless said.
  */
 export function useEndAnchor({
   scroller,
   content,
   toEnd,
+  opensStuck = true,
 }: {
   scroller: RefObject<HTMLElement | null>;
   content: RefObject<HTMLElement | null>;
   toEnd?: (() => boolean) | undefined;
+  opensStuck?: boolean | undefined;
 }): EndAnchor {
-  const [stuck, setStuck] = useState(true);
-  const held = useRef(true);
+  const [stuck, setStuck] = useState(opensStuck);
+  const held = useRef(opensStuck);
+  // Whether the log opened let go of its end, as one drawn again where it was left scrolled up does, until its box is first laid out.
+  const openedAway = useRef(!opensStuck);
   const moveTo = useRef(toEnd);
   moveTo.current = toEnd;
 
@@ -144,8 +157,13 @@ export function useEndAnchor({
 
     if (box === null) return undefined;
 
+    // Note that a log opened let go of its end that stands at it once its box is first laid out, as one whose lines all fit its box does, keeps to it, as reaching it by a scroll does.
+    // A log let go after it opened, as one landing on its New rule is, stays where it was taken.
     const heard = new ResizeObserver(() => {
       if (held.current) pin();
+      else if (openedAway.current && box.clientHeight > 0 && standsAtEnd(box)) hold(true);
+
+      if (box.clientHeight > 0) openedAway.current = false;
     });
 
     // Note that what it holds is heard by its border box, so its padding growing, as room at its end does, moves the end too.
@@ -155,7 +173,7 @@ export function useEndAnchor({
     if (inside !== null) heard.observe(inside, { box: "border-box" });
 
     return () => heard.disconnect();
-  }, [scroller, content, pin]);
+  }, [scroller, content, pin, hold]);
 
   // The reader's input, and the scrolls it makes, let go of the end or reach it again; any other scroll off the end is undone while the log is stuck.
   useEffect(() => {
@@ -246,7 +264,7 @@ export function useEndAnchor({
       const up = top < last;
       last = top;
       const reading = pressed || keyed || touchY !== undefined;
-      const atEnd = gapOf(box) <= END_PX;
+      const atEnd = standsAtEnd(box);
       const selection = selectionNow();
 
       if ((reading && up) || (!atEnd && !reading && broughtIn(selection))) away();
