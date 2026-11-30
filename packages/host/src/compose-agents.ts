@@ -1728,11 +1728,12 @@ function composed(
     /** An item's reminder set for an instant, or canceled, drawn at once; whether it is read stands as it was. */
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, until, messageId }) => ({
+      ({ itemId, until, messageId, dueAt }) => ({
         kind: INBOX_CHANGE.REMINDED,
         itemId,
         until,
         messageId: until === null ? undefined : messageId,
+        dueAt: until === null ? dueAt : undefined,
       }),
       ({ itemId, until, messageId, dueAt }, key) =>
         asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
