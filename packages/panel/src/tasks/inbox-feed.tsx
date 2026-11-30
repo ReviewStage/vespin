@@ -86,12 +86,10 @@ import {
   type InboxAnyHolder,
   type InboxGroup,
   isUnread,
-  knownAsk,
   MARK_ALL_READ,
 } from "@repo/features/inbox-list-model";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
-  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
@@ -192,7 +190,13 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
-import { FEED_WRITER, FeedMessage, type FeedWriter } from "./feed-message.js";
+import {
+  AnswerHead,
+  AskAnswerMessage,
+  FEED_WRITER,
+  FeedMessage,
+  type FeedWriter,
+} from "./feed-message.js";
 import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
 import { filesByName } from "./file-chips.js";
 import {
@@ -202,7 +206,7 @@ import {
   useReaderAuthor,
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
-import { AnsweredCard, HeldControls } from "./inbox-ask-controls.js";
+import { HeldControls } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
@@ -214,16 +218,14 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ChatMessageFiles, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ChatMessageBody, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
-import { SentWords } from "./skill-chip.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
-import { TranscriptWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
@@ -547,6 +549,7 @@ function HeldItemMessage({
       actions={actions}
       under={under}
     >
+      <AnswerHead item={item} message={message} />
       <Clamped clamp={clamp}>
         <MessageWords itemId={item.id} message={message} images={images} />
       </Clamped>
@@ -1031,24 +1034,17 @@ function TaskThreadBody({
   const ask = item === undefined ? undefined : chatAskOf(item, readerId);
   const asking = openAskOf(thread);
 
-  // Note that the ask stands under the message carrying it while it waits on someone else, and as answered once it is.
-  const askedAt =
-    ask?.kind === CHAT_ASK.OTHER
-      ? asking?.message.id
-      : ask?.kind === CHAT_ASK.ANSWERED
-        ? thread.findLast((message) => message.ask?.status === INBOX_ASK_STATUS.ANSWERED)?.id
-        : undefined;
+  // Note that the ask stands held still under the message carrying it while it waits on someone else; once answered, its card heads the reply that answered it (`AnswerHead`), as the Inbox's thread stands it.
+  const askedAt = ask?.kind === CHAT_ASK.OTHER ? asking?.message.id : undefined;
 
   const askUnder =
-    ask === undefined || ask.kind === CHAT_ASK.READER ? null : ask.kind === CHAT_ASK.ANSWERED ? (
-      <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
-    ) : (
+    ask?.kind === CHAT_ASK.OTHER ? (
       <HeldControls
         ask={ask.ask}
         title={ask.item.title}
         draft={inbox?.draftOf(ask.item) ?? EMPTY_INBOX_DRAFT}
       />
-    );
+    ) : null;
 
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
@@ -1316,91 +1312,35 @@ function ThreadMessageLine({
             : { userId: message.authorUserId, name: message.authorName },
       };
 
+  // Note that the message's files and words are the chat's own (`ChatMessageBody`), so a picture a member's words name stands where its marker does.
   return (
-    <FeedMessage
-      messageId={message.id}
-      writer={writer}
-      at={message.createdAt}
-      edited={message.editedAt !== null}
-      actions={actions}
-      under={
-        <>
-          <ChatMessageFiles message={message} />
-          {/* Note that the card lays an answer among the thread's messages as its writer's own, where it was sent (`AskThreadLine`), so the ask stands alone. */}
-          <ChatMessageAsk messageId={message.id} answerApart />
-          <ChatReactions message={message} react={react} />
-        </>
-      }
-    >
-      {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
-      {message.text === "" ? null : (
-        <LineClamp>
-          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-            {byManager ? (
-              <TranscriptWords text={message.text} />
-            ) : (
-              <SentWords text={message.text} />
-            )}
-          </div>
-        </LineClamp>
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <FeedMessage
+          messageId={message.id}
+          writer={writer}
+          at={message.createdAt}
+          edited={message.editedAt !== null}
+          actions={actions}
+          under={
+            <>
+              <ChatMessageAsk messageId={message.id} />
+              <ChatReactions message={message} react={react} />
+            </>
+          }
+        >
+          {body.files}
+          {/* Note that the words may be quoted into the card's box by Reply over them, as the thread's tab offers. */}
+          {body.words === null ? null : (
+            <LineClamp>
+              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                {body.words}
+              </div>
+            </LineClamp>
+          )}
+        </FeedMessage>
       )}
-    </FeedMessage>
-  );
-}
-
-/**
- * A member's answer on the Inbox thread of an ask a Manager thread's card
- * holds, as the card lays it among the thread's messages where it was
- * written (`chatThreadLines`): an answer under its writer's face and name,
- * the ask's controls as it left them at its head (`AnsweredCard`) and its
- * note and files after, as the Inbox's own thread draws the reply that
- * answered.
- */
-function AskThreadLine({
-  item,
-  message,
-  images,
-  onView,
-}: {
-  item: InboxItem;
-  message: InboxMessage;
-  images: InboxImageReads;
-  onView: () => void;
-}): React.JSX.Element {
-  const { answers } = message;
-
-  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the note names.
-  const { chips } = useMessageFiles(item.id, message, images);
-
-  // Note that the answer is its ask's item's message, so it copies the item's link, as an item's card's messages do.
-  const actions = useMessageActions({
-    words: message.text,
-    files: filesByName(chips),
-    onThread: onView,
-    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
-  });
-
-  const answered =
-    answers === undefined
-      ? undefined
-      : (item.thread ?? []).find((each) => each.id === answers.ask)?.ask;
-
-  return (
-    <InboxPictures itemId={item.id} control={images}>
-      <FeedMessage
-        messageId={message.id}
-        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
-        at={message.createdAt}
-        actions={actions}
-      >
-        {answers !== undefined && answered !== undefined && knownAsk(answered) ? (
-          <AnsweredCard ask={answered} title={item.title} answers={answers} />
-        ) : null}
-        <LineClamp>
-          <MessageWords itemId={item.id} message={message} images={images} />
-        </LineClamp>
-      </FeedMessage>
-    </InboxPictures>
+    </ChatMessageBody>
   );
 }
 
@@ -1629,11 +1569,12 @@ function ManagerThreadCard({
           {managerCardLines(thread, asks).map((each) => {
             if (each.kind === CHAT_THREAD_LINE.INBOX) {
               return asks === undefined ? null : (
-                <AskThreadLine
+                <AskAnswerMessage
                   key={each.message.id}
                   item={each.item}
                   message={each.message}
                   images={asks.inbox.images}
+                  clamp
                   onView={viewThread}
                 />
               );

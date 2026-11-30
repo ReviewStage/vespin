@@ -28,7 +28,7 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { managerThreadReason, waitingOnWords } from "@repo/features/inbox-feed-model";
+import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -37,7 +37,7 @@ import {
   chatAskOf,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import { type MetaReasonValue, QuietWords, STATUS_TONE, useMinute } from "@repo/ui";
+import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
@@ -57,15 +57,14 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
-  AnsweredCard,
   AskControls,
   DraftQuestion,
   HeldControls,
   QuestionResolve,
   sendFromPane,
+  WaitingMarker,
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
-import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -108,6 +107,11 @@ export function useMessageResolve(messageId: string): MenuAction | undefined {
   return asks === undefined || item === undefined
     ? undefined
     : resolveAction([item], asks.onResolve);
+}
+
+/** The asks of the Manager whose chat is drawn; none outside a Manager's page or card. */
+export function useChatAsks(): ManagerAsks | undefined {
+  return useContext(ManagerAsksContext);
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
@@ -182,44 +186,26 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 }
 
 /**
- * The ask a Manager's message carries, under its words: the answer it was
- * given, or, while it waits on another member, its controls held still and
- * whom it waits on; nothing while it waits on the reader, whose thread's
- * box holds it, nor for a message that asks nothing. Where the thread lays
- * the answer among its messages as the member's own (`answerApart`), as a
- * feed's card does, an answered ask draws nothing here.
+ * The ask a Manager's message carries, under its words, while it waits on
+ * another member: its controls held still and whom it waits on, as the
+ * Inbox's thread draws an ask waiting on someone else (`HeldControls`,
+ * `WaitingMarker`). Nothing while it waits on the reader, whose thread's
+ * box holds it, nor once answered, since the answer stands in the thread
+ * as its writer's own message (`AskAnswerMessage`), nor for a message that
+ * asks nothing.
  */
-export function ChatMessageAsk({
-  messageId,
-  answerApart = false,
-}: {
-  messageId: string;
-  /** Whether the answer stands apart, as its writer's own message in the thread, rather than under the ask. */
-  answerApart?: boolean | undefined;
-}): React.JSX.Element | null {
+export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found === undefined || found.ask.kind === CHAT_ASK.READER) return null;
-
-  if (answerApart && found.ask.kind === CHAT_ASK.ANSWERED) return null;
+  if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
   const { asks, ask } = found;
 
   // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.
   return (
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
-        {ask.kind === CHAT_ASK.ANSWERED ? (
-          <>
-            <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
-            {/* Note that the answer's note and files stand under its card, since an answer in the Inbox writes no message of the chat's. */}
-            <MessageWords itemId={ask.item.id} message={ask.reply} images={asks.inbox.images} />
-          </>
-        ) : (
-          <>
-            <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-            <QuietWords>{waitingOnWords(ask.waitsOn.name)}</QuietWords>
-          </>
-        )}
+        <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
+        <WaitingMarker on={ask.waitsOn.name} />
       </div>
     </InboxPictures>
   );

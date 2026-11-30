@@ -52,7 +52,13 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import {
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatThreadLines,
+} from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
   CHAT_LANDING,
@@ -135,7 +141,7 @@ import {
 import {
   AgentPicturesProvider,
   KeptFileChips,
-  KeptShownSet,
+  KeptPictureRow,
   useAgentPictureDoor,
 } from "./agent-pictures.js";
 import type { DelegationDoors } from "./agent-tab.js";
@@ -145,7 +151,14 @@ import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton
 import { useChatMessageActions } from "./chat-message-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { ChatMessageAsk, ChatThreadBox, useMessageResolve } from "./manager-chat-ask.js";
+import { AskAnswerMessage } from "./feed-message.js";
+import {
+  ChatMessageAsk,
+  ChatThreadBox,
+  type ManagerAsks,
+  useChatAsks,
+  useMessageResolve,
+} from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -306,23 +319,42 @@ function fileChipsOf(
 }
 
 /**
- * A chat message's files away from its chat, as the Inbox feed's card draws
- * them under the message (`inbox-feed.tsx`): a Manager's pictures kept with
- * their size as the set it showed, and every other file as a chip, read
- * through the pictures the card stands in (`AgentPicturesProvider`).
+ * A chat message's files and words, as every surface draws a chat message
+ * and as the Inbox's thread draws its own (`MessageWords`): its files over
+ * its words, each picture a person's words name standing where its marker
+ * stands (`SentMessage`), and a Manager's pictures kept with their size as
+ * the set it showed; read through the pictures it stands in
+ * (`AgentPicturesProvider`).
  */
-export function ChatMessageFiles({ message }: { message: ManagerChatLiveMessage }): ReactNode {
-  const shown = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? shownOf(message) : NONE_SHOWN;
+export function ChatMessageBody({
+  message,
+  children,
+}: {
+  message: ManagerChatLiveMessage;
+  children: (body: SentMessageBody) => ReactNode;
+}): ReactNode {
+  if (message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT) {
+    return (
+      <SentMessage files={fileChipsOf(message, NONE_SHOWN)} words={message.text}>
+        {children}
+      </SentMessage>
+    );
+  }
+
+  // Note that the Manager's words name none of its files, so its files stand over them, its pictures side by side and its other files as chips, as the Inbox's thread stands an agent's.
+  const shown = shownOf(message);
   const files = fileChipsOf(message, shown);
 
-  if (shown.length === 0 && files.length === 0) return null;
-
-  return (
-    <div data-shown-set="">
-      <KeptShownSet shown={shown} />
-      {files.length === 0 ? null : <KeptFileChips files={files} />}
-    </div>
-  );
+  return children({
+    files:
+      shown.length === 0 && files.length === 0 ? null : (
+        <div data-shown-set="">
+          <KeptPictureRow shown={shown} />
+          {files.length === 0 ? null : <KeptFileChips files={files} />}
+        </div>
+      ),
+    words: message.text === "" ? null : <TranscriptWords text={message.text} />,
+  });
 }
 
 /** The Manager's greeting, drawn as its first message though no one sent it and nothing stores it (`@repo/features/manager-greeting`). */
@@ -385,51 +417,46 @@ function ManagerMessage({
   // Note that a find opens the work rather than toggling it, because a match in a cut code card inside tells both that card and this rest, and two toggles would cancel.
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
-  // Note that the Manager's pictures kept with their size stand as the set it showed, as the transcript draws a shown set.
-  const shown = shownOf(message);
-  const files = fileChipsOf(message, shown);
-
   return (
-    <>
-      <ChannelMessage
-        messageId={message.id}
-        avatar={<ChatFace face={doors.manager.face} />}
-        name={doors.manager.name}
-        at={sentTime(message.createdAt)}
-        continues={!place.opens}
-        open={thread.open}
-        contextMenu={actions.contextMenu}
-        held={actions.held}
-        actions={actions.bar}
-        under={
-          <>
-            {shown.length === 0 && files.length === 0 ? null : (
-              <div data-shown-set="">
-                <KeptShownSet shown={shown} />
-                {files.length === 0 ? null : <KeptFileChips files={files} />}
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <>
+          <ChannelMessage
+            messageId={message.id}
+            avatar={<ChatFace face={doors.manager.face} />}
+            name={doors.manager.name}
+            at={sentTime(message.createdAt)}
+            continues={!place.opens}
+            open={thread.open}
+            contextMenu={actions.contextMenu}
+            held={actions.held}
+            actions={actions.bar}
+            under={
+              <>
+                <ChatMessageAsk messageId={message.id} />
+                <ChatReactions message={message} react={doors.react} />
+                {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
+                {workDrawn ? (
+                  <div ref={workRest} data-turn-work="">
+                    {work}
+                  </div>
+                ) : null}
+                {thread.summary}
+              </>
+            }
+          >
+            {body.files}
+            {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
+            {body.words === null ? null : (
+              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                {body.words}
               </div>
             )}
-            <ChatMessageAsk messageId={message.id} />
-            <ChatReactions message={message} react={doors.react} />
-            {/* Note that the turn's work opens under its first message, in the order it was done, as the working line opens the turn's under way. */}
-            {workDrawn ? (
-              <div ref={workRest} data-turn-work="">
-                {work}
-              </div>
-            ) : null}
-            {thread.summary}
-          </>
-        }
-      >
-        {/* Note that a message's words may be quoted into a thread's box by Reply over them, as an agent's are into its own. */}
-        {message.text === "" ? null : (
-          <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-            <TranscriptWords text={message.text} />
-          </div>
-        )}
-      </ChannelMessage>
-      {actions.menu}
-    </>
+          </ChannelMessage>
+          {actions.menu}
+        </>
+      )}
+    </ChatMessageBody>
   );
 }
 
@@ -453,7 +480,6 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
       : { userId: message.authorUserId, name: message.authorName },
   );
 
-  const files = fileChipsOf(message, NONE_SHOWN);
   const { edit } = doors;
   const avatar = <ActorRef actor={sender} size={ACTOR_SIZE.CARD} faceOnly />;
   const name = <ActorRef actor={sender} nameOnly byName />;
@@ -461,7 +487,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   // Note that the message open for writing again stands in its own row under its sender, its files over the box as over its words, since an edit writes its words alone.
   if (own && edit.editing === message.id) {
     return (
-      <SentMessage files={files} words={message.text}>
+      <ChatMessageBody message={message}>
         {(body) => (
           <ChannelMessage
             messageId={message.id}
@@ -480,13 +506,13 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             />
           </ChannelMessage>
         )}
-      </SentMessage>
+      </ChatMessageBody>
     );
   }
 
   // Note that the row is drawn inside its sent message, so its Copy reads the files its words name and carries them, as the words draw them.
   return (
-    <SentMessage files={files} words={message.text}>
+    <ChatMessageBody message={message}>
       {(body) => (
         <PersonMessageRow
           line={line}
@@ -497,7 +523,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           body={body}
         />
       )}
-    </SentMessage>
+    </ChatMessageBody>
   );
 }
 
@@ -654,6 +680,8 @@ function sendingLinesOf(
 const CHAT_ROW = {
   GREETING: "greeting",
   MESSAGE: "message",
+  /** A member's answer on the Inbox thread of an ask the thread's messages carry, laid among them where it was written (`chatThreadLines`). */
+  ANSWER: "answer",
   RULE: "rule",
   SENDING: "sending",
 } as const;
@@ -662,6 +690,12 @@ const CHAT_ROW = {
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.GREETING; readonly key: string; readonly words: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
+  | {
+      readonly kind: typeof CHAT_ROW.ANSWER;
+      readonly key: string;
+      readonly item: InboxItem;
+      readonly message: InboxMessage;
+    }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | {
       readonly kind: typeof CHAT_ROW.SENDING;
@@ -723,16 +757,66 @@ function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string
   );
 }
 
-/** A thread's log as rows: the message it stands on, the rule counting its replies, its replies oldest first, and the reader's on their way after them. */
+/** The thread's asks as `chatThreadLines` reads them: each item one of its messages carries, with its Inbox thread. */
+function threadAsksOf(
+  lines: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
+): readonly ChatThreadAsk<InboxItem>[] {
+  return lines.flatMap((line) => {
+    const item = asks?.byMessage.get(line.message.id);
+
+    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_INBOX_MESSAGES }];
+  });
+}
+
+/**
+ * A thread's log as rows: the message it stands on, the rule counting its
+ * replies, its replies oldest first with each answer given in the Inbox to
+ * one of its asks laid in where it was written, as the member's own
+ * message (`chatThreadLines`), as a feed's card lays it, and the reader's
+ * on their way after them. A plain reply on an ask's item stands as the
+ * chat row the service writes beside it, never as its Inbox copy. Note
+ * that the root stands first whatever was written before it.
+ */
 function threadRowsOf(
   root: ManagerChatLine,
   replies: readonly ManagerChatLine[],
+  asks: ManagerAsks | undefined,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
+  const lines = [root, ...replies];
+  const byId = new Map(lines.map((line) => [line.message.id, line] as const));
+
+  const threadLines = chatThreadLines(
+    lines.map((line) => line.message),
+    threadAsksOf(lines, asks),
+  ).filter((line) => line.kind === CHAT_THREAD_LINE.CHAT || line.message.answers !== undefined);
+
+  const laid = threadLines.flatMap((line, at): ChatRow[] => {
+    if (line.kind === CHAT_THREAD_LINE.INBOX) {
+      return [
+        { kind: CHAT_ROW.ANSWER, key: line.message.id, item: line.item, message: line.message },
+      ];
+    }
+
+    const chatLine = byId.get(line.message.id);
+
+    if (chatLine === undefined || chatLine === root) return [];
+
+    // Note that a message laid after an answer opens a run of its own, under its sender's name, since the chat ran its sender's run past the answer unseen.
+    const afterAnswer = threadLines[at - 1]?.kind === CHAT_THREAD_LINE.INBOX;
+
+    return [
+      messageRowOf(
+        afterAnswer ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine,
+      ),
+    ];
+  });
+
   return [
     messageRowOf(root),
-    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: replies.length },
-    ...replies.map(messageRowOf),
+    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
+    ...laid,
     ...sent,
   ];
 }
@@ -769,6 +853,8 @@ function findRowOf(row: ChatRow): FindRow {
 
   if (row.kind === CHAT_ROW.RULE) return { key: row.key, words: "" };
 
+  if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
+
   return {
     key: row.key,
     words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
@@ -782,7 +868,10 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
       row.kind === CHAT_ROW.SENDING ||
       (row.kind === CHAT_ROW.MESSAGE &&
         readerId !== undefined &&
-        row.line.message.authorUserId === readerId),
+        row.line.message.authorUserId === readerId) ||
+      (row.kind === CHAT_ROW.ANSWER &&
+        readerId !== undefined &&
+        row.message.member?.userId === readerId),
   )?.key;
 }
 
@@ -819,6 +908,9 @@ const NOTHING = (): void => {};
 
 /** No reply in a thread. */
 const NO_LINES: readonly ManagerChatLine[] = [];
+
+/** No message of an ask's Inbox thread, for an item read without its thread. */
+const NO_INBOX_MESSAGES: readonly InboxMessage[] = [];
 
 /** What a Manager's chat tab is handed beside the agent, as an agent's tab is. */
 interface ManagerChatTabDoors {
@@ -1309,6 +1401,9 @@ export function ManagerChatTab({
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
+    // Note that the chat's own log lays no answer, which a thread's alone lays (`threadRowsOf`).
+    if (row.kind === CHAT_ROW.ANSWER) return null;
+
     // Note that the message under New opens a run of its own, under its sender's name, as a channel heads the first message past its New line.
     return row.key === newKey ? (
       <>
@@ -1435,6 +1530,8 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
+  // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
+  const asks = useChatAsks();
 
   // The message the thread stands on, among the chat's messages read: a reply's root never stands among its replies.
   const rootLine = view.top.find(
@@ -1459,9 +1556,10 @@ export function ManagerThreadTab({
             // Note that the root stands alone in the tab, under its sender's name.
             { ...rootLine, place: CHAT_RUN_ALONE },
             view.threads.get(root) ?? NO_LINES,
+            asks,
             sendingRowsOf(composer.sent, view.sending.channel),
           ),
-    [rootLine, view.threads, root, composer.sent, view.sending],
+    [rootLine, view.threads, root, asks, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1510,6 +1608,18 @@ export function ManagerThreadTab({
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
     if (row.kind === CHAT_ROW.GREETING) return null;
+
+    if (row.kind === CHAT_ROW.ANSWER) {
+      return asks === undefined ? null : (
+        <AskAnswerMessage
+          item={row.item}
+          message={row.message}
+          images={asks.inbox.images}
+          clamp={false}
+          onView={undefined}
+        />
+      );
+    }
 
     return drawLine(row.line, doors);
   };

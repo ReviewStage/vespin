@@ -13,9 +13,12 @@
  */
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { knownAsk } from "@repo/features/inbox-list-model";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, GlyphSlot, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, GlyphSlot, LineClamp, TIME_LOOK, Time } from "@repo/ui";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -23,7 +26,11 @@ import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import type { ChatMessageActions } from "./chat-message-actions.js";
+import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { AnsweredCard } from "./inbox-ask-controls.js";
+import { MessageWords } from "./inbox-message.js";
+import { InboxPictures } from "./inbox-pictures.js";
+import type { InboxImageReads } from "./use-task-inbox.js";
 
 /** Who wrote a feed card's message. */
 export const FEED_WRITER = {
@@ -141,5 +148,75 @@ export function FeedMessage({
       </ChannelMessage>
       {actions.menu}
     </>
+  );
+}
+
+/**
+ * The card at the head of the reply that answered an ask, as the Inbox's
+ * thread draws it (`inbox-pane.tsx`): the ask it answered, found on the
+ * item's thread, its picks checked; none for a reply that answers nothing,
+ * or answers an ask the read no longer carries or this build does not know.
+ */
+export function AnswerHead({
+  item,
+  message,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+}): React.JSX.Element | null {
+  const { answers } = message;
+
+  if (answers === undefined) return null;
+  const asked = item.thread?.find((each) => each.id === answers.ask)?.ask;
+
+  if (asked === undefined || !knownAsk(asked)) return null;
+
+  return <AnsweredCard ask={asked} title={item.title} answers={answers} />;
+}
+
+/**
+ * A member's answer on the Inbox thread of an ask a Manager's thread
+ * carries, as a thread laying it among its messages where it was written
+ * (`chatThreadLines`) draws it, a feed card's and a thread's tab alike: the
+ * member's own message under their face and name, the ask's controls as
+ * the answer left them at its head (`AnswerHead`) and its note and files
+ * after, as the Inbox's own thread draws the reply that answered. Its
+ * actions are its item's message's, copying the item's link.
+ */
+export function AskAnswerMessage({
+  item,
+  message,
+  images,
+  clamp,
+  onView,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  images: InboxImageReads;
+  /** Whether its words stop at six lines with Show more, as a feed card's messages do. */
+  clamp: boolean;
+  /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
+  onView: (() => void) | undefined;
+}): React.JSX.Element {
+  const actions = useMessageActions({
+    words: message.text,
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+  });
+
+  const words = <MessageWords itemId={item.id} message={message} images={images} />;
+
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <FeedMessage
+        messageId={message.id}
+        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
+        at={message.createdAt}
+        actions={actions}
+      >
+        <AnswerHead item={item} message={message} />
+        {clamp ? <LineClamp>{words}</LineClamp> : words}
+      </FeedMessage>
+    </InboxPictures>
   );
 }
