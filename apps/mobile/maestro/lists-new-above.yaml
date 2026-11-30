@@ -9,7 +9,7 @@ appId: dev.vespin.ios
 ---
 # Launched on the host's Inbox fixture with `-landRows true`, which lands a
 # task at the top of the Tasks list and a run at the top of the workspace's
-# runs every five seconds, fourteen of each in all (`compose-mobile.ts`'s
+# runs every five seconds, forty of each in all, over the whole flow (`compose-mobile.ts`'s
 # `LANDED_ROWS_EVERY`, `fixture-host.ts`'s `landRows`); nothing reaches a
 # server.
 - launchApp:

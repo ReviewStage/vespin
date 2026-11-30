@@ -1704,6 +1704,32 @@ function treeGroups(tree: TaskTree) {
   ];
 }
 
+/**
+ * The tasks the tree draws, by id, in the order it draws them: the rows of
+ * each group not folded shut, My tasks' sections and groups none while My
+ * tasks stands folded, and a sub-task only under a parent opened, as
+ * `TreeSections` and `FoldedRows` draw them, so a task a fold hides counts
+ * no new row.
+ */
+function shownTaskIds(tree: TaskTree, hold: TreeHold): readonly string[] {
+  const underMyTasks = new Set([...tree.sections, ...tree.tasks]);
+
+  return treeGroups(tree)
+    .filter((group) => !(group.title !== undefined && hold.folded(group)))
+    .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
+    .flatMap((group) => {
+      // Note that a row stands where each row above it at a shallower depth, its parents, stands open.
+      const open: boolean[] = [];
+
+      return group.rows.flatMap((row) => {
+        const shown = row.depth === 0 || open[row.depth - 1] === true;
+        open[row.depth] = shown && hold.opened.has(row.task.id);
+
+        return shown ? [row.task.id] : [];
+      });
+    });
+}
+
 /** Whether the tree lists no task at all. */
 function treeEmpty(tree: TaskTree): boolean {
   return treeGroups(tree).every((group) => group.rows.length === 0);
@@ -1747,11 +1773,8 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
   const newAbove = useMemo(
-    () => ({
-      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
-      narrowing: [listing.workspace?.id],
-    }),
-    [tree, listing.workspace?.id],
+    () => ({ keys: shownTaskIds(tree, hold), narrowing: [listing.workspace?.id] }),
+    [tree, hold, listing.workspace?.id],
   );
 
   if (search.trim() !== "") {

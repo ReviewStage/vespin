@@ -125,8 +125,8 @@ const LANDED_CHAT_MESSAGES = 4;
 /** How often a fixture run that lands rows at the top of its lists lands one on each (`-landRows true`). */
 const LANDED_ROWS_EVERY = "5 seconds";
 
-/** How many rows such a run lands on each list in all, so a flow's screenshots settle once they have. */
-const LANDED_ROWS = 14;
+/** How many rows such a run lands on each list in all, over more than three minutes, so a flow's last list still sees rows land after it reads down however long a cold launch and its first list took, and its screenshots settle once they have. */
+const LANDED_ROWS = 40;
 
 /**
  * How long the share sheet sends a token after it is issued: ten minutes
