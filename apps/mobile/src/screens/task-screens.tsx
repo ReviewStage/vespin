@@ -1767,14 +1767,16 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  // Note that an empty workspace draws the system's empty view, as the Inbox's does, rather than a bare list.
-  if (treeEmpty(tree) && managers.length === 0) {
-    return notRead(read, onRefresh) ?? <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />;
-  }
+  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
+  const unread = treeEmpty(tree) && managers.length === 0 ? notRead(read, onRefresh) : undefined;
 
+  if (unread !== undefined) return unread;
+
+  // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it.
   return (
     <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
       <TreeSections listing={listing} hold={hold} managers={managers} />
+      {treeEmpty(tree) ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }
