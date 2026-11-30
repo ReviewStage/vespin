@@ -1127,8 +1127,9 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       // string, the same as every other plugin naming it.
       ["expo-audio", { microphonePermission: MICROPHONE_USAGE, enableBackgroundRecording: false }],
       // The Home Screen's quick actions on the app's icon, written into the
-      // Info.plist so they stand from install: New task, Search, and the
-      // Inbox, each opening the route its `href` names once the tabs mount
+      // Info.plist so they stand from install: New task, Search, and
+      // Activity, under a bell as its tab stands, each opening the route its
+      // `href` names once the tabs mount, Activity's still the Inbox's
       // (`useQuickActionRouting` in `src/app/(tabs)/_layout.tsx`). Note that
       // their glyphs are SF Symbols, since the Home Screen draws the menu as
       // its own.
@@ -1148,7 +1149,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
               icon: "symbol:magnifyingglass",
               params: { href: "/search" },
             },
-            { id: "inbox", title: "Inbox", icon: "symbol:tray", params: { href: "/inbox" } },
+            { id: "inbox", title: "Activity", icon: "symbol:bell", params: { href: "/inbox" } },
           ],
         },
       ],

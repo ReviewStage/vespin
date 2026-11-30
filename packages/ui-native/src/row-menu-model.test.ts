@@ -15,6 +15,7 @@ import {
   menuTree,
   ROW_ACTION_TONE,
   type RowAction,
+  SUBMENU_LOOK,
 } from "./row-menu-model.js";
 import { MARK_SIZE } from "./tokens/space.js";
 
@@ -209,6 +210,92 @@ describe("menuTree", () => {
       "Garden",
       "Permanently delete",
     ]);
+  });
+
+  it("leads with a group of quick rows wherever it is handed, as the system's small elements, and finds each press there", () => {
+    const pressed: string[] = [];
+
+    // Note that a message's menu is handed its reactions after its own acts, as a chat message's are.
+    const groups: readonly LongPressGroup[] = [
+      [
+        {
+          label: "Copy message",
+          tone: ROW_ACTION_TONE.NEUTRAL,
+          onPress: () => pressed.push("Copy"),
+        },
+      ],
+      [
+        {
+          label: "Add reaction",
+          symbol: GLYPH.REACT,
+          look: SUBMENU_LOOK.QUICK_ROW,
+          choices: [
+            {
+              label: "Thumbs up",
+              mark: { kind: CHOICE_MARK.EMOJI, emoji: "👍" },
+              on: true,
+              onPress: () => pressed.push("👍"),
+            },
+          ],
+          actions: [
+            {
+              label: "More emoji…",
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: () => pressed.push("More"),
+            },
+          ],
+        },
+      ],
+    ];
+
+    expect(menuTree(groups, INKS)).toEqual([
+      [
+        {
+          kind: MENU_NODE.MENU,
+          label: "Add reaction",
+          icon: glyph(glyphImage(GLYPH.REACT)),
+          tint: "#4d4d4d",
+          look: SUBMENU_LOOK.QUICK_ROW,
+          nodes: [
+            {
+              kind: MENU_NODE.CHOICE,
+              label: "Thumbs up",
+              icon: { kind: MENU_ICON.EMOJI, emoji: "👍", size: MARK_SIZE.MENU_PHOTO },
+              on: true,
+              heard: "Add reaction: Thumbs up",
+            },
+            {
+              kind: MENU_NODE.ACT,
+              label: "More emoji…",
+              destructive: false,
+              disabled: false,
+              tint: "#4d4d4d",
+              heard: "Add reaction: More emoji…",
+            },
+          ],
+        },
+      ],
+      [
+        {
+          kind: MENU_NODE.ACT,
+          label: "Copy message",
+          destructive: false,
+          disabled: false,
+          tint: "#4d4d4d",
+          heard: "Copy message",
+        },
+      ],
+    ]);
+
+    for (const place of [
+      [0, 0, 0],
+      [0, 0, 1],
+      [1, 0],
+    ]) {
+      menuPressAt(groups, place)?.();
+    }
+
+    expect(pressed).toEqual(["👍", "More", "Copy"]);
   });
 });
 

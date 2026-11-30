@@ -114,7 +114,7 @@ import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import type { MessageReminded } from "./reminder-mark.js";
-import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
+import { CHOICE_MARK, type LongPressGroup, SUBMENU_LOOK } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
@@ -440,10 +440,10 @@ function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
-/** What the press in a message's Add reaction that opens the picker over every emoji is called. */
+/** What the press in a message's row of reactions that opens the picker over every emoji is called. */
 const MORE_EMOJI = "More emoji…";
 
-/** The reactions a message's Add reaction offers first, in the order they stand: 👍, then 👎. */
+/** The reactions a message's row of reactions offers first, in the order they stand: 👍, then 👎. */
 const OFFERED_REACTIONS = Object.values(MANAGER_CHAT_REACTION);
 
 /** The group 👍 and 👎 lead the picker over every emoji in, as they lead the panel's. */
@@ -464,11 +464,12 @@ function reactedWith(reactions: readonly ManagerChatReactionCount[], kind: strin
 }
 
 /**
- * A chat message's Add reaction, as its long press menu offers it, after
- * its own acts as a comment's stands: 👍 and 👎 as the panel's actions offer
- * them, each ticked where the reader gave it, a press giving it or taking it
- * back, then More emoji…, which opens the picker over every emoji; none
- * where the message takes no reaction, such as a line on its way.
+ * A chat message's reactions, as its long press menu leads with them: one
+ * row of the system's small elements (`SUBMENU_LOOK.QUICK_ROW`), 👍 and 👎 as
+ * the panel's actions offer them, each standing chosen where the reader gave
+ * it, a press giving it or taking it back, then More emoji…, which opens the
+ * picker over every emoji; none where the message takes no reaction, such
+ * as a line on its way.
  */
 function reactionGroups(
   item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>,
@@ -486,6 +487,7 @@ function reactionGroups(
       {
         label: CHAT_ADD_REACTION_WORDS,
         symbol: GLYPH.REACT,
+        look: SUBMENU_LOOK.QUICK_ROW,
         choices: OFFERED_REACTIONS.map((kind) => {
           const reacted = reactedWith(reactions, kind);
           const face = MANAGER_CHAT_REACTION_FACES[kind];
@@ -640,8 +642,8 @@ function ShownRun({
  * A message of a Manager's chat as a flat message (`MessageRow`): its
  * sender's face, name, and time where it opens their run, then what it
  * carried, its pictures and files, then its words, held for its menu,
- * which leads with Reply in thread where the channel opens threads and
- * ends in Add reaction, the mark of words edited since it was sent run on
+ * which leads with its row of reactions, then Reply in thread where the
+ * channel opens threads, the mark of words edited since it was sent run on
  * after them, then the reactions it was given, and under them the
  * summary of its thread's replies, which opens it, as the panel's channel
  * stands each message whoever sent it.
@@ -692,7 +694,7 @@ function ChannelSaid({
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
     >
-      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
+      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, its row of reactions leading even that, and ends it with Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
           {/* Note that what the Manager showed stands over its words and before anything it carried, as the panel's chat stands it. */}
@@ -1859,7 +1861,7 @@ interface RowDrawing {
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
   /** The reset credit the agent's plan offers, which a usage limit's pause still standing draws as Use reset; none where it offers none. */
   readonly usageLimitReset?: UsageLimitReset | undefined;
-  /** Gives the reader's reaction to a Manager chat message or takes it back, from its chips and its Add reaction; none where messages take no reaction. */
+  /** Gives the reader's reaction to a Manager chat message or takes it back, from its chips and its menu's row of reactions; none where messages take no reaction. */
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
