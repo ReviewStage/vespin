@@ -2795,9 +2795,7 @@ const MANAGER_THREAD_ROOT = "7b2d40e8";
  * account, a minute apart, so they stand in one run under the ask; in
  * the thread of the first of them, the account's question and the
  * Manager's answer, carrying the invite dialog's still it kept, which the
- * chat sums as "2 replies" under it, and which the Manager posted to the
- * chat too, so it also stands at the chat's top under "replied to a
- * thread". First
+ * chat sums as "2 replies" under it. First
  * of all stands a picture the account sent with no words with its ask,
  * whose own long press opens its thread. The Manager gave the account's
  * ask its 👍, the account and Grace gave its first answer theirs, Grace
@@ -2825,7 +2823,7 @@ const MANAGER_CHAT: AppManagerChat = {
         },
       ],
       threadRoot: MANAGER_THREAD_ROOT,
-      broadcast: true,
+      broadcast: false,
       turnId: MANAGER_TURN,
       lineId: null,
       createdAt: MANAGER_STARTED + 5 * MINUTE,

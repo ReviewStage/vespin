@@ -75,13 +75,9 @@ const NO_TOOLS = (): null => null;
  * permission mode, are the turn's; `/clear` starts the Manager's session
  * afresh; its MCP servers are switched for its next turn; and the chips
  * after the + say and move where the Manager runs and what it forwards.
- * With no servers to switch, the + attaches files at once. What stands
- * after the + is the thread's own (`tools`), as its Also send to chat.
+ * With no servers to switch, the + attaches files at once.
  */
-export function threadReplyBox(
-  box: AgentBox,
-  tools: (narrow: boolean) => ReactNode = NO_TOOLS,
-): AgentBox {
+export function threadReplyBox(box: AgentBox): AgentBox {
   return {
     ...box,
     stoppable: false,
@@ -89,7 +85,7 @@ export function threadReplyBox(
     mode: undefined,
     onClear: undefined,
     servers: undefined,
-    tools,
+    tools: NO_TOOLS,
   };
 }
 
