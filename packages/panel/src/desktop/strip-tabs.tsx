@@ -434,7 +434,8 @@ export interface TabLook {
   id?: string | undefined;
   /** The id of the panel the tab shows (`Tab`'s). */
   controls?: string | undefined;
-  icon: React.JSX.Element;
+  /** Its glyph; none for a draft's New agent, which the strip's own "+" beside it already marks (`Tab`'s). */
+  icon?: React.JSX.Element | undefined;
   label: string;
   /** Whether the label is the app's own word, a fixed kind's (Inbox, New agent, Pull request), which a screen recording shows as it reads, and the detail with it; a tab named for a task, an agent, a file, or a page leaves this off (`Tab`'s). */
   labelReplayUnmasked?: boolean | undefined;
