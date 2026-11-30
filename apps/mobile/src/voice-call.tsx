@@ -405,10 +405,11 @@ export interface AgentTalk {
  * The composer of the agent `agentId`, on the task `taskId`, taking calls,
  * as the panel's box does: Talk at rest, which asks first while a call into
  * another agent stands, since that call ends, and the call's presses while
- * the call is into this agent. None while calls are not offered or the
- * agent's task is not known.
+ * the call is into this agent. A Manager on no task (`null`) is called on
+ * none, as the panel's box calls it. None while calls are not offered or the
+ * agent is not read yet (`undefined`).
  */
-export function useAgentTalk(agentId: string, taskId: string | undefined): AgentTalk {
+export function useAgentTalk(agentId: string, taskId: string | null | undefined): AgentTalk {
   const voice = useVoiceCall();
   const [asking, setAsking] = useState(false);
   const { call } = voice;

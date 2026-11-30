@@ -1393,7 +1393,8 @@ const AgentConversation = memo(function AgentConversation({
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
   const copyable = address !== undefined || copiable;
   const openable = address !== undefined || agent !== undefined;
-  const talk = useAgentTalk(id, taskId);
+  // Note that Talk is handed the agent's task as it stands, null for a Manager on no task, as the panel's box is, so a Manager's chat takes calls too.
+  const talk = useAgentTalk(id, shown?.taskId);
   const otherCall = useStandingCallCard(id);
 
   // Note that only a message the chat holds is edited in place, never one still on its way or refused, which goes by its send's key.
