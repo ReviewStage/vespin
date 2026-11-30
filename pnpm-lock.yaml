@@ -284,7 +284,7 @@ patchedDependencies:
     hash: 3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac
     path: patches/@expo__ui@58.0.27.patch
   '@formatjs/intl-datetimeformat@8.0.3':
-    hash: ddd32fe0cc9cd77bb14c3af653413f7150d95e939ceeecb00e671b4515c5cb63
+    hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
     path: patches/@formatjs__intl-datetimeformat@8.0.3.patch
   '@sentry/browser@11.8.0':
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
@@ -680,7 +680,7 @@ importers:
         version: 58.0.27(patch_hash=3e5a51b2b9a16b373588d277cbfaa5c5ec3569482f4f1d148c2deb0b3a16b1ac)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@formatjs/intl-datetimeformat':
         specifier: 8.0.3
-        version: 8.0.3(patch_hash=ddd32fe0cc9cd77bb14c3af653413f7150d95e939ceeecb00e671b4515c5cb63)
+        version: 8.0.3(patch_hash=03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3)
       '@formatjs/intl-getcanonicallocales':
         specifier: 3.3.1
         version: 3.3.1
@@ -12911,7 +12911,7 @@ snapshots:
 
   '@formatjs/fast-memoize@3.1.7': {}
 
-  '@formatjs/intl-datetimeformat@8.0.3(patch_hash=ddd32fe0cc9cd77bb14c3af653413f7150d95e939ceeecb00e671b4515c5cb63)':
+  '@formatjs/intl-datetimeformat@8.0.3(patch_hash=03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3)':
     dependencies:
       '@formatjs/bigdecimal': 0.2.10
       '@formatjs/intl-localematcher': 0.10.1

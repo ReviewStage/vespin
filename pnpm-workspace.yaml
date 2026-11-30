@@ -219,9 +219,17 @@ patchedDependencies:
 # 80 ms of every launch with V8's JIT off, on the path to the first frame.
 # The patch unpacks each zone as it is first read, the data an object of
 # enumerable getters, so a lookup by name and `Object.keys` read it as
-# before. It patches the three builds that carry `unpack` (`index.js`,
-# `polyfill.js`, `polyfill-force.js`). Delete it when a release unpacks
-# zones lazily.
+# before. Its first formatter then looked up every skeleton's interval
+# format (what `formatRange` draws with) and built every range pattern from
+# it, though its own `lazyRanges` meant to defer them: the lookup was an
+# argument evaluated up front, and the matcher's spread and the formatter's
+# slots read the ranges at once. That was most of the polyfill's share of
+# an iOS launch, since `@repo/features/time-format.ts` makes its formatters
+# at module load, and the patch builds each format's ranges, and a
+# formatter's, as `formatRange` first reads them, its output the same. It
+# patches the three builds that carry this code (`index.js`, `polyfill.js`,
+# `polyfill-force.js`). Delete each part when a release does the same; an
+# upgrade regenerates the patch with `pnpm patch` against the new version.
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
 #
 # `expo-notifications` 58.1.8's `getPermissionsAsync` runs on Expo's one shared
