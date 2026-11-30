@@ -2258,7 +2258,11 @@ body,
 }
 
 /* The pages' sheets lie flat in the panel, each parted from the row heading
-   it by a hairline. */
+   it by a hairline. Note that the sheet is then that hairline alone, so it
+   stands over the page rather than under it (shell.css), or whatever the page
+   scrolls up to the row (a card, a chip) paints across the line, and the
+   line reads as standing below it. It stays under a menu, a dialog, and
+   whatever else floats over the window. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell:not([data-task-page])
   > .desktop-main:not([data-inbox-shown="true"])::before,
@@ -2267,6 +2271,7 @@ body,
   > .desktop-main
   .desktop-task
   > :is(.desktop-task-main, .agent-page, .page-find, .side-panel)::before {
+  z-index: calc(var(--ui-z-menu) - 1);
   background: transparent;
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
