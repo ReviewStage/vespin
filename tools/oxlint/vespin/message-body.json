@@ -7,15 +7,22 @@
     "KeptPictureRow": "agent-pictures.js",
     "AnsweredCard": "inbox-ask-controls.js"
   },
+  "rows": {
+    "FeedMessage": "feed-message.js"
+  },
+  "words": {
+    "TranscriptWords": "transcript-blocks.js"
+  },
   "drawers": {
     "packages/panel/src/tasks/feed-message.tsx": "The rows of every thread's card and tab: an Inbox item's message and a member's answer to a Manager's ask, each drawn with the Inbox thread's own pieces.",
-    "packages/panel/src/tasks/manager-chat-tab.tsx": "ChatMessageBody, the one body of a Manager chat message wherever it stands, and the chat's rows for a message on its way and one opened for an edit.",
+    "packages/panel/src/tasks/manager-chat-tab.tsx": "The Manager chat's rows for a message on its way, drawn as it will stand once sent; every message the chat holds draws through ChatMessageBody.",
     "packages/panel/src/tasks/inbox-pane.tsx": "The Inbox's own thread, the reference every surface that draws a message matches.",
     "packages/panel/src/tasks/inbox-message.tsx": "MessageWords itself: an Inbox message's files over its words, a picture its words name standing where its marker does.",
     "packages/panel/src/tasks/skill-chip.tsx": "SentMessage itself: a sent line's files over its words, a picture its words name standing where its marker does.",
     "packages/panel/src/tasks/inbox-ask-controls.tsx": "AnsweredCard itself, beside the ask's controls, whose option words are drawn as a member's words are.",
     "packages/panel/src/tasks/agent-tab.tsx": "A coding agent's transcript draws the member's own lines to the agent, which are its turns, not a thread's messages.",
     "packages/panel/src/tasks/agent-queue-dock.tsx": "The lines queued for an agent and not yet sent, drawn as they will be sent.",
-    "packages/panel/src/tasks/replay-card.tsx": "A replayed turn draws its member's line as the transcript it replays drew it."
+    "packages/panel/src/tasks/replay-card.tsx": "A replayed turn draws its member's line as the transcript it replays drew it.",
+    "packages/panel/src/tasks/chat-message-body.tsx": "ChatMessageBody itself: a Manager chat message's files over its words, a picture a person's words name standing where its marker does, the Manager's pictures side by side over its words."
   }
 }

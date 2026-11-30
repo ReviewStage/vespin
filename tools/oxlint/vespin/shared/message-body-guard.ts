@@ -23,6 +23,8 @@ const NonEmpty = Schema.NonEmptyString;
 
 const MessageBodyFileSchema = Schema.Struct({
   parts: Schema.Record(NonEmpty, NonEmpty),
+  rows: Schema.Record(NonEmpty, NonEmpty),
+  words: Schema.Record(NonEmpty, NonEmpty),
   drawers: Schema.Record(NonEmpty, NonEmpty),
 });
 
@@ -33,6 +35,16 @@ const MESSAGE_BODY_FILE = Schema.decodeUnknownSync(Schema.fromJsonString(Message
 /** Each part of a message's body by the name its module exports it under, with that module's file name. */
 export const BODY_PARTS: ReadonlyMap<string, string> = new Map(
   Object.entries(MESSAGE_BODY_FILE.parts),
+);
+
+/** Each row a thread's message is drawn in, by the name its module exports it under, with that module's file name: a row whose words are handed in. */
+export const BODY_ROWS: ReadonlyMap<string, string> = new Map(
+  Object.entries(MESSAGE_BODY_FILE.rows),
+);
+
+/** Each reader of a message's words that draws no file its words name, by its export, with its module: words handed to a row through one would draw a picture's marker as words. */
+export const BODY_WORDS: ReadonlyMap<string, string> = new Map(
+  Object.entries(MESSAGE_BODY_FILE.words),
 );
 
 /** The files that may draw with the parts, by repository path, each with the one line that says why. */
@@ -50,5 +62,5 @@ export function isBodyExemptFile(file: string): boolean {
 
 /** Whether a file's text names a part, as far as the text says: the only file that has anything to silence. */
 export function namesBodyPart(text: string): boolean {
-  return [...BODY_PARTS.keys()].some((part) => text.includes(part));
+  return [...BODY_PARTS.keys(), ...BODY_ROWS.keys()].some((part) => text.includes(part));
 }
