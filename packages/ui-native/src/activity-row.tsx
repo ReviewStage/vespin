@@ -17,7 +17,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-card.js";
 import { CHIP_LOOK, Chip } from "./button.js";
@@ -28,6 +28,7 @@ import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./l
 import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { ReminderDue } from "./reminder-mark.js";
+import { RowChoosingContext } from "./row-open.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -177,7 +178,8 @@ function OptionChips({ options }: { readonly options: readonly ActivityOption[] 
     <ZStack
       alignment="topLeading"
       modifiers={[
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        // Note that the room is measured as the width the row gives the options, never their own, since a frame with no least width took the line's whole width and the options never stacked.
+        frame({ minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         onGeometryChange(({ width }) => setRoom(width)),
       ]}
     >
@@ -223,7 +225,10 @@ function OptionChips({ options }: { readonly options: readonly ActivityOption[] 
  */
 export function ActivityRow(props: ActivityRowProps) {
   const { id, who, did, face, kind, needsYou, task, title, aside, unread, done } = props;
-  const { waitsOn, at, due, options = [], note } = props;
+  const { waitsOn, at, due, note } = props;
+  // Note that in Select mode a press only ticks the row, so its options step aside, as its swipes and its menu do.
+  const choosing = useContext(RowChoosingContext);
+  const options = choosing ? [] : (props.options ?? []);
   const colors = useColors();
   const large = useAccessibilitySize();
   const ink = wordsInk(colors, unread, done);

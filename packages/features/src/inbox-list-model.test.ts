@@ -578,7 +578,7 @@ describe("inboxActivity", () => {
     });
   });
 
-  it("answers in place no decide of several picks, of more options than a row stands, or of options too long for its line", () => {
+  it("answers in place no decide of several picks, of more options than a row stands, of options too long for its line, or of an option with a detail", () => {
     const several = activityRow(INBOX_STATUS.OPEN, [
       askingMessage({ ...THREE_WAYS, multiple: true }),
     ]);
@@ -597,9 +597,17 @@ describe("inboxActivity", () => {
       }),
     ]);
 
+    const detailed = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [{ label: "Ship it", detail: "Today, behind the flag." }, { label: "Wait" }],
+      }),
+    ]);
+
     expect(inboxActivity(several, READER.userId).decide).toBeUndefined();
     expect(inboxActivity(many, READER.userId).decide).toBeUndefined();
     expect(inboxActivity(long, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(detailed, READER.userId).decide).toBeUndefined();
   });
 
   it("says a do that waits on a teammate as asked, not needing the reader, its steps left beside the title", () => {

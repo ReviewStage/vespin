@@ -553,7 +553,7 @@ export interface InboxActivity {
   readonly needsYou: boolean;
   /** What its row says after the thread's title, which names the thread on every row whatever its latest message said: a do's steps left; none otherwise. */
   readonly aside: string | undefined;
-  /** The decide its row answers in place, one option a press: open, the reader's, one pick of at most `ACTIVITY_PRESSES_MOST` short options with no media; none otherwise. */
+  /** The decide its row answers in place, one option a press: open, the reader's, one pick of at most `ACTIVITY_PRESSES_MOST` short options with no detail and no media; none otherwise. */
   readonly decide: InboxDecideAsk | undefined;
 }
 
@@ -562,7 +562,7 @@ function stepsLeft(steps: number): string {
   return `${steps} ${steps === 1 ? "step" : "steps"} left`;
 }
 
-/** Whether a decide stands as presses on its row: one pick among a few short options, which stand on one line, none carrying media, which None of these and their pictures would need. */
+/** Whether a decide stands as presses on its row: one pick among a few short options, which stand on one line, none with a detail, which a capsule would leave unread before its press answered, and none carrying media, which None of these and their pictures would need. */
 function pressable(ask: InboxDecideAsk): boolean {
   const characters = ask.options.reduce((sum, option) => sum + option.label.length, 0);
 
@@ -570,6 +570,7 @@ function pressable(ask: InboxDecideAsk): boolean {
     ask.multiple !== true &&
     ask.options.length <= ACTIVITY_PRESSES_MOST &&
     characters <= ACTIVITY_PRESS_CHARACTERS_MOST &&
+    ask.options.every((option) => option.detail === undefined) &&
     !optionsCarryMedia(ask)
   );
 }
