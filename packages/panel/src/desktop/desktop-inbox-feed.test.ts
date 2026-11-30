@@ -36,6 +36,7 @@ import {
   attachedNames,
   BILLING,
   EXPIRY,
+  FEED_LIST_KEY,
   gatedAnswers,
   INVITES,
   item,
@@ -158,6 +159,34 @@ test("the sidebar's Inbox counts the cards that need the reader, an ask waiting 
 
   assert.deepEqual(marked.toSorted(), ["·Asked you", "·Mentioned you"]);
   assert.equal(sidebarInboxCount(page), 2);
+});
+
+test("a fresh profile's feed opens on Needs you, says the reader is caught up where nothing needs them with a way on to the unread, and opens again on the list chosen", async () => {
+  window.localStorage.removeItem(FEED_LIST_KEY);
+  world.inboxes = new Map([
+    [INVITES.id, [{ ...noticeOf(EXPIRY), unread: true, startedBy: READER }]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [] } } },
+    }),
+  );
+
+  await settle();
+
+  assert.deepEqual(cardPlaces(page), [], "an unread update needs nothing of the reader");
+  assert.match(page.textContent ?? "", /You're all caught up/);
+  press(page, "Show unread (1)");
+  await settle();
+  assert.deepEqual(cardPlaces(page), [INVITES.name]);
+
+  act(() => world.setInboxOpen(false));
+  await settle();
+  act(() => world.setInboxOpen(true));
+  await settle();
+  assert.deepEqual(cardPlaces(page), [INVITES.name], "the feed opens again on Unread");
 });
 
 test("lists a Manager's thread and a task's thread by latest activity, and keeps a card read in place where it stood until the Inbox is opened again", async () => {
@@ -300,10 +329,10 @@ test("a long feed draws its first cards and a box only in those near the screen,
   assert.equal(boxed(first.at(-1)), false, "a card far down the feed holds none");
 
   const unreads = [...page.querySelectorAll("button")].find((button) =>
-    (button.textContent ?? "").startsWith("Unreads"),
+    (button.textContent ?? "").startsWith("Unread"),
   );
 
-  assert.equal(unreads?.textContent, `Unreads${held}`, "Unreads counts every card, drawn or not");
+  assert.equal(unreads?.textContent, `Unread${held}`, "Unread counts every card, drawn or not");
 
   const last = first.at(-1);
   assert.ok(last);
@@ -363,21 +392,21 @@ async function reply(within: HTMLElement, words: string): Promise<void> {
   pressInComposer(within, "Enter");
 }
 
-test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unreads hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
+test("an answer from a thread opened beside the feed and a reply from its card go as one queue, though Unread hides the card and the tab closes while the answer is on its way: the reply waits on it, and goes nowhere once it does not", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
   const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
   await settle();
   const { sent, answer } = gatedAnswers();
 
-  // The thread opens beside the feed, read; Unreads then leaves its card out while its tab stands.
+  // The thread opens beside the feed, read; Unread then leaves its card out while its tab stands.
   press(page.querySelector("[data-place-key]") ?? assert.fail("the card"), CHAT_THREAD_WORDS.REPLY);
   await settle();
-  press(page, "Unreads");
+  press(page, "Unread");
   await settle();
   assert.equal(
     page.querySelectorAll("[data-place-key]").length,
     0,
-    "Unreads leaves the read card out",
+    "Unread leaves the read card out",
   );
 
   // Note that an answer goes as a reply does but draws no line of its own while it goes.
@@ -392,7 +421,7 @@ test("an answer from a thread opened beside the feed and a reply from its card g
   press(page, "Close Thread");
   await settle();
   assert.equal(page.querySelector(".side-panel-content"), null);
-  press(page, "Unreads");
+  press(page, "All");
   await settle();
   const card = page.querySelector<HTMLElement>("[data-place-key]") ?? assert.fail("the card back");
   await reply(card, "Second");
