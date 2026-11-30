@@ -40,6 +40,7 @@ import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
@@ -90,6 +91,8 @@ import {
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollow } from "../host/live-follow.js";
 import { useOnOwnTab } from "../tab-route.js";
 
 /** The bar's title before the automation is read: none, since its name comes with it. */
@@ -256,7 +259,12 @@ function AutomationPage({
 }) {
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
+  const hostActs = useHostActs();
   const automation = read.rows?.find((each) => each.id === automationId);
+  // Note that the workspace's members are followed here, since a link may open an automation of another workspace than the one whose members the tabs follow, and who made it, and its Take over, read them.
+  useLiveFollow(workspace.id, (id) =>
+    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
+  );
 
   if (automation === undefined) {
     return (
