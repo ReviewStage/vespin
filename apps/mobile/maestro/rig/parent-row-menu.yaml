@@ -31,9 +31,20 @@ env:
       ROW: "Launch checklist"
       ITEM: "Status"
 - takeScreenshot: parent-row-menu-control
+# Note that the app is launched again rather than the menu tapped away,
+# since a tap off it at the screen's foot landed on a row on the iPhone 18
+# Pro and opened its task (lane vjwsc45b, p1).
+- stopApp
+- launchApp:
+    arguments:
+      fixture: inbox
 - runFlow:
-    file: ../subflows/dismiss.yaml
-- waitForAnimationToEnd
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Teammate invitations"
+    timeout: 30000
 # The parent: its long press opens a menu holding Show sub-tasks.
 - runFlow:
     file: ../subflows/row-menu.yaml
