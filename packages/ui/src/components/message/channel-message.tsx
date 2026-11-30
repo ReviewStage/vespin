@@ -87,6 +87,7 @@ export function ChannelMessage({
   name,
   at,
   continues = false,
+  open = false,
   actions,
   contextMenu,
   held = false,
@@ -103,6 +104,8 @@ export function ChannelMessage({
   at?: ReactNode;
   /** Whether it goes on its sender's run, drawn with no picture, name, or time. */
   continues?: boolean | undefined;
+  /** Whether its thread stands open beside the channel, which holds the row in a steady tint. */
+  open?: boolean | undefined;
   actions?: ReactNode;
   /** The menu a right-click or a long press on it opens; none where it has none. */
   contextMenu?: ContextMenuProps | undefined;
@@ -122,10 +125,11 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
+      data-open={open ? "" : undefined}
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
@@ -200,7 +204,7 @@ export function ThreadReplies({
   lastAt?: number | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
-  /** Whether the thread stands open in its pane, which its press says to a screen reader and draws no differently. */
+  /** Whether the thread stands open in its pane, which its press says to a screen reader and draws no differently: the message it stands under wears the open tint. */
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
