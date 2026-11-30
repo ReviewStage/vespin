@@ -112,15 +112,17 @@ env:
     notVisible: "Describe the task"
     timeout: 5000
 # The sheet's + menu's Photos opens the system's photo picker. Maestro may
-# read none of it, since XCTest's snapshot stops at its remote view, run out
-# of the app's process: always on an iPad, and now and then on an iPhone,
-# where a run has drawn the picker and read none of its words for half a
-# minute. So the picker is known by our own sheet's words going, which it
-# covers, and coming back once it closes unpicked; nothing in it is pressed
-# by name. A picture laid into the field as a pill is `pill-field.yaml`'s.
-# Note that the wait on the picker is long, because the picker's process
-# starts cold on a fresh simulator, which has taken a loaded runner thirteen
-# seconds.
+# read none of it, since it runs out of the app's process: always on an
+# iPad, and now and then on an iPhone, where a run has drawn the picker and
+# read none of its words for half a minute. And since the flows read
+# XCTest's whole tree (`config.yaml`), our sheet's words stay in it under the
+# picker, so their going says nothing either. So the picker is let settle
+# before its shot, closed unpicked by the drags below, and known gone by the
+# sheet's Cancel then closing the sheet, which a tap landing on a picker
+# still standing never does; nothing in it is pressed by name. A picture
+# laid into the field as a pill is `pill-field.yaml`'s. Note that the settle
+# is long, because the picker's process starts cold on a fresh simulator,
+# which has taken a loaded runner thirteen seconds.
 - launchApp:
     arguments:
       fixture: inbox
@@ -140,15 +142,16 @@ env:
 - tapOn:
     id: "new-task-attach"
 - tapOn: "Photos"
-- extendedWaitUntil:
-    notVisible: "Describe the task"
+- waitForAnimationToEnd:
     timeout: 30000
-- waitForAnimationToEnd
 - takeScreenshot: new-task-picker
 # On an iPad, whose floating tabs `FLOATING_TABS` names, the picker is drawn
 # down from its top to close it, and its close pressed where that drag left
-# it. On an iPhone it fills the window under the status bar, and is drawn
-# down by its header, over its "Select up to" line.
+# it. Note that the close is pressed whatever the drag did, since the sheet's
+# words, which stay in the tree, can no longer tell; a press where no picker
+# stands lands on the dimmed ground beside the form sheet, which does not
+# close it. On an iPhone the picker fills the window under the status bar,
+# and is drawn down by its header, over its "Select up to" line.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -158,12 +161,8 @@ env:
           end: "50%, 85%"
           duration: 600
       - waitForAnimationToEnd
-      - runFlow:
-          when:
-            notVisible: "Describe the task"
-          commands:
-            - tapOn:
-                point: "4%, 10%"
+      - tapOn:
+          point: "4%, 10%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -172,10 +171,9 @@ env:
           start: "50%, 11%"
           end: "50%, 90%"
           duration: 600
-# The sheet, holding nothing, is canceled without a question.
-- extendedWaitUntil:
-    visible: "Describe the task"
-    timeout: 10000
+# The sheet, holding nothing, is canceled without a question; its closing is
+# what says the picker went, since a picker still over it takes the tap.
+- waitForAnimationToEnd
 - tapOn: "Cancel"
 - extendedWaitUntil:
     notVisible: "Describe the task"
