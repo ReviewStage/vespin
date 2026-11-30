@@ -1,0 +1,30 @@
+-- jsearchc: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to e159b87427
+== bundle PJjsearchc base e159b87427e
+  built e159b87427e base app Vmain24.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain24.app refused (head e159b87427 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift ); built over kept base Vmain22.app (natsrc c998ecb36f), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  sc-run1 cold: Maestro tap -> 'Search Vespin' seen 10697 ms; tap -> first changed frame (recording) 3673 ms
+  sc-run1 return: Maestro tap -> 'Search Vespin' seen 5502 ms; tap -> first changed frame (recording) 3350 ms
+  sc-run1 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:07:39.892Z)
+  sc-run1 probe switch 2: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:09:19.927Z)
+sc-run1: f1 pass, f2 pass, recording 29910392 bytes
+  sc-run2 cold: Maestro tap -> 'Search Vespin' seen 7721 ms; tap -> first changed frame (recording) 1468 ms
+  sc-run2 return: Maestro tap -> 'Search Vespin' seen 9128 ms; tap -> first changed frame (recording) 249 ms
+  sc-run2 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:13:04.344Z)
+  sc-run2 probe switch 2: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:14:30.445Z)
+sc-run2: f1 pass, f2 pass, recording 27716088 bytes
+  sc-run3 cold: Maestro tap -> 'Search Vespin' seen 6849 ms; tap -> first changed frame (recording) 3036 ms
+  sc-run3 return: Maestro tap -> 'Search Vespin' seen 7591 ms; tap -> first changed frame (recording) 2178 ms
+  sc-run3 probe switch 1: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:17:44.578Z)
+  sc-run3 probe switch 2: heard None ms, frame None ms, rows None ms, long tasks None / None ms (at 2026-11-30T11:19:24.279Z)
+  sc-run3 trace: Traceback (most recent call last):
+  sc-run3 trace:   File "/Users/deanstratakos/vespin-ipad-agent/searchcut.py", line 4, in <module>
+  sc-run3 trace:     xp,tp,tm=sys.argv[1:4]; t0=datetime.datetime.fromisoformat(re.search(r'<start-date>([^<]*)</start-date>',open(tp).read()).group(1)).timestamp()*1000
+  sc-run3 trace: AttributeError: 'NoneType' object has no attribute 'group'
+sc-run3: f1 pass, f2 pass, recording 31438539 bytes
+sc-run3 cold window (tap search1 to shown + 5 s, holds' offsets from the tap): 
+sc-run3 return window (tap search2 to shown + 5 s, holds' offsets from the tap): 

@@ -1,0 +1,70 @@
+[
+  {
+    "at": "2026-11-30T11:17:44.578Z",
+    "order": 1,
+    "visit": "first",
+    "heardWallMs": 1796037459575,
+    "heardToFrameMs": 84,
+    "heardToRecentMs": 84,
+    "recentRows": 0,
+    "maxFrameGapMs": 419,
+    "heldMs": 1210,
+    "gaps": [
+      {
+        "atMs": 84,
+        "ms": 84
+      },
+      {
+        "atMs": 220,
+        "ms": 84
+      },
+      {
+        "atMs": 548,
+        "ms": 328
+      },
+      {
+        "atMs": 688,
+        "ms": 140
+      },
+      {
+        "atMs": 3381,
+        "ms": 78
+      },
+      {
+        "atMs": 4555,
+        "ms": 419
+      }
+    ],
+    "keyboardDidShowMs": 541
+  },
+  {
+    "at": "2026-11-30T11:19:24.279Z",
+    "order": 2,
+    "visit": "return",
+    "heardWallMs": 1796037559276,
+    "heardToFrameMs": 67,
+    "heardToRecentMs": 67,
+    "recentRows": 0,
+    "maxFrameGapMs": 616,
+    "heldMs": 1076,
+    "gaps": [
+      {
+        "atMs": 67,
+        "ms": 67
+      },
+      {
+        "atMs": 1611,
+        "ms": 616
+      },
+      {
+        "atMs": 3759,
+        "ms": 157
+      },
+      {
+        "atMs": 4414,
+        "ms": 143
+      }
+    ],
+    "keyboardDidShowMs": 501
+  }
+]

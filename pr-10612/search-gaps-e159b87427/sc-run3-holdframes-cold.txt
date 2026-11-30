@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/Users/deanstratakos/vespin-ipad-agent/holdframes.py", line 4, in <module>
+    p=sys.argv[1]; import datetime; T0=datetime.datetime.fromisoformat(re.search(r'<start-date>([^<]*)</start-date>',open(sys.argv[2]).read()).group(1)).timestamp()*1000; A=float(sys.argv[3]); B=float(sys.argv[4])
+AttributeError: 'NoneType' object has no attribute 'group'
