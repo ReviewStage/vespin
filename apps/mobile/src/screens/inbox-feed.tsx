@@ -11,6 +11,7 @@ import {
   type FeedTaskThread,
   type FeedThreadPlace,
   feedEntryRead,
+  feedReminderMark,
   feedThreadPlace,
   itemMessageReminder,
   type MessageReminder,
@@ -67,6 +68,7 @@ import {
   type Glyph,
   type ListScopes,
   type MarkdownWordPicture,
+  type MessageReminded,
   ROW_ACTION_TONE,
   THREAD_MEDIA,
   type ThreadDrawing,
@@ -292,17 +294,17 @@ function messageMenu(onPress: () => void, remind: RemindMenu | undefined): Threa
   return [remind === undefined ? [markUnread] : [markUnread, remind]];
 }
 
-/** Whether a thread's reminder stands on one of its messages, and came due there. */
+/** Whether a thread's reminder stands on one of its messages, and, where it came due there, when it was for. */
 interface MessageReminderOn {
   readonly holds: boolean;
-  readonly reminded: boolean;
+  readonly reminded: MessageReminded | undefined;
 }
 
 /** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`). */
 function reminderOn(standing: MessageReminder | undefined, messageId: string): MessageReminderOn {
   const holds = standing?.messageId === messageId;
 
-  return { holds, reminded: holds && standing?.due === true };
+  return { holds, reminded: holds && standing?.due === true ? { at: standing.at } : undefined };
 }
 
 /**
@@ -498,6 +500,7 @@ function TaskThreadCard({
         onOpenPlace={openPlace}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+        reminder={feedReminderMark(entry)}
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
@@ -844,7 +847,7 @@ function ManagerThreadCard({
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? reminderOn(standing, line.message.id).reminded
-        : drawn?.reminded === true;
+        : drawn?.reminded;
 
     return drawn === undefined
       ? []
@@ -907,6 +910,7 @@ function ManagerThreadCard({
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+        reminder={feedReminderMark(entry)}
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}

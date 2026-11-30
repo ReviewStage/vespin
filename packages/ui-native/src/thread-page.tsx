@@ -22,7 +22,6 @@ import {
   scrollDismissesKeyboard,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -58,6 +57,7 @@ import type { MediaSize } from "./media-frame.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { PendingTag } from "./pull-request-page.js";
+import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
@@ -212,8 +212,8 @@ export type ThreadMessage = {
   readonly edited?: boolean | undefined;
   /** What its long press menu holds after Copy message, such as Add reaction; none where it offers nothing more. */
   readonly menu?: readonly LongPressGroup[] | undefined;
-  /** Whether the reader's reminder on its thread stands on it and came due, which stands it on the attention tint with Reminder over it, as the panel's message does. */
-  readonly reminded?: boolean | undefined;
+  /** The reader's reminder on its thread, where it stands on it and came due, which stands it on the attention tint with Reminder and when it was for over it, as the panel's message does; none otherwise. */
+  readonly reminded?: MessageReminded | undefined;
 };
 
 /** A line of what happened to a thread: who did it, what they did in the panel's words, when, and an agent's why for a withdrawn ask. */
@@ -405,24 +405,11 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
 const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
 /** A sent answer's stamp under its writer's name, where its words start: its mark and its words, in the row line's style. */
-/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, where its words start. */
-function ReminderLine() {
-  const colors = useColors();
-
+/** The quiet line over a message the reader's reminder came due on: the clock, Reminder, and when it was for, in the muted ink, where its words start. */
+function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
-    <HStack
-      spacing={GLYPH_GAP.COMPACT}
-      modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
-    >
-      <Image
-        {...glyphImage(GLYPH.TIME)}
-        size={MARK_SIZE.GLYPH - 2}
-        color={colors.TEXT_MUTED}
-        modifiers={[accessibilityHidden()]}
-      />
-      <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
-        {REMIND_WORDS.DUE}
-      </Text>
+    <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+      <ReminderMark at={reminded.at} />
       <Spacer />
     </HStack>
   );
@@ -831,7 +818,7 @@ export function MessageView({
                 accessibilityElement("contain"),
                 accessibilityLabel(`${writer.name}, ${sinceHeard(message.at, moment)}`),
               ]),
-          ...(message.reminded === true
+          ...(message.reminded !== undefined
             ? [
                 padding({ vertical: SPACE.TIGHT }),
                 background(
@@ -842,7 +829,7 @@ export function MessageView({
             : []),
         ]}
       >
-        {message.reminded === true ? <ReminderLine /> : null}
+        {message.reminded === undefined ? null : <ReminderLine reminded={message.reminded} />}
         {head ? (
           <HStack modifiers={[padding({ horizontal: SPACE.EDGE })]}>
             {writer.onOpen === undefined ? (

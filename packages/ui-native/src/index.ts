@@ -413,6 +413,8 @@ export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
+export type { MessageReminded } from "./reminder-mark.js";
+
 export { ReviewSheet } from "./review-sheet.js";
 
 export {
