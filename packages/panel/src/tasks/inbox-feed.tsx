@@ -13,7 +13,9 @@
  *   three replies, and under them the Inbox's own box (`InboxAnswerBox`) over
  *   the item's agent, an open ask waiting on the reader standing inside it.
  * - A Manager's chat thread: its root, its latest replies as the threads read
- *   carries them, New before the first reply someone else wrote past the
+ *   carries them, each member's answer to an ask of it laid in as their own
+ *   message where it was written, so what the reader sent stands where they
+ *   sent it, New before the first reply someone else wrote past the
  *   reader's mark of it, and the thread's own box (`ManagerThreadBox`), an
  *   ask of the thread waiting on the reader standing in it as the chat's
  *   thread holds one. Its earlier replies fold under a press that opens the
@@ -81,6 +83,7 @@ import {
   INBOX_READ_MARK,
   type InboxAnyHolder,
   type InboxGroup,
+  knownAsk,
   MARK_ALL_READ,
 } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES, remindWords } from "@repo/features/inbox-remind-times";
@@ -95,8 +98,12 @@ import {
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatAskMessage,
   chatAskOf,
   chatAsksByMessage,
+  chatThreadLines,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -1305,7 +1312,8 @@ function ThreadMessageLine({
         under={
           <>
             <ChatMessageFiles message={message} />
-            <ChatMessageAsk messageId={message.id} />
+            {/* Note that the card lays an answer among the thread's messages as its writer's own, where it was sent (`AskThreadLine`), so the ask stands alone. */}
+            <ChatMessageAsk messageId={message.id} answerApart />
             <ChatReactions message={message} react={react} />
           </>
         }
@@ -1323,6 +1331,89 @@ function ThreadMessageLine({
       {actions.menu}
     </>
   );
+}
+
+/**
+ * A member's answer on the Inbox thread of an ask a Manager thread's card
+ * holds, as the card lays it among the thread's messages where it was
+ * written (`chatThreadLines`): an answer under its writer's face and name,
+ * the ask's controls as it left them at its head (`AnsweredCard`) and its
+ * note and files after, as the Inbox's own thread draws the reply that
+ * answered.
+ */
+function AskThreadLine({
+  item,
+  message,
+  images,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  images: InboxImageReads;
+}): React.JSX.Element {
+  const { answers } = message;
+
+  const answered =
+    answers === undefined
+      ? undefined
+      : (item.thread ?? []).find((each) => each.id === answers.ask)?.ask;
+
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <ChannelMessage
+        messageId={message.id}
+        avatar={<PersonAvatar who={message.member} />}
+        name={message.member?.name ?? ""}
+        at={<Time at={message.createdAt} look={TIME_LOOK.DAY} />}
+      >
+        {answers !== undefined && answered !== undefined && knownAsk(answered) ? (
+          <AnsweredCard ask={answered} title={item.title} answers={answers} />
+        ) : null}
+        <LineClamp>
+          <MessageWords itemId={item.id} message={message} images={images} />
+        </LineClamp>
+      </ChannelMessage>
+    </InboxPictures>
+  );
+}
+
+/**
+ * The lines of a Manager thread's card, first to last: its root and the
+ * latest replies the threads read carries, with each member's answer on
+ * the Inbox thread of one of its asks laid in where it was written, so
+ * what the reader sent stands where they sent it whatever message the ask
+ * stands on. A plain reply on an ask's item stands as the chat row the
+ * service writes beside it, never as its Inbox copy. Note that an answer
+ * written before the first reply drawn belongs among the folded replies,
+ * unless the ask it answers stands on a message the card draws.
+ */
+function managerCardLines(
+  thread: ManagerThreadView,
+  asks: ManagerAsks | undefined,
+): ReturnType<typeof chatThreadLines<ManagerThreadMessage, InboxItem>> {
+  const drawn = [thread.root, ...thread.replies];
+  const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
+
+  const threadAsks: ChatThreadAsk<InboxItem>[] = held.flatMap((message) => {
+    const item = asks?.byMessage.get(message.id);
+
+    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_MESSAGES }];
+  });
+
+  const drawnIds = new Set(drawn.map((message) => message.id));
+  const firstShown = thread.replies[0]?.createdAt;
+  const folding = thread.replyCount > thread.replies.length;
+
+  return chatThreadLines(drawn, threadAsks, held).filter((line) => {
+    if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so only an answer, which has no row, is laid in.
+    if (line.message.answers === undefined) return false;
+
+    if (!folding || firstShown === undefined) return true;
+    const asked = chatAskMessage(line.item);
+
+    return line.message.createdAt >= firstShown || (asked !== undefined && drawnIds.has(asked));
+  });
 }
 
 /** A Manager as the task list lists it, and its asks; both none before it is listed. */
@@ -1479,19 +1570,36 @@ function ManagerThreadCard({
     />
   );
 
+  const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
+
   const body = (
     <ManagerAsksProvider value={asks}>
       {/* Note that the messages' kept pictures are read through the Manager's own, as its chat reads them. */}
       <AgentPicturesProvider value={pictures}>
         <div ref={scope} className="contents">
-          {line(thread.root)}
-          <EarlierFold count={earlier} onOpen={viewThread} />
-          {thread.replies.map((reply, at) => (
-            <div key={reply.id} className="contents">
-              {at === newAt ? <NewRule /> : null}
-              {line(reply)}
-            </div>
-          ))}
+          {managerCardLines(thread, asks).map((each) => {
+            if (each.kind === CHAT_THREAD_LINE.INBOX) {
+              return asks === undefined ? null : (
+                <AskThreadLine
+                  key={each.message.id}
+                  item={each.item}
+                  message={each.message}
+                  images={asks.inbox.images}
+                />
+              );
+            }
+
+            const at = replyAt.get(each.message.id);
+
+            // Note that the earlier replies fold before the first reply drawn, after the root and any answer to its ask.
+            return (
+              <div key={each.message.id} className="contents">
+                {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
+                {at !== undefined && at === newAt ? <NewRule /> : null}
+                {line(each.message)}
+              </div>
+            );
+          })}
         </div>
       </AgentPicturesProvider>
       {/* Note that the box is drawn only while the card stands near the screen, as a task thread's is. */}

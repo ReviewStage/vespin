@@ -157,12 +157,23 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
  * The ask a Manager's message carries, under its words: the answer it was
  * given, or, while it waits on another member, its controls held still and
  * whom it waits on; nothing while it waits on the reader, whose thread's
- * box holds it, nor for a message that asks nothing.
+ * box holds it, nor for a message that asks nothing. Where the thread lays
+ * the answer among its messages as the member's own (`answerApart`), as a
+ * feed's card does, an answered ask draws nothing here.
  */
-export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
+export function ChatMessageAsk({
+  messageId,
+  answerApart = false,
+}: {
+  messageId: string;
+  /** Whether the answer stands apart, as its writer's own message in the thread, rather than under the ask. */
+  answerApart?: boolean | undefined;
+}): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
   if (found === undefined || found.ask.kind === CHAT_ASK.READER) return null;
+
+  if (answerApart && found.ask.kind === CHAT_ASK.ANSWERED) return null;
   const { asks, ask } = found;
 
   // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.
