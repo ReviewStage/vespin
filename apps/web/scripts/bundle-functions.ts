@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { sentryEsbuildPlugin } from "@sentry/esbuild-plugin";
-import { type BuildOptions, build } from "esbuild";
+import { type BuildOptions, build, type Metafile } from "esbuild";
 import {
   BUILD_OUTPUT_DIRECTORY,
   emitBuildOutput,
@@ -67,6 +67,24 @@ const AGENT_IMAGE_READER = join(
 const SITE_DIRECTORY = "dist";
 
 /**
+ * How many functions one esbuild call bundles. Each bundle inlines most of
+ * the service, and esbuild holds every bundle of a call, with its source
+ * map, in its heap until the call ends: one call over every function peaked
+ * at 6.7 GB on its own and 7.6 GB with the Sentry upload reading the maps
+ * back, which Vercel's 8 GB build machine OOM-killed on and off. Three a call
+ * peaks under 4 GB, for a few seconds more of parsing.
+ */
+const BUNDLES_PER_BUILD = 3;
+
+/** The metafiles of several builds as one, each output and input once; the builds share their inputs, never an output. */
+function mergedMetafile(metafiles: readonly Metafile[]): Metafile {
+  return {
+    inputs: Object.assign({}, ...metafiles.map((metafile) => metafile.inputs)),
+    outputs: Object.assign({}, ...metafiles.map((metafile) => metafile.outputs)),
+  };
+}
+
+/**
  * The bundles' source maps, uploaded to Sentry's `vespin-web` project so a
  * function's stack traces and profiles name the source under `packages/`.
  * Only a production build that holds `SENTRY_AUTH_TOKEN` (set by Sentry's
@@ -116,9 +134,23 @@ const task = await functionBundlePlan(WEB);
 // Emptied first, so a bundle an earlier plan emitted can never sit beside the shipping ones and be read as one of them.
 await rm(join(WEB, FUNCTION_BUNDLE_DIRECTORY), { recursive: true, force: true });
 
-const result = await build({ ...withSentrySourceMaps(task.options), metafile: true, write: true });
+const metafiles: Metafile[] = [];
 
-const undeclared = undeclaredImports(result.metafile, WEB, task.externalPackages);
+// Note that we build the batches one after another, because building them at once would hold every bundle in memory again.
+for (let start = 0; start < task.options.entryPoints.length; start += BUNDLES_PER_BUILD) {
+  const entryPoints = task.options.entryPoints.slice(start, start + BUNDLES_PER_BUILD);
+  const batch = await build({
+    ...withSentrySourceMaps({ ...task.options, entryPoints }),
+    metafile: true,
+    write: true,
+  });
+
+  metafiles.push(batch.metafile);
+}
+
+const metafile = mergedMetafile(metafiles);
+
+const undeclared = undeclaredImports(metafile, WEB, task.externalPackages);
 
 if (undeclared.length > 0) {
   throw new Error(
@@ -127,7 +159,7 @@ if (undeclared.length > 0) {
 }
 
 // A route that reaches the local server's own routes would carry a session for anyone into the deploy.
-const localOnly = localOnlyReach(result.metafile, WEB);
+const localOnly = localOnlyReach(metafile, WEB);
 
 if (localOnly.length > 0) {
   throw new Error(
@@ -135,20 +167,20 @@ if (localOnly.length > 0) {
   );
 }
 
-await writeFile(join(WEB, FUNCTION_METAFILE), JSON.stringify(result.metafile));
+await writeFile(join(WEB, FUNCTION_METAFILE), JSON.stringify(metafile));
 
 const shipsImage = new Set(
-  [...bundlesReaching(result.metafile, WEB, AGENT_IMAGE_READER)].map((path) => join(WEB, path)),
+  [...bundlesReaching(metafile, WEB, AGENT_IMAGE_READER)].map((path) => join(WEB, path)),
 );
 
 // The profiler's native binary ships beside every bundle that requires it, since no bundle can carry it.
-const profilerBinary = await profilerBinaryFiles(result.metafile, WEB);
+const profilerBinary = await profilerBinaryFiles(metafile, WEB);
 
 const durationOf = new Map(
   task.functions.map((definition) => [join(WEB, bundlePath(definition)), definition.maxDuration]),
 );
 
-for (const [file, output] of Object.entries(result.metafile.outputs)) {
+for (const [file, output] of Object.entries(metafile.outputs)) {
   const maxDuration = durationOf.get(join(WEB, file));
   // biome-ignore lint/suspicious/noConsole: a build script's output is its log — what it wrote, and how much of it.
   console.log(
