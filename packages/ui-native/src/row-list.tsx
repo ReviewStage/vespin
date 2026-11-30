@@ -74,6 +74,7 @@ import {
   headerMenu,
   holdsPlace,
   rowHeard,
+  rowMinHeight,
   sideMargins,
   stackScrollEdge,
 } from "./interactions.js";
@@ -106,6 +107,7 @@ import {
   PRESS_SIZE,
   READING_WIDTH,
   ROW_INSET,
+  ROW_MIN_HEIGHT,
   SPACE,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
@@ -491,6 +493,8 @@ export function RowList({
         ...(sidebar ? [] : listGround(colors)),
         onGeometryChange(({ width: next }) => setWidth(next)),
         ...(sides > 0 ? [sideMargins(sides)] : []),
+        // Note that a row stands on its own padding down to a press's height rather than on iOS 26's taller least row; the sidebar keeps the system's sidebar metrics.
+        ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
         // Note that a page's sections stand as close as the system lets them, since its small headers already part them.
         ...(look === LIST_LOOK.DETAIL ? [listSectionSpacing("compact")] : []),
         // Note that a scroll lowers the keyboard a search raised, as the system's own lists of results do.
