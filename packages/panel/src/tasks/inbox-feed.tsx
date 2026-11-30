@@ -111,6 +111,7 @@ import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
   type ManagerThreadView,
+  threadClientKeys,
   withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
@@ -1588,6 +1589,7 @@ function ManagerThreadCard({
   );
 
   const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
+  const landed = useMemo(() => threadClientKeys(thread), [thread]);
 
   const body = (
     <ManagerAsksProvider value={asks}>
@@ -1628,6 +1630,7 @@ function ManagerThreadCard({
           root={thread.rootId}
           messages={messages}
           replyScope={scope}
+          landed={landed}
         />
       )}
     </ManagerAsksProvider>

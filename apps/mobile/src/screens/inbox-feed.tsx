@@ -39,6 +39,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
+  threadClientKeys,
   withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -566,10 +567,14 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, readerId],
   );
 
-  const going = useMemo(
-    () => (chat?.sending ?? []).filter((sent) => goingIn(sent, rootId)),
-    [chat?.sending, rootId],
-  );
+  // Note that a reply the threads read already holds is drawn as its row alone, though the chat read has not let its line go yet.
+  const going = useMemo(() => {
+    const landed = threadClientKeys(thread);
+
+    return (chat?.sending ?? []).filter(
+      (sent) => goingIn(sent, rootId) && !landed.has(sent.clientKey),
+    );
+  }, [chat?.sending, rootId, thread]);
 
   const name = thread.managerTitle ?? UNNAMED_MANAGER;
 
