@@ -452,7 +452,7 @@ export function SkillFormDialog({
         )
       ) : (
         <Stack gap={GAP.FIELD}>
-          <FormField label={SKILLS_LINE.SOURCE}>
+          <FormField label={SKILLS_LINE.SOURCE} optional>
             {(field) => (
               <Inline gap={GAP.CONTROL} wrap={false} growFirst>
                 <TextField

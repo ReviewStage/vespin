@@ -4599,8 +4599,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
   // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
-  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form }) => ({
-    skill: installedSkill(form.name, form.description),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
+    skill: {
+      ...installedSkill(form.name, form.description),
+      scope,
+      ...(scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? { workspaceId } : undefined),
+    },
   }),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId, form }) => ({
     skill: { ...installedSkill(form.name, form.description), id: skillId },

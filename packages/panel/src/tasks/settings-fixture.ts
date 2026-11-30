@@ -451,48 +451,66 @@ function skillContent(id: string) {
   return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }, ...script] };
 }
 
-/** What Create skill drafts of a pasted source: its two skills to choose from, or the one chosen, its script left out. */
-function skillDraft(chosen: string | undefined): InstalledSkillDraft {
-  if (chosen === undefined) {
+/** The skills the fixture's pasted source holds, each with the words a draft of it fills in. */
+const SOURCE_SKILLS = [
+  {
+    name: "frontend-design",
+    description: "Lay out a screen from the team's design tokens.",
+    path: "skills/frontend-design",
+    instructions:
+      "# Frontend design\n\nRead `tokens.css` first, and lay the screen out on its spacing scale.",
+    leftOut: 2,
+  },
+  {
+    name: "changelog",
+    description: "Write a changelog entry from the commits since the last tag.",
+    path: "skills/changelog",
+    instructions: "# Changelog\n\nList the commits since the last tag under their kinds.",
+    leftOut: 0,
+  },
+] as const;
+
+/** What Create skill's Fill drafts of a source: the skill chosen, or the one its line names, filled in; else the source's skills to choose from. */
+function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
       owner: "acme",
       repo: "agent-skills",
-      skills: [
-        {
-          name: "frontend-design",
-          description: "Lay out a screen from the team's design tokens.",
-          path: "skills/frontend-design",
-        },
-        {
-          name: "changelog",
-          description: "Write a changelog entry from the commits since the last tag.",
-          path: "skills/changelog",
-        },
-      ],
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({ name, description, path })),
     };
   }
 
   return {
     kind: SKILL_DRAFT_KIND.DRAFT,
     form: {
-      name: chosen,
-      description: "Lay out a screen from the team's design tokens.",
+      name: found.name,
+      description: found.description,
       modelInvocable: true,
-      instructions:
-        "# Frontend design\n\nRead `tokens.css` first, and lay the screen out on its spacing scale.",
+      instructions: found.instructions,
     },
-    leftOut: 2,
+    leftOut: found.leftOut,
   };
 }
 
-/** A skill Create skill made or Edit saved, as the service answers it. */
-function writtenSkill(id: string, name: string, description: string) {
-  const [first] = skills(WORKSPACE.ACME);
+/** A skill Create skill made in the scope asked, or Edit saved over its own, as the service answers it. */
+function writtenSkill(
+  id: string,
+  name: string,
+  description: string,
+  scope: InstalledSkillSummary["scope"] | undefined,
+) {
+  const held = skills(WORKSPACE.ACME);
+  const base = held.find((each) => each.id === id) ?? held.find((each) => each.scope === scope);
 
-  return first === undefined
-    ? { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }
-    : { skill: { ...first, id, name, description, source: { type: INSTALLED_SKILL_SOURCE.TEXT } } };
+  if (base === undefined) return { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED };
+
+  return {
+    skill: { ...base, id, name, description, source: { type: INSTALLED_SKILL_SOURCE.TEXT } },
+  };
 }
 
 /* ----- Settings › Memory ----- */
@@ -995,11 +1013,11 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   // Note that Create skill's paste is drafted, and its writes answered, as the service would, though nothing here moves.
-  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ skill }) => skillDraft(skill),
-  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form }) =>
-    writtenSkill(skillId(9), form.name, form.description),
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
+    writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
-    writtenSkill(id, form.name, form.description),
+    writtenSkill(id, form.name, form.description, undefined),
   // The command-line tool installed on this Mac, as Settings' MCP page's Install asks, without running the install script: a fixture run reaches no network and installs nothing.
   [ACT_KIND.CLI_INSTALL]: () => ({
     outcome: CLI_INSTALL_OUTCOME.INSTALLED,

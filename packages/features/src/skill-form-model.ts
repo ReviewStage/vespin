@@ -112,16 +112,19 @@ export function leftOutLine(leftOut: number): string | undefined {
   return leftOut === 0 ? undefined : SKILLS_LINE.LEFT_OUT;
 }
 
-/** An installed skill read into the form to edit, under the name and description the store keeps of it. */
+/**
+ * An installed skill read into the form to edit, every field from the one
+ * `SKILL.md` read, so a save never pairs words from that read with a name
+ * or description from an older list; the list's only where the file
+ * declares none, as a skill installed from a folder may not.
+ */
 export function formOfInstalled(
   skill: Pick<InstalledSkillSummary, "name" | "description">,
   content: Pick<InstalledSkillContent, "skillFile">,
 ): SkillForm {
-  return {
-    ...skillFormOf(content.skillFile, skill.name),
-    name: skill.name,
-    description: skill.description,
-  };
+  const read = skillFormOf(content.skillFile, skill.name);
+
+  return read.description === "" ? { ...read, description: skill.description } : read;
 }
 
 /** What editing says of the files beside the skill's `SKILL.md`, which saving drops; nothing where it holds none. */
