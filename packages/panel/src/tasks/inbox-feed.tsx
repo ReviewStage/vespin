@@ -83,6 +83,7 @@ import {
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
+  isUnread,
   MARK_ALL_READ,
 } from "@repo/features/inbox-list-model";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
@@ -288,10 +289,20 @@ const READ_BY = {
 
 type ReadBy = (typeof READ_BY)[keyof typeof READ_BY];
 
-/** Marks an item read as `by` reads it. */
-function readItem(item: InboxRow, by: ReadBy, acts: FeedActs): void {
-  if (by === READ_BY.VIEW) void acts.marks.onOpenRead(item, false);
-  else void acts.marks.onMark(item, false, { quiet: true });
+/**
+ * Reads items as `by` reads them: by view, each unread one marked read
+ * alone; by hand, each unread one marked read and each notice of the
+ * reader's acknowledged whether it was read or not (`onMarkEach`), since
+ * viewing its card may have read it without acknowledging it.
+ */
+function readItems(items: readonly InboxRow[], by: ReadBy, acts: FeedActs): void {
+  if (by === READ_BY.HAND) {
+    acts.marks.onMarkEach(items);
+
+    return;
+  }
+
+  for (const item of items) if (isUnread(item)) void acts.marks.onOpenRead(item, false);
 }
 
 /**
@@ -307,7 +318,7 @@ function readSeen(
 ): void {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
-      if (entry.unread) readItem(entry.item, by, acts);
+      readItems([entry.item], by, acts);
 
       return;
     case FEED_ENTRY.MANAGER_THREAD: {
@@ -322,9 +333,11 @@ function readSeen(
         });
       }
 
-      for (const { item } of entry.asks) {
-        if (item.unread === true) readItem(item, by, acts);
-      }
+      readItems(
+        entry.asks.map(({ item }) => item),
+        by,
+        acts,
+      );
 
       return;
     }
