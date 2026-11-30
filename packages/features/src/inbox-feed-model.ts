@@ -716,19 +716,25 @@ export interface MessageReminder {
  * `now`; none where it stands on the item as a whole, or none stands. Note
  * that the service names the message only while the reminder stands, and
  * that an item whose reminder came due may no longer carry its time
- * (`inboxItemAtNow`), which reads as come due.
+ * (`inboxItemAtNow`), which reads as come due, at the time its feed entry
+ * kept (`dueAt`) where given.
  */
 export function itemMessageReminder(
   item: Pick<InboxFields, "remindAt" | "remindMessageId">,
   now: number,
+  dueAt?: number | undefined,
 ): MessageReminder | undefined {
   const { remindAt, remindMessageId } = item;
 
   if (remindMessageId === undefined) return undefined;
 
-  return remindAt === undefined
+  if (remindAt !== undefined) {
+    return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
+  }
+
+  return dueAt === undefined
     ? { messageId: remindMessageId, due: true }
-    : { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
+    : { messageId: remindMessageId, due: true, at: dueAt };
 }
 
 /** The message of a Manager's chat thread the reader's reminder stands on, at `now`; none where it stands on the thread as a whole, none stands, a change since it was set ended it, or it came due and the reader read the thread after, which settles it, as the feed weighs the thread's reminder (`threadReminder`). */

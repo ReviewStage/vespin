@@ -425,14 +425,16 @@ describe("the message a reminder stands on", () => {
     expect(threadMessageReminder(each, NOW)).toEqual(standing);
   });
 
-  it("reads an item's reminder come due on its message whether or not the item still carries its time, and none on the item as a whole", () => {
+  it("reads an item's reminder come due on its message whether or not the item still carries its time, at the time its entry kept where given, and none on the item as a whole", () => {
     expect([
       itemMessageReminder(item("ahead", { remindAt: NOW + 1, remindMessageId: REPLY }), NOW),
       itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW),
+      itemMessageReminder(item("came-back", { remindMessageId: REPLY }), NOW, NOW - 1),
       itemMessageReminder(item("whole", { remindAt: NOW - 1 }), NOW),
     ]).toEqual([
       { messageId: REPLY, due: false, at: NOW + 1 },
       { messageId: REPLY, due: true },
+      { messageId: REPLY, due: true, at: NOW - 1 },
       undefined,
     ]);
   });

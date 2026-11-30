@@ -28,6 +28,9 @@ import {
   MessageNotSent,
   MetaReason,
   NewMessagesRule,
+  REMINDER_MARK_TONE,
+  ReminderDue,
+  ReminderMark,
   RetryIcon,
   STATUS_TONE,
   SUBJECT_FIT,
@@ -293,6 +296,17 @@ function Messages(): React.JSX.Element {
           >
             <Text>Let me look at the changelog first.</Text>
           </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="reminder-mark"
+        title="A reminder as every surface says it: the mark over a message, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
+      >
+        <div className="catalog-frame catalog-stack">
+          <ReminderMark at={SENT_AT} />
+          <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
+          <ReminderMark />
+          <ReminderDue at={SENT_AT} />
         </div>
       </CatalogSection>
       <CatalogSection
