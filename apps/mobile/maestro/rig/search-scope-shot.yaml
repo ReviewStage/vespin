@@ -24,6 +24,17 @@ appId: dev.vespin.ios
       - tapOn:
           text: "Search"
           rightOf: "Tasks"
+# The iPad stands Search as a row of its tab sidebar, left of the Inbox column's own "Search inbox" field (vjscope5203's tree: [20,227][264,271] in landscape).
+- runFlow:
+    when:
+      notVisible: "Search Vespin"
+    commands:
+      - tapOn:
+          text: "Search"
+          leftOf: "Search inbox"
+- extendedWaitUntil:
+    visible: "Search Vespin"
+    timeout: 10000
 - tapOn: "Search Vespin"
 - inputText: "rounding"
 - extendedWaitUntil:
