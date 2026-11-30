@@ -56,6 +56,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
+import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
@@ -300,6 +301,33 @@ export function ManagerThread({
 
   // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
   const threadReasons = useChatThreadReasons(id, chatView);
+  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+
+  // The thread's own messages, its root and its replies, on which a Manager's ask may stand.
+  const threadIds = useMemo(
+    () =>
+      new Set(
+        (chatPage?.messages ?? [])
+          .filter((each) => each.id === root || each.threadRoot === root)
+          .map((each) => each.id),
+      ),
+    [chatPage?.messages, root],
+  );
+
+  const askLinks = useMemo(
+    () => ({ repository: agent?.repository ?? null, openLink }),
+    [agent?.repository, openLink],
+  );
+
+  // Note that each member's message on an ask's Inbox thread is laid among the thread's own, its answer's card checked at its head, and an ask waiting on another member stands held under its message, as the panel's thread draws them.
+  const askDrawing = useChatAskDrawing({
+    agentId: id,
+    thread: threadIds,
+    readerId,
+    managerName,
+    links: askLinks,
+    workspaceId: shown?.workspaceId,
+  });
 
   const items = useMemo(
     () =>
@@ -317,6 +345,7 @@ export function ManagerThread({
             readerName: chatFaces?.readerName,
             placeAddress,
             threadReasons,
+            asks: askDrawing.asks,
           }),
     [
       chatPage,
@@ -329,6 +358,7 @@ export function ManagerThread({
       chatFaces,
       placeAddress,
       threadReasons,
+      askDrawing.asks,
     ],
   );
 
@@ -453,11 +483,7 @@ export function ManagerThread({
         ask === undefined ? (
           <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
-          <InboxItemBox
-            listed={ask.listed}
-            readerId={ask.readerId}
-            agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
-          />
+          <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )
       }
     >
@@ -493,6 +519,8 @@ export function ManagerThread({
           channel={chatFaces?.faces}
           onReact={reacting.react}
           undelivered={undelivered}
+          inboxReply={askDrawing.inboxReply}
+          chatAsk={askDrawing.chatAsk}
         />
       </PicturesProvider>
       {reminders.sheet}

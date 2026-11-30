@@ -30,7 +30,13 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import { type ReactNode, useDeferredValue, useMemo } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  type StyleProp,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -39,7 +45,12 @@ import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { CopyWordsSwiftMenu, PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
+import {
+  CopyWordsSwiftMenu,
+  MessageWords,
+  PictureOriginProvider,
+  PictureSetProvider,
+} from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
 import { Markdown, type MarkdownVideo, type MarkdownWordPicture, Picture } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
@@ -86,7 +97,8 @@ const RUN_GAP = SPACE.TIGHT * 2;
 const WORDS_INSET = SPACE.EDGE + MARK_SIZE.WRITER + WRITER_GAP;
 
 const styles = StyleSheet.create({
-  words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE, gap: SPACE.ROW },
+  words: { paddingLeft: WORDS_INSET, paddingRight: SPACE.EDGE },
+  body: { gap: SPACE.ROW },
   excerpt: { paddingHorizontal: SPACE.EDGE },
 });
 
@@ -176,6 +188,8 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   /** The picture a marker names, by its name, which its chip is drawn from. */
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
+  /** What its files and the pictures its words name are read under, where they are another owner's than the page's, such as an Inbox item's reply on a Manager's feed card, read under that item's pictures; the page's own where none is given. */
+  readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
   /** What the answer it carries says it was, "Chose Both", and whether it went ahead, a check in the done tone, or held back, a turn back in the muted ink. */
   readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   /** What happened to the thread after it, such as a member resolving it or the agent withdrawing its ask. */
@@ -414,13 +428,20 @@ function ReminderLine() {
   );
 }
 
-function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["stamp"]> }) {
+function AnswerStamp({
+  stamp,
+  inset = WORDS_INSET,
+}: {
+  readonly stamp: NonNullable<ThreadMessage["stamp"]>;
+  /** How far it stands in from its row's edge: where a thread's words start, or none in a row that sets its words in itself. */
+  readonly inset?: number | undefined;
+}) {
   const colors = useColors();
 
   return (
     <HStack
       spacing={GLYPH_GAP.COMPACT}
-      modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
+      modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}
     >
       <Image
         {...glyphImage(stamp.ahead ? GLYPH.CHECK : GLYPH.UNDO)}
@@ -501,7 +522,14 @@ function EventLine({
 }
 
 /** The values an answer filled, one a line under its stamp, where the message's words start: each field's name muted, then what was put in it, as the panel's answered thread lists them; past an accessibility size the value stands under its name rather than beside it, so neither wraps to a narrow column, and each is heard as one element. */
-function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["values"]> }) {
+function AnswerValues({
+  values,
+  inset = WORDS_INSET,
+}: {
+  readonly values: NonNullable<ThreadMessage["values"]>;
+  /** How far it stands in from its row's edge, as the stamp over it does. */
+  readonly inset?: number | undefined;
+}) {
   const colors = useColors();
   const stacked = useAccessibilitySize();
 
@@ -521,7 +549,7 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
     <VStack
       alignment="leading"
       spacing={SPACE.TIGHT}
-      modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}
+      modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}
     >
       {values.map(({ label: name, words }) =>
         stacked ? (
@@ -547,6 +575,138 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
           </HStack>
         ),
       )}
+    </VStack>
+  );
+}
+
+/** A message's files read under the page's own pictures. */
+function ownScope(drawn: ReactNode): ReactNode {
+  return drawn;
+}
+
+/** What a message's answer and its words are drawn from (`MessageAnswer`, `MessageBody`). */
+export type MessageParts = Pick<
+  ThreadMessage,
+  | "stamp"
+  | "answered"
+  | "values"
+  | "words"
+  | "typed"
+  | "media"
+  | "wordPictures"
+  | "wordPicture"
+  | "pictureScope"
+>;
+
+/**
+ * The answer a reply carries, as the classic thread heads its words with it:
+ * its stamp ("Done 3/3"), the ask's card with its picks checked, and the
+ * values a form's answer filled, in SwiftUI; none where it answers nothing.
+ * `inset` stands it where a thread's words start, or nowhere in a row that
+ * sets its words in itself, such as a Manager's thread's.
+ */
+export function MessageAnswer({
+  message,
+  inset = 0,
+}: {
+  readonly message: Pick<MessageParts, "stamp" | "answered" | "values">;
+  readonly inset?: number | undefined;
+}) {
+  const { stamp, answered, values } = message;
+
+  if (stamp === undefined && answered === undefined && values === undefined) return null;
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+      {stamp === undefined ? null : <AnswerStamp stamp={stamp} inset={inset} />}
+      {answered === undefined ? null : (
+        <HStack modifiers={[padding({ leading: inset, trailing: inset === 0 ? 0 : SPACE.EDGE })]}>
+          {answered}
+        </HStack>
+      )}
+      {values === undefined ? null : <AnswerValues values={values} inset={inset} />}
+    </VStack>
+  );
+}
+
+/**
+ * A message's files and words, in React Native views, as every thread draws
+ * them: the files over its words, a run of pictures side by side, and its
+ * words as Markdown, each picture its words name by its marker standing in
+ * them as its chip, all read under the message's own pictures where it
+ * names them (`pictureScope`). `width` holds a chip to the widest the words
+ * stand where the caller knows it, as a transcript's row does.
+ */
+export function MessageBody({
+  message,
+  drawing,
+  width,
+  style,
+}: {
+  readonly message: Pick<
+    MessageParts,
+    "words" | "typed" | "media" | "wordPictures" | "wordPicture" | "pictureScope"
+  >;
+  readonly drawing: ThreadDrawing;
+  readonly width?: number | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
+}) {
+  const scoped = message.pictureScope ?? ownScope;
+
+  return scoped(
+    <View style={[styles.body, style]}>
+      {mediaRuns(message.media).map((run) =>
+        run.length === 1 && run[0] !== undefined ? (
+          <MediaView key={run[0].key} media={run[0]} />
+        ) : (
+          <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
+        ),
+      )}
+      {/* Note that the words are selected in place where the message's menu offers Select text (`MessageWords`), and stand as drawn everywhere else. */}
+      {message.words.trim() === "" ? null : (
+        <MessageWords>
+          <Markdown
+            words={message.words}
+            repository={drawing.repository}
+            githubWords={drawing.githubWords}
+            onOpenLink={drawing.onOpenLink}
+            typed={message.typed}
+            pictureSource={drawing.pictureSource}
+            pictureSize={drawing.pictureSize}
+            onRetryPicture={drawing.onRetryPicture}
+            videoAt={drawing.videoAt}
+            linkStanding={drawing.linkStanding}
+            wordPictures={message.wordPictures}
+            wordPicture={message.wordPicture}
+            width={width}
+          />
+        </MessageWords>
+      )}
+    </View>,
+  );
+}
+
+/**
+ * An ask a message carries that waits on another member, as the panel's
+ * chat stands it under the message: its controls held still, taking
+ * nothing (`card`), and whom it waits on, in the muted ink ("Waiting on Ada
+ * Lovelace"), in SwiftUI.
+ */
+export function HeldAsk({ card, waiting }: { readonly card: ReactNode; readonly waiting: string }) {
+  const colors = useColors();
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+      {card}
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.TIME }),
+          foregroundStyle(colors.TEXT_MUTED),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {waiting}
+      </Text>
     </VStack>
   );
 }
@@ -705,40 +865,24 @@ export function MessageView({
             <Spacer />
           </HStack>
         ) : null}
-        {message.stamp === undefined ? null : <AnswerStamp stamp={message.stamp} />}
-        {message.answered === undefined ? null : (
-          <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
-            {message.answered}
-          </HStack>
-        )}
-        {message.values === undefined ? null : <AnswerValues values={message.values} />}
+        <MessageAnswer message={message} inset={WORDS_INSET} />
         <HostedViews matchContents={{ vertical: true }}>
           <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
-            <View style={[styles.words, bound]}>
-              {mediaRuns(message.media).map((run) =>
-                run.length === 1 && run[0] !== undefined ? (
-                  <MediaView key={run[0].key} media={run[0]} />
-                ) : (
-                  <PictureSet key={run[0]?.key} pictures={run.flatMap(setPicture)} />
-                ),
-              )}
-              {message.words.trim() === "" ? null : (
-                <Markdown
-                  words={message.words}
-                  repository={repository}
-                  githubWords={githubWords}
-                  onOpenLink={onOpenLink}
-                  typed={message.typed}
-                  pictureSource={pictureSource}
-                  pictureSize={pictureSize}
-                  onRetryPicture={onRetryPicture}
-                  videoAt={videoAt}
-                  linkStanding={linkStanding}
-                  wordPictures={message.wordPictures}
-                  wordPicture={message.wordPicture}
-                />
-              )}
-            </View>
+            <MessageBody
+              message={message}
+              drawing={{
+                repository,
+                githubWords,
+                onOpenLink,
+                pictureSource,
+                pictureSize,
+                onRetryPicture,
+                videoAt,
+                linkStanding,
+                now,
+              }}
+              style={[styles.words, bound]}
+            />
           </PictureOriginProvider>
         </HostedViews>
         {message.held === undefined ? null : (

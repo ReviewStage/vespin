@@ -104,9 +104,20 @@ import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wi
 import { fileMarkers, isPictureName } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
-import { threadLineTitle, threadLineWords } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
+  type InboxMessage,
+  threadLineTitle,
+  threadLineWords,
+} from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import {
+  CHAT_THREAD_LINE,
+  type ChatThreadAsk,
+  chatThreadLines,
+} from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
@@ -426,6 +437,12 @@ export interface ChatSender {
   readonly address?: string | undefined;
 }
 
+/** A member's message on the Inbox thread of an ask a Manager's thread carries, laid among the thread's messages: the ask's item and the message, by id. */
+export interface ChatInboxReply {
+  readonly itemId: string;
+  readonly messageId: string;
+}
+
 /** The thread a message of a Manager's chat stands in, as its channel row offers it: the message it hangs on, which Reply in thread opens, and its replies summed under it where anyone answered. */
 export interface ChatThreadMark {
   /** The message the thread hangs on, by its id: the message itself, or for a reply also posted to the chat, its root. */
@@ -501,6 +518,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly channel?: ChatSender | undefined;
       /** In a Manager's chat's channel, the thread it stands in, which Reply in thread opens, its replies summed under it; none in a thread's own page, or outside a chat. */
       readonly thread?: ChatThreadMark | undefined;
+      /** In a Manager's thread's own page, the Inbox thread of one of its asks a member wrote it on, an answer or a reply sent there, laid among the chat's messages, whose answer and words the page draws as the classic thread does (`AgentTranscript`'s `inboxReply`); none for every other line. */
+      readonly inbox?: ChatInboxReply | undefined;
       /** In a Manager's chat, whether its sender edited its words since it was sent, which a mark after them says; none outside one. */
       readonly edited?: boolean | undefined;
       /** In a Manager's chat, the reactions it was given, in the order its chips stand, where it may be given one: a message the chat's rows hold, in the channel or a thread; none for a line on its way, or outside a chat. */
@@ -764,6 +783,8 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly newOverOwn?: boolean | undefined;
   /** Each thread's mark by its root's id, why it needs the reader or where its asks stand (`managerThreadReason`), which its summary and the rule over its replies say after their count; none for a thread that says nothing. */
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
+  /** On a thread's own page, the Inbox threads of the asks its messages carry, as much of each as the read holds, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; none in the chat, which draws no answer. */
+  readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -2844,6 +2865,47 @@ export function managerChatItems(
 }
 
 /**
+ * A member's message on an ask's Inbox thread as a line of a Manager's
+ * thread, standing under its writer as their own message, as the panel's
+ * thread lays it: the reader's own trailing, anyone else's at the leading
+ * edge under their name; its answer and words drawn by the page as the
+ * classic thread draws them (`inbox`).
+ */
+function inboxReplyItem(
+  item: Pick<InboxItem, "id">,
+  message: InboxMessage,
+  reading: ItemsReading,
+): TranscriptItem {
+  const userId = message.member?.userId;
+  const own = userId !== undefined && userId === reading.readerId;
+  const name = message.member?.name ?? "";
+
+  return {
+    place: linePlace(message.id, message.id),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.SAID,
+    words: message.text,
+    at: message.createdAt,
+    stamp: undefined,
+    joinsAbove: false,
+    joinsBelow: false,
+    channel: {
+      name,
+      manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId,
+      address:
+        userId === undefined
+          ? undefined
+          : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+    },
+    inbox: { itemId: item.id, messageId: message.id },
+    sender: own ? undefined : name,
+    received: !own,
+    by: own ? undefined : userId,
+  };
+}
+
+/**
  * One thread of a Manager's chat as its page's items, as the panel's
  * thread tab draws it: the message it hangs on (`root`, by its id), alone in
  * its run, then the rule counting its replies where anyone answered, its
@@ -2868,24 +2930,56 @@ export function managerThreadItems(
   const replies = view.threads.get(root) ?? [];
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
   const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, turns, read, undefined);
-  const lines = replies.flatMap((line) => chatLineItems(line, view, turns, read, undefined));
   const reason = reading.threadReasons?.get(root);
+
+  // Note that each member's message on an ask's Inbox thread stands among the replies by when it was written, after the root whatever was written before it, as a feed's card lays it.
+  const byId = new Map(replies.map((line) => [line.message.id, line] as const));
+
+  const laid = chatThreadLines(
+    [rootLine.message, ...replies.map((line) => line.message)],
+    reading.asks ?? [],
+  ).filter((line) => line.kind !== CHAT_THREAD_LINE.CHAT || line.message.id !== root);
+
+  // Note that a reply after a line laid in opens its own run, since another stands between it and the run it followed.
+  const opened = new Set(
+    laid.flatMap((line, index) =>
+      line.kind === CHAT_THREAD_LINE.CHAT && laid[index - 1]?.kind === CHAT_THREAD_LINE.INBOX
+        ? [line.message.id]
+        : [],
+    ),
+  );
+
+  const lines = laid.flatMap((line) => {
+    if (line.kind === CHAT_THREAD_LINE.INBOX)
+      return [inboxReplyItem(line.item, line.message, read)];
+    const reply = byId.get(line.message.id);
+
+    return reply === undefined ? [] : chatLineItems(reply, view, turns, read, undefined);
+  });
 
   const runs = new Map<string, ChatRunPlace>([
     [root, CHAT_RUN_ALONE],
-    ...replies.map((line) => [line.message.id, line.place] as const),
+    ...replies.map(
+      (line) =>
+        [
+          line.message.id,
+          opened.has(line.message.id) ? { ...line.place, opens: true } : line.place,
+        ] as const,
+    ),
     ...sending.map(({ item, place }) => [item.place.message, place] as const),
   ]);
 
+  const count = laid.length;
+
   const rule: readonly TranscriptItem[] =
-    replies.length === 0
+    count === 0
       ? []
       : [
           {
             place: { ...linePlace(root, root), piece: TRANSCRIPT_PIECE.RULE },
             depth: 0,
             kind: TRANSCRIPT_ITEM.RULE,
-            words: repliesWords(replies.length),
+            words: repliesWords(count),
             reason,
           },
         ];

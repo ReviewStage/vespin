@@ -6,6 +6,7 @@ import {
   type InboxMessageMedia,
   type InboxThreadMessage,
 } from "@repo/features/inbox-list-model";
+import type { InboxOptionPage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -127,15 +128,19 @@ export function messageFiles(
  * Opens an Inbox thread on vespin.dev in Safari, by its task and its id,
  * named through the workspace `workspaceId` it stands in: where a video
  * the system's player cannot read plays, wherever the thread's messages
- * stand.
+ * stand. Note that it opens nothing while the workspace is not yet known,
+ * as a Manager's before its row is read, since no link names the thread
+ * without it.
  */
 export function useOpenThreadOnWeb(
-  workspaceId: string,
+  workspaceId: string | undefined,
 ): (thread: { readonly taskId: string | undefined; readonly itemId: string }) => void {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
 
   return useCallback(
-    ({ taskId, itemId }) =>
+    ({ taskId, itemId }) => {
+      if (workspaceId === undefined) return;
+
       openInSafari(
         linkOf(
           // Note that a thread on no task, a Manager's, names none, since a link reads its task by the key alone.
@@ -144,7 +149,30 @@ export function useOpenThreadOnWeb(
             : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
           linkWorkspaceStep(workspaceId, workspaces ?? []),
         ),
-      ),
+      );
+    },
     [workspaceId, workspaces],
+  );
+}
+
+/** Opens a page an ask's option names, by its task and its id, through the workspace `workspaceId` it stands in, where the app draws it or in Safari (`openLink`). */
+export function useOpenOptionPage(
+  workspaceId: string | undefined,
+  openLink: (address: string) => void,
+): (page: InboxOptionPage) => void {
+  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
+
+  return useCallback(
+    (page: InboxOptionPage) => {
+      if (workspaceId === undefined) return;
+
+      openLink(
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: page.place.taskId, pageId: page.pageId },
+          linkWorkspaceStep(workspaceId, workspaces ?? []),
+        ),
+      );
+    },
+    [workspaceId, workspaces, openLink],
   );
 }
