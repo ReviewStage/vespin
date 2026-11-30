@@ -2830,7 +2830,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
    * and took one step, its runner since ended, and whose workspace then
    * turned Task descriptions on: the next message finds the session opened
    * on experiments no longer standing; or, where it is asked, whose agent
-   * moved to another place since (`move.ts`), or whose session opened while
+   * moved to another place since (`turn-context.ts`'s `moved`), or whose session opened while
    * Done and follow-ups stood (`turnEnd`), its experiments left standing.
    */
   const flippedSession = (
