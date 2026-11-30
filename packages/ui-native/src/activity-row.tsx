@@ -25,7 +25,7 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
-import { AgentTile, Avatar, type Face, TaskStatusMark } from "./marks.js";
+import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { Text } from "./text.js";
@@ -205,16 +205,17 @@ function OptionChips({ options }: { readonly options: readonly ActivityOption[] 
 
 /**
  * A thread as the Activity tab lists it (round 4, Nov 27, 2026), as Slack's
- * Activity reads: who did it by their face at the layout margin, wearing
+ * Activity reads: the copper unread dot in the margin while it is unread,
+ * centered on the face, as Messages centers its own; who did it by their
+ * face, wearing
  * the glyph of what the thread is, copper only while it needs the reader;
  * then, 12 pt past the face, their name in bold and what they did, with the
  * time at the line's end, a teammate it waits on before it; the task under
  * that, its status ring leading its name, muted; the thread's title in the
  * body style, a do's steps left after it; and, for a decide waiting on the reader, its options as capsules,
  * each answering in one press. Rows stand parted by air rather than
- * hairlines. An unread row stands its words in the full ink rather than
- * wearing the copper dot, since copper is kept for what needs the reader,
- * and is heard as unread. Its acts are `RowFrame`'s, as every row's: its
+ * hairlines. An unread row also stands its words in the full ink, and is
+ * heard as unread. Its acts are `RowFrame`'s, as every row's: its
  * swipes, its long press with its preview, its link, and, heard as one
  * element, its menu's acts as VoiceOver's Actions; a row holding its
  * options stays apart instead, as a row holding a button of its own does,
@@ -230,6 +231,7 @@ export function ActivityRow(props: ActivityRowProps) {
   const minute = useMinute();
   const now = props.now ?? minute;
   const lines = large ? LINE_LINES.ACCESSIBILITY : LINE_LINES.STANDARD;
+  const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
 
   const end = (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -258,52 +260,58 @@ export function ActivityRow(props: ActivityRowProps) {
     </Text>
   );
 
+  // Note that the unread dot stands in the margin centered on the face, as Messages centers its dot on a conversation's photo, drawn clear while read so the face and every word keep their columns.
   const row = (
-    <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-      <KindFace face={face} kind={kind} needsYou={needsYou} />
-      <VStack alignment="leading" spacing={SPACE.ROW}>
-        <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-          {/* Note that at an accessibility size the time stands under who did what, as a row's end stacks, so the name keeps the row's width. */}
-          {large ? (
-            <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-              {whoDid}
-              {end}
-            </VStack>
-          ) : (
-            <HStack alignment="firstTextBaseline" spacing={SPACE.ROW}>
-              {whoDid}
-              <Spacer />
-              {end}
-            </HStack>
-          )}
-          {task === undefined ? null : (
-            <HStack spacing={GLYPH_GAP.COMPACT}>
-              <TaskStatusMark status={task.status} />
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                  lineLimit(lines),
-                ]}
-              >
-                {task.name}
-              </Text>
-            </HStack>
-          )}
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE }),
-              foregroundStyle(ink),
-              lineLimit(large ? TITLE_LINES.ACCESSIBILITY : TITLE_LINES.STANDARD),
-              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            ]}
-          >
-            {aside === undefined ? title : `${title}${ASIDE_PART}${aside}`}
-          </Text>
+    <HStack alignment="top" spacing={ROW_INSET.GUTTER}>
+      <HStack modifiers={[frame({ height: faceSize })]}>
+        <UnreadDot unread={unread} faded={done} />
+      </HStack>
+      <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
+        <KindFace face={face} kind={kind} needsYou={needsYou} />
+        <VStack alignment="leading" spacing={SPACE.ROW}>
+          <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+            {/* Note that at an accessibility size the time stands under who did what, as a row's end stacks, so the name keeps the row's width. */}
+            {large ? (
+              <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+                {whoDid}
+                {end}
+              </VStack>
+            ) : (
+              <HStack alignment="firstTextBaseline" spacing={SPACE.ROW}>
+                {whoDid}
+                <Spacer />
+                {end}
+              </HStack>
+            )}
+            {task === undefined ? null : (
+              <HStack spacing={GLYPH_GAP.COMPACT}>
+                <TaskStatusMark status={task.status} />
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                    foregroundStyle(colors.TEXT_MUTED),
+                    lineLimit(lines),
+                  ]}
+                >
+                  {task.name}
+                </Text>
+              </HStack>
+            )}
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_TITLE }),
+                foregroundStyle(ink),
+                lineLimit(large ? TITLE_LINES.ACCESSIBILITY : TITLE_LINES.STANDARD),
+                frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              ]}
+            >
+              {aside === undefined ? title : `${title}${ASIDE_PART}${aside}`}
+            </Text>
+          </VStack>
+          {options.length === 0 ? null : <OptionChips options={options} />}
+          {note === undefined ? null : <AskNote words={note} />}
         </VStack>
-        {options.length === 0 ? null : <OptionChips options={options} />}
-        {note === undefined ? null : <AskNote words={note} />}
-      </VStack>
+      </HStack>
     </HStack>
   );
 
@@ -316,7 +324,7 @@ export function ActivityRow(props: ActivityRowProps) {
       // Note that a row holding its options' presses stays apart rather than heard as one element, which would hide them, so VoiceOver and a flow reach each press.
       heard={options.length > 0 ? undefined : (props.heard ?? activityHeard(props, now))}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
-      flush
+      rule={false}
       now={now}
     />
   );
