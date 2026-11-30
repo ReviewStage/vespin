@@ -5,7 +5,7 @@ import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agen
 import {
   GOAL_REACH,
   goalConditions,
-  goalControlLine,
+  goalControlLines,
   goalControlWords,
   goalReachOf,
 } from "@repo/features/agent-goal-model";
@@ -3409,18 +3409,19 @@ function AgentTabView({
   );
 
   const goalReach = goalReachOf(agent.runtime);
+  const controls = useMemo(() => goalControlLines(kept, goalReach), [kept, goalReach]);
 
   // Note that a goal's pause, resume, or clear, as its harness takes one, is no message: the row moves at once and the goal's own trail says where.
   const lines = useMemo(
     () =>
       agentLines(
-        kept.filter((message) => !goalControlLine(message, goalReach)),
+        kept.filter((message) => !controls.has(message.id)),
         composer.sent.filter(
           (line) =>
             line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text, goalReach),
         ),
       ),
-    [kept, composer.sent, goalReach],
+    [kept, composer.sent, goalReach, controls],
   );
 
   const conditions = useMemo(() => goalConditions(kept), [kept]);

@@ -378,16 +378,39 @@ export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAU
   return ask !== undefined && CONTROLS[reach].has(ask.kind);
 }
 
-/** Whether a line is the developer's own `/goal` pause, resume, or clear, as the harness takes one: the goal's trail says where it moved, so the transcript draws no message for it. */
-export function goalControlLine(
-  message: AgentTranscriptMessage,
-  reach: GoalReach = GOAL_REACH.PAUSES,
-): boolean {
+/** Whether a line is the developer's own `/goal` pause, resume, or clear, as the harness takes one. */
+function goalControlLine(message: AgentTranscriptMessage, reach: GoalReach): boolean {
   return (
     message.role === MESSAGE_ROLE.USER &&
     developersLine(message) &&
     goalControlWords(lineText(message), reach)
   );
+}
+
+/**
+ * The ids of the developer's `/goal` pause, resume, and clear lines, as the
+ * harness takes one, whose turn the harness moved the goal in: the goal's
+ * trail says where it moved, so the transcript draws no message for them.
+ * Note that a line no goal's move answers stands as the words it went as,
+ * as one sent while Goals was an experiment its sender had off.
+ */
+export function goalControlLines(
+  messages: readonly AgentTranscriptMessage[],
+  reach: GoalReach = GOAL_REACH.PAUSES,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+
+  for (const [at, message] of messages.entries()) {
+    const turn = messages[at + 1];
+
+    const answered =
+      turn?.role === MESSAGE_ROLE.ASSISTANT &&
+      agentParts(turn).some((part) => part.kind === AGENT_PART.GOAL);
+
+    if (answered && goalControlLine(message, reach)) ids.add(message.id);
+  }
+
+  return ids;
 }
 
 /** Whether the harness takes what a `/goal` line asks as a move of its goal: a pause or resume only one that pauses (`CONTROLS`). */

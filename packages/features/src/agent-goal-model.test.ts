@@ -15,9 +15,10 @@ import {
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
   GOAL_REACH,
+  type GoalReach,
   goalAsShown,
   goalConditions,
-  goalControlLine,
+  goalControlLines,
   goalNoticeShown,
   goalVerdict,
   readGoal,
@@ -285,33 +286,40 @@ describe("goalNoticeShown", () => {
   });
 });
 
-describe("goalControlLine", () => {
-  it("takes the developer's pause, resume, and clear, as the harness takes one, for no message, but not a goal set or another sender's line", () => {
+describe("goalControlLines", () => {
+  it("takes the developer's pause, resume, and clear, as the harness takes one, for no message where the harness moved the goal for it, but not a goal set, another sender's line, or a line no move answered", () => {
     const own = (text: string): AgentTranscriptMessage => ({
       id: text,
       role: MESSAGE_ROLE.USER,
       parts: [{ type: "text", text }],
     });
 
+    const answered = (line: AgentTranscriptMessage, reach?: GoalReach) =>
+      goalControlLines([line, turn(`${line.id} turn`, [notice(GOAL_EVENT.CLEARED)])], reach).has(
+        line.id,
+      );
+
     expect(
-      ["/goal pause", "/goal resume", "/goal clear"].map((text) => goalControlLine(own(text))),
+      ["/goal pause", "/goal resume", "/goal clear"].map((text) => answered(own(text))),
     ).toEqual([true, true, true]);
     // Claude Code's documented /goal only clears, so a pause or resume to it is words, drawn as a message, and moves no goal as shown.
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) =>
-        goalControlLine(own(text), GOAL_REACH.SETS),
+        answered(own(text), GOAL_REACH.SETS),
       ),
     ).toEqual([false, false, true]);
     const running = readGoal([turn("t1", [notice(GOAL_EVENT.SET)])], false, GOAL_REACH.SETS);
     expect(goalAsShown(running, ["/goal pause"], true, 0, GOAL_REACH.SETS)?.state).toBe(
       AGENT_GOAL_STATE.ACTIVE,
     );
-    expect(goalControlLine(own(`/goal ${CONDITION}`))).toBe(false);
+    expect(answered(own(`/goal ${CONDITION}`))).toBe(false);
     expect(
-      goalControlLine({
+      answered({
         ...own("/goal clear"),
         sentBy: { name: "Nightly", kind: AGENT_SENDER.AUTOMATION },
       }),
     ).toBe(false);
+    // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
+    expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });
 });
