@@ -1369,9 +1369,13 @@ function AskThreadLine({
 }): React.JSX.Element {
   const { answers } = message;
 
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the note names.
+  const { chips } = useMessageFiles(item.id, message, images);
+
   // Note that the answer is its ask's item's message, so it copies the item's link, as an item's card's messages do.
   const actions = useMessageActions({
     words: message.text,
+    files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
   });
