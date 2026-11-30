@@ -48,8 +48,6 @@ export const MAC_SKILL_APP = {
   AGENTS: "agents",
 } as const;
 
-export type MacSkillApp = (typeof MAC_SKILL_APP)[keyof typeof MAC_SKILL_APP];
-
 /** The longest folder a skill read from a Mac names, as macOS's `PATH_MAX` bounds a path. */
 const MAC_FOLDER_MAX_CHARS = 1024;
 

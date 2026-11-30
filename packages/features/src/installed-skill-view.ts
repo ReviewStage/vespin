@@ -120,6 +120,8 @@ export const installedSkillDraftViewSchema = EffectSchema.Union([
   installedSkillDraftSchema,
 ]);
 
+export type InstalledSkillDraftView = typeof installedSkillDraftViewSchema.Type;
+
 /** A skill created or changed, or why it was not. */
 export const installedSkillWrittenViewSchema = EffectSchema.Union([
   installedSkillWrittenAnswerSchema,

@@ -785,15 +785,6 @@ export const MAC_PHOTO_ACT_KIND = {
 } as const;
 
 /**
- * The skills this Mac's own coding agents keep (`mac-skills.ts`), read from
- * their skills folders by the desktop's main, which Settings › Skills asks
- * as its Bring in from your Mac opens.
- */
-export const MAC_SKILLS_ACT_KIND = {
-  MAC_SKILLS_READ: "macSkills.read",
-} as const;
-
-/**
  * A shell on this Mac (`mac-shells.ts`): the developer's login shell opened
  * in a folder for the asking panel, attached, and closed, answered by the
  * desktop's main, which holds it; and a local agent's run action run in its
@@ -1081,7 +1072,6 @@ export const PORT_ACT_KIND = {
   ...MACHINE_COMMAND_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
@@ -1335,8 +1325,6 @@ export const PORT_ACT_USE = {
 
   MAC_RESOURCES_READ: ACT_USE.FETCH,
 
-  MAC_SKILLS_READ: ACT_USE.FETCH,
-
   MAC_SHELL_MIRROR: ACT_USE.WRITE,
   MAC_SHELL_OPEN: ACT_USE.WRITE,
   MAC_SHELL_ATTACH: ACT_USE.WRITE,
@@ -1519,7 +1507,6 @@ export const PLATFORM_PORT_ACT_KIND = {
   ...MAC_APP_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...TERMINAL_ACT_KIND,

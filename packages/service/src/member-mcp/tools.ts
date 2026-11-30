@@ -133,6 +133,7 @@ import {
   type PullRequestWriteAnswer,
 } from "@repo/features/pull-request-write-wire";
 import { workspaceSentryDisconnectRequestSchema } from "@repo/features/sentry-install-wire";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import {
   type WorkspaceSlackBot,
   workspaceSlackBotChannelRequestSchema,
@@ -389,7 +390,6 @@ import {
   readSkill,
   removeSkill,
 } from "../installed-skills/installed-skills.js";
-import { parseSkillPaste } from "../installed-skills/skill-paste.js";
 import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import type { PageLinks } from "../pages/page-links.js";

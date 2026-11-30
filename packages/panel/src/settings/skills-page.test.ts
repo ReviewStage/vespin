@@ -2,11 +2,9 @@
 
 import assert from "node:assert/strict";
 import {
-  type InstalledSkillCandidate,
-  type InstalledSkillPreview,
+  type InstalledSkillDraft,
   type InstalledSkillSummary,
-  SKILL_PASTE_KIND,
-  UNSUPPORTED_PREVIEW,
+  SKILL_DRAFT_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -30,30 +28,32 @@ import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { restOn } from "../testing/hint-rest.js";
 import { ToastHost } from "../toast.js";
-import { AddSkillDialog } from "./add-skill-dialog.js";
+import { SkillFormDialog } from "./skill-form-dialog.js";
 import { SkillsPage } from "./skills-page.js";
 
 /**
- * Settings › Skills and its Add skill dialog over a host answering as the
+ * Settings › Skills and its Create skill form over a host answering as the
  * service would: the skills of the workspace Settings shows are held for it
  * and drawn as the host lays them, the workspace's standing before the
- * account's own, each with its source and who installed it; a member who is
- * not an owner or admin sees View alone in a workspace skill's ⋯; View
- * reads the skill's text and files; Delete asks first; and an install
- * lights its rows. In the dialog, a GitHub source's skills are
- * one list to tick, searched once it is long, the named one ticked, and
- * Install sends the ticked ones with the commit previewed; a skill's text
- * fills Name and Description from its frontmatter, Install waiting for a
- * name by the rule and a description; a paste we do not install from says
- * GitHub alone; a refusal is said in words; and Everyone in the workspace
- * is offered to every member, never in a personal workspace. Synthetic
- * names and ids.
+ * account's own, each with where it came from and who added it; a member
+ * who is not an owner or admin sees View alone in a workspace skill's ⋯,
+ * which reads the skill's text and files; Delete asks first; and a skill
+ * made lights its row. In the form, a SKILL.md pasted into the empty
+ * Instructions fills every field; a GitHub source pasted there is drafted,
+ * several skills listed to choose one, and a draft that left scripts out
+ * says so; Create waits for a name by the rule and some instructions and
+ * sends the form for the group it was opened for; Edit fills the form from
+ * the skill and says what saving drops; a refusal is said in words; and
+ * Everyone in the workspace is offered to every member, never in a
+ * personal workspace. Synthetic names and ids.
  */
 
 const READER = "user-ada";
 const SHA = "3f9c2e1aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5";
-const COMMAND = "npx skills add vercel-labs/agent-skills --skill web-design-guidelines";
-const TEXT = "---\nname: pr-style\ndescription: How PRs read here.\n---\n\nLead with the change.";
+const SOURCE = "vercel-labs/agent-skills";
+
+const TEXT =
+  "---\nname: pr-style\ndescription: How PRs read here.\ndisable-model-invocation: true\n---\n\nLead with the change.";
 
 function skill(
   name: string,
@@ -93,43 +93,31 @@ const PR_STYLE = skill("pr-style", INSTALLED_SKILL_SCOPE.PERSONAL, {
   id: "22222222-2222-4222-8222-222222222222",
 });
 
-function candidate(
-  name: string,
-  extra: Partial<InstalledSkillCandidate> = {},
-): InstalledSkillCandidate {
+/** What the service drafts of the pasted source: its skills to choose from, or the one chosen, its script left out. */
+function draftOf(chosen: string | undefined): InstalledSkillDraft {
+  if (chosen === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "vercel-labs",
+      repo: "agent-skills",
+      skills: [
+        { name: "web-design-guidelines", description: "Review a UI.", path: "skills/web" },
+        { name: "react-best-practices", path: "skills/react" },
+      ],
+    };
+  }
+
   return {
-    name,
-    path: `skills/${name}`,
-    bytes: 900,
-    selected: false,
-    fileCount: 1,
-    problems: [],
-    ...extra,
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: chosen,
+      description: "Review a UI.",
+      modelInvocable: true,
+      instructions: "# Guidelines\n\nCheck the spacing.",
+    },
+    leftOut: 1,
   };
 }
-
-/** A source's preview holding the skills given. */
-function sourceOf(skills: readonly InstalledSkillCandidate[]): InstalledSkillPreview {
-  return {
-    kind: SKILL_PASTE_KIND.SOURCE,
-    owner: "vercel-labs",
-    repo: "agent-skills",
-    ref: "main",
-    sha: SHA,
-    skills,
-    missing: [],
-  };
-}
-
-const SOURCE = sourceOf([
-  candidate("web-design-guidelines", {
-    description: "Review a UI against the guidelines.",
-    path: "skills/web",
-    bytes: 22_000,
-    selected: true,
-  }),
-  candidate("react-best-practices"),
-]);
 
 /** The skills the test's service holds, which its host lays on the document for every workspace held. */
 let stored: InstalledSkillSummary[] = [];
@@ -173,31 +161,16 @@ function laySkills(): void {
 /** Every act the page sent, in order. */
 let sent: { kind: PortActKind; payload: unknown }[] = [];
 
-/** Whether the next install is refused, for a credential in the named skill. */
-let refuseInstall = false;
+/** Whether the next write is refused, for a credential in the skill. */
+let refuseWrite = false;
 
-/** What the next source preview answers. */
-let sourcePreview: InstalledSkillPreview = SOURCE;
+/** How many of the next drafts the service never answers, which the port refuses. */
+let unreachedDrafts = 0;
 
-/** How many of the next previews the service never answers, which the port refuses. */
-let unreachedPreviews = 0;
+/** The files beside the read skill's SKILL.md. */
+let readFiles: { path: string; bytes: number }[] = [];
 
 const roots: Root[] = [];
-
-/** What the service previews of a paste: a GitHub source's skills, a skill's text, or neither. */
-function previewOf(text: string): InstalledSkillPreview {
-  if (text.includes("\n")) {
-    return {
-      kind: SKILL_PASTE_KIND.TEXT,
-      name: "pr-style",
-      description: "How PRs read here.",
-      bytes: text.length,
-      problems: [],
-    };
-  }
-
-  return text.includes("gitlab") ? UNSUPPORTED_PREVIEW : sourcePreview;
-}
 
 beforeEach(() => {
   fakeAppPlatform(QUIET_PANEL);
@@ -225,9 +198,9 @@ beforeEach(() => {
     },
   });
   sent = [];
-  refuseInstall = false;
-  sourcePreview = SOURCE;
-  unreachedPreviews = 0;
+  refuseWrite = false;
+  unreachedDrafts = 0;
+  readFiles = [{ path: "examples/good.md", bytes: 2_048 }];
   fakeActPort({
     [ACT_KIND.INSTALLED_SKILLS_FOLLOW]: (payload) => {
       sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_FOLLOW, payload });
@@ -242,11 +215,9 @@ beforeEach(() => {
 
       return Promise.resolve({
         id: payload.skillId,
-        skillFile: "---\nname: pr-style\n---\n# PR style",
-        files: [
-          { path: "SKILL.md", bytes: 48 },
-          { path: "examples/good.md", bytes: 2_048 },
-        ],
+        skillFile:
+          "---\nname: pr-style\ndescription: pr-style described\ndisable-model-invocation: true\n---\n# PR style",
+        files: [{ path: "SKILL.md", bytes: 48 }, ...readFiles],
       });
     },
     [ACT_KIND.INSTALLED_SKILLS_REMOVE]: (payload) => {
@@ -256,36 +227,41 @@ beforeEach(() => {
 
       return Promise.resolve({ id: payload.skillId });
     },
-    [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: (payload) => {
-      sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_PREVIEW, payload });
+    [ACT_KIND.INSTALLED_SKILLS_DRAFT]: (payload) => {
+      sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_DRAFT, payload });
 
-      if (unreachedPreviews > 0) {
-        unreachedPreviews -= 1;
+      if (unreachedDrafts > 0) {
+        unreachedDrafts -= 1;
 
         return Promise.reject(new Error("offline"));
       }
 
-      return Promise.resolve(previewOf(payload.text));
+      return Promise.resolve(draftOf(payload.skill));
     },
-    [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (payload) => {
-      sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_INSTALL, payload });
+    [ACT_KIND.INSTALLED_SKILLS_CREATE]: (payload) => {
+      sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_CREATE, payload });
 
-      if (refuseInstall) {
+      if (refuseWrite) {
         return Promise.resolve({
           failure: INSTALLED_SKILL_CALL_FAILURE.CREDENTIAL,
-          skillName: "web-design-guidelines",
+          skillName: payload.form.name,
         });
       }
 
-      const made = (payload.skills ?? [payload.name ?? "pr-style"]).map((name, at) =>
-        skill(name, payload.scope, { id: `33333333-3333-4333-8333-33333333333${at}` }),
-      );
+      const made = skill(payload.form.name, payload.scope, {
+        id: "33333333-3333-4333-8333-333333333330",
+      });
 
-      // The host draws an install's skills as it answers.
-      stored = [...stored, ...made];
+      // The host draws a skill made as it answers.
+      stored = [...stored, made];
       laySkills();
 
-      return Promise.resolve({ skills: made });
+      return Promise.resolve({ skill: made });
+    },
+    [ACT_KIND.INSTALLED_SKILLS_UPDATE]: (payload) => {
+      sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_UPDATE, payload });
+
+      return Promise.resolve({ skill: { ...PR_STYLE, name: payload.form.name } });
     },
   });
 });
@@ -334,7 +310,6 @@ async function mountPage(shown = workspace()): Promise<void> {
           onRetryList: () => undefined,
         },
         readerId: READER,
-        pause: () => Promise.resolve(),
       }),
       createElement(ToastHost),
     ),
@@ -350,30 +325,26 @@ async function mountDialog(
   shown = workspace(),
   onClose: () => void = () => undefined,
 ): Promise<InstalledSkillSummary[]> {
-  const installed: InstalledSkillSummary[] = [];
+  const written: InstalledSkillSummary[] = [];
   mount(
-    createElement(AddSkillDialog, {
+    createElement(SkillFormDialog, {
+      open: true,
       workspace: shown,
-      onInstalled: (made) => installed.push(...made),
+      subject: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+      onWritten: (made) => written.push(made),
       onClose,
-      pause: () => Promise.resolve(),
+      onExited: () => undefined,
     }),
   );
   await settle();
 
-  return installed;
+  return written;
 }
 
 const button = (words: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find(
     (each) => each.textContent === words,
   ) ?? assert.fail(`no ${words} button`);
-
-const checkboxOf = (name: string) =>
-  [...document.querySelectorAll<HTMLLabelElement>("label")]
-    .find((each) => each.textContent?.startsWith(name))
-    ?.querySelector<HTMLInputElement>('input[type="checkbox"]') ??
-  assert.fail(`no box for ${name}`);
 
 function typeInto(field: HTMLInputElement | HTMLTextAreaElement, text: string): void {
   const prototype =
@@ -388,25 +359,42 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, text: string): 
   });
 }
 
-/** The dialog's act at the foot's end, whatever it names. */
+/** The form's act at the foot's end: Create, or Save. */
 const primary = () =>
-  [...document.querySelectorAll<HTMLButtonElement>("button")].find((each) =>
-    each.textContent?.startsWith("Install"),
-  ) ?? assert.fail("no Install button");
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (each) => each.textContent === "Create" || each.textContent === "Save",
+  ) ?? assert.fail("no Create or Save button");
 
-/** A field of the text screen, by its label. */
+/** A field of the form, by its label. */
 const fieldOf = (label: string) =>
   [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].find(
-    (each) => each.labels?.[0]?.textContent === label,
+    (each) => each.labels?.[0]?.querySelector(".ui-field-words")?.textContent === label,
   ) ?? assert.fail(`no ${label} field`);
 
-/** Whether the dialog still says it is reading what was pasted. */
-const previewReading = () => (document.body.textContent ?? "").includes(SKILLS_LINE.READING);
+/** Whether agents use the skill on their own, as its box stands. */
+const automatic = () =>
+  [...document.querySelectorAll<HTMLLabelElement>("label")]
+    .find((each) => each.textContent === SKILLS_LINE.AUTOMATIC)
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]') ??
+  assert.fail("no Allow agents box");
 
-/** Pastes `text` into the box and waits for its preview to land. */
+/** Whether the form still says it is reading what was pasted. */
+const draftReading = () => (document.body.textContent ?? "").includes(SKILLS_LINE.READING);
+
+/** Pastes `text` into the empty Instructions and waits for anything it asked to land. */
 async function paste(text: string): Promise<void> {
-  typeInto(document.querySelector("textarea") ?? assert.fail("no box"), text);
-  await vi.waitFor(() => assert.equal(previewReading(), false));
+  typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), text);
+  await vi.waitFor(() => assert.equal(draftReading(), false));
+}
+
+/** The skills of a pasted source to choose one from. */
+const choices = () =>
+  document.querySelectorAll<HTMLElement>(`[aria-label="${SKILLS_LINE.CHOOSE}"] [role="radio"]`);
+
+/** Fills the form's name and instructions by hand. */
+function fill(name: string, instructions: string): void {
+  typeInto(fieldOf(SKILLS_LINE.NAME), name);
+  typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), instructions);
 }
 
 /** The row a skill's name labels. */
@@ -443,9 +431,6 @@ async function choose(name: string, words: string): Promise<void> {
   await settle();
 }
 
-/** The search over a long list of found skills. */
-const SEARCH = 'input[aria-label="Search skills"]';
-
 /** The dialog standing over the page. */
 const dialog = (role = "dialog") =>
   document.querySelector<HTMLElement>(`[role="${role}"]`) ?? assert.fail(`no ${role}`);
@@ -453,42 +438,32 @@ const dialog = (role = "dialog") =>
 const sentOf = (kind: PortActKind) =>
   sent.filter((each) => each.kind === kind).map((each) => each.payload);
 
-test("the workspace's skills stand before the account's own, each with its source and who installed it", async () => {
+test("the workspace's skills stand before the account's own, each with where it came from and who added it", async () => {
   await mountPage();
 
   assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_FOLLOW), [{ workspaceId: "workspace-stage" }]);
 
   const headings = [...document.querySelectorAll("h2")].map((each) => each.textContent);
   assert.deepEqual(headings, ["Stage", "Only you"]);
-  const text = document.body.textContent ?? "";
-  assert.match(text, /release-notes describedacme\/agent-skills @ 3f9c2e1, installed by Dean/u);
-  assert.match(text, /pr-style describedPasted/u);
-});
-
-test("a skill's description stands alone, its source line under it as the row's detail", async () => {
-  await mountPage();
-
-  const row = rowOf("release-notes");
   assert.equal(
-    row.querySelector(".ui-settings-row-state")?.textContent,
-    "acme/agent-skills @ 3f9c2e1, installed by Dean",
+    rowOf("release-notes").querySelector(".ui-settings-row-state")?.textContent,
+    "acme/agent-skills @ 3f9c2e1, added by Dean",
   );
   assert.equal(
-    row.querySelector(".ui-settings-row-description")?.firstChild?.textContent,
+    rowOf("release-notes").querySelector(".ui-settings-row-description")?.firstChild?.textContent,
     "release-notes described",
+  );
+  assert.equal(
+    rowOf("pr-style").querySelector(".ui-settings-row-state"),
+    null,
+    "a skill written in the form says nothing of where it came from",
   );
 });
 
 test("a skill's row leads with the book in the settings mark slot, and hangs the skill's card, which says whose it is and names no file", async () => {
   await mountPage();
 
-  const row = [...document.querySelectorAll<HTMLElement>(".ui-settings-row")].find((each) =>
-    each.textContent?.startsWith("release-notes"),
-  );
-
-  assert.ok(row, "the skill has its row");
-
-  restOn(row);
+  restOn(rowOf("release-notes"));
 
   const card = document.querySelector<HTMLElement>(".ui-tooltip-card > [data-skill-card]");
   assert.equal(card?.querySelector(".ui-hover-card-name")?.textContent, "/release-notes");
@@ -496,13 +471,16 @@ test("a skill's row leads with the book in the settings mark slot, and hangs the
   assert.equal(card?.querySelector('.ui-hover-card-row[data-look="detail"]'), null);
 });
 
-test("View reads the skill and draws its text as written and every file with its size", async () => {
-  await mountPage();
+test("a skill a member may not change holds View alone in its ⋯, which reads its text as written and every file with its size", async () => {
+  stored = [{ ...RELEASE_NOTES, manageable: false }, PR_STYLE];
+  await mountPage(workspace({ role: WORKSPACE_ROLE.MEMBER }));
 
-  await choose("pr-style", "Open");
-  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_READ), [{ skillId: PR_STYLE.id }]);
+  assert.deepEqual(menuOf("release-notes"), ["Open"]);
+  assert.deepEqual(menuOf("pr-style"), ["Edit", "Delete"]);
+
+  await choose("release-notes", "Open");
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_READ), [{ skillId: RELEASE_NOTES.id }]);
   const shown = dialog();
-  assert.equal(shown.querySelector("h2")?.textContent, "pr-style");
   // Note that the skill's text lands through a query, so it is read once drawn.
   await vi.waitFor(() =>
     assert.match(shown.querySelector("pre")?.textContent ?? "", /name: pr-style[\s\S]*# PR style/u),
@@ -537,36 +515,45 @@ test("Deleting a workspace skill says everyone in the workspace loses it", async
   assert.match(question.textContent ?? "", /Everyone in Stage loses release-notes/u);
 });
 
-test("Add skill opens with its box focused, not the card", async () => {
+test("New skill on a group's heading opens the form on its name, creates for that group's people, and lights the row it made", async () => {
   await mountPage();
 
-  act(() => button("Add skill").click());
-  await settle();
-  assert.ok(document.activeElement === document.querySelector("textarea"), "the box has focus");
-});
-
-test("Add skill on a group's heading installs for that group's people", async () => {
-  await mountPage();
-
-  const addIn = (title: string) =>
+  const newIn = (title: string) =>
     button(
-      "Add skill",
+      "New skill",
       [...document.querySelectorAll("section")].find(
         (each) => each.querySelector("h2")?.textContent === title,
       ) ?? assert.fail(`no ${title} group`),
     );
 
-  for (const title of ["Stage", "Only you"]) {
-    act(() => addIn(title).click());
-    await paste(COMMAND);
-    act(() => primary().click());
-    await settle();
-  }
+  act(() => newIn("Stage").click());
+  await settle();
+  assert.equal(dialog().querySelector("h2")?.textContent, "Create skill");
+  assert.ok(document.activeElement === fieldOf(SKILLS_LINE.NAME), "Name has focus");
 
-  // SAFETY: an install's payload names the scope it installs into.
-  assert.deepEqual(
-    sentOf(ACT_KIND.INSTALLED_SKILLS_INSTALL).map((each) => (each as { scope: string }).scope),
-    [INSTALLED_SKILL_SCOPE.WORKSPACE, INSTALLED_SKILL_SCOPE.PERSONAL],
+  fill("deploy", "Deploy the app.");
+  act(() => primary().click());
+  await settle();
+
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_CREATE), [
+    {
+      workspaceId: "workspace-stage",
+      scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+      form: {
+        name: "deploy",
+        description: "",
+        modelInvocable: true,
+        instructions: "Deploy the app.",
+      },
+    },
+  ]);
+  await vi.waitFor(() =>
+    assert.deepEqual(
+      [...document.querySelectorAll(".ui-settings-row[data-landed]")].map(
+        (each) => each.querySelector(".ui-settings-row-label")?.textContent,
+      ),
+      ["deploy"],
+    ),
   );
 });
 
@@ -580,141 +567,133 @@ test("a personal workspace lists the account's own skills alone", async () => {
   );
 });
 
-test("an install lights its own rows once", async () => {
-  await mountPage();
+test("Create waits for a name by the rule and some instructions, and a name off the rule says it", async () => {
+  await mountDialog();
 
-  act(() => button("Add skill").click());
-  await paste(COMMAND);
-  act(() => checkboxOf("react-best-practices").click());
-  act(() => button("Install 2 skills").click());
-  await settle();
-
-  const lit = [...document.querySelectorAll(".ui-settings-row[data-landed]")].map(
-    (each) => each.querySelector(".ui-settings-row-label")?.textContent,
-  );
-
-  assert.deepEqual(lit, ["react-best-practices", "web-design-guidelines"]);
+  assert.equal(primary().disabled, true);
+  fill("PR Style", "Lead with the change.");
+  assert.equal(primary().disabled, true);
+  assert.match(document.body.textContent ?? "", /Lowercase words joined by hyphens/u);
+  typeInto(fieldOf(SKILLS_LINE.NAME), "pr-style");
+  assert.equal(primary().disabled, false);
+  typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), " ");
+  assert.equal(primary().disabled, true);
 });
 
-test("a workspace skill a member may not remove holds View alone in its ⋯", async () => {
-  stored = [{ ...RELEASE_NOTES, manageable: false }, PR_STYLE];
-  await mountPage(workspace({ role: WORKSPACE_ROLE.MEMBER }));
+test("a SKILL.md pasted into the empty instructions fills every field, and Create sends the form", async () => {
+  const written = await mountDialog();
+  await paste(TEXT);
 
-  assert.deepEqual(menuOf("release-notes"), ["Open"]);
-  assert.deepEqual(menuOf("pr-style"), ["Open", "Delete"]);
-});
+  assert.equal(fieldOf(SKILLS_LINE.NAME).value, "pr-style");
+  assert.equal(fieldOf(SKILLS_LINE.DESCRIPTION).value, "How PRs read here.");
+  assert.equal(automatic().checked, false);
+  assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "Lead with the change.");
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_DRAFT), [], "a SKILL.md is read here");
 
-test("a GitHub source lists its skills to tick, the one the paste named ticked, and Install sends the ticked ones with the commit previewed", async () => {
-  const installed = await mountDialog();
-  await paste(COMMAND);
-
-  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_PREVIEW), [
-    { workspaceId: "workspace-stage", text: COMMAND },
-  ]);
-  assert.match(
-    document.body.textContent ?? "",
-    /web-design-guidelinesReview a UI against the guidelines\.skills\/web · 22 kB/u,
-  );
-  assert.equal(checkboxOf("web-design-guidelines").checked, true);
-  assert.equal(checkboxOf("react-best-practices").checked, false);
-  assert.equal(document.querySelector(SEARCH), null, "a short list has no search");
-
+  act(() => automatic().click());
   act(() => primary().click());
   await settle();
-  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_INSTALL), [
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_CREATE), [
     {
-      text: COMMAND,
       workspaceId: "workspace-stage",
       scope: INSTALLED_SKILL_SCOPE.PERSONAL,
-      skills: ["web-design-guidelines"],
-      sha: SHA,
+      form: {
+        name: "pr-style",
+        description: "How PRs read here.",
+        modelInvocable: true,
+        instructions: "Lead with the change.",
+      },
     },
   ]);
   assert.deepEqual(
-    installed.map((each) => each.name),
-    ["web-design-guidelines"],
+    written.map((each) => each.name),
+    ["pr-style"],
   );
 });
 
-test("a long list is searched by name and description", async () => {
-  sourcePreview = sourceOf([
-    ...Array.from({ length: 8 }, (_, at) => candidate(`filler-${at}`)),
-    candidate("release", { description: "Write the changelog." }),
+test("a pasted source of several skills lists them to choose one, which fills the form and says its scripts are left out", async () => {
+  await mountDialog();
+  await paste(SOURCE);
+
+  act(() =>
+    (
+      [...choices()].find((each) => each.textContent?.startsWith("web-design-guidelines")) ??
+      assert.fail("no web-design-guidelines to choose")
+    ).click(),
+  );
+  await vi.waitFor(() => assert.equal(fieldOf(SKILLS_LINE.NAME).value, "web-design-guidelines"));
+
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_DRAFT), [
+    { workspaceId: "workspace-stage", text: SOURCE },
+    { workspaceId: "workspace-stage", text: SOURCE, skill: "web-design-guidelines" },
   ]);
-  await mountDialog();
-  await paste("acme/skills");
-
-  typeInto(
-    document.querySelector<HTMLInputElement>(SEARCH) ?? assert.fail("no search"),
-    "changelog",
-  );
-  await settle();
-
-  const listed = [...document.querySelectorAll('input[type="checkbox"]')].map(
-    (each) => each.closest("label")?.textContent,
-  );
-
-  assert.deepEqual(listed, ["releaseWrite the changelog.skills/release · 900 B"]);
+  assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "# Guidelines\n\nCheck the spacing.");
+  assert.match(document.body.textContent ?? "", /This skill's scripts aren't included/u);
+  assert.equal(choices().length, 0, "the list goes once one is chosen");
 });
 
-test("pasted text fills Name and Description from its frontmatter, both editable, and Install waits for a name by the rule and a description", async () => {
+test("Preview draws the instructions as Markdown", async () => {
   await mountDialog();
-  await paste(TEXT);
+  fill("pr-style", "# Lead\n\nWith the **change**.");
 
-  assert.equal(fieldOf("Name").value, "pr-style");
-  assert.equal(fieldOf("When should agents use it?").value, "How PRs read here.");
-  typeInto(fieldOf("Name"), "PR Style");
-  assert.equal(primary().disabled, true);
-  typeInto(fieldOf("Name"), "review-style");
-  typeInto(fieldOf("When should agents use it?"), " ");
-  assert.equal(primary().disabled, true);
-  typeInto(fieldOf("When should agents use it?"), "How reviews read here.");
-  assert.equal(primary().textContent, "Install review-style");
+  act(() => button("Preview").click());
+  await vi.waitFor(() => assert.equal(dialog().querySelector("strong")?.textContent, "change"));
+  assert.equal(dialog().querySelector("textarea[aria-required]"), null, "the editor gives way");
+});
 
+test("Edit fills the form from the skill, says what saving drops, and Save sends the change", async () => {
+  await mountPage();
+
+  await choose("pr-style", "Edit");
+  await vi.waitFor(() => assert.equal(fieldOf(SKILLS_LINE.NAME).value, "pr-style"));
+  assert.equal(dialog().querySelector("h2")?.textContent, "Edit skill");
+  assert.equal(fieldOf(SKILLS_LINE.DESCRIPTION).value, "pr-style described");
+  assert.equal(automatic().checked, false);
+  assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "# PR style");
+  assert.match(
+    document.body.textContent ?? "",
+    /Saving keeps SKILL\.md alone; its other file is removed\./u,
+  );
+
+  typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), "# PR style\n\nLead with the change.");
   act(() => primary().click());
   await settle();
-  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_INSTALL), [
+  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_UPDATE), [
     {
-      text: TEXT,
-      workspaceId: "workspace-stage",
-      scope: INSTALLED_SKILL_SCOPE.PERSONAL,
-      name: "review-style",
-      description: "How reviews read here.",
+      skillId: PR_STYLE.id,
+      form: {
+        name: "pr-style",
+        description: "pr-style described",
+        modelInvocable: false,
+        instructions: "# PR style\n\nLead with the change.",
+      },
     },
   ]);
 });
 
-test("a paste that is no GitHub repository says GitHub alone, and Install stays off", async () => {
+test("a refused create says which skill and why in words, and keeps the form", async () => {
+  refuseWrite = true;
   await mountDialog();
-  await paste("https://gitlab.com/acme/skills");
-
-  assert.match(document.body.textContent ?? "", /Only GitHub repositories\./u);
-  assert.equal(primary().disabled, true);
-});
-
-test("a refused install says which skill and why in words, and keeps the dialog", async () => {
-  refuseInstall = true;
-  await mountDialog();
-  await paste(COMMAND);
+  fill("leaky", "export TOKEN=…");
 
   act(() => primary().click());
   await settle();
   assert.match(
     document.body.textContent ?? "",
-    /web-design-guidelines holds what looks like a credential\. A skill must never carry one\./u,
+    /leaky holds what looks like a credential\. A skill must never carry one\./u,
   );
-  assert.ok(document.querySelector('[role="dialog"]'), "the dialog stands");
+  assert.ok(document.querySelector('[role="dialog"]'), "the form stands");
 });
 
-test("Everyone in the workspace is offered to a member and installs there, and not in a personal workspace", async () => {
+test("Everyone in the workspace is offered to a member and creates there, and not in a personal workspace", async () => {
   await mountDialog(workspace({ role: WORKSPACE_ROLE.MEMBER }));
-  await paste(COMMAND);
+  fill("deploy", "Deploy the app.");
   act(() => button("Everyone in Stage").click());
   act(() => primary().click());
   await settle();
-  // SAFETY: an install's payload names the scope it installs into.
+  // SAFETY: a create's payload names the scope it creates in.
   assert.equal(
-    (sentOf(ACT_KIND.INSTALLED_SKILLS_INSTALL)[0] as { scope: string } | undefined)?.scope,
+    (sentOf(ACT_KIND.INSTALLED_SKILLS_CREATE)[0] as { scope: string } | undefined)?.scope,
     INSTALLED_SKILL_SCOPE.WORKSPACE,
   );
 
@@ -723,47 +702,39 @@ test("Everyone in the workspace is offered to a member and installs there, and n
   assert.ok(!(document.body.textContent ?? "").includes("Everyone in Stage"));
 });
 
-/** Presses Escape in the dialog's box, as a member does with the caret in it. */
+/** Presses Escape in the form's instructions, as a member does with the caret in them. */
 function escapeInBox(): void {
   act(() => {
-    (
-      document.querySelector("textarea") ??
-      document.querySelector('[role="dialog"]') ??
-      assert.fail("no box")
-    ).dispatchEvent(
+    fieldOf(SKILLS_LINE.INSTRUCTIONS).dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
   });
 }
 
-test("Escape with pasted text in the box holds the dialog open, and the next one closes it", async () => {
+test("Escape with words in the form holds it open, and the next one closes it", async () => {
   let closed = 0;
   await mountDialog(workspace(), () => {
     closed += 1;
   });
   await paste(TEXT);
   escapeInBox();
-  assert.equal(closed, 0, "pasted text is held, not put away");
-  assert.ok(document.querySelector('[role="dialog"]'), "the dialog stands");
+  assert.equal(closed, 0, "the words are held, not put away");
+  assert.ok(document.querySelector('[role="dialog"]'), "the form stands");
 
   escapeInBox();
   assert.equal(closed, 1, "the next Escape puts it away");
 });
 
-test("a preview the service never answers says it could not be read, and Retry asks again", async () => {
-  unreachedPreviews = 1;
+test("a draft the service never answers says the paste could not be read, and Retry asks again", async () => {
+  unreachedDrafts = 1;
   await mountDialog();
-  await paste(COMMAND);
+  await paste(SOURCE);
 
   const text = document.body.textContent ?? "";
   assert.match(text, /That paste could not be read\./u);
-  assert.doesNotMatch(text, /Reading/u, "a failed preview is no longer being read");
+  assert.doesNotMatch(text, /Reading/u, "a failed draft is no longer being read");
 
   act(() => button("Retry").click());
-  await vi.waitFor(() => assert.equal(checkboxOf("web-design-guidelines").checked, true));
-  assert.deepEqual(sentOf(ACT_KIND.INSTALLED_SKILLS_PREVIEW), [
-    { workspaceId: "workspace-stage", text: COMMAND },
-    { workspaceId: "workspace-stage", text: COMMAND },
-  ]);
-  assert.equal(checkboxOf("web-design-guidelines").checked, true);
+  await vi.waitFor(() => assert.equal(choices().length, 2));
+  assert.equal(sentOf(ACT_KIND.INSTALLED_SKILLS_DRAFT).length, 2);
 });

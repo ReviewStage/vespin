@@ -112,8 +112,10 @@ import {
 } from "@repo/features/inbox-writes";
 import {
   type InstalledSkillCandidate,
+  type InstalledSkillDraft,
   type InstalledSkillPreview,
   type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
   UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
@@ -2033,6 +2035,36 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
     description: frontmatterValue(pasted, "description") ?? "",
     bytes: pasted.length,
     problems: [],
+  };
+}
+
+/** What a fixture run's Create skill drafts of a pasted source: the skill chosen, or the one the line names, filled in with its script left out; else its skills to choose from. */
+function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({
+        name,
+        path,
+        ...(description === undefined ? undefined : { description }),
+      })),
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: found.name,
+      description: found.description ?? "",
+      modelInvocable: true,
+      instructions: `# ${found.name}\n\n${found.description ?? ""}`,
+    },
+    leftOut: found.fileCount - 1,
   };
 }
 
@@ -4565,6 +4597,14 @@ const ANSWERS: StagedAnswers = {
   }),
   // Note that Add skill's paste is read as the service reads one, though no repository is reached, and its install is taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
+  // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form }) => ({
+    skill: installedSkill(form.name, form.description),
+  }),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId, form }) => ({
+    skill: { ...installedSkill(form.name, form.description), id: skillId },
+  }),
   [ACT_KIND.INSTALLED_SKILLS_INSTALL]: (request) => ({
     skills:
       request.skills === undefined

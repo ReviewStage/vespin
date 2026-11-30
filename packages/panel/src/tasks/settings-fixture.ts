@@ -28,7 +28,11 @@ import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import {
+  type InstalledSkillDraft,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import {
@@ -438,7 +442,57 @@ function skillContent(id: string) {
     "",
   ].join("\n");
 
-  return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }] };
+  // Note that a skill read from GitHub carries a script beside it, as one installed before skills kept their SKILL.md alone does.
+  const script =
+    skill.source.type === INSTALLED_SKILL_SOURCE.GITHUB
+      ? [{ path: "scripts/merged.sh", bytes: 412 }]
+      : [];
+
+  return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }, ...script] };
+}
+
+/** What Create skill drafts of a pasted source: its two skills to choose from, or the one chosen, its script left out. */
+function skillDraft(chosen: string | undefined): InstalledSkillDraft {
+  if (chosen === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: [
+        {
+          name: "frontend-design",
+          description: "Lay out a screen from the team's design tokens.",
+          path: "skills/frontend-design",
+        },
+        {
+          name: "changelog",
+          description: "Write a changelog entry from the commits since the last tag.",
+          path: "skills/changelog",
+        },
+      ],
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: chosen,
+      description: "Lay out a screen from the team's design tokens.",
+      modelInvocable: true,
+      instructions:
+        "# Frontend design\n\nRead `tokens.css` first, and lay the screen out on its spacing scale.",
+    },
+    leftOut: 2,
+  };
+}
+
+/** A skill Create skill made or Edit saved, as the service answers it. */
+function writtenSkill(id: string, name: string, description: string) {
+  const [first] = skills(WORKSPACE.ACME);
+
+  return first === undefined
+    ? { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }
+    : { skill: { ...first, id, name, description, source: { type: INSTALLED_SKILL_SOURCE.TEXT } } };
 }
 
 /* ----- Settings › Memory ----- */
@@ -940,6 +994,12 @@ const ANSWERS: StagedAnswers = {
     runActionsAnswer(repository, actions),
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
+  // Note that Create skill's paste is drafted, and its writes answered, as the service would, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ skill }) => skillDraft(skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form }) =>
+    writtenSkill(skillId(9), form.name, form.description),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
+    writtenSkill(id, form.name, form.description),
   // The command-line tool installed on this Mac, as Settings' MCP page's Install asks, without running the install script: a fixture run reaches no network and installs nothing.
   [ACT_KIND.CLI_INSTALL]: () => ({
     outcome: CLI_INSTALL_OUTCOME.INSTALLED,
