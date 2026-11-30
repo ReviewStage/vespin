@@ -64,6 +64,23 @@ describe("markedPictures", () => {
       names: ["Picture 1", "Picture 2", "Picture 3"],
     },
     {
+      kind: "a second picture of a name its marker already named takes a marker of its own",
+      words: "Compare [File: image.png] and [File: image.png].",
+      files: [
+        { name: "image.png", mediaType: PNG },
+        { name: "image.png", mediaType: PNG },
+      ],
+      marked: "[Picture 1] Compare [File: image.png] and [File: image.png].",
+      names: ["image.png", "Picture 1"],
+    },
+    {
+      kind: "words opening on indented code stand on a line after the markers",
+      words: "    const x = 1;",
+      files: [{ name: "image.png", mediaType: PNG }],
+      marked: "[Picture 1]\n\n    const x = 1;",
+      names: ["Picture 1"],
+    },
+    {
       kind: "words opening on a block stand on a line after the markers",
       words: "# The dialog\nIt says nothing.",
       files: [{ name: "image.png", mediaType: PNG }],

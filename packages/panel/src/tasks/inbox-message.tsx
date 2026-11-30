@@ -252,11 +252,22 @@ export function MessageWords({
   const { files, reads, chips } = useMessageFiles(itemId, message, images);
 
   // Note that an agent's words write no markers, so they name none of its files, and that each picture a member put in is marked in their words, so it draws as its chip there (`markedPictureFiles`).
-  const marked = useMemo(
-    () =>
-      fromAgent ? { words: message.text, files: chips } : markedPictureFiles(message.text, chips),
-    [fromAgent, message.text, chips],
-  );
+  const marked = useMemo(() => {
+    if (fromAgent) return { words: message.text, files: chips };
+    // Note that a picture the words draw by its address stands there alone (`inboxCommentFiles`), so it takes no marker.
+    const { pictures, others } = inboxCommentFiles(files, message.text, itemId);
+    const listed = new Set([...pictures, ...others]);
+
+    const inline = new Set(
+      chips.filter((_, at) => {
+        const file = files[at];
+
+        return file !== undefined && !listed.has(file);
+      }),
+    );
+
+    return markedPictureFiles(message.text, chips, inline);
+  }, [fromAgent, message.text, chips, files, itemId]);
 
   const shown = useWordFiles(marked.files, fromAgent ? "" : marked.words);
   const { named, viewer } = shown;

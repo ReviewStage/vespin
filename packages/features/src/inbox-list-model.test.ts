@@ -196,6 +196,36 @@ describe("inboxThreadMessages", () => {
     expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([PLAN_PDF]);
   });
 
+  it("marks no picture a member's words already draw by its address, which stands there alone", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: `This one: ![The page](${address(STILL)})`,
+          files: [{ attachmentId: STILL, name: "image.png", mediaType: "image/png" }],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words.startsWith("This one:")).toBe(true);
+    expect(message?.named.size).toBe(0);
+    expect(message?.drawn.map(({ attachmentId }) => attachmentId)).toEqual([STILL]);
+  });
+
   it("keeps the values an answer filled, in the order it sent them, a yes or no as its word, so a settled thread still says what was answered", () => {
     const item: InboxItem = {
       id: ITEM,

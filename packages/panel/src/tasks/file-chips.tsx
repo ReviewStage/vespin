@@ -63,10 +63,12 @@ interface NamedFile {
 export function markedPictureFiles<File extends NamedFile>(
   words: string,
   files: readonly File[],
+  /** The pictures the words already draw where they stand, by their address, which take no marker. */
+  drawn?: ReadonlySet<File>,
 ): MarkedPictures<File> {
   return markedPictures(words, files, {
     nameOf: (file) => file.name,
-    isPicture: (file) => file.mediaType.startsWith("image/"),
+    isPicture: (file) => file.mediaType.startsWith("image/") && drawn?.has(file) !== true,
     renamed: (file, name) => ({ ...file, name }),
   });
 }

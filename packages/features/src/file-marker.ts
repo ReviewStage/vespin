@@ -341,8 +341,8 @@ export interface MarkedPictures<T> {
   readonly files: readonly T[];
 }
 
-/** Whether the words open on a Markdown block of their own, a heading, a list, a quote, a fence, or a table, which a marker written before it on its line would turn into words. */
-const OPENS_BLOCK = /^\s*(?:[#>*+|`~-]|\d+[.)]\s)/u;
+/** Whether the words open on a Markdown block of their own, indented code, a heading, a list, a quote, a fence, or a table, which a marker written before it on its line would turn into words. */
+const OPENS_BLOCK = /^(?: {4}|\t|\s*(?:[#>*+|`~-]|\d+[.)]\s))/u;
 
 /**
  * A person's words and files with each picture they put in named by a
@@ -365,13 +365,10 @@ export function markedPictures<T>(
   let next = Number(PICTURE_NAME.exec(nextPictureName(names))?.[1] ?? 1);
   const placed = new Set<number>();
 
-  // Note that a marker names the first file of its name not yet placed, a picture's marker an image alone, as the panel's words place them.
-  for (const marker of markers) {
+  // Note that a marker names the first file of its name alone, a picture's marker an image alone, as the panel's words place them, so a later file of that name is marked on its own.
+  for (const name of new Set(markers.map((marker) => marker.name))) {
     const index = files.findIndex(
-      (file, place) =>
-        !placed.has(place) &&
-        of.nameOf(file) === marker.name &&
-        (!isPictureName(marker.name) || of.isPicture(file)),
+      (file) => of.nameOf(file) === name && (!isPictureName(name) || of.isPicture(file)),
     );
 
     if (index !== -1) placed.add(index);

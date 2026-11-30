@@ -711,16 +711,19 @@ function ChannelSaid({
           <View>
             {/* Note that Select text selects the words in the row itself (`MessageWords`). */}
             <MessageWords>
-              <Markdown
-                words={words}
-                typed={!sender.manager}
-                repository={drawing.repository}
-                onOpenLink={drawing.onOpenLink}
-                width={width}
-                wordPictures={item.wordPictures}
-                wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
-              />
+              {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
+              <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
+                <Markdown
+                  words={words}
+                  typed={!sender.manager}
+                  repository={drawing.repository}
+                  onOpenLink={drawing.onOpenLink}
+                  width={width}
+                  wordPictures={item.wordPictures}
+                  wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+                  after={item.edited === true ? CHAT_EDIT_WORDS.EDITED : undefined}
+                />
+              </PictureOriginProvider>
             </MessageWords>
           </View>
         </MessageMenu>
@@ -1590,7 +1593,7 @@ function OpeningCard({
       {open ? (
         <View style={styles.openingWords}>
           <Markdown
-            words={item.words}
+            words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
             onOpenLink={drawing.onOpenLink}
@@ -2240,15 +2243,18 @@ function TranscriptRow({
                 >
                   {/* Note that Select text selects the words in the bubble itself, as Messages does (`MessageWords`). */}
                   <MessageWords>
-                    <Markdown
-                      words={item.drawn ?? item.words}
-                      typed
-                      repository={drawing.repository}
-                      onOpenLink={drawing.onOpenLink}
-                      width={bubbleWordsWidth(drawing.column)}
-                      wordPictures={item.wordPictures}
-                      wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
-                    />
+                    {/* Note that a picture its words draw as its chip names who sent it and when in its viewer's bar, as the pictures over them do. */}
+                    <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+                      <Markdown
+                        words={item.drawn ?? item.words}
+                        typed
+                        repository={drawing.repository}
+                        onOpenLink={drawing.onOpenLink}
+                        width={bubbleWordsWidth(drawing.column)}
+                        wordPictures={item.wordPictures}
+                        wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
+                      />
+                    </PictureOriginProvider>
                   </MessageWords>
                 </ChatBubble>
               </View>

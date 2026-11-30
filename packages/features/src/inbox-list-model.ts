@@ -2028,9 +2028,17 @@ export function inboxThreadMessages(
     const agent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
     // Note that each picture a member put in is marked in their words as a picture, so it stands as its chip there whether they named it or not, as the panel draws it (`markedPictures`).
+    const inline = new Set(
+      picturesDrawn(message.text, item.id).map(({ attachmentId }) => attachmentId),
+    );
+
+    // Note that a picture its words already draw by its address stands there alone, so it takes no marker.
     const { words: text, files: sent } = agent
       ? { words: message.text, files: message.files ?? [] }
-      : markedPictures(message.text, message.files ?? [], MEMBER_PICTURES);
+      : markedPictures(message.text, message.files ?? [], {
+          ...MEMBER_PICTURES,
+          isPicture: (file) => MEMBER_PICTURES.isPicture(file) && !inline.has(file.attachmentId),
+        });
 
     const carried = new Map(sent.map((file) => [file.attachmentId, file]));
 

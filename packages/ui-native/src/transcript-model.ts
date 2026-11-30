@@ -101,7 +101,12 @@ import {
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { fileMarkers, type MarkedPicturesOf, markedPictures } from "@repo/features/file-marker";
+import {
+  fileMarkers,
+  isPictureName,
+  type MarkedPicturesOf,
+  markedPictures,
+} from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import {
@@ -1044,9 +1049,14 @@ export interface PlacedPictures<Placed = SaidPicture> {
 function placedPictures<Placed extends { readonly name: string }>(
   words: string,
   all: readonly Placed[],
+  person: boolean,
 ): PlacedPictures<Placed> {
-  // Note that a picture a file's marker names by its own name, "[File: sketch.png]", draws as its chip there too, as the panel draws it.
-  const named = new Set(fileMarkers(words).map((marker) => marker.name));
+  // Note that a picture a person's file's marker names by its own name, "[File: sketch.png]", draws as its chip there too, as the panel draws it, while an agent's stays over its words.
+  const named = new Set(
+    fileMarkers(words).flatMap((marker) =>
+      person || isPictureName(marker.name) ? [marker.name] : [],
+    ),
+  );
 
   const wordPictures = new Map<string, Placed>();
 
@@ -1127,7 +1137,7 @@ function personSaid(
 
   return {
     drawn: marked.words === words ? undefined : marked.words,
-    ...placedPictures(marked.words, saidPictures(marked.files)),
+    ...placedPictures(marked.words, saidPictures(marked.files), true),
     files: saidFiles(marked.files),
   };
 }
@@ -1292,7 +1302,7 @@ function saidItem(
   const drawn =
     agentMessageOf(line) === undefined
       ? personSaid(shown, chips)
-      : { ...placedPictures(shown, saidPictures(chips)), files: saidFiles(chips) };
+      : { ...placedPictures(shown, saidPictures(chips), false), files: saidFiles(chips) };
 
   return {
     ...base,
@@ -1328,7 +1338,7 @@ function originItem(
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words,
-    ...placedPictures(words, saidPictures(messageFileChips(line))),
+    ...placedPictures(words, saidPictures(messageFileChips(line)), false),
     files: saidFiles(messageFileChips(line)),
     sender: undefined,
     // Note that an automation's prompt is the automation's, so it stands at the leading edge under the run's card, as the panel stands its received lines.
@@ -2556,7 +2566,10 @@ export function chatCardPictures(
     ];
   });
 
-  return { words, ...placedPictures(words, stills) };
+  return {
+    words,
+    ...placedPictures(words, stills, message.authorKind === MANAGER_CHAT_AUTHOR.PERSON),
+  };
 }
 
 /** A Manager's chat message's carried files as its line draws them: its pictures placed by its words, and its other files as their chips. */
@@ -2566,7 +2579,7 @@ function chatSaidFiles(
 ): PlacedPictures & { readonly files: readonly SaidFile[] } {
   const chips = files.map(chatFileChip);
 
-  return { ...placedPictures(words, saidPictures(chips)), files: saidFiles(chips) };
+  return { ...placedPictures(words, saidPictures(chips), false), files: saidFiles(chips) };
 }
 
 /** A finished turn's work as its first message holds it: whether it stands open, none where the message opens no work, and its rows while it does. */
