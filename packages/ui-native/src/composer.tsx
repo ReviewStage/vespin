@@ -63,7 +63,7 @@ import {
   BAR_ROW_SPACING,
   BarHead,
   GlassBar,
-  useDockKeyboard,
+  useKeyboardHeight,
 } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -1286,7 +1286,8 @@ function PillEnd({
  */
 function useOneLine(props: ComposerProps): boolean {
   const { height } = useWindowDimensions();
-  const keyboard = useDockKeyboard() > 0;
+  // Note that the keyboard is read from the system's own, not the dock's overlap (`useDockKeyboard`), since that is handed to the dock's content alone and the bar is not its content.
+  const keyboard = useKeyboardHeight() > 0;
 
   return (
     props.look === COMPOSER_LOOK.BOX &&
