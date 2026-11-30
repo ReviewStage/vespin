@@ -254,7 +254,7 @@ function readSpent(
       ? undefined
       : {
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: newest.answeredAt - newest.askedAt,
-          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: read.askedAt - newest.laidAt,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: (newest.pastAskedAt ?? read.askedAt) - newest.laidAt,
           ...connectionSpent(
             newest.connection,
             PANEL_SPAN_ATTRIBUTE.NEWEST_PROTOCOL,

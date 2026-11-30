@@ -6,11 +6,11 @@
  */
 
 export {
-  type ConnectionStanding,
-  connectionStanding,
+  type ConnectionSlot,
   followConnections,
   hostedFetchOverUndici,
   spanWithConnection,
+  withConnectionSlot,
 } from "./hosted-fetch-over-undici.js";
 
 export { listenOnLoopbackOverNet } from "./loopback-listener-over-net.js";

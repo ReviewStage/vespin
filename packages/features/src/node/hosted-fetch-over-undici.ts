@@ -66,22 +66,20 @@ const ALPN_HTTP2 = "h2";
 /** The diagnostics channel undici names each call's headers on, with the socket they were sent on. */
 const SEND_HEADERS_CHANNEL = "undici:client:sendHeaders";
 
-/** The diagnostics channel undici names each connection it opened on, with where it opened it to and its socket. */
-const CONNECTED_CHANNEL = "undici:client:connected";
-
 /** What a span is told of a connection: its attributes by name. */
 interface AttributedSpan {
   readonly setAttribute: (key: string, value: string | boolean) => void;
 }
 
-/**
- * The connections opened to one origin so far: how many, and the HTTP
- * version the latest speaks, none before the first; so a call that saw the
- * count unmoved across it went out on a connection already open.
- */
-export interface ConnectionStanding {
-  readonly opened: number;
-  readonly protocolVersion?: number;
+/** The connection one call went out on: the HTTP version it speaks, and whether an earlier call had already sent on it. */
+export interface CallConnection {
+  readonly protocolVersion: number;
+  readonly reused: boolean;
+}
+
+/** Where a call asks to be told the connection it went out on, which its fetch fills as the call is answered (`withConnectionSlot`). */
+export interface ConnectionSlot {
+  connection?: CallConnection;
 }
 
 /** The fetch a process's calls to the service go out on, and its connection's care. */
@@ -151,13 +149,22 @@ function transportOver(undici: Undici, connect: Agent.Options["connect"]): Trans
 
   // Note that the HTTP client hands a URL and plain options, never a `Request`, whose own options would be lost here.
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const url = input instanceof Request ? input.url : input;
+    const url = new URL(input instanceof Request ? input.url : input);
     // SAFETY: undici's fetch takes the WHATWG options Node's own does, which the DOM's types name apart only by their body and header types.
     const options = { ...(init as Parameters<Undici["fetch"]>[1]), dispatcher };
-    const answered: object = await undici.fetch(url, options);
+    const slot = slotOf(init);
 
-    // SAFETY: undici's fetch answers a WHATWG `Response`, which its own types name apart from the DOM's.
-    return answered as Response;
+    try {
+      const answered: object = await undici.fetch(url, options);
+
+      // SAFETY: undici's fetch answers a WHATWG `Response`, which its own types name apart from the DOM's.
+      return answered as Response;
+    } finally {
+      // Note that the connection is taken whether the call asked for it or not, so what was noted of it never outlives the call.
+      const connection = takeSent(url);
+
+      if (slot !== undefined && connection !== undefined) slot.connection = connection;
+    }
   };
 
   return { fetch, replace: () => connections.replace(), close: () => connections.close() };
@@ -219,28 +226,43 @@ const decodeSentHeaders = Schema.decodeUnknownOption(sentHeadersSchema);
 /** A socket that negotiated HTTP/2. */
 const speaksHttp2 = Schema.is(Schema.Struct({ alpnProtocol: Schema.Literal(ALPN_HTTP2) }));
 
-/** Where undici names a connection opened to, its socket beside it. */
-const connectedSchema = Schema.Struct({
-  connectParams: Schema.Struct({ protocol: Schema.String, host: Schema.String }),
-  socket: Schema.declare(Predicate.isObject),
-});
+/** Where undici addressed a call: its origin and its path, the query beside it. */
+const decodeAddressed = Schema.decodeUnknownOption(
+  Schema.Struct({ origin: Schema.String, path: Schema.String }),
+);
 
-const decodeConnected = Schema.decodeUnknownOption(connectedSchema);
+/** The connection each call went out on, by its origin and then its path, as its headers were last sent, until its fetch takes it; never a key built from both. */
+const sentByOrigin = new Map<string, Map<string, CallConnection>>();
 
-/** The connections opened so far, by the scheme and then the host they were opened to, never a key built from both. */
-const standings = new Map<string, Map<string, ConnectionStanding>>();
+/** The key a call's options carry the token of its slot under, which survives the options being spread on their way to the fetch. */
+const CONNECTION_SLOT = Symbol("@repo/features/node/connection-slot");
 
-/** Counts a connection undici opened, with the HTTP version it speaks. */
-const noteConnected: diagnostics.ChannelListener = (message) => {
-  const connected = decodeConnected(message);
+/** The slots handed out, by the token their call's options carry. */
+const slotsByToken = new WeakMap<object, ConnectionSlot>();
 
-  if (Option.isNone(connected)) return;
-  const { connectParams, socket } = connected.value;
-  const hosts = standings.get(connectParams.protocol) ?? new Map<string, ConnectionStanding>();
-  standings.set(connectParams.protocol, hosts);
-  const opened = (hosts.get(connectParams.host)?.opened ?? 0) + 1;
-  hosts.set(connectParams.host, { opened, protocolVersion: speaksHttp2(socket) ? 2 : 1.1 });
-};
+/** Options that carry a slot's token. */
+const decodeSlotted = Schema.decodeUnknownOption(
+  Schema.Struct({ [CONNECTION_SLOT]: Schema.declare(Predicate.isObject) }),
+);
+
+/** The slot a call's options carry, where `withConnectionSlot` gave them one. */
+function slotOf(init: RequestInit | undefined): ConnectionSlot | undefined {
+  const slotted = decodeSlotted(init);
+
+  return Option.isSome(slotted) ? slotsByToken.get(slotted.value[CONNECTION_SLOT]) : undefined;
+}
+
+/** The connection the call to `url` went out on, as its headers were last sent, taken so it is noted no longer. */
+function takeSent(url: URL): CallConnection | undefined {
+  const paths = sentByOrigin.get(url.origin);
+  const path = url.pathname + url.search;
+  const connection = paths?.get(path);
+  paths?.delete(path);
+
+  if (paths?.size === 0) sentByOrigin.delete(url.origin);
+
+  return connection;
+}
 
 /** Notes, as each call's headers are sent, the socket it went out on: its protocol and whether an earlier call used it. */
 const noteSentHeaders: diagnostics.ChannelListener = (message) => {
@@ -250,27 +272,47 @@ const noteSentHeaders: diagnostics.ChannelListener = (message) => {
   const { request, socket } = sent.value;
   const reused = socketsUsed.has(socket);
   socketsUsed.add(socket);
+  const protocolVersion = speaksHttp2(socket) ? 2 : 1.1;
   connectionsOfCalls.set(request, { protocol: speaksHttp2(socket) ? "2" : "1.1", reused });
+  const addressed = decodeAddressed(request);
+
+  if (Option.isNone(addressed)) return;
+  const { origin, path } = addressed.value;
+  const paths = sentByOrigin.get(origin) ?? new Map<string, CallConnection>();
+  sentByOrigin.set(origin, paths);
+  paths.set(path, { protocolVersion, reused });
 };
 
 /**
  * Hears which connection each call goes out on, for `spanWithConnection` to
- * say, and each connection opened, for `connectionStanding` to count, until
- * the answer it returns is run.
+ * say and a call's slot to be told, until the answer it returns is run.
  */
 export function followConnections(): () => void {
   diagnostics.subscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
-  diagnostics.subscribe(CONNECTED_CHANNEL, noteConnected);
 
-  return () => {
-    diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
-    diagnostics.unsubscribe(CONNECTED_CHANNEL, noteConnected);
-  };
+  return () => diagnostics.unsubscribe(SEND_HEADERS_CHANNEL, noteSentHeaders);
 }
 
-/** The connections opened to `origin` so far, as `followConnections` heard them; none opened where it heard none. */
-export function connectionStanding(origin: URL): ConnectionStanding {
-  return standings.get(origin.protocol)?.get(origin.host) ?? { opened: 0 };
+/**
+ * `init` asking that the call made with it be told, in `slot`, the
+ * connection it went out on, as the socket its headers were sent on says,
+ * once it is answered; the call's slot stays empty where nothing heard
+ * which connection it went out on (`followConnections`).
+ */
+export function withConnectionSlot(
+  init: RequestInit | undefined,
+  slot: ConnectionSlot,
+): RequestInit {
+  const token = {};
+  slotsByToken.set(token, slot);
+
+  // Note that the token rides under a key of its own, which a fetch's options keep as they are spread and no fetch reads.
+  const asked: RequestInit & { readonly [CONNECTION_SLOT]: object } = {
+    ...init,
+    [CONNECTION_SLOT]: token,
+  };
+
+  return asked;
 }
 
 /** Tells a call's span the connection it went out on, as `followConnections` heard it; nothing where it heard none. */

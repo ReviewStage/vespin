@@ -37,17 +37,8 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type {
-  AppTranscript,
-  AppTranscriptConnection,
-  AppTranscriptNewestRead,
-  AppTranscriptRead,
-} from "./app-state.js";
-import {
-  PlatformLoopStalls,
-  ServiceConnection,
-  type ServiceConnectionSeam,
-} from "./effect/seams.js";
+import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
+import { PlatformLoopStalls, ServiceConnection } from "./effect/seams.js";
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
@@ -619,18 +610,6 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
   });
 }
 
-/** The connection a read went out on, from the platform's connections before and after it: open before it, and none opened across it, is one reused. */
-function connectionAcross(
-  before: ReturnType<ServiceConnectionSeam["standing"]> | undefined,
-  after: ReturnType<ServiceConnectionSeam["standing"]> | undefined,
-): AppTranscriptConnection | undefined {
-  if (before === undefined || after?.protocolVersion === undefined) return undefined;
-
-  const reused = before.protocolVersion !== undefined && before.opened === after.opened;
-
-  return { protocolVersion: after.protocolVersion, reused };
-}
-
 /**
  * `held` as no follow stands on it any longer: what it holds is no longer
  * known to be caught up, so a window that holds it again waits on the next
@@ -695,11 +674,17 @@ export function followTranscript<Key>(
       /** A page read now: what the service answered, and the read's times as it is laid, with the longest the process stood still since the follow began and the connection it went out on, where its platform says, and the newest page's read before it. */
       const timed = <Answer>(read: Effect.Effect<Answer>) =>
         Effect.gen(function* () {
-          const before = connections?.standing();
           const askedAt = yield* Clock.currentTimeMillis;
-          const answer = yield* read;
+
+          // Note that the wait on the live read's first rows ends as the first read past the newest page is asked, not as one asked again after it failed.
+          if (newest !== undefined && newest.pastAskedAt === undefined) {
+            newest = { ...newest, pastAskedAt: askedAt };
+          }
+
+          const [answer, connection] =
+            connections === undefined ? [yield* read, undefined] : yield* connections.across(read);
+
           const answeredAt = yield* Clock.currentTimeMillis;
-          const connection = connectionAcross(before, connections?.standing());
 
           const laid = Effect.map(Clock.currentTimeMillis, (laidAt): AppTranscriptRead => {
             const stalledMs = stalls?.worstWithin(followedAt, laidAt);

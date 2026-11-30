@@ -136,16 +136,23 @@ export class PlatformLoopStalls extends Context.Service<PlatformLoopStalls, Loop
 ) {}
 
 /**
- * The connections the platform has opened to the service so far: how many,
- * and the HTTP version the latest speaks, none before the first; so a read
- * that saw the count unmoved across it went out on a connection already
- * open, which a transcript's read says beside its times. It is optional:
- * the desktop's main process provides it, since its calls share one
- * connection (`@repo/features/node`'s `hostedFetchOverUndici`); a platform
- * whose fetch says nothing of its connections provides none.
+ * The connection a call to the service went out on, as the platform knows
+ * it: `across` answers what `read` answered, beside the HTTP version of the
+ * connection its request went out on and whether an earlier call had
+ * already sent on it, none where the platform could not tell, which a
+ * transcript's read says beside its times. It is optional: the desktop's
+ * main process provides it, since its calls share one connection
+ * (`@repo/features/node`'s `hostedFetchOverUndici`); a platform whose fetch
+ * says nothing of its connections provides none.
  */
 export interface ServiceConnectionSeam {
-  readonly standing: () => { readonly opened: number; readonly protocolVersion?: number };
+  readonly across: <A, E, R>(
+    read: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<
+    readonly [A, { readonly protocolVersion: number; readonly reused: boolean } | undefined],
+    E,
+    R
+  >;
 }
 
 export class ServiceConnection extends Context.Service<ServiceConnection, ServiceConnectionSeam>()(

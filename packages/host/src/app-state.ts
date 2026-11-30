@@ -399,18 +399,19 @@ export interface AppTranscriptRead {
   readonly newest?: AppTranscriptNewestRead;
 }
 
-/** The connection one read went out on: the HTTP version it speaks, and whether it stood open before the read. */
+/** The connection one read went out on: the HTTP version it speaks, and whether an earlier call had already sent on it. */
 export interface AppTranscriptConnection {
   readonly protocolVersion: number;
   readonly reused: boolean;
 }
 
-/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, and its connection. */
+/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, its connection, and when the first read past it was asked, however many it took. */
 export interface AppTranscriptNewestRead {
   readonly askedAt: number;
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly connection?: AppTranscriptConnection;
+  readonly pastAskedAt?: number;
 }
 
 /**

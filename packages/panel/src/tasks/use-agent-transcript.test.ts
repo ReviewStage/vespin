@@ -306,7 +306,7 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
   await push(AGENT, first);
   vi.setSystemTime(1_000_900);
 
-  // The page past the newest page's cursor was asked 440 ms after it was laid, as the live read's first rows landed, and answered on the same connection 150 ms later.
+  // The page past the newest page's cursor was first asked 340 ms after it was laid, as the live read's first rows landed, asked again at 700 ms, and answered on the same connection 150 ms later.
   const caughtUp: ToldPage = {
     ...pageOf("m-1", "x"),
     messages: [],
@@ -317,7 +317,7 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
       answeredAt: 1_000_850,
       laidAt: 1_000_860,
       connection: { protocolVersion: 2, reused: true },
-      newest: newestRead,
+      newest: { ...newestRead, pastAskedAt: 1_000_600 },
     },
   };
 
@@ -364,7 +364,7 @@ test("a hold is timed to its first page drawn and to the page that caught it up,
           [PANEL_SPAN_ATTRIBUTE.REQUEST_PROTOCOL]: 2,
           [PANEL_SPAN_ATTRIBUTE.REQUEST_REUSED]: 1,
           [PANEL_SPAN_ATTRIBUTE.NEWEST]: 200,
-          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: 440,
+          [PANEL_SPAN_ATTRIBUTE.FIRST_ROWS]: 340,
           [PANEL_SPAN_ATTRIBUTE.NEWEST_PROTOCOL]: 2,
           [PANEL_SPAN_ATTRIBUTE.NEWEST_REUSED]: 0,
         },
