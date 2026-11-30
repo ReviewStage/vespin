@@ -1824,6 +1824,7 @@ function CaughtUp({
       <ReplayUnmask>{FEED_WORDS.CAUGHT_UP_LINE}</ReplayUnmask>
     </EmptyState>
   );
+}
 
 /** What the Inbox shortcuts sheet names each of the feed's keys. */
 const TRIAGE_WORDS = {
