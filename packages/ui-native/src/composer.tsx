@@ -320,6 +320,8 @@ type ComposerProps = {
   readonly autoFocus?: boolean | undefined;
   /** Asks the field to take the keyboard, its caret after its words, each time the count moves, as Edit does once it lays a message's words in; none where nothing asks. */
   readonly focusAsk?: number | undefined;
+  /** Asks the field to send its words through `onSend` each time the count moves, as a press of Send does, for a press standing apart from the field, such as a start page's Start in its sheet's bar; none where nothing asks. */
+  readonly sendAsk?: number | undefined;
   /** Called with the file addresses of pictures dropped on the composer from Photos, Files, or another app, on an iPad; it takes no drop where none is given. */
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   /** Takes words pasted long enough to come as a file (`@repo/features/long-paste`), answering whether it did, so the field takes them back out of its words; they paste as words where none is given. */
@@ -922,6 +924,19 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
             return went;
           });
 
+  // Note that a send asked from apart from the field goes through the same take as Send's, so words it hands back refused are read as the field's own rather than as a paste (`shown`); the press is kept as this render drew it, and run once each time the count moves.
+  const asked = useRef(send);
+  useEffect(() => {
+    asked.current = send;
+  });
+  // Note that the count it stood at as the field first drew is taken as heard, so a field drawn anew never sends again for a press already answered.
+  const { sendAsk } = props;
+  const heardAsk = useRef(sendAsk);
+  useEffect(() => {
+    if (sendAsk === heardAsk.current) return;
+    heardAsk.current = sendAsk;
+    asked.current?.();
+  }, [sendAsk]);
   const { onSave, onSteer } = props.saving ?? {};
 
   // Note that a box's field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard. The pill's field stands as a list row's words, its line centered on the presses beside it, the + leading it with no room of its own between.
@@ -1420,8 +1435,11 @@ function GlassComposer({
   );
 }
 
-/** What a start page's field takes: the words its holder keeps, and the field of pills a press apart from the field takes them out of (`sendFromField`). */
-type PageFieldProps = Pick<ComposerProps, "placeholder" | "onLongPaste" | "autoFocus"> & {
+/** What a start page's field takes: the words its holder keeps, its field of pills, and what sends them, which a press apart from the field asks for (`sendAsk`). */
+type PageFieldProps = Pick<
+  ComposerProps,
+  "placeholder" | "onLongPaste" | "autoFocus" | "onSend" | "sendAsk"
+> & {
   readonly words: string;
   readonly onWords: (words: string) => void;
   readonly pills: ComposerPills;
@@ -1435,8 +1453,8 @@ type PageFieldProps = Pick<ComposerProps, "placeholder" | "onLongPaste" | "autoF
  * body: the composer's own field, its pills, its growth to its most lines
  * and its keyboard the same as every composer's, with no room of its own,
  * since the page sets it in. Its words are its holder's, and a press apart
- * from it, such as Start in the sheet's bar, takes them out of it
- * (`sendFromField`).
+ * from it, such as Start in the sheet's bar, sends them through `onSend` by
+ * moving `sendAsk`, the same take as Send's.
  */
 export function ComposerPageField(props: PageFieldProps) {
   const { testId, ...rest } = props;
@@ -1446,25 +1464,6 @@ export function ComposerPageField(props: PageFieldProps) {
     look: COMPOSER_LOOK.PAGE,
     testIds: { field: testId, add: ADD_TEST_ID },
   }).field;
-}
-
-/**
- * Sends what a field of pills holds through `act`, as a composer's Send does
- * (`pressSend`), for a press standing apart from the field, such as a start
- * page's Start in its sheet's bar: the words are taken out of the field
- * itself, never the copy `drawnWords` the press was drawn over, and those
- * `act` did not take go back in it.
- */
-export function sendFromField(
-  field: RefObject<PillFieldHandle | null>,
-  drawnWords: string,
-  act: ComposerSend,
-): void {
-  const door = field.current;
-
-  if (door === null) return;
-
-  void pressSend({ take: () => door.take() }, drawnWords, act);
 }
 
 /** The system's glass circle a docked press stands in, as a capsule beside it stands in the system's glass capsule. */

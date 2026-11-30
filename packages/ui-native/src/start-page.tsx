@@ -47,6 +47,7 @@ import {
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
+import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
 import {
   BAR_EDGE,
@@ -400,8 +401,12 @@ type StartPageProps = {
   readonly onTalk?: (() => void) | undefined;
   /** The names a flow finds the field and the + by. */
   readonly testIds: { readonly field: string; readonly add: string };
-  /** The field's words with their mentions and files as pills (`ComposerPills`), its door the one Start in the sheet's bar takes them out of (`sendFromField`). */
+  /** The field's words with their mentions and files as pills (`ComposerPills`). */
   readonly pills: ComposerPills;
+  /** Starts on the words taken out of the field (`ComposerSend`), as Start in the sheet's bar asks by moving `startAsk`. */
+  readonly onStart: ComposerSend;
+  /** How many times Start in the sheet's bar was pressed: each move sends the field's words through `onStart`, the same take as a composer's Send. */
+  readonly startAsk: number;
 };
 
 /**
@@ -464,6 +469,8 @@ function StartSheetPage(props: StartPageProps) {
             pills={pills}
             autoFocus
             testId={testIds.field}
+            onSend={props.onStart}
+            sendAsk={props.startAsk}
           />
           {notes.map((note) => (
             <StartNote key={note} words={note} />
@@ -533,8 +540,8 @@ function StartDock(props: StartPageProps) {
 /**
  * A page that starts work, as Mail starts a message and Slack a new one
  * (round 4's New task, Nov 30, 2026): the sheet's own bar holds Cancel and
- * a filled Start, which takes the words out of the field
- * (`sendFromField`); the words stand on the page itself in the body's type,
+ * a filled Start, whose press moves `startAsk` and so sends the field's
+ * words through `onStart`; the words stand on the page itself in the body's type,
  * under what the start is about, such as the task it is related to; and
  * docked on the keyboard, so it never covers them, stand the + and the
  * capsules saying where and how the work starts, each the system's glass

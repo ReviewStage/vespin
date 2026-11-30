@@ -35,7 +35,9 @@ import {
   buzz,
   Chip,
   type ChipMenuGroup,
+  type ComposerDictation,
   ConfirmAsk,
+  DICTATION_PHASE,
   FieldChip,
   GLYPH,
   type Glyph,
@@ -50,7 +52,6 @@ import {
   StartPage,
   sectionChoice,
   sectionGlyph,
-  sendFromField,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -168,6 +169,11 @@ const LANDING = {
 } as const;
 
 type Landing = (typeof LANDING)[keyof typeof LANDING];
+
+/** Whether no dictation stands, so Start may take the words: one recording or being heard would be lost as the sheet closes on them. */
+function dictationIdle(dictation: ComposerDictation | undefined): boolean {
+  return dictation === undefined || dictation.phase === DICTATION_PHASE.IDLE;
+}
 
 /**
  * The page's bar, as Mail's compose stands its own: its name, the system's ✕
@@ -820,6 +826,8 @@ export function NewAgentScreen({
   );
 
   const [modelsShown, setModelsShown] = useState(false);
+  // How many times Start in the bar was pressed, each press sending the field's words (`StartPage`'s `startAsk`).
+  const [startAsk, setStartAsk] = useState(0);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
   const sendSuggestion = useSuggestionSender();
@@ -940,7 +948,8 @@ export function NewAgentScreen({
   };
 
   // Note that a fork goes with the field empty, as the panel's forks alone.
-  const ready = (drafted || fork !== undefined) && placed && !starting;
+  const ready =
+    (drafted || fork !== undefined) && placed && !starting && dictationIdle(dictated.dictation);
 
   return (
     <>
@@ -948,7 +957,7 @@ export function NewAgentScreen({
         title={WORDS.NEW_AGENT}
         kept={kept}
         talk={opened === undefined && fork === undefined ? talk : undefined}
-        start={{ ready, onPress: () => sendFromField(pillField.pills.field, prompt, start) }}
+        start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
       />
       <StartModelSheet
         pick={pick}
@@ -990,6 +999,8 @@ export function NewAgentScreen({
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pillField.pills}
+        onStart={start}
+        startAsk={startAsk}
         chips={
           <>
             {/* Note that a suggestion's agent runs where the member's agents on the task run, so it offers no Runs on, as the panel's draft hides it. */}
@@ -1207,7 +1218,10 @@ function useStartedIn(
       ? start
       : (ask) =>
           start(ask).then((answer) => {
-            if ("taskId" in answer) placing.placeStarted(answer.taskId, placed);
+            // Note that a task started in another's tree stands under its parent there, so it is filed in no section, which would draw it apart from its tree.
+            if ("taskId" in answer && !inTree(ask.relation)) {
+              placing.placeStarted(answer.taskId, placed);
+            }
 
             return answer;
           });
@@ -1360,6 +1374,8 @@ export function NewTaskScreen({
   const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
+  // How many times Start in the bar was pressed, each press sending the field's words (`StartPage`'s `startAsk`).
+  const [startAsk, setStartAsk] = useState(0);
   const filed = useStartedIn(useStartTask(workspaceId), workspaceId, section);
   const startTask = filed.start;
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -1480,7 +1496,7 @@ export function NewTaskScreen({
       ),
   );
 
-  const ready = drafted && placed && !starting;
+  const ready = drafted && placed && !starting && dictationIdle(dictated.dictation);
 
   return (
     <>
@@ -1488,7 +1504,7 @@ export function NewTaskScreen({
         title={forAutomation ? CREATE_WITH_AGENT_WORDS.TITLE : WORDS.NEW_TASK}
         kept={kept}
         talk={forAutomation ? undefined : talk}
-        start={{ ready, onPress: () => sendFromField(pillField.pills.field, prompt, start) }}
+        start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
       />
       <StartModelSheet
         pick={pick}
@@ -1526,6 +1542,8 @@ export function NewTaskScreen({
         }
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
         pills={pillField.pills}
+        onStart={start}
+        startAsk={startAsk}
         chips={
           <>
             <RepositoryChip repository={repository} tree={tree} />

@@ -44,7 +44,7 @@ builds a control of its own.
   a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
   pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
   (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
-  filled Start, which takes the words out of the field, `sendFromField`;
+  filled Start, which sends the field's words as Send does, `startAsk`;
   the words on the page itself in the body's type with no glass,
   `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
   so it never covers them, the + and the `MenuChip` capsule menus in their
