@@ -1490,6 +1490,12 @@ function threadLineMessage(
   return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
 }
 
+/** The reader's mark of a thread as a card's press opened its tab, which that press reads, and the door that lets its holder go of it once the tab took it, so the tab drawn again later weighs the mark it then finds. */
+export interface ThreadOpening {
+  readonly mark: NewLineMark;
+  readonly taken: () => void;
+}
+
 /** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, the thread's root and replies as the chat holds them, oldest first, and the mark it was opened on, where the press that opened it read it. */
 interface ThreadNewLooking {
   readonly agentId: string;
@@ -1498,14 +1504,14 @@ interface ThreadNewLooking {
   readonly shown: boolean;
   readonly rootLine: ManagerChatLine | undefined;
   readonly replies: readonly ManagerChatLine[];
-  readonly opened: NewLineMark | undefined;
+  readonly opened: ThreadOpening | undefined;
 }
 
 /**
  * The id of the reply a thread's tab stands New over: the first reply
  * someone else wrote past the reader's own mark of the thread (`thread_read`,
  * as the threads read carries it, or as it stood as a card's press opened
- * the tab, `opened`, since that press reads it), or the first of theirs
+ * the tab, `opened`, since that press reads it, for that stay alone), or the first of theirs
  * where the thread holds no mark of its own, as it stood the first time the
  * tab was shown with the thread drawn and its mark read; never its root
  * (`paneNewLineOf`). It weighs every reply the chat or the threads read
@@ -1539,13 +1545,19 @@ function useThreadNewLine({
     },
   });
 
-  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened.
-  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opening: true }));
+  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 
-  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opening: false });
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
+
+  // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
+  const takenOpening = opened?.taken;
+  useEffect(() => {
+    takenOpening?.();
+  }, [takenOpening]);
 
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
-  const mark = (stay.opening ? opened : undefined) ?? held?.mark;
+  const mark = stay.opened ?? held?.mark;
 
   // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
   const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>
@@ -1606,8 +1618,8 @@ export function ManagerThreadTab({
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
-  /** The reader's mark of the thread as a card's press opened the tab, which that press reads, and New stands by; none where nothing read it on opening, and the threads read's mark stands. */
-  opened?: NewLineMark | undefined;
+  /** The reader's mark of the thread as a card's press opened the tab, which that press reads, and New stands by for the stay it opened; none where nothing read it on opening, and the threads read's mark stands. */
+  opened?: ThreadOpening | undefined;
   /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
   onGone?: (() => void) | undefined;
   /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */

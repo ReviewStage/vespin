@@ -178,7 +178,7 @@ function ChatBesideThread({
             control,
             shown: true,
             root: open,
-            opened: openedMark,
+            opened: openedMark === undefined ? undefined : { mark: openedMark, taken: () => {} },
           }),
         ),
   );

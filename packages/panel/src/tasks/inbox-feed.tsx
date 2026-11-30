@@ -250,7 +250,7 @@ import {
   useMessageResolve,
 } from "./manager-chat-ask.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -1490,7 +1490,7 @@ export function FeedManagerThreadTab({
   tasks: TasksControl;
   agents: AgentsControl;
   /** The thread's mark as its card was pressed open, which its New stands by (`ManagerThreadTab`'s `opened`). */
-  opened?: NewLineMark | undefined;
+  opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
   const { manager, asks } = useManagerAsks(tab.manager, tasks, agents);
 

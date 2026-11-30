@@ -38,6 +38,7 @@ import {
   STRIP_TAB_KIND,
   type StripTab,
   sameTab,
+  type ThreadStripTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -74,6 +75,7 @@ import { InboxList, InboxListNote, InboxPaneEmpty } from "../tasks/inbox-list.js
 import { useInboxPager } from "../tasks/inbox-pager.js";
 import { type InboxNewThread, InboxPane, type InboxPaneDoors } from "../tasks/inbox-pane.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
+import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -285,6 +287,14 @@ function FeedInbox({
     );
   };
 
+  /** The mark a Manager thread's card was pressed open on, kept until its tab takes it, which lets it go. */
+  const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
+    const byRoot = openedMarks.current.get(tab.manager);
+    const mark = byRoot?.get(tab.thread);
+
+    return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
+  };
+
   const openTarget = (target: ToolTarget) => {
     if (target.kind !== TOOL_TARGET.TASK) return;
 
@@ -374,7 +384,7 @@ function FeedInbox({
                     tab={tab}
                     tasks={tasks}
                     agents={named}
-                    opened={openedMarks.current.get(tab.manager)?.get(tab.thread)}
+                    opened={openingOf(tab)}
                   />
                 )}
                 inboxThread={(tab) => (
