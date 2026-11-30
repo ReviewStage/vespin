@@ -2326,11 +2326,16 @@ function callerOf(
   return { name: name ?? UNNAMED_CALLER, address: senderAddressOf(caller, reading) };
 }
 
-/** A call's mark at the row `message`, as the panel's `CallStarts` and `CallEnds` draw it: who called where a teammate did, and when it began or how long it ran. */
+/**
+ * A call's mark, as the panel's `CallStarts` and `CallEnds` draw it: who
+ * called where a teammate did, and when it began or how long it ran. Note
+ * that it stands by its call and its end alone, never the row it hangs on,
+ * so a standing call's start keeps its place in the list as its first line
+ * lands and moves it, rather than counting as a row landed anew.
+ */
 function callMarkItem(
   span: CallSpan,
   end: CallMarkEnd,
-  message: string,
   reading: TranscriptReading,
 ): TranscriptItem {
   const caller = callerOf(span, reading);
@@ -2342,7 +2347,7 @@ function callMarkItem(
 
   return {
     place: {
-      ...linePlace(message, span.callId),
+      ...linePlace(span.callId, span.callId),
       piece: start ? TRANSCRIPT_PIECE.CALL_START : TRANSCRIPT_PIECE.CALL_END,
     },
     depth: 0,
@@ -2360,7 +2365,9 @@ function callMarkItem(
  * panel hangs them on its rows (`callMarksOf`): a call's start before the
  * row its first line stands in, its end after the row its last does once
  * it no longer stands, and the start of a call that stands with no line yet
- * after every row.
+ * after every row. A transcript with no row marks nothing, as the panel's
+ * empty transcript stands its lead line alone, so a blank agent's empty
+ * state still says what it waits on.
  */
 function withCallMarks(
   placed: readonly PlacedMessage[],
@@ -2369,19 +2376,18 @@ function withCallMarks(
 ): readonly TranscriptItem[] {
   const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
 
-  const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd, message: string) =>
-    (spans ?? []).map((span) => callMarkItem(span, end, message, reading));
+  const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd) =>
+    (spans ?? []).map((span) => callMarkItem(span, end, reading));
 
   const rows = placed.flatMap((row, index) => [
-    ...at(marks.opens.get(row.message.id), CALL_ITEM.START, row.message.id),
+    ...at(marks.opens.get(row.message.id), CALL_ITEM.START),
     ...itemsOf(row, index),
-    ...at(marks.closes.get(row.message.id), CALL_ITEM.END, row.message.id),
+    ...at(marks.closes.get(row.message.id), CALL_ITEM.END),
   ]);
 
-  return [
-    ...rows,
-    ...marks.opening.map((span) => callMarkItem(span, CALL_ITEM.START, span.callId, reading)),
-  ];
+  if (rows.length === 0) return rows;
+
+  return [...rows, ...at(marks.opening, CALL_ITEM.START)];
 }
 
 /** The foot under a line the voice said on a call: when it was said, and its words, which Copy and Share take, as the panel's voice line ends (`VoiceLineRow`). */

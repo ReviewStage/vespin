@@ -1043,6 +1043,41 @@ describe("transcriptItems", () => {
       ["start", undefined, "Call started", false],
     ]);
   });
+  it("keeps a standing call's start in its place as its first line lands, and marks nothing on a transcript with no row yet", () => {
+    const reading = {
+      writing: false,
+      readerId: "reader",
+      toggles: NO_TOGGLES,
+      now: 120_000,
+      pullRequests: [],
+      calls: [{ callId: "call-1", callerId: "reader", startedAt: 60_000 }],
+    };
+
+    const asked = {
+      id: "asked",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Look at the login flow." }],
+      sentAt: 0,
+    };
+
+    const said = {
+      id: "said",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "And the signup one." }],
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call-1" },
+      sentAt: 61_000,
+    };
+
+    const markOf = (items: readonly TranscriptItem[]) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL_MARK)?.place;
+
+    // A blank agent's transcript holds no row while its call listens, so its empty state stands alone.
+    expect(transcriptItems([], reading)).toEqual([]);
+
+    const standing = markOf(transcriptItems([asked], reading));
+    expect(standing).toBeDefined();
+    expect(markOf(transcriptItems([asked, said], reading))).toEqual(standing);
+  });
   it.each([
     {
       name: "each stretch of its words and none of its calls",
