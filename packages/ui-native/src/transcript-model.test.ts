@@ -2088,16 +2088,36 @@ describe("chatCardPictures", () => {
     ]);
   });
 
-  it("draws a member's GIF as the chat it opens draws it, among its files rather than as a picture", () => {
-    const { pictures, wordPictures } = chatCardPictures({
-      text: "See [File: demo.gif].",
+  it("draws a member's still GIF as its chip on a card and in their line alike", () => {
+    const url = "data:image/gif;base64,AA==";
+    const text = "See [File: demo.gif].";
+
+    const card = chatCardPictures({
+      text,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-      attachments: [
-        { name: "demo.gif", mediaType: "image/gif", url: "data:image/gif;base64,AA==" },
-      ],
+      attachments: [{ name: "demo.gif", mediaType: "image/gif", url }],
     });
 
-    expect(pictures).toEqual([]);
-    expect(wordPictures).toBeUndefined();
+    const [line] = transcriptItems(
+      [
+        {
+          id: "sent",
+          role: MESSAGE_ROLE.USER,
+          parts: [
+            { type: "text", text },
+            { type: "file", mediaType: "image/gif", filename: "demo.gif", url },
+          ],
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect([...(card.wordPictures?.keys() ?? [])]).toEqual(["demo.gif"]);
+    expect(line).toMatchObject({
+      files: [],
+      wordPictures: new Map([
+        ["demo.gif", { key: "0", name: "demo.gif", url, pictureId: undefined }],
+      ]),
+    });
   });
 });

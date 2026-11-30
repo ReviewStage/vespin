@@ -76,6 +76,7 @@ import { newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos"
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-view";
 import {
+  AGENT_ATTACHMENT_TYPE,
   AGENT_BRIEF,
   AGENT_SENDER,
   type AgentAttachment,
@@ -1005,8 +1006,11 @@ function senderAddressOf(sentBy: AgentSender, reading: TranscriptReading): strin
   }
 }
 
-/** The media types a sent line's file is drawn as a picture for. */
-const PICTURE_TYPES: ReadonlySet<string> = new Set(Object.values(PICTURE_TYPE));
+/** The media types a sent line's file is drawn as a picture for: a picture's, and a still GIF, as a message box sends an animated one's first frame. */
+const PICTURE_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(PICTURE_TYPE),
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
 
 /** A picture a sent line carried: its place on the line, its name, and its bytes where the line kept them, or the picture it was kept as, read by its id. */
 export interface SaidPicture {
