@@ -62,7 +62,16 @@ export const TASK_WINDOW = {
   RECENT: "recent",
   /** A workspace's live list (`standsLive`, a pinned agent aside): every task not settled, every pinned one, and every one touched at or after an instant. */
   LIVE: "live",
-  /** Every task of a workspace, whatever its status: read only while a search is typed, or a sheet picks among them. */
+  /**
+   * The tasks a search, a picker, or the `@` offer finds among in a
+   * workspace: every task the list holds there, which is its live list
+   * where the list is kept on disk (a task kept past its days ages out of
+   * it, but one an agent pinned holds it there, as the service's list
+   * does), and every task read outside it, as the service's search draws
+   * the older tasks it finds.
+   */
+  FOUND: "found",
+  /** Every task of a workspace, whatever its status. */
   WORKSPACE: "workspace",
 } as const;
 
@@ -102,6 +111,7 @@ export type TaskWindow =
       readonly workspaceId: string | undefined;
       readonly since: number;
     }
+  | { readonly kind: typeof TASK_WINDOW.FOUND; readonly workspaceId: string | undefined }
   | { readonly kind: typeof TASK_WINDOW.WORKSPACE; readonly workspaceId: string | undefined };
 
 /** A window of the task list's agents a screen reads. */
@@ -208,6 +218,7 @@ export function taskWindowWhere(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
         or(taskOpen(task), not(isUndefined(task.pinnedAt)), gte(task.updatedAt, window.since)),
       );
+    case TASK_WINDOW.FOUND:
     case TASK_WINDOW.WORKSPACE:
       return inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id));
   }
@@ -301,6 +312,7 @@ export function planWindowWhere(
         workspace(window.workspaceId),
         or(planOpen(plan), not(isNull(plan.pinnedAt)), gte(plan.updatedAt, window.since)),
       );
+    case TASK_WINDOW.FOUND:
     case TASK_WINDOW.WORKSPACE:
       return workspace(window.workspaceId);
   }

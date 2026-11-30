@@ -77,7 +77,7 @@ import {
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-kinds.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
