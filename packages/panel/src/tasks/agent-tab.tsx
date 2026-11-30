@@ -133,7 +133,7 @@ import {
   isAgentTurn,
   isVoiceLine,
 } from "@repo/features/voice-call-lines";
-import { VOICE_CALL_STAGE, type VoiceCallStage } from "@repo/features/voice-wire";
+import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
 import { EXPERIMENT } from "@repo/settings";
 import {
@@ -474,26 +474,6 @@ export const AGENT_LEAD: TranscriptLead = {
   description: true,
   startingLine: "The agent is starting.",
 };
-
-/** What the empty transcript of an agent started blank says: its call connecting, the call listening for its first words, or the box waiting on them. */
-const BLANK_AGENT_LINE = {
-  CONNECTING: "Connecting the call.",
-  LISTENING: "Listening. Say what you want done.",
-  WAITING: "Waiting for your first message.",
-} as const;
-
-/**
- * The line an agent started blank stands on before its first words, as
- * Talk in a new agent's box starts one: no agent is starting, since none
- * runs until it is told what to do, so it says what it waits on instead.
- */
-function blankAgentLine(callStands: boolean, ownStage: VoiceCallStage | undefined): string {
-  if (ownStage === VOICE_CALL_STAGE.CONNECTING) return BLANK_AGENT_LINE.CONNECTING;
-
-  return callStands || ownStage === VOICE_CALL_STAGE.LIVE
-    ? BLANK_AGENT_LINE.LISTENING
-    : BLANK_AGENT_LINE.WAITING;
-}
 
 /** The description's own tab, which a task's name over its description's card opens. */
 const TASK_TARGET: ToolTarget = { kind: TOOL_TARGET.DESCRIPTION };

@@ -48,6 +48,7 @@ import {
   voiceCallSession,
 } from "@repo/features/voice-call-session";
 import { callLineWords } from "@repo/features/voice-call-words";
+import type { VoiceCallStage } from "@repo/features/voice-wire";
 import { DEFAULT_LIVE_VOICE } from "@repo/features/voices";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -388,9 +389,11 @@ const SWITCH_QUESTION = {
   ACT: "End and talk",
 } as const;
 
-/** An agent's composer taking calls: what it draws of them, and the question Talk asks first while a call into another agent stands. */
+/** An agent's composer taking calls: what it draws of them, where the reader's call into the agent stands, and the question Talk asks first while a call into another agent stands. */
 export interface AgentTalk {
   readonly call: ComposerCall | undefined;
+  /** Where the reader's own call into the agent stands: connecting, live, or ending; none while they are on no call into it. */
+  readonly stage: VoiceCallStage | undefined;
   readonly switching: {
     readonly title: string;
     readonly message: string;
@@ -429,10 +432,13 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
     onDismiss: () => setAsking(false),
   };
 
-  if (!voice.offered || taskId === undefined) return { call: undefined, switching };
+  const stage = call?.agentId === agentId ? call.stage : undefined;
+
+  if (!voice.offered || taskId === undefined) return { call: undefined, stage, switching };
 
   if (call !== undefined && call.agentId === agentId) {
     return {
+      stage,
       call: {
         kind: COMPOSER_CALL.ON_CALL,
         presses: {
@@ -452,6 +458,7 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
       kind: COMPOSER_CALL.TALK,
       onTalk: () => (call === undefined ? start() : setAsking(true)),
     },
+    stage,
     switching,
   };
 }
