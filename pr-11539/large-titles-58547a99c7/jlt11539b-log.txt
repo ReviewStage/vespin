@@ -1,0 +1,46 @@
+-- jlt11539b: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 62c8eae291
+== bundle PJjlt11539b base 62c8eae2919
+  built 62c8eae2919 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 62c8eae291 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJlt11539m base 11b59c7fdee
+  built 11b59c7fdee base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 11b59c7fde changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== before bundle 11b59c7fde over Vmain-current.app (), flows from 58547a99c7
+before-light-large-titles: fails 3 shots 9     Assert that "${TITLE}", Below id: workspace-switcher, Left of id: workspace-switcher is not visible... FAILED
+  before-light-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+before-dark-large-titles: fails 3 shots 9     Assert that "${TITLE}", Below id: workspace-switcher, Left of id: workspace-switcher is not visible... FAILED
+  before-dark-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+== bundle PJlt11539a base 62c8eae2919
+  built 62c8eae2919 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 62c8eae291 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== post bundle 62c8eae291 over Vmain-current.app (), flows from 58547a99c7
+post-light-large-titles: fails 0 shots 6 
+  post-light-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+post-dark-large-titles: fails 0 shots 6 
+  post-dark-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+== bundle PJlt11535c base 6054c8b5f82
+  built 6054c8b5f82 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 6054c8b5f8 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+  s11535: subflows/large-title.yaml from 58547a99c7 (      51 lines, 07b19e6d5b)
+== s11535 bundle 6054c8b5f8 over Vmain-current.app (), flows from 6054c8b5f8
+s11535-light-large-titles: fails 0 shots 8 
+  s11535-light-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-automations-rest.png large-title-automations-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
+s11535-dark-large-titles: fails 0 shots 8 
+  s11535-dark-large-titles shots: large-title-activity-feed-rest.png large-title-activity-feed-scrolled.png large-title-activity-list-rest.png large-title-activity-list-scrolled.png large-title-automations-rest.png large-title-automations-scrolled.png large-title-tasks-rest.png large-title-tasks-scrolled.png 
