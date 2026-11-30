@@ -141,8 +141,6 @@ export const slackAgentThread = pgTable(
     activeAt: timestamptz("active_at").notNull().defaultNow(),
     /** The timestamp of the member's message that started the agent; null for a run's result DM, and for a thread kept before it was recorded. */
     startTs: text("start_ts"),
-    /** Written by nothing since agents react in Slack themselves: the timestamp of the message the bot once marked 👀, kept until a migration drops it. */
-    workingTs: text("working_ts"),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.channelId, t.threadTs] }),
