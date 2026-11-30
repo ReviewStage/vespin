@@ -267,7 +267,7 @@ four pictures: a share
 extension `app.config.ts` adds beside the other two, whose Swift is under
 `share-extension/`. An extension runs with no React Native and no host, so
 its sheet is plain SwiftUI, drawn from a snapshot the app keeps in their
-App Group (`src/share-sheet.ts`, `@repo/features/ios-share-wire`): the
+App Group (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`): the
 workspace the phone works in, each workspace, and the repositories each
 reaches, and where Start is sent. Start sends the task as New task does
 (`share-extension/ShareStart.swift`), under the account's current access
