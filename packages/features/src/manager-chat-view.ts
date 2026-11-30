@@ -85,7 +85,7 @@ export interface ChatRunPlace {
 }
 
 /** The thread a reply posted to the chat too answers, as its row at the chat's top names it: its root's id, and the root's words on one line. */
-export interface ChatRepliedTo {
+interface ChatRepliedTo {
   readonly root: string;
   readonly excerpt: string;
 }

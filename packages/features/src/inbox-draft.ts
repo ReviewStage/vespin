@@ -600,8 +600,6 @@ export function inboxShownTicks(
 export interface CarriedDraft {
   readonly words: string;
   readonly files: readonly AgentAttachment[];
-  /** Whether a Manager thread's reply was ticked to go to the chat's top too (Also send to chat), so the box it moves to sends it there as well; none where it was not. */
-  readonly alsoSend?: true | undefined;
 }
 
 /** One box of a swap: whether it has room for carried words (it holds none of its own), what takes the words and files it holds out of it, none where it holds none, and what lays carried ones in. */

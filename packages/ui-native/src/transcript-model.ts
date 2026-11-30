@@ -116,7 +116,6 @@ import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
   CHAT_THREAD_WORDS,
-  type ChatRepliedTo,
   type ChatRunPlace,
   chatWorkWords,
   type ManagerChatLine,
@@ -499,10 +498,6 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly channel?: ChatSender | undefined;
       /** In a Manager's chat's channel, the thread it stands in, which Reply in thread opens, its replies summed under it; none in a thread's own page, or outside a chat. */
       readonly thread?: ChatThreadMark | undefined;
-      /** In a Manager's chat's channel, the thread a reply also sent to the chat answers, which the line over its words names and opens in place of its replies' summary (`ManagerChatLine.repliedTo`); none for every other line. */
-      readonly repliedTo?: ChatRepliedTo | undefined;
-      /** In a thread's own page, whether a reply was also sent to the chat, which a quiet note under its words says (`ManagerChatLine.alsoSent`); none for every other line. */
-      readonly alsoSent?: true | undefined;
       /** In a Manager's chat, whether its sender edited its words since it was sent, which a mark after them says; none outside one. */
       readonly edited?: boolean | undefined;
       /** In a Manager's chat, the reactions it was given, in the order its chips stand, where it may be given one: a message the chat's rows hold, in the channel or a thread; none for a line on its way, or outside a chat. */
@@ -2611,8 +2606,6 @@ function chatLineItems(
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
     thread: threads === undefined ? undefined : threadMarkOf(line, view, threads),
-    repliedTo: threads === undefined ? undefined : line.repliedTo,
-    alsoSent: threads === undefined ? line.alsoSent : undefined,
     edited: message.editedAt !== null,
     reactions: message.reactions ?? [],
   } as const;
