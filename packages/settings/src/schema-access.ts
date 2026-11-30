@@ -112,8 +112,8 @@ export type AccountPreferences = Partial<Pick<StoredAppSettings, AccountPreferen
 
 /**
  * The preferences the snapshot's shared `preferences` part carries, which a
- * write replaces whole: none since the voice went with calls, though the
- * part stays on the wire, because v0.18.0 refuses a snapshot without it.
+ * write replaces whole: none, though the part stays on the wire, because
+ * v0.18.0 refuses a snapshot without it.
  * Note that each preference rides a part of its own beside it
  * (`OWN_PART_FIELDS`), because a build from before it reads this part and
  * writes it back whole: a choice inside it would be refused by the older
@@ -181,7 +181,6 @@ function parseAccountPreferences(
     }
   }
 
-  // SAFETY: Every key is an account preference field and every value passed that field's guard.
   return preferences;
 }
 
@@ -226,7 +225,6 @@ function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): A
     if (record[field] !== undefined) chosen[field] = record[field];
   }
 
-  // SAFETY: each value is an own part's choice, read by its guard where it came off a wire.
   return chosen;
 }
 
@@ -236,7 +234,6 @@ function sharedOf(preferences: AccountPreferences): AccountPreferences {
 
   for (const field of OWN_PART_FIELDS) delete shared[field];
 
-  // SAFETY: what is left is the record's shared preferences, as they were.
   return shared;
 }
 
@@ -343,7 +340,6 @@ export function accountPreferencesToPush(
     if (written[field] === baseline?.[field]) delete written[field];
   }
 
-  // SAFETY: what is left is what the device writes, less its unchanged own parts.
   return written;
 }
 

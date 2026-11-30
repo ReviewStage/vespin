@@ -18,11 +18,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 
 export type { SettingsView };
 
-/**
- * Which page of the Settings tab is showing. App state rather than panel state
- * for the same reason the tab is — a shortcut or a button elsewhere in the
- * window turns it from outside the panel.
- */
+/** Which page of the Settings tab is showing. */
 export { SETTINGS_VIEW };
 
 /**
@@ -232,7 +228,6 @@ export const SETTINGS_PAGE_GROUPS: readonly {
  * stands on.
  */
 export const SETTINGS_SECTION = {
-  /** A workspace's members. */
   MEMBERS: "workspace-members",
   /** A workspace's invite and the invitations still pending, an owner's or an admin's. */
   INVITATIONS: "workspace-invitations",
