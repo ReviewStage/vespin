@@ -93,6 +93,7 @@ import {
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
   openAskOf,
@@ -1975,9 +1976,21 @@ function useFeedTriage({
     standOn(cards[next]?.key);
   };
 
+  // Note that a close reads what it closes, so E reads only what it closes nothing of, never acknowledging a notice it closes, whose second Undo could not take back the close.
   const resolveStoodOn = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
-    resolve(resolvedItems(entry));
-    readEntry(entry, acts);
+    const open = resolvedItems(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
+
+    if (open.length === 0) readEntry(entry, acts);
+    else resolve(open);
+
+    if (open.length > 0 && entry.kind === FEED_ENTRY.MANAGER_THREAD) {
+      acts.markAgent({
+        agentId: entry.thread.agentId,
+        readMark: READ_MARK.READ,
+        thread: entry.thread.rootId,
+      });
+    }
+
     standOn((cards[at + 1] ?? cards[at - 1])?.key);
   };
 
@@ -1998,20 +2011,30 @@ function useFeedTriage({
       ?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')
       ?.focus();
 
-  const holds = () => feedHoldsKeys(frame.current);
+  // Note that a feed hidden under a thread filling the window (`hidden` on its page) answers nothing, and a key answers only while the keyboard is the feed's, since an offer that claims nothing still runs where no other stands.
+  const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
+  const holds = () => visible() && feedHoldsKeys(frame.current);
   const keys = shown && cards.length > 0;
 
-  const on = (run: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => void) =>
-    shown && stoodOn !== undefined ? () => run(stoodOn) : undefined;
+  const held = (run: () => void) => () => {
+    if (holds()) run();
+  };
 
-  useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, keys ? () => step(1) : undefined, holds);
-  useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keys ? () => step(-1) : undefined, holds);
+  const on = (run: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => void) =>
+    shown && stoodOn !== undefined ? held(() => run(stoodOn)) : undefined;
+
+  useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, keys ? held(() => step(1)) : undefined, holds);
+  useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, keys ? held(() => step(-1)) : undefined, holds);
   useAppCommand(APP_COMMAND.RESOLVE, on(resolveStoodOn), holds);
   useAppCommand(APP_COMMAND.TOGGLE_READ, on(toggleRead), holds);
   useAppCommand(APP_COMMAND.REPLY_TO_SELECTION, on(reply), () => holds() && !wordsSelected());
   useAppCommand(
     APP_COMMAND.INBOX_SHORTCUTS,
-    shown ? () => setSheet(true) : undefined,
+    shown
+      ? () => {
+          if (visible()) setSheet(true);
+        }
+      : undefined,
     FOCUSED_OFFER,
   );
 

@@ -1068,6 +1068,23 @@ test("a card read by viewing it stays unread once it is marked unread on screen,
   assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`, `read:${THRESHOLD.id}`]);
 });
 
+test("E closes nothing while the keyboard stands outside the feed, as on a focused sidebar row", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), THRESHOLD.id);
+
+  // A button outside the feed takes the keyboard, as a sidebar row would.
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.focus();
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  outside.remove();
+  assert.deepEqual(sent.closes, [], "the feed's E stands aside");
+});
+
 test("viewing a Manager thread's card whose reminder came due leaves the thread's mark, so its reminder stands", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
