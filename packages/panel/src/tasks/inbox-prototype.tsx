@@ -207,7 +207,7 @@ export function ProtoSwitcher(): React.JSX.Element {
 
   if (!now.panel) {
     return (
-      <div className="absolute left-ui-16 bottom-ui-16 z-10">
+      <div data-proto-switcher="" className="absolute left-ui-16 bottom-ui-16 z-10">
         <Card look={CARD_LOOK.RAISED} padding={CARD_PADDING.FLUSH}>
           <Button
             size={BUTTON_SIZE.COMPACT}
@@ -222,7 +222,7 @@ export function ProtoSwitcher(): React.JSX.Element {
   }
 
   return (
-    <div className="absolute left-ui-16 bottom-ui-16 z-10 w-[300px]">
+    <div data-proto-switcher="" className="absolute left-ui-16 bottom-ui-16 z-10 w-[300px]">
       <Card look={CARD_LOOK.RAISED} padding={CARD_PADDING.REGULAR}>
         <div className="flex flex-col gap-ui-12">
           <div className="flex items-center justify-between">

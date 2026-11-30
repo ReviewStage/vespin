@@ -2351,7 +2351,9 @@ function OpenedFeed({
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
             ) : cards.length === 0 && list === FEED_LIST.NEEDS_YOU && !readFailed ? (
-              <CaughtUp unread={unread} onShow={setList} />
+              <div className="flex min-h-[420px] flex-col">
+                <CaughtUp unread={unread} onShow={setList} />
+              </div>
             ) : cards.length === 0 ? (
               readFailed ? null : (
                 <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
