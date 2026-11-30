@@ -31,7 +31,7 @@ const COPY_WHAT = "message";
 /** The files the words name whose bytes are here, by name, as a copy of the message carries them. */
 function carriedFiles(
   words: string,
-  files: WordFiles | undefined,
+  files: Pick<WordFiles, "file"> | undefined,
 ): ReadonlyMap<string, CopiedFile> {
   return new Map(
     fileMarkers(words).flatMap((marker): [string, CopiedFile][] => {
@@ -51,8 +51,12 @@ function carriedFiles(
  * which the panel starts as it first paints, so the clipboard is written in
  * the press's own task, as Safari asks.
  */
-function useMessageCopy(): (words: string) => Promise<void> {
-  const files = useContext(WordFilesContext);
+export function useMessageCopy(
+  given?: Pick<WordFiles, "file"> | undefined,
+): (words: string) => Promise<void> {
+  // Note that a message whose actions stand outside its words' files, as a feed card's bar does, hands them in (`given`).
+  const around = useContext(WordFilesContext);
+  const files = given ?? around;
   const client = useQueryClient();
   const { descriptionEditor } = useSideBundles();
 

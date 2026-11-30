@@ -132,7 +132,7 @@ export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | und
 }
 
 /** Who made a task for its member, and the name of the task the agent that made it works on, which the task is said to come from. */
-interface TaskMadeBy {
+export interface TaskMadeBy {
   readonly actor: Actor;
   readonly fromTask?: string | undefined;
 }

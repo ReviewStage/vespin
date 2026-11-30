@@ -1,8 +1,133 @@
 diff --git a/index.js b/index.js
-index 6b279b5d8eb7c2d4b0f48e4cd2493290d9b34eef..cd3926b283e573f048779a1cc8d5c8fee149a44f 100755
+index 6b279b5d8eb7c2d4b0f48e4cd2493290d9b34eef..43db92ef1e77bc287317770ab5cde0d568d9aab5 100755
 --- a/index.js
 +++ b/index.js
-@@ -2579,13 +2579,23 @@ function unpack(data) {
+@@ -1425,7 +1425,7 @@ function getRangePatternInfo(rawPattern) {
+ 	};
+ 	return { pattern: rawPattern };
+ }
+-function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false) {
++function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false, finishRanges) {
+ 	const result = Object.assign(Object.create(null), {
+ 		pattern: "",
+ 		pattern12: "",
+@@ -1442,6 +1442,8 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 	result.pattern12 = pattern12;
+ 	for (const field of ["monthStandalone", "weekdayStandalone"]) if (fields[field] !== void 0) result[field] = fields[field];
+ 	function initializeRanges() {
++		// The interval formats are looked up as the ranges are first read, since looking them up for every skeleton was most of the first formatter's construction.
++		if (typeof rangePatterns === "function") rangePatterns = rangePatterns();
+ 		Object.defineProperties(result, {
+ 			rangePatterns: {
+ 				value: Object.create(null),
+@@ -1503,6 +1505,7 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 			const range = patterns[field].patternParts.map((part) => part.pattern).join("");
+ 			if (yearFields.some((yearField) => !range.includes(yearField))) delete patterns[field];
+ 		}
++		if (finishRanges) finishRanges(result);
+ 	}
+ 	if (lazyRanges) for (const field of ["rangePatterns", "rangePatterns12"]) Object.defineProperty(result, field, {
+ 		configurable: true,
+@@ -1896,6 +1899,31 @@ function bestFitFormatMatcherScore(options, format) {
+ * @param formats
+ * @param implDetails Implementation details
+ */
++/** Defines `field` on `target` as ranges built by `build` as they are first read, and kept as a plain value once read or written. */
++function defineLazyRanges(target, field, build) {
++	Object.defineProperty(target, field, {
++		configurable: true,
++		enumerable: true,
++		get() {
++			const value = build();
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++			return value;
++		},
++		set(value) {
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++		}
++	});
++}
+ function BestFitFormatMatcher(options, formats) {
+ 	let bestScore = -Infinity;
+ 	let bestFormat = formats[0];
+@@ -1907,11 +1935,12 @@ function BestFitFormatMatcher(options, formats) {
+ 			bestFormat = format;
+ 		}
+ 	}
+-	const skeletonFormat = { ...bestFormat };
++	const skeletonFormat = bestFormat;
+ 	const patternFormat = Object.create(null);
+ 	patternFormat.rawPattern = bestFormat.rawPattern;
+ 	Object.assign(patternFormat, getDateTimePatternFields(bestFormat));
+ 	for (const prop in skeletonFormat) {
++		if (prop === "rangePatterns" || prop === "rangePatterns12") continue;
+ 		const skeletonValue = skeletonFormat[prop];
+ 		const patternValue = patternFormat[prop];
+ 		const requestedValue = options[prop];
+@@ -1925,8 +1954,8 @@ function BestFitFormatMatcher(options, formats) {
+ 	patternFormat.pattern = skeletonFormat.pattern;
+ 	patternFormat.pattern12 = skeletonFormat.pattern12;
+ 	patternFormat.skeleton = skeletonFormat.skeleton;
+-	patternFormat.rangePatterns = skeletonFormat.rangePatterns;
+-	patternFormat.rangePatterns12 = skeletonFormat.rangePatterns12;
++	defineLazyRanges(patternFormat, "rangePatterns", () => skeletonFormat.rangePatterns);
++	defineLazyRanges(patternFormat, "rangePatterns12", () => skeletonFormat.rangePatterns12);
+ 	return patternFormat;
+ }
+ // packages/ecma402-abstract/DateTimeFormat/DateTimeStyleFormat.js
+@@ -1995,8 +2024,8 @@ function DateTimeStyleFormat(dateStyle, timeStyle, dataLocaleData, formats, hour
+ 			...dateFormat,
+ 			pattern: formats.find((format) => format.skeleton === "yMd")?.pattern || dateFormat.pattern
+ 		} : dateFormat;
+-		if (timeFormat.rangePatterns) format.rangePatterns = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector);
+-		if (timeFormat.rangePatterns12) format.rangePatterns12 = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector);
++		defineLazyRanges(format, "rangePatterns", () => timeFormat.rangePatterns ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector) : void 0);
++		defineLazyRanges(format, "rangePatterns12", () => timeFormat.rangePatterns12 ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector) : void 0);
+ 		return format;
+ 	}
+ 	if (timeStyle !== void 0) return timeFormat;
+@@ -2218,25 +2247,25 @@ function InitializeDateTimeFormat(dtf, locales, opts, { getInternalSlots, availa
+ 	if (opt.dayPeriod !== void 0) internalSlots.dayPeriod = opt.dayPeriod;
+ 	if (opt.fractionalSecondDigits !== void 0) internalSlots.fractionalSecondDigits = opt.fractionalSecondDigits;
+ 	let pattern;
+-	let rangePatterns;
++	let rangeField;
+ 	if (internalSlots.hour !== void 0) {
+ 		const hc = resolveHourCycle(internalSlots.hourCycle, dataLocaleData, hour12);
+ 		internalSlots.hourCycle = hc;
+ 		if (hc === "h11" || hc === "h12") {
+ 			pattern = bestFormat.pattern12;
+-			rangePatterns = bestFormat.rangePatterns12;
++			rangeField = "rangePatterns12";
+ 		} else {
+ 			pattern = bestFormat.pattern;
+-			rangePatterns = bestFormat.rangePatterns;
++			rangeField = "rangePatterns";
+ 		}
+ 	} else {
+ 		internalSlots.hourCycle = void 0;
+ 		pattern = bestFormat.pattern;
+-		rangePatterns = bestFormat.rangePatterns;
++		rangeField = "rangePatterns";
+ 	}
+ 	pattern = applyExplicitTimePatternOptions(pattern, opt, internalSlots.locale, internalSlots.numberingSystem);
+ 	internalSlots.pattern = pattern;
+-	internalSlots.rangePatterns = matchRangeWidths(rangePatterns, internalSlots, opt);
++	defineLazyRanges(internalSlots, "rangePatterns", () => matchRangeWidths(bestFormat[rangeField], internalSlots, opt));
+ 	const temporalFormats = /* @__PURE__ */ new Map();
+ 	internalSlots.getTemporalFormat = (kind) => {
+ 		const cached = temporalFormats.get(kind);
+@@ -2579,13 +2608,23 @@ function unpack(data) {
  	const packedZones = data.zones;
  	const zones = {};
  	for (const d of packedZones) {
@@ -33,11 +158,165 @@ index 6b279b5d8eb7c2d4b0f48e4cd2493290d9b34eef..cd3926b283e573f048779a1cc8d5c8fe
  	}
  	return zones;
  }
+@@ -2802,8 +2841,7 @@ function findIntervalFormat(skeleton, intervalFormats, rawPattern = skeleton) {
+ 	return best;
+ }
+ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeFormatAtTime, intervalFormats }) {
+-	const parseStyle = (pattern) => {
+-		const format = parseDateTimeSkeleton(pattern, pattern, findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback);
++	const finishStyleRanges = (format) => {
+ 		for (const ranges of [format.rangePatterns, format.rangePatterns12]) for (const key of Object.keys(ranges)) {
+ 			if (key !== "default") continue;
+ 			const range = ranges[key];
+@@ -2814,8 +2852,8 @@ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeF
+ 				configurable: true
+ 			});
+ 		}
+-		return format;
+ 	};
++	const parseStyle = (pattern) => parseDateTimeSkeleton(pattern, pattern, () => findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback, true, finishStyleRanges);
+ 	return {
+ 		dateFormat: {
+ 			full: parseStyle(dateFormat.full),
+@@ -2894,7 +2932,7 @@ DateTimeFormat.__addLocaleData = function __addLocaleData(...data) {
+ 			Object.defineProperty(processedData.formats, calendar, {
+ 				enumerable: true,
+ 				get() {
+-					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
++					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], () => findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
+ 				}
+ 			});
+ 		}
 diff --git a/polyfill-force.js b/polyfill-force.js
-index 6a2f526230c5bf0bc3c62edd1425d493cc1ef528..93b45c73bb92d781b8bec6ea56f44bc732982fea 100755
+index 6a2f526230c5bf0bc3c62edd1425d493cc1ef528..7099f22d904c3386fc38d9b5ba5e0960c4f2afb4 100755
 --- a/polyfill-force.js
 +++ b/polyfill-force.js
-@@ -2588,13 +2588,23 @@ function unpack(data) {
+@@ -1434,7 +1434,7 @@ function getRangePatternInfo(rawPattern) {
+ 	};
+ 	return { pattern: rawPattern };
+ }
+-function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false) {
++function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false, finishRanges) {
+ 	const result = Object.assign(Object.create(null), {
+ 		pattern: "",
+ 		pattern12: "",
+@@ -1451,6 +1451,8 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 	result.pattern12 = pattern12;
+ 	for (const field of ["monthStandalone", "weekdayStandalone"]) if (fields[field] !== void 0) result[field] = fields[field];
+ 	function initializeRanges() {
++		// The interval formats are looked up as the ranges are first read, since looking them up for every skeleton was most of the first formatter's construction.
++		if (typeof rangePatterns === "function") rangePatterns = rangePatterns();
+ 		Object.defineProperties(result, {
+ 			rangePatterns: {
+ 				value: Object.create(null),
+@@ -1512,6 +1514,7 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 			const range = patterns[field].patternParts.map((part) => part.pattern).join("");
+ 			if (yearFields.some((yearField) => !range.includes(yearField))) delete patterns[field];
+ 		}
++		if (finishRanges) finishRanges(result);
+ 	}
+ 	if (lazyRanges) for (const field of ["rangePatterns", "rangePatterns12"]) Object.defineProperty(result, field, {
+ 		configurable: true,
+@@ -1905,6 +1908,31 @@ function bestFitFormatMatcherScore(options, format) {
+ * @param formats
+ * @param implDetails Implementation details
+ */
++/** Defines `field` on `target` as ranges built by `build` as they are first read, and kept as a plain value once read or written. */
++function defineLazyRanges(target, field, build) {
++	Object.defineProperty(target, field, {
++		configurable: true,
++		enumerable: true,
++		get() {
++			const value = build();
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++			return value;
++		},
++		set(value) {
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++		}
++	});
++}
+ function BestFitFormatMatcher(options, formats) {
+ 	let bestScore = -Infinity;
+ 	let bestFormat = formats[0];
+@@ -1916,11 +1944,12 @@ function BestFitFormatMatcher(options, formats) {
+ 			bestFormat = format;
+ 		}
+ 	}
+-	const skeletonFormat = { ...bestFormat };
++	const skeletonFormat = bestFormat;
+ 	const patternFormat = Object.create(null);
+ 	patternFormat.rawPattern = bestFormat.rawPattern;
+ 	Object.assign(patternFormat, getDateTimePatternFields(bestFormat));
+ 	for (const prop in skeletonFormat) {
++		if (prop === "rangePatterns" || prop === "rangePatterns12") continue;
+ 		const skeletonValue = skeletonFormat[prop];
+ 		const patternValue = patternFormat[prop];
+ 		const requestedValue = options[prop];
+@@ -1934,8 +1963,8 @@ function BestFitFormatMatcher(options, formats) {
+ 	patternFormat.pattern = skeletonFormat.pattern;
+ 	patternFormat.pattern12 = skeletonFormat.pattern12;
+ 	patternFormat.skeleton = skeletonFormat.skeleton;
+-	patternFormat.rangePatterns = skeletonFormat.rangePatterns;
+-	patternFormat.rangePatterns12 = skeletonFormat.rangePatterns12;
++	defineLazyRanges(patternFormat, "rangePatterns", () => skeletonFormat.rangePatterns);
++	defineLazyRanges(patternFormat, "rangePatterns12", () => skeletonFormat.rangePatterns12);
+ 	return patternFormat;
+ }
+ // packages/ecma402-abstract/DateTimeFormat/DateTimeStyleFormat.js
+@@ -2004,8 +2033,8 @@ function DateTimeStyleFormat(dateStyle, timeStyle, dataLocaleData, formats, hour
+ 			...dateFormat,
+ 			pattern: formats.find((format) => format.skeleton === "yMd")?.pattern || dateFormat.pattern
+ 		} : dateFormat;
+-		if (timeFormat.rangePatterns) format.rangePatterns = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector);
+-		if (timeFormat.rangePatterns12) format.rangePatterns12 = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector);
++		defineLazyRanges(format, "rangePatterns", () => timeFormat.rangePatterns ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector) : void 0);
++		defineLazyRanges(format, "rangePatterns12", () => timeFormat.rangePatterns12 ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector) : void 0);
+ 		return format;
+ 	}
+ 	if (timeStyle !== void 0) return timeFormat;
+@@ -2227,25 +2256,25 @@ function InitializeDateTimeFormat(dtf, locales, opts, { getInternalSlots, availa
+ 	if (opt.dayPeriod !== void 0) internalSlots.dayPeriod = opt.dayPeriod;
+ 	if (opt.fractionalSecondDigits !== void 0) internalSlots.fractionalSecondDigits = opt.fractionalSecondDigits;
+ 	let pattern;
+-	let rangePatterns;
++	let rangeField;
+ 	if (internalSlots.hour !== void 0) {
+ 		const hc = resolveHourCycle(internalSlots.hourCycle, dataLocaleData, hour12);
+ 		internalSlots.hourCycle = hc;
+ 		if (hc === "h11" || hc === "h12") {
+ 			pattern = bestFormat.pattern12;
+-			rangePatterns = bestFormat.rangePatterns12;
++			rangeField = "rangePatterns12";
+ 		} else {
+ 			pattern = bestFormat.pattern;
+-			rangePatterns = bestFormat.rangePatterns;
++			rangeField = "rangePatterns";
+ 		}
+ 	} else {
+ 		internalSlots.hourCycle = void 0;
+ 		pattern = bestFormat.pattern;
+-		rangePatterns = bestFormat.rangePatterns;
++		rangeField = "rangePatterns";
+ 	}
+ 	pattern = applyExplicitTimePatternOptions(pattern, opt, internalSlots.locale, internalSlots.numberingSystem);
+ 	internalSlots.pattern = pattern;
+-	internalSlots.rangePatterns = matchRangeWidths(rangePatterns, internalSlots, opt);
++	defineLazyRanges(internalSlots, "rangePatterns", () => matchRangeWidths(bestFormat[rangeField], internalSlots, opt));
+ 	const temporalFormats = /* @__PURE__ */ new Map();
+ 	internalSlots.getTemporalFormat = (kind) => {
+ 		const cached = temporalFormats.get(kind);
+@@ -2588,13 +2617,23 @@ function unpack(data) {
  	const packedZones = data.zones;
  	const zones = {};
  	for (const d of packedZones) {
@@ -68,11 +347,165 @@ index 6a2f526230c5bf0bc3c62edd1425d493cc1ef528..93b45c73bb92d781b8bec6ea56f44bc7
  	}
  	return zones;
  }
+@@ -2811,8 +2850,7 @@ function findIntervalFormat(skeleton, intervalFormats, rawPattern = skeleton) {
+ 	return best;
+ }
+ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeFormatAtTime, intervalFormats }) {
+-	const parseStyle = (pattern) => {
+-		const format = parseDateTimeSkeleton(pattern, pattern, findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback);
++	const finishStyleRanges = (format) => {
+ 		for (const ranges of [format.rangePatterns, format.rangePatterns12]) for (const key of Object.keys(ranges)) {
+ 			if (key !== "default") continue;
+ 			const range = ranges[key];
+@@ -2823,8 +2861,8 @@ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeF
+ 				configurable: true
+ 			});
+ 		}
+-		return format;
+ 	};
++	const parseStyle = (pattern) => parseDateTimeSkeleton(pattern, pattern, () => findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback, true, finishStyleRanges);
+ 	return {
+ 		dateFormat: {
+ 			full: parseStyle(dateFormat.full),
+@@ -2903,7 +2941,7 @@ DateTimeFormat.__addLocaleData = function __addLocaleData(...data) {
+ 			Object.defineProperty(processedData.formats, calendar, {
+ 				enumerable: true,
+ 				get() {
+-					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
++					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], () => findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
+ 				}
+ 			});
+ 		}
 diff --git a/polyfill.js b/polyfill.js
-index 6f44dda5885369794922698a4a358ac17c3ef8f1..d2bec9b87e92d100834b73baf5f4b56a8d00f538 100755
+index 6f44dda5885369794922698a4a358ac17c3ef8f1..b55f3b11b1b48f96ecfc2985b3f48da09f892292 100755
 --- a/polyfill.js
 +++ b/polyfill.js
-@@ -2588,13 +2588,23 @@ function unpack(data) {
+@@ -1434,7 +1434,7 @@ function getRangePatternInfo(rawPattern) {
+ 	};
+ 	return { pattern: rawPattern };
+ }
+-function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false) {
++function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, intervalFormatFallback, lazyRanges = false, finishRanges) {
+ 	const result = Object.assign(Object.create(null), {
+ 		pattern: "",
+ 		pattern12: "",
+@@ -1451,6 +1451,8 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 	result.pattern12 = pattern12;
+ 	for (const field of ["monthStandalone", "weekdayStandalone"]) if (fields[field] !== void 0) result[field] = fields[field];
+ 	function initializeRanges() {
++		// The interval formats are looked up as the ranges are first read, since looking them up for every skeleton was most of the first formatter's construction.
++		if (typeof rangePatterns === "function") rangePatterns = rangePatterns();
+ 		Object.defineProperties(result, {
+ 			rangePatterns: {
+ 				value: Object.create(null),
+@@ -1512,6 +1514,7 @@ function parseDateTimeSkeleton(skeleton, rawPattern = skeleton, rangePatterns, i
+ 			const range = patterns[field].patternParts.map((part) => part.pattern).join("");
+ 			if (yearFields.some((yearField) => !range.includes(yearField))) delete patterns[field];
+ 		}
++		if (finishRanges) finishRanges(result);
+ 	}
+ 	if (lazyRanges) for (const field of ["rangePatterns", "rangePatterns12"]) Object.defineProperty(result, field, {
+ 		configurable: true,
+@@ -1905,6 +1908,31 @@ function bestFitFormatMatcherScore(options, format) {
+ * @param formats
+ * @param implDetails Implementation details
+ */
++/** Defines `field` on `target` as ranges built by `build` as they are first read, and kept as a plain value once read or written. */
++function defineLazyRanges(target, field, build) {
++	Object.defineProperty(target, field, {
++		configurable: true,
++		enumerable: true,
++		get() {
++			const value = build();
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++			return value;
++		},
++		set(value) {
++			Object.defineProperty(target, field, {
++				value,
++				writable: true,
++				configurable: true,
++				enumerable: true
++			});
++		}
++	});
++}
+ function BestFitFormatMatcher(options, formats) {
+ 	let bestScore = -Infinity;
+ 	let bestFormat = formats[0];
+@@ -1916,11 +1944,12 @@ function BestFitFormatMatcher(options, formats) {
+ 			bestFormat = format;
+ 		}
+ 	}
+-	const skeletonFormat = { ...bestFormat };
++	const skeletonFormat = bestFormat;
+ 	const patternFormat = Object.create(null);
+ 	patternFormat.rawPattern = bestFormat.rawPattern;
+ 	Object.assign(patternFormat, getDateTimePatternFields(bestFormat));
+ 	for (const prop in skeletonFormat) {
++		if (prop === "rangePatterns" || prop === "rangePatterns12") continue;
+ 		const skeletonValue = skeletonFormat[prop];
+ 		const patternValue = patternFormat[prop];
+ 		const requestedValue = options[prop];
+@@ -1934,8 +1963,8 @@ function BestFitFormatMatcher(options, formats) {
+ 	patternFormat.pattern = skeletonFormat.pattern;
+ 	patternFormat.pattern12 = skeletonFormat.pattern12;
+ 	patternFormat.skeleton = skeletonFormat.skeleton;
+-	patternFormat.rangePatterns = skeletonFormat.rangePatterns;
+-	patternFormat.rangePatterns12 = skeletonFormat.rangePatterns12;
++	defineLazyRanges(patternFormat, "rangePatterns", () => skeletonFormat.rangePatterns);
++	defineLazyRanges(patternFormat, "rangePatterns12", () => skeletonFormat.rangePatterns12);
+ 	return patternFormat;
+ }
+ // packages/ecma402-abstract/DateTimeFormat/DateTimeStyleFormat.js
+@@ -2004,8 +2033,8 @@ function DateTimeStyleFormat(dateStyle, timeStyle, dataLocaleData, formats, hour
+ 			...dateFormat,
+ 			pattern: formats.find((format) => format.skeleton === "yMd")?.pattern || dateFormat.pattern
+ 		} : dateFormat;
+-		if (timeFormat.rangePatterns) format.rangePatterns = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector);
+-		if (timeFormat.rangePatterns12) format.rangePatterns12 = combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector);
++		defineLazyRanges(format, "rangePatterns", () => timeFormat.rangePatterns ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns, rangeConnector, timeFormat.pattern, connector) : void 0);
++		defineLazyRanges(format, "rangePatterns12", () => timeFormat.rangePatterns12 ? combineStyleRanges(rangeDateFormat, timeFormat.rangePatterns12, rangeConnector, timeFormat.pattern12, connector) : void 0);
+ 		return format;
+ 	}
+ 	if (timeStyle !== void 0) return timeFormat;
+@@ -2227,25 +2256,25 @@ function InitializeDateTimeFormat(dtf, locales, opts, { getInternalSlots, availa
+ 	if (opt.dayPeriod !== void 0) internalSlots.dayPeriod = opt.dayPeriod;
+ 	if (opt.fractionalSecondDigits !== void 0) internalSlots.fractionalSecondDigits = opt.fractionalSecondDigits;
+ 	let pattern;
+-	let rangePatterns;
++	let rangeField;
+ 	if (internalSlots.hour !== void 0) {
+ 		const hc = resolveHourCycle(internalSlots.hourCycle, dataLocaleData, hour12);
+ 		internalSlots.hourCycle = hc;
+ 		if (hc === "h11" || hc === "h12") {
+ 			pattern = bestFormat.pattern12;
+-			rangePatterns = bestFormat.rangePatterns12;
++			rangeField = "rangePatterns12";
+ 		} else {
+ 			pattern = bestFormat.pattern;
+-			rangePatterns = bestFormat.rangePatterns;
++			rangeField = "rangePatterns";
+ 		}
+ 	} else {
+ 		internalSlots.hourCycle = void 0;
+ 		pattern = bestFormat.pattern;
+-		rangePatterns = bestFormat.rangePatterns;
++		rangeField = "rangePatterns";
+ 	}
+ 	pattern = applyExplicitTimePatternOptions(pattern, opt, internalSlots.locale, internalSlots.numberingSystem);
+ 	internalSlots.pattern = pattern;
+-	internalSlots.rangePatterns = matchRangeWidths(rangePatterns, internalSlots, opt);
++	defineLazyRanges(internalSlots, "rangePatterns", () => matchRangeWidths(bestFormat[rangeField], internalSlots, opt));
+ 	const temporalFormats = /* @__PURE__ */ new Map();
+ 	internalSlots.getTemporalFormat = (kind) => {
+ 		const cached = temporalFormats.get(kind);
+@@ -2588,13 +2617,23 @@ function unpack(data) {
  	const packedZones = data.zones;
  	const zones = {};
  	for (const d of packedZones) {
@@ -103,3 +536,32 @@ index 6f44dda5885369794922698a4a358ac17c3ef8f1..d2bec9b87e92d100834b73baf5f4b56a
  	}
  	return zones;
  }
+@@ -2811,8 +2850,7 @@ function findIntervalFormat(skeleton, intervalFormats, rawPattern = skeleton) {
+ 	return best;
+ }
+ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeFormatAtTime, intervalFormats }) {
+-	const parseStyle = (pattern) => {
+-		const format = parseDateTimeSkeleton(pattern, pattern, findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback);
++	const finishStyleRanges = (format) => {
+ 		for (const ranges of [format.rangePatterns, format.rangePatterns12]) for (const key of Object.keys(ranges)) {
+ 			if (key !== "default") continue;
+ 			const range = ranges[key];
+@@ -2823,8 +2861,8 @@ function parseDateTimeStyles({ dateFormat, timeFormat, dateTimeFormat, dateTimeF
+ 				configurable: true
+ 			});
+ 		}
+-		return format;
+ 	};
++	const parseStyle = (pattern) => parseDateTimeSkeleton(pattern, pattern, () => findIntervalFormat(pattern, intervalFormats), intervalFormats.intervalFormatFallback, true, finishStyleRanges);
+ 	return {
+ 		dateFormat: {
+ 			full: parseStyle(dateFormat.full),
+@@ -2903,7 +2941,7 @@ DateTimeFormat.__addLocaleData = function __addLocaleData(...data) {
+ 			Object.defineProperty(processedData.formats, calendar, {
+ 				enumerable: true,
+ 				get() {
+-					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
++					return parsed ??= Object.keys(formats[calendar]).map((skeleton) => parseDateTimeSkeleton(skeleton, formats[calendar][skeleton], () => findIntervalFormat(skeleton, calendarIntervals, formats[calendar][skeleton]), calendarIntervals.intervalFormatFallback, true));
+ 				}
+ 			});
+ 		}

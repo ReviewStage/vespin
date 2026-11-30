@@ -3,7 +3,7 @@
 //
 // The brand's colors as plain values, from the table @repo/ui's brand.css
 // is written from, for what reads no custom property: an email, a check of
-// the palette's contrast.
+// the palette's contrast, a Manager's face drawn as a picture.
 
 export const BRAND_PALETTE = {
   LIGHT: {
@@ -90,11 +90,30 @@ export const MANAGER_FACE_FILL = {
   yellow: { LIGHT: "#e7ce8d", DARK: "#ffe7a5" },
   green: { LIGHT: "#8ac893", DARK: "#a7e3ad" },
   blue: { LIGHT: "#86b9e9", DARK: "#aad3ff" },
-  pink: { LIGHT: "#ee8ea0", DARK: "#ffabbc" },
+  pink: { LIGHT: "#e88eb9", DARK: "#ffabbc" },
   purple: { LIGHT: "#ce8fdc", DARK: "#e9abf5" },
   peach: { LIGHT: "#eab08a", DARK: "#ffcba3" },
   red: { LIGHT: "#f08f89", DARK: "#ffaba3" },
   orange: { LIGHT: "#eab08a", DARK: "#ffcba3" },
   teal: { LIGHT: "#8ecbd0", DARK: "#ace5ea" },
   gray: { LIGHT: "#b6b6ba", DARK: "#cfcfd1" },
+} as const;
+
+// The file tree's palette, which a sidebar section's glyph and a Manager's
+// glyph face wear their color in, in the light theme and the dark: the same
+// values @repo/ui's file-icon.css names --file-icon-*.
+export const FILE_ICON_INK = {
+  GRAY: { LIGHT: "#84848a", DARK: "#adadb1" },
+  RED: { LIGHT: "#d52c36", DARK: "#ff6762" },
+  VERMILION: { LIGHT: "#ff8c5b", DARK: "#d5512f" },
+  ORANGE: { LIGHT: "#d07427", DARK: "#ffa359" },
+  YELLOW: { LIGHT: "#aa870d", DARK: "#ffd452" },
+  GREEN: { LIGHT: "#199f43", DARK: "#5ecc71" },
+  TEAL: { LIGHT: "#169aa4", DARK: "#64d1db" },
+  CYAN: { LIGHT: "#1ca1c7", DARK: "#68cdf2" },
+  BLUE: { LIGHT: "#1a85d4", DARK: "#69b1ff" },
+  INDIGO: { LIGHT: "#693acf", DARK: "#9d6afb" },
+  PURPLE: { LIGHT: "#a631be", DARK: "#d568ea" },
+  PINK: { LIGHT: "#d32a61", DARK: "#ff678d" },
+  MAUVE: { LIGHT: "#594c5b", DARK: "#79697b" },
 } as const;

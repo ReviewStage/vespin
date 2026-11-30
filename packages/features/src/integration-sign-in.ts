@@ -1,5 +1,6 @@
 import { Duration } from "effect";
 import { saidWords } from "./integration-health.js";
+import type { IntegrationStatusView } from "./integration-view.js";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
@@ -262,6 +263,37 @@ export function signInByGitHub(server: string): boolean {
   return (
     provider !== undefined && INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
   );
+}
+
+/** What a Cancel asks the service: the provider, and the account by its connection name where it is not the provider's first. */
+export interface SignInCancelAsk {
+  readonly provider: IntegrationProvider;
+  readonly connection?: string;
+}
+
+/**
+ * Where `server` stands once its sign-in is canceled, or nothing where the
+ * Cancel did not land: no such server, or a service that did not answer or
+ * answered a failure. Note that GitHub's connect is ended in the window
+ * alone and stands disconnected, because the service holds no sign-in of
+ * it to cancel.
+ */
+export async function signInCanceled(
+  server: string,
+  cancel: (ask: SignInCancelAsk) => Promise<IntegrationStatusView>,
+): Promise<IntegrationStatus | undefined> {
+  const provider = integrationConnectionOf(server)?.provider;
+
+  if (provider === undefined) return undefined;
+
+  if (signInByGitHub(server)) return INTEGRATION_STATUS.DISCONNECTED;
+
+  const answer = await cancel({
+    provider,
+    ...(server === provider ? undefined : { connection: server }),
+  }).catch(() => undefined);
+
+  return answer === undefined || "failure" in answer ? undefined : answer.status;
 }
 
 /** The earliest deadline of a sign-in waited on, which the wait is armed for whenever it moves. */

@@ -1,4 +1,5 @@
 import { type ReactNode, useRef } from "react";
+import { cn } from "../../cn.js";
 import { said } from "../../said.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import { type TitleSeat, useWrapWhenCut } from "../../use-wrap-when-cut.js";
@@ -50,6 +51,31 @@ import { wholeWordsHint } from "../tooltip/hint.js";
  */
 const BAR =
   "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground";
+
+/**
+ * How tall the bar stands and how its title reads: a tab's or a dock's bar, a
+ * control high with its title in the caption's type; or a pane's head, as a
+ * thread's beside a conversation, as tall as a page's top row with its title
+ * in a toolbar's, so it reads as that pane's heading.
+ */
+export const PANE_BAR_SIZE = {
+  REGULAR: "regular",
+  HEAD: "head",
+} as const;
+
+export type PaneBarSize = (typeof PANE_BAR_SIZE)[keyof typeof PANE_BAR_SIZE];
+
+/** Each size's height, over the bar's own. */
+const BAR_SIZE = {
+  [PANE_BAR_SIZE.REGULAR]: "",
+  [PANE_BAR_SIZE.HEAD]: "min-h-ui-48",
+} as const satisfies Record<PaneBarSize, string>;
+
+/** Each size's title type. */
+const TITLE_SIZE = {
+  [PANE_BAR_SIZE.REGULAR]: "",
+  [PANE_BAR_SIZE.HEAD]: "text-toolbar-title font-toolbar-title",
+} as const satisfies Record<PaneBarSize, string>;
 
 /** Words leading the bar start where a tab's glyph does, a row's inset in. */
 const LEAD =
@@ -107,6 +133,7 @@ function BarMenu({ menu }: { menu: PaneBarMenu }): React.JSX.Element {
 
 /** The bar over a tab or a dock: its lead, middle, and actions in that order, and its ⋯ last. */
 export function PaneBar({
+  size = PANE_BAR_SIZE.REGULAR,
   start,
   mark,
   title,
@@ -117,6 +144,8 @@ export function PaneBar({
   menu,
   end,
 }: {
+  /** How tall it stands and how its title reads; a tab's bar where none is said. */
+  size?: PaneBarSize | undefined;
   /** The toggle of the pane on the view's left, at the bar's very start. */
   start?: ReactNode;
   /** What leads the title: the thing's glyph, or a chip naming it. */
@@ -144,7 +173,7 @@ export function PaneBar({
 
   const words = titled ? (
     <OneLine
-      className="ui-pane-bar-title flex-initial text-foreground"
+      className={cn("ui-pane-bar-title flex-initial text-foreground", TITLE_SIZE[size])}
       hint={wholeWordsHint(title)}
       words={title}
     >
@@ -155,7 +184,7 @@ export function PaneBar({
   return (
     <header
       ref={frame}
-      className={wrapped ? `${BAR} ${WRAPPED}` : BAR}
+      className={cn(BAR, BAR_SIZE[size], wrapped && WRAPPED)}
       data-wrapped={wrapped ? "true" : undefined}
     >
       {said(start) ? <div className={START}>{start}</div> : null}

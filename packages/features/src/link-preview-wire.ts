@@ -1,3 +1,4 @@
+import { itemKind, literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 
 /**
@@ -66,7 +67,7 @@ export const linkPreviewUrlSchema = EffectSchema.String.check(
 
 /** A page's icon or picture: its bytes in base64 under the type they sniffed as. */
 const linkPreviewPictureSchema = EffectSchema.Struct({
-  type: EffectSchema.Literals(Object.values(LINK_PREVIEW_PICTURE_TYPE)),
+  type: itemKind(EffectSchema.Literals(Object.values(LINK_PREVIEW_PICTURE_TYPE))),
   base64: EffectSchema.String,
 });
 
@@ -79,8 +80,9 @@ const linkPreviewSchema = EffectSchema.Struct({
   title: EffectSchema.optionalKey(EffectSchema.String),
   description: EffectSchema.optionalKey(EffectSchema.String),
   siteName: EffectSchema.optionalKey(EffectSchema.String),
-  icon: EffectSchema.optionalKey(linkPreviewPictureSchema),
-  image: EffectSchema.optionalKey(linkPreviewPictureSchema),
+  /** A picture of a type this build does not know reads as none, since it could not draw it. */
+  icon: optionalReadingUnknown(linkPreviewPictureSchema),
+  image: optionalReadingUnknown(linkPreviewPictureSchema),
 });
 
 export type LinkPreview = typeof linkPreviewSchema.Type;
@@ -88,7 +90,13 @@ export type LinkPreview = typeof linkPreviewSchema.Type;
 /** A page's preview (POST): what it says of itself, or why it has none. */
 export const linkPreviewAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ preview: linkPreviewSchema }),
-  EffectSchema.Struct({ refused: EffectSchema.Literals(Object.values(LINK_PREVIEW_REFUSAL)) }),
+  EffectSchema.Struct({
+    /** A refusal this build does not know reads as the page unread, which says only that it has no preview. */
+    refused: literalsReadingUnknown(
+      Object.values(LINK_PREVIEW_REFUSAL),
+      LINK_PREVIEW_REFUSAL.UNREAD,
+    ),
+  }),
 ]);
 
 export type LinkPreviewAnswer = typeof linkPreviewAnswerSchema.Type;

@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -86,7 +85,7 @@ function standHost(
 async function drawn(element: ReactElement): Promise<HTMLElement> {
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  act(() => root?.render(withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), element)));
+  act(() => root?.render(withExperiments(NO_EXPERIMENTS, element)));
   await settle();
 
   return container;
@@ -337,7 +336,7 @@ test("a picture whose read went unanswered says it could not be read, with Retry
   act(() =>
     root?.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(DescriptionBody, { task: taskOf(taskId, next) }),
       ),
     ),

@@ -18,7 +18,6 @@ import {
   agentFaceRequestSchema,
   agentMessageRequestSchema,
   agentMessagesAnswerSchema,
-  agentMoveRequestSchema,
   agentPinRequestSchema,
   agentQueueChangeSchema,
   agentRenameRequestSchema,
@@ -26,6 +25,7 @@ import {
   agentStartRequestFields,
   agentSummarySchema,
   localAgentRefusalSchema,
+  type MessageComment,
   refusedDeviceSchema,
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
@@ -104,6 +104,7 @@ import {
   soundRenameRequestSchema,
 } from "./sound-clip-wire.js";
 import { MP4_TYPE, playableVideoTypeSchema } from "./video-signature.js";
+import { viewChoiceWriteSchema } from "./view-choice-wire.js";
 import { voiceSessionRequestSchema } from "./voice-wire.js";
 
 /**
@@ -170,6 +171,7 @@ const AGENT_ACCOUNT_CALLS = {
     renameSound: accountContract.renameSound,
     removeSound: accountContract.removeSound,
     chooseSound: accountContract.chooseSound,
+    writeViewChoice: accountContract.writeViewChoice,
   },
 };
 
@@ -312,6 +314,9 @@ const AGENT_MESSAGE_CALLS = {
     remindItem: inboxContract.remindItem,
     markAllRead: inboxContract.markAllRead,
   },
+  agents: {
+    remindThread: agentsContract.remindThread,
+  },
 };
 
 /**
@@ -434,6 +439,11 @@ export type DevicePresenceAnswerView = typeof devicePresenceAnswerViewSchema.Typ
 export const machineAllowedAppsAnswerViewSchema = answerView(hostsContract.allowedApps);
 
 export type MachineAllowedAppsAnswerView = typeof machineAllowedAppsAnswerViewSchema.Type;
+
+/** One app's icon as one of the account's own Macs drew it, as the window hears it: the icon, none, or why not. */
+export const macAppIconAnswerViewSchema = answerView(hostsContract.appIcon);
+
+export type MacAppIconAnswerView = typeof macAppIconAnswerViewSchema.Type;
 
 /** A host removed, as the window hears it: done, or why not. */
 export const hostDoneAnswerViewSchema = answerView(hostsContract.remove);
@@ -619,6 +629,16 @@ export const soundChoiceAnswerViewSchema = answerView(accountContract.chooseSoun
 
 export type SoundChoiceAnswerView = typeof soundChoiceAnswerViewSchema.Type;
 
+/** One of the account's view choices kept or forgotten, as a surface asks it. */
+export const viewChoiceWriteParamsSchema = viewChoiceWriteSchema;
+
+export type ViewChoiceWriteParams = typeof viewChoiceWriteParamsSchema.Type;
+
+/** A view choice's write, as the window hears it: the transaction it committed in, or why there is no answer. */
+export const viewChoiceWrittenViewSchema = answerView(accountContract.writeViewChoice);
+
+export type ViewChoiceWrittenView = typeof viewChoiceWrittenViewSchema.Type;
+
 /** A workspace's memories, as the window hears one forgotten: the memories as they stand, or why there are none. */
 export const memoriesAnswerViewSchema = answerView(accountContract.forgetMemory);
 
@@ -792,6 +812,8 @@ export interface SendingMessage {
   readonly taskId?: string;
   /** The account that sent it, whose windows alone draw it; none for one sent while nobody was signed in. */
   readonly sentBy?: string;
+  /** The line drawn in place of its words, where they are notes on a page (`messageCommentSchema`); none for a typed message. */
+  readonly comment?: MessageComment;
   /** Why the service did not take it, where it did not; none while it is on its way. */
   readonly refused?: AgentMessageRefusal;
 }
@@ -848,11 +870,12 @@ export const managerChatUnsendParamsSchema = EffectSchema.Struct({
 
 export type ManagerChatUnsendParams = typeof managerChatUnsendParamsSchema.Type;
 
-/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, and the reaction as the service takes it (`managerChatReactRequestSchema`). */
+/** A member's reaction given a message of a Manager's chat, or taken off it, as the window asks it: the Manager, the message, the reaction as the service takes it (`managerChatReactRequestSchema`), and its emoji, which the host draws it by until the chat's read carries it and never sends. */
 export const managerChatReactParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
   ...managerChatReactRequestSchema.fields,
+  emoji: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatReactParams = typeof managerChatReactParamsSchema.Type;
@@ -1037,8 +1060,6 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
-export type ManagerChatOlderParams = typeof managerChatOlderParamsSchema.Type;
-
 /**
  * Messaging an agent, as the window asks it: the agent, and the message
  * request the service takes, its key the window's own; and what the host
@@ -1138,24 +1159,36 @@ export const agentUnreadFromSchema = EffectSchema.Struct({
   sentAt: countedNumber,
 });
 
-/** A look at a Manager's chat, or Mark unread from one of its messages (`unreadFrom`), as the window names it to move the reader's own mark (`read-mark.ts`). */
+/** A look at a Manager's chat, or Mark unread from one of its messages (`unreadFrom`), as the window names it to move the reader's own mark (`read-mark.ts`); naming a thread (`thread`, its root message's id) moves the reader's mark of that thread alone. */
 export const agentMarkReadParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   readMark: readMarkSchema,
   unreadFrom: EffectSchema.optionalKey(agentUnreadFromSchema),
+  thread: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentMarkReadParams = typeof agentMarkReadParamsSchema.Type;
 
+/** The reader's reminder on one thread of a Manager's chat (`thread`, its root message's id) set for an instant, in epoch milliseconds, on the message of it `messageId` names or on the thread as a whole, or cleared where `until` is null; whether it is read stands as it was. */
+export const agentRemindThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.NonEmptyString,
+  until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type AgentRemindThreadParams = typeof agentRemindThreadParamsSchema.Type;
+
+/** The reader's reminder on a thread set or cleared, as the window hears it: the thread's id and when the reminder comes due, or why there is no answer. */
+export const agentRemindThreadViewSchema = answerView(agentsContract.remindThread, {
+  as: AGENT_INBOX_WRITE_RENAMES,
+});
+
+export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
+
 /** One agent, as the window names it to stop or to delete. */
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
-});
-
-/** One agent moved to another place in the same agent, as the window asks it: the agent, and the cloud or one of the member's devices (`coder-host/move.ts`). */
-export const agentMoveParamsSchema = EffectSchema.Struct({
-  ...agentStopParamsSchema.fields,
-  ...agentMoveRequestSchema.fields,
 });
 
 /** An agent's chat said shown or hidden by the window or device showing it (`agentChatHoldSchema`), or a bare warm as a build older than the hold asks. */
@@ -1466,10 +1499,13 @@ export const agentInboxReadStateParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxReadStateParams = typeof agentInboxReadStateParamsSchema.Type;
 
-/** One item's reminder set for the account for an instant, in epoch milliseconds, or canceled where `until` is null; whether it is read stands as it was. */
+/** One item's reminder set for the account for an instant, in epoch milliseconds, on the message of its thread `messageId` names or on the item as a whole, or canceled where `until` is null; whether it is read stands as it was. */
 export const agentInboxRemindParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   until: EffectSchema.NullOr(countedNumber),
+  messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  /** On a cancel, the instant the reminder seen came due at, which cancels that one alone, so a reminder set again since stands. */
+  dueAt: EffectSchema.optionalKey(countedNumber),
 });
 
 export type AgentInboxRemindParams = typeof agentInboxRemindParamsSchema.Type;
@@ -1500,6 +1536,21 @@ export const agentInboxReadAllViewSchema = answerView(inboxContract.markAllRead,
 
 export type AgentInboxReadAllView = typeof agentInboxReadAllViewSchema.Type;
 
+/** A page of the account's settled items older than its feed holds, as an Inbox listing every item asks the host for it: the cursor the page reads past, the service's own word, where it is not the first. */
+export const agentInboxOlderPageParamsSchema = EffectSchema.Struct({
+  before: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type AgentInboxOlderPageParams = typeof agentInboxOlderPageParamsSchema.Type;
+
+/** A page of older items read into the host, as the window hears it: the cursor the next page reads past, none after the last, or that the service did not answer. The items reach the window on app state (`LIVE_READ.INBOX_OLDER`), never here. */
+export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ next: EffectSchema.optionalKey(EffectSchema.NonEmptyString) }),
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
+
 /** What waits across the account, as main hears it each time it moves: every open item, or why there is none. */
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   accountInboxAnswerSchema,
@@ -1526,14 +1577,6 @@ export const agentPictureParamsSchema = EffectSchema.Struct({
   /** The video the window plays, as an inbox attachment's read takes it. */
   playable: EffectSchema.optionalKey(playableVideoTypeSchema),
 });
-
-/** One picture a tool answered an agent, as `agentPictureParamsSchema` names it, and the file of the device its bytes are written to. */
-export const agentPictureFileParamsSchema = EffectSchema.Struct({
-  ...agentPictureParamsSchema.fields,
-  path: EffectSchema.NonEmptyString,
-});
-
-export type AgentPictureFileParams = typeof agentPictureFileParamsSchema.Type;
 
 /** One part of a message of an agent's transcript, or one of its workers' where `callId` names the delegation call that started it, by the message's id and the part's index among its parts: what the page carried cut (`cutParts`). */
 export const agentPartParamsSchema = EffectSchema.Struct({
@@ -1577,19 +1620,6 @@ export const agentInboxAttachmentViewSchema = EffectSchema.Union([
 ]);
 
 export type AgentInboxAttachmentView = typeof agentInboxAttachmentViewSchema.Type;
-
-/**
- * One picture a tool answered an agent, read straight into a file of the
- * device rather than as base64, as the iOS app reads one: written to
- * `path`, whose bytes never reach the JavaScript that asked, and answered
- * with the type it was served as, or why there is none.
- */
-export const agentPictureFileViewSchema = EffectSchema.Union([
-  EffectSchema.Struct({ contentType: servedFileTypeSchema }),
-  failed,
-]);
-
-export type AgentPictureFileView = typeof agentPictureFileViewSchema.Type;
 
 /** One image an agent's pull request's overview names, as the window asks for it: the agent, and the address GitHub's rendering spelled. */
 export const agentGitHubImageParamsSchema = EffectSchema.Struct({

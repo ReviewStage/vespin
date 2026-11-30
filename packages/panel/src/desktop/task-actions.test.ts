@@ -16,14 +16,13 @@ import {
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { draftTab } from "@repo/ui/tab-strip-model";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { appCommandOffered, runAppCommand } from "../app-commands.js";
+import { runAppCommand } from "../app-commands.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { MAIN_TAB, SIDE_PANEL_TAB } from "../tasks/task-tab-model.js";
@@ -42,7 +41,6 @@ import {
   handHostReads,
   handMembers,
   readExperiments,
-  writeExperiments,
 } from "../testing/app-state.js";
 import { startQueriesAfresh, withQueryClient } from "../testing/copy-feedback.js";
 import { overEveryTask } from "../testing/history-rows.js";
@@ -59,7 +57,7 @@ import { DesktopTasks } from "./desktop-tasks.js";
 import { taskCardOf } from "./task-card.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -411,7 +409,7 @@ test("the plan's name reaches the recording only as masked text, never in an att
   }
 });
 
-/** The open task's tab, `SHARED_PLAN` open as `me` reads it and `OTHER` beside it in the list, its column on no tab and its panel shut. */
+/** The open task's tab, `SHARED_TASK` open as `me` reads it and `OTHER` beside it in the list, its column on no tab and its panel shut. */
 function sharedTab(me: string): TasksControl {
   return tasksControl({
     page: TASKS_PAGE.TASK,
@@ -793,7 +791,7 @@ test("a task's card says who created it where others share its workspace, the re
   // A service that names no creator leaves the card as it was.
   assert.deepEqual(details(OTHER, STAGE), []);
 
-  // A task an agent made for the reader says so in a workspace of one too.
+  // A task an agent made for the reader says who it is for and, on its own line, the agent, in a workspace of one too.
   const byAgent = {
     ...charles,
     ownerId: DEAN.userId,
@@ -801,7 +799,7 @@ test("a task's card says who created it where others share its workspace, the re
     origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "agent-gone" },
   } as const;
 
-  assert.deepEqual(details(byAgent, PERSONAL), ["Created by Agent for you"]);
+  assert.deepEqual(details(byAgent, PERSONAL), ["Created for you", "by Agent"]);
 });
 
 test("a task's card's creator line opens the creator's page in the window, and is words outside it", () => {
@@ -825,7 +823,7 @@ test("a task's card's creator line opens the creator's page in the window, and i
     );
 
     return [...view.querySelectorAll<HTMLElement>('.ui-hover-card-row[data-look="detail"]')].find(
-      (each) => each.textContent?.includes("Created by"),
+      (each) => each.textContent?.includes("Created"),
     );
   };
 
@@ -836,14 +834,15 @@ test("a task's card's creator line opens the creator's page in the window, and i
   unmountAll();
   assert.equal(drawn(false)?.tagName, "SPAN");
 
-  // A task an agent made for Charles still opens Charles's page, the member it names.
-  const byAgent = drawn(true, {
+  // A task an agent made for Charles names him on a line of its own, which opens his page.
+  const forLine = drawn(true, {
     ...charles,
     origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "agent-gone" },
   });
 
-  assert.equal(byAgent?.tagName, "BUTTON");
-  act(() => byAgent?.click());
+  const charlesRef = forLine?.querySelector<HTMLElement>('[data-actor-ref][data-kind="person"]');
+  assert.ok(charlesRef, "the line names Charles");
+  act(() => charlesRef.click());
   assert.deepEqual(opened, [CHARLES.userId, CHARLES.userId]);
   unmountAll();
 });
@@ -1179,20 +1178,6 @@ test("the open task's topbar and its sidebar row offer the one menu, Status, Pri
     ],
     "no chord but the focused row's letters acts on a task that is not open",
   );
-});
-
-test("while Descriptions is off the Plan tab's ⋯ offers no Copy description or Version history, and neither chord answers", () => {
-  const { tasks } = openTab({ [TASK.id]: "acme/app" });
-
-  writeExperiments({});
-  openTaskMenu(mountDescriptionTab(tasks));
-  const offered = menuItems().map(itemLabel);
-  assert.deepEqual(
-    ["Copy description", "Version history"].filter((item) => offered.includes(item)),
-    [],
-  );
-  assert.equal(appCommandOffered(APP_COMMAND.COPY_CONTENT), false);
-  assert.equal(appCommandOffered(APP_COMMAND.VERSION_HISTORY), false);
 });
 
 /** The open menu's name and its items' words, or nothing where none stands. */

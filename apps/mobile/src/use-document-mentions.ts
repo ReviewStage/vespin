@@ -1,6 +1,5 @@
 // use-document-mentions.ts -- what an `@` typed in a document's words offers, as a task's description or an automation's prompt is edited: the `@` word its caret stands in, and a pick putting the mention's pill in its place, held the one way for every document field.
 
-import { mentionPill } from "@repo/features/pill-words";
 import type { CaretAtWord, DocumentFieldHandle, DocumentPageMentions } from "@repo/ui-native";
 import { type RefObject, useState } from "react";
 import { useMentionOffer } from "./use-mention-offer.js";
@@ -27,7 +26,7 @@ export function useDocumentMentions(
 
   const offered = useMentionOffer(place, {
     word: listening ? atWord : undefined,
-    pick: (mention) => field.current?.pick(mentionPill(mention.name, mention.target)),
+    pick: (pill) => field.current?.pick(pill),
     rewrite: (words) => field.current?.rewrite(words),
   });
 

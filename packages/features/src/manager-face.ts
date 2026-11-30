@@ -1,10 +1,12 @@
 /**
- * manager-face.ts -- the friendly face a Manager wears: one of a few React Kawaii characters, or one emoji, in one of a few soft colors.
+ * manager-face.ts -- the friendly face a Manager wears: one of a few React Kawaii characters, one emoji, or one Lucide glyph, in one of a few soft colors.
  *
  * A face is a pair of values, a character and a color, each from a fixed set,
  * so the service stores two short words and every client draws the same face
- * from them (`@repo/ui`'s `ManagerFace`), and it may wear one emoji in the
- * character's place, checked as a section's emoji is (`emoji-wire.ts`). The
+ * from them (`@repo/ui`'s `ManagerFace`), and it may wear one emoji or one
+ * Lucide glyph in the character's place, checked as a section's icon is
+ * (`emoji-wire.ts`, `glyph-wire.ts`), the glyph drawn in its color's ink
+ * as a section's glyph is (`manager-face-ink.ts`). The
  * words are stored values: a character or a color may be added, but one
  * already stored keeps its spelling, and one no longer offered (`peach`)
  * still reads. The characters are those of React Kawaii's set whose face still
@@ -18,13 +20,15 @@
  * desktop its Managers, drawn in a face it can draw. A face a member picks
  * travels as `managerFacePickSchema`, which takes only the words it names,
  * so a pick is stored as it was asked or refused. Note that a build before
- * the emoji reads a face that wears one as its character, since a decode
- * leaves out a key its schema does not name.
+ * the emoji or the glyph reads a face that wears one as its character, since
+ * a decode leaves out a key its schema does not name, which is why a face
+ * keeps its character whatever it wears.
  */
 
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { emojiSchema } from "./emoji-wire.js";
+import { glyphSchema } from "./glyph-wire.js";
 
 /** Which character a Manager's face is. */
 export const MANAGER_FACE_CHARACTER = {
@@ -92,12 +96,17 @@ export const MANAGER_FACE_COLOR_NAME = {
   [MANAGER_FACE_COLOR.GRAY]: "Gray",
 } as const satisfies Record<ManagerFaceColor, string>;
 
-/** A Manager's face: its character and the color it is drawn in, and the emoji it wears in the character's place, if any. */
+/** A Manager's face: its character and the color it is drawn in, and the emoji or the Lucide glyph, by its name, it wears in the character's place, if any. */
 export interface ManagerFace {
   readonly character: ManagerFaceCharacter;
   readonly color: ManagerFaceColor;
   readonly emoji?: string;
+  readonly glyph?: string;
 }
+
+/** Whether a face names both an emoji and a glyph, which a pick may not. */
+const wearsOne = (face: { readonly emoji?: string; readonly glyph?: string }) =>
+  face.emoji === undefined || face.glyph === undefined;
 
 /** A Manager's face as the agent's row keeps it and every read carries it. */
 export const managerFaceSchema = EffectSchema.Struct({
@@ -107,20 +116,28 @@ export const managerFaceSchema = EffectSchema.Struct({
   ),
   color: literalsReadingUnknown(Object.values(MANAGER_FACE_COLOR), MANAGER_FACE_COLOR.YELLOW),
   emoji: EffectSchema.optionalKey(emojiSchema),
+  glyph: EffectSchema.optionalKey(glyphSchema),
 });
 
-/** A face a member picks, at New Manager or in a Manager's Settings: a character and a color this build names, and one emoji or none, refused otherwise. */
+/** A face a member picks, at New Manager or in a Manager's Settings: a character and a color this build names, and one emoji, one glyph, or neither, refused otherwise. */
 export const managerFacePickSchema = EffectSchema.Struct({
   character: EffectSchema.Literals(Object.values(MANAGER_FACE_CHARACTER)),
   color: EffectSchema.Literals(Object.values(MANAGER_FACE_COLOR)),
   emoji: EffectSchema.optionalKey(emojiSchema),
-});
+  glyph: EffectSchema.optionalKey(glyphSchema),
+}).check(EffectSchema.makeFilter(wearsOne));
 
-/** What a face is called, its color then its character, "Purple cat", or its emoji, "Purple 🚀", as every picker names it, since a face says nothing to a reader who cannot see it. */
+/**
+ * What a face is called, its color then its character, "Purple cat", its
+ * emoji, "Purple 🚀", or its glyph's words, "Purple book open", as every
+ * picker names it, since a face says nothing to a reader who cannot see it.
+ */
 export function managerFaceName(face: ManagerFace): string {
   const color = MANAGER_FACE_COLOR_NAME[face.color];
 
   if (face.emoji !== undefined) return `${color} ${face.emoji}`;
+
+  if (face.glyph !== undefined) return `${color} ${face.glyph.replaceAll("-", " ")}`;
 
   return `${color} ${MANAGER_FACE_CHARACTER_NAME[face.character].toLowerCase()}`;
 }
@@ -147,7 +164,7 @@ export function managerFacesFound(query: string): readonly ManagerFace[] {
 /** What a client says where a change of a Manager's face did not take. */
 export const MANAGER_FACE_FAILED = "Couldn't change the Manager's face.";
 
-/** Whether two faces are one: the same character and color, and the same emoji or none, so a pick that changes the emoji alone is a change. */
+/** Whether two faces are one: the same character and color, and the same emoji and glyph or none, so a pick that changes either alone is a change. */
 export function sameManagerFace(
   one: ManagerFace | undefined,
   other: ManagerFace | undefined,
@@ -155,6 +172,20 @@ export function sameManagerFace(
   return (
     one?.character === other?.character &&
     one?.color === other?.color &&
-    one?.emoji === other?.emoji
+    one?.emoji === other?.emoji &&
+    one?.glyph === other?.glyph
   );
+}
+
+/**
+ * `glyph` as a face in `color`, keeping the standing face's character, a
+ * ghost where none stands, so a build before the glyph still draws the
+ * character the Manager wore; every picker builds a glyph face here.
+ */
+export function glyphManagerFace(
+  standing: ManagerFace | undefined,
+  glyph: string,
+  color: ManagerFaceColor,
+): ManagerFace {
+  return { character: standing?.character ?? MANAGER_FACE_CHARACTER.GHOST, color, glyph };
 }

@@ -17,11 +17,9 @@ import {
   TASK_CALL_FAILURE,
   type TasksEditAnswer,
 } from "@repo/features/tasks-view";
-import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { isAudioDataUrl, isVideoDataUrl, STATUS_TONE } from "@repo/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { ImagePlusIcon } from "lucide-react";
 import { useMemo } from "react";
@@ -32,8 +30,6 @@ import { encodeImage } from "../feedback-images.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useWorkingToast } from "../toast.js";
 import { pressWrite, type UndoWrite } from "../undo-stack.js";
-import { appStateQuery, selectWorkspaces } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { ViewerAction } from "./attachment-viewer.js";
 import { useTaskMentions } from "./task-mentions.js";
 
@@ -269,24 +265,12 @@ const PICTURE_ADD = {
   cause: (answer) => ("refused" in answer ? answer.refused : answer),
 } satisfies UndoWrite<string, PictureLine, PictureLine, typeof ACT_KIND.TASKS_EDIT, PictureAnswer>;
 
-/** The account's workspaces before their first read lands. */
-const NO_WORKSPACES: readonly Workspace[] = [];
-
 /**
  * The viewer's Add to description, for a transcript drawn on a plan's page; none
- * where it is drawn off one, as an agent with no plan's is, nor while the
- * task's workspace has Descriptions off.
+ * where it is drawn off one, as an agent with no plan's is.
  */
 export function useAddToDescription(): ViewerAction | undefined {
   const page = useTaskMentions();
-  // The task's workspace, which its page names by its slug.
-  const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? NO_WORKSPACES;
-
-  const descriptionsOn = useWorkspaceExperiment(
-    page?.workspaceId ??
-      (page === undefined ? undefined : workspaceOfSlug(workspaces, page.workspace)?.id),
-    EXPERIMENT.DESCRIPTIONS,
-  );
 
   const { mutateAsync: sendEdit } = useMutation(actMutation(ACT_KIND.TASKS_EDIT));
   const { mutateAsync: sendKeep } = useMutation(actMutation(ACT_KIND.TASKS_PICTURE_KEEP));
@@ -296,7 +280,7 @@ export function useAddToDescription(): ViewerAction | undefined {
   return useMemo(() => {
     const taskId = page?.holder?.taskId;
 
-    if (!descriptionsOn || page === undefined || taskId === undefined || page.workspace === "") {
+    if (page === undefined || taskId === undefined || page.workspace === "") {
       return undefined;
     }
 
@@ -351,5 +335,5 @@ export function useAddToDescription(): ViewerAction | undefined {
       icon: <ImagePlusIcon aria-hidden="true" />,
       onPress: (chip: FileChip) => void add(chip),
     };
-  }, [descriptionsOn, sendEdit, sendKeep, queryClient, page, working]);
+  }, [sendEdit, sendKeep, queryClient, page, working]);
 }

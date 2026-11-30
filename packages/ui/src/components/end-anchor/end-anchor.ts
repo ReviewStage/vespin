@@ -35,7 +35,9 @@
  *   (`@repo/ui/virtual-rows`) stays its one writer.
  *
  * What the log itself scrolls to away from its end, as a link to one of its
- * lines does, lets go first (`release`).
+ * lines does, lets go first (`release`). A log drawn again where the reader
+ * left it scrolled up opens let go of its end (`opensStuck`), as a chat app
+ * keeps a channel's place, until the reader reaches its end again.
  */
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -60,12 +62,32 @@ function gapOf(box: HTMLElement): number {
   return box.scrollHeight - box.clientHeight - box.scrollTop;
 }
 
+/** Whether a log's box stands at its end, or near enough that a scroll there rounds to it. */
+export function standsAtEnd(box: HTMLElement): boolean {
+  return gapOf(box) <= END_PX;
+}
+
 /** Whether `shown`, an element or a range, stands within what `box` shows. */
 function inView(box: HTMLElement, shown: Element | Range): boolean {
   const view = box.getBoundingClientRect();
   const at = shown.getBoundingClientRect();
 
   return at.bottom > view.top && at.top < view.bottom;
+}
+
+/** Where the window's selection stands: its anchor and its focus, each a node and an offset in it. */
+type SelectionAt = readonly [Node | null, number, Node | null, number];
+
+/** Where the window's selection stands now. */
+function selectionNow(): SelectionAt {
+  const range = document.getSelection();
+
+  return [
+    range?.anchorNode ?? null,
+    range?.anchorOffset ?? 0,
+    range?.focusNode ?? null,
+    range?.focusOffset ?? 0,
+  ];
 }
 
 /** Takes a box to its end itself, where the caller scrolls it no way of its own. */
@@ -87,19 +109,25 @@ export interface EndAnchor {
  * Anchors the log `scroller` scrolls to its end, as this file's header
  * says: `content` is what it holds, heard as it grows and shrinks; `toEnd`
  * takes it to its end and answers whether it could, the box's own scroll
- * taking it there where it could not or none is handed.
+ * taking it there where it could not or none is handed; `opensStuck`, read
+ * as it is first drawn, says whether it opens keeping to its end, as it does
+ * unless said.
  */
 export function useEndAnchor({
   scroller,
   content,
   toEnd,
+  opensStuck = true,
 }: {
   scroller: RefObject<HTMLElement | null>;
   content: RefObject<HTMLElement | null>;
   toEnd?: (() => boolean) | undefined;
+  opensStuck?: boolean | undefined;
 }): EndAnchor {
-  const [stuck, setStuck] = useState(true);
-  const held = useRef(true);
+  const [stuck, setStuck] = useState(opensStuck);
+  const held = useRef(opensStuck);
+  // Whether the log opened let go of its end, as one drawn again where it was left scrolled up does, until its box is first laid out.
+  const openedAway = useRef(!opensStuck);
   const moveTo = useRef(toEnd);
   moveTo.current = toEnd;
 
@@ -129,8 +157,13 @@ export function useEndAnchor({
 
     if (box === null) return undefined;
 
+    // Note that a log opened let go of its end that stands at it once its box is first laid out, as one whose lines all fit its box does, keeps to it, as reaching it by a scroll does.
+    // A log let go after it opened, as one landing on its New rule is, stays where it was taken.
     const heard = new ResizeObserver(() => {
       if (held.current) pin();
+      else if (openedAway.current && box.clientHeight > 0 && standsAtEnd(box)) hold(true);
+
+      if (box.clientHeight > 0) openedAway.current = false;
     });
 
     // Note that what it holds is heard by its border box, so its padding growing, as room at its end does, moves the end too.
@@ -140,7 +173,7 @@ export function useEndAnchor({
     if (inside !== null) heard.observe(inside, { box: "border-box" });
 
     return () => heard.disconnect();
-  }, [scroller, content, pin]);
+  }, [scroller, content, pin, hold]);
 
   // The reader's input, and the scrolls it makes, let go of the end or reach it again; any other scroll off the end is undone while the log is stuck.
   useEffect(() => {
@@ -151,9 +184,9 @@ export function useEndAnchor({
     let touchY: number | undefined;
     let pressed = false;
     let keyed = false;
-    // Whether focus or the selection moved inside the log since the last scroll was heard, as a screen reader or a find moves them.
+    // Whether focus moved inside the log since the last scroll was heard, and where the selection stood then, as a screen reader or a find moves them.
     let focusMoved = false;
-    let selectionMoved = false;
+    let selectionSeen = selectionNow();
 
     const away = () => {
       if (held.current) hold(false);
@@ -199,20 +232,26 @@ export function useEndAnchor({
       if (event.target !== box) focusMoved = true;
     };
 
-    const onSelectionChange = () => {
-      const at = document.getSelection()?.focusNode;
-
-      if (at !== null && at !== undefined && box.contains(at)) selectionMoved = true;
-    };
-
     // Note that a scroll that brings into view what was just focused or selected in the log, as a screen reader or a find does, is the reader's.
-    const broughtIn = (): boolean => {
+    // The selection is compared with where the last scroll found it rather than heard by its change event, because that event is a task of its own, which a frame's scroll may run ahead of.
+    const broughtIn = (selection: SelectionAt): boolean => {
       const focused = document.activeElement;
       const range = document.getSelection();
 
       if (focusMoved && focused !== null && focused !== box && box.contains(focused)) {
         return inView(box, focused);
       }
+
+      const [anchorNode, anchorOffset, focusNode, focusOffset] = selection;
+      const [wasAnchor, wasAnchorOffset, wasFocus, wasFocusOffset] = selectionSeen;
+
+      const selectionMoved =
+        focusNode !== null &&
+        box.contains(focusNode) &&
+        (anchorNode !== wasAnchor ||
+          anchorOffset !== wasAnchorOffset ||
+          focusNode !== wasFocus ||
+          focusOffset !== wasFocusOffset);
 
       return (
         selectionMoved && range !== null && range.rangeCount > 0 && inView(box, range.getRangeAt(0))
@@ -225,11 +264,12 @@ export function useEndAnchor({
       const up = top < last;
       last = top;
       const reading = pressed || keyed || touchY !== undefined;
-      const atEnd = gapOf(box) <= END_PX;
+      const atEnd = standsAtEnd(box);
+      const selection = selectionNow();
 
-      if ((reading && up) || (!atEnd && !reading && broughtIn())) away();
+      if ((reading && up) || (!atEnd && !reading && broughtIn(selection))) away();
       focusMoved = false;
-      selectionMoved = false;
+      selectionSeen = selection;
 
       if (atEnd) {
         if (!held.current) hold(true);
@@ -247,7 +287,6 @@ export function useEndAnchor({
     box.addEventListener("keyup", onKeyUp);
     box.addEventListener("focusin", onFocusIn);
     box.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("selectionchange", onSelectionChange);
     globalThis.addEventListener("pointerup", onPointerUp);
     globalThis.addEventListener("pointercancel", onPointerUp);
 
@@ -261,7 +300,6 @@ export function useEndAnchor({
       box.removeEventListener("keyup", onKeyUp);
       box.removeEventListener("focusin", onFocusIn);
       box.removeEventListener("scroll", onScroll);
-      document.removeEventListener("selectionchange", onSelectionChange);
       globalThis.removeEventListener("pointerup", onPointerUp);
       globalThis.removeEventListener("pointercancel", onPointerUp);
     };

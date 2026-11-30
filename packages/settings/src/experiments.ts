@@ -10,33 +10,43 @@ import { Option, Schema } from "effect";
  * behind fail to compile.
  */
 export const EXPERIMENT = {
-  /** A workspace's memory: its coding agents keep and recall facts with remember and recall, reviewed in Settings › Memory. */
-  MEMORY: "memory",
   /** Skills: the skills a member installs into the app for their agents, managed in Settings › Skills, and the `/` list of skills in a box written to an agent. */
   SKILLS: "skills",
-  /** Descriptions: a task's description its coding agents keep current as they work, its comments and version history, and the tools and instructions they write it and answer its comments with. */
-  DESCRIPTIONS: "descriptions",
   /** Computer use: agents see and use the apps a member allows on their own Mac, in the background, through the `computer` tool. */
   COMPUTER_USE: "computer-use",
   /** Rewind restores files: a rewind or an edit of a message may put the agent's files back as they stood before it, from the checkout its runner records before each turn. */
   REWIND_FILES: "rewind-files",
   /** Turn changes: the files a turn changed, drawn under its words, and the Turn changes tab a file there opens, the diff of the checkouts the runner records before each turn. */
   TURN_CHANGES: "turn-changes",
-  /** Merge queue: every pull request GitHub's merge queues hold across the repositories the workspace's tasks work in, on a page of its own. */
-  MERGE_QUEUE: "merge-queue",
   /** Reply buttons: a button an agent puts in its reply, beside the line it is about, that starts a new agent on a brief it wrote, or sends one to a running agent, once a member presses it. */
   REPLY_BUTTONS: "reply-buttons",
-  /** Goals: `/goal` in a box written to an agent, which runs its harness's own goal (Claude Code's `/goal`, Codex's thread goal), the goal's row over the box, and its moves in the transcript. */
-  GOALS: "goals",
-  /** Move agents: an agent's Move to ›, its place chip's menu of places, and Move to cloud, each continuing the agent in the cloud or on another of the member's devices. */
-  MOVE_AGENTS: "move-agents",
   /** Cursor: Cursor as a third harness, its models in the picker and its API key in Settings › Agents, while it is being built. */
   CURSOR: "cursor",
-  /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
-  MANAGERS: "managers",
+  /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
+  INBOX_FEED: "inbox-feed",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
+
+/**
+ * A graduated workspace experiment whose stored choice a reader still asks
+ * after, by the key it was stored under. No gate reads one: Task
+ * descriptions' turn-on day alone still dates a description edited before
+ * it as stale.
+ */
+export const GRADUATED_WORKSPACE_EXPERIMENT = {
+  DESCRIPTIONS: "descriptions",
+} as const;
+
+export type GraduatedWorkspaceExperiment =
+  (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
+
+/**
+ * The day Task descriptions left Experimental and stood in every workspace,
+ * in epoch milliseconds: what a workspace that never turned it on dates its
+ * descriptions from, so one last edited before it is said to be stale.
+ */
+export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
 /**
  * Whose choice an experiment is, which every entry of `EXPERIMENTS` names.
@@ -105,14 +115,14 @@ export interface ExperimentEntry {
  */
 export const EXPERIMENTS = [
   {
-    key: EXPERIMENT.MANAGERS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    key: EXPERIMENT.INBOX_FEED,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
-    name: "Managers",
+    name: "Inbox feed",
     detail:
-      "A long-lived agent that delegates work across your workspace to agents it starts and follows.",
-    owner: "Charles",
-    since: "2026-11-18",
+      "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
+    owner: "Dean",
+    since: "2026-11-28",
   },
   {
     key: EXPERIMENT.CURSOR,
@@ -123,35 +133,6 @@ export const EXPERIMENTS = [
     detail: "Run agents on Cursor's models, with your own Cursor API key.",
     owner: "Dean",
     since: "2026-11-16",
-  },
-  {
-    key: EXPERIMENT.MOVE_AGENTS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Move agents",
-    detail: "Move an agent between the cloud and your machines, picking up where it left off.",
-    owner: "Charles",
-    since: "2026-11-13",
-  },
-  {
-    key: EXPERIMENT.GOALS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Goals",
-    detail:
-      "Type /goal and a condition, and the agent keeps working until it holds, with the goal shown over its box.",
-    owner: "Dean",
-    since: "2026-11-12",
-  },
-  {
-    key: EXPERIMENT.MERGE_QUEUE,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Merge queue",
-    detail:
-      "See every pull request waiting in GitHub's merge queues across your workspace's repositories, how its checks stand, and when it should merge.",
-    owner: "Charles",
-    since: "2026-11-12",
   },
   {
     key: EXPERIMENT.TURN_CHANGES,
@@ -192,15 +173,6 @@ export const EXPERIMENTS = [
     since: "2026-11-09",
   },
   {
-    key: EXPERIMENT.DESCRIPTIONS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Task descriptions",
-    detail: "Tasks get a description their agents keep up to date, with comments and history.",
-    owner: "Dean",
-    since: "2026-11-05",
-  },
-  {
     key: EXPERIMENT.SKILLS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
@@ -208,15 +180,6 @@ export const EXPERIMENTS = [
     detail: "Install skills for your agents, and use one by typing / in a message.",
     owner: "Charles",
     since: "2026-10-30",
-  },
-  {
-    key: EXPERIMENT.MEMORY,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Memory",
-    detail: "Agents remember how your team works and use it in later tasks.",
-    owner: "Dean",
-    since: "2026-10-23",
   },
 ] as const satisfies readonly ExperimentEntry[];
 
@@ -251,7 +214,6 @@ export function isWorkspaceExperiment(experiment: Experiment): experiment is Wor
   return isWorkspaceExperimentKey(experiment);
 }
 
-/** Whose choice an experiment is. */
 export function experimentScope(experiment: Experiment): ExperimentScope {
   return isWorkspaceExperiment(experiment) ? EXPERIMENT_SCOPE.WORKSPACE : EXPERIMENT_SCOPE.ACCOUNT;
 }

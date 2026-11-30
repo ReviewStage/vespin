@@ -366,7 +366,7 @@ function standInResizeObserver(): void {
   );
 }
 
-test("an item standing for a wait, or tagged beside a detail, is heard with those words after its label", () => {
+test("an item standing for a wait, tagged beside a detail, or wearing a mark on its glyph, is heard with those words after its label", () => {
   mount(
     createElement(Harness, {
       groups: [
@@ -385,6 +385,7 @@ test("an item standing for a wait, or tagged beside a detail, is heard with thos
             detail: "pnpm serve",
             onSelect: () => undefined,
           },
+          { label: "Acme", detail: "5 members", markWords: "2 waiting", onSelect: () => undefined },
         ],
       ],
     }),
@@ -396,6 +397,7 @@ test("an item standing for a wait, or tagged beside a detail, is heard with thos
     "Stop Dev server, pnpm dev, Running",
     "Check, Running",
     "Serve, Default, pnpm serve",
+    "Acme, 5 members, 2 waiting",
   ]);
 });
 
@@ -524,6 +526,19 @@ test("a right-click opens the same menu, and Escape hands focus to what was clic
   expect(focused()).toBe("Rename");
   key("Escape");
   expect(openMenu()).toBeNull();
+});
+
+test("a menu standing open draws nothing among its owner's elements, so a rule set by an element's place among them, as a log row's step under all but its last, moves nothing", () => {
+  mount(createElement(Harness, { groups: taskGroups([]) }));
+  const row = document.querySelector("p") ?? expect.fail("the row is drawn");
+  const owner = row.parentElement ?? expect.fail("the row stands in its owner");
+  act(() => {
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 10 }),
+    );
+  });
+  expect(openMenu()).not.toBeNull();
+  expect(owner.lastElementChild).toBe(row);
 });
 
 test("Right opens a submenu on its first item, and Left or Escape closes it alone, focus back on its item", () => {

@@ -121,6 +121,7 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
         <EmptyState
           title={READ_WORDS.FAILED}
           symbol={GLYPH.FAILED}
+          readFailed
           retry={() =>
             void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
               console.error("Reading the machines again did not go.", cause),

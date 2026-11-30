@@ -10,6 +10,7 @@ import {
 import { readPageById } from "@repo/database/models/task-pages";
 import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
+import type { AgentAttachment } from "@repo/features/agent-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
@@ -21,11 +22,9 @@ import {
   type DescriptionCommentThreadAnswer,
 } from "@repo/features/description-comment-wire";
 import { askedInWords } from "@repo/features/mention-link";
-import { EXPERIMENT } from "@repo/settings";
 import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { afterResponse } from "../http/after-response.js";
 import { cursorOf, heldUntilMoved } from "../http/held-read.js";
@@ -46,6 +45,7 @@ import {
   handCommentAskOver,
   reviewAskMessage,
 } from "./comment-ask.js";
+import { memberCommentFiles } from "./comment-files.js";
 import {
   actOnDescriptionCommentThread,
   startDescriptionCommentThread,
@@ -329,7 +329,7 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   const taking: { readonly to: DescriptionCommentAsked; readonly agent: CommentRecipient }[] = [];
 
   for (const { to, owed } of handedTo(thread, comment.words, writer)) {
-    const agent = yield* askableAgent(userId, taskId, to, thread).pipe(
+    const agent = yield* askableAgent(userId, taskId, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 
@@ -337,18 +337,21 @@ const mentionsHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
     else if (owed) unsent.push(to);
   }
 
+  // Note that the files are read from the thread as the comment found it, before the asks its hand-overs write.
   yield* afterResponse(
     "a comment's hand-over",
-    Effect.forEach(
-      taking,
-      ({ to, agent }) =>
-        handedOver(thread, comment, to, agent).pipe(
-          // Note that one hand-over not taken leaves the others, and the words, as they are.
-          Effect.catch((refusal) =>
-            Effect.logWarning(`a comment's hand-over was not taken: ${String(refusal)}`),
+    Effect.flatMap(memberCommentFiles(userId, taskId, [thread]), (files) =>
+      Effect.forEach(
+        taking,
+        ({ to, agent }) =>
+          handedOver(thread, comment, to, agent, files).pipe(
+            // Note that one hand-over not taken leaves the others, and the words, as they are.
+            Effect.catch((refusal) =>
+              Effect.logWarning(`a comment's hand-over was not taken: ${String(refusal)}`),
+            ),
           ),
-        ),
-      { discard: true },
+        { discard: true },
+      ),
     ),
   );
 
@@ -361,6 +364,7 @@ const handedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
   comment: MentioningComment,
   to: DescriptionCommentAsked,
   agent: CommentRecipient,
+  files: readonly AgentAttachment[],
 ) {
   const { userId, taskId } = comment;
 
@@ -387,6 +391,7 @@ const handedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
     clientKey: ask.clientKey,
     words: comment.words,
     to: agent,
+    files,
   });
 });
 
@@ -403,11 +408,7 @@ function mentionKey(clientKey: string, to: DescriptionCommentAsked): string {
 /**
  * An ask written in the thread handed to the one asked, in the words of the
  * thread as it now stands, its line taken back where the hand-over fails, so
- * the thread never says someone was asked who was not. A thread on the
- * description is handed over only while the task's workspace has Task
- * descriptions on, read again here because the hand-over runs past the
- * member's request (`afterResponse`), where the switch may have flipped
- * since `askableAgent` read it; one held back has its line taken back too.
+ * the thread never says someone was asked who was not.
  */
 const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly userId: string;
@@ -416,8 +417,9 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   readonly clientKey: string;
   readonly words: string;
   readonly to: CommentRecipient;
+  readonly files: readonly AgentAttachment[];
 }) {
-  const { userId, taskId, thread, clientKey, words, to } = input;
+  const { userId, taskId, thread, clientKey, words, to, files } = input;
 
   // The member's own newest ask names them, since an earlier one may be another member's.
   const asked = thread.entries.findLast(
@@ -427,13 +429,6 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const task = yield* hostedStoreOrUnavailable(readTaskHeader(userId, taskId));
 
   if (Option.isNone(task)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  if (
-    thread.page === undefined &&
-    !(yield* experimentOnIn(task.value.workspaceId, EXPERIMENT.DESCRIPTIONS))
-  ) {
-    return yield* withdrawnAsk(taskId, clientKey);
-  }
 
   const page =
     thread.page === undefined
@@ -472,6 +467,7 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
     threadId,
     words,
     line,
+    attachments: files,
   }).pipe(Effect.onError(() => withdrawnAsk(taskId, clientKey)));
 });
 
@@ -588,7 +584,7 @@ const reviewHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   for (const { to, owed, threads: theirs } of asked.values()) {
     // Note that a review's threads stand on one page, which Descriptions does not gate.
-    const agent = yield* askableAgent(userId, taskId, to, thread).pipe(
+    const agent = yield* askableAgent(userId, taskId, to).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
     );
 
@@ -696,6 +692,10 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     (entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED && entry.writer.by?.userId === userId,
   )?.writer.by?.name;
 
+  // Note that the words and the files are read from the threads as the review found them, before its own asks, which would end each thread past the comments it sends.
+  const sent = threads.filter((thread) => asked.some((each) => each.id === thread.id));
+  const files = yield* memberCommentFiles(userId, taskId, sent);
+
   yield* handCommentAskOver({
     userId,
     to: agent,
@@ -708,11 +708,8 @@ const reviewAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       page: { id: last.page.id, title: shown.title, newestVersion: page.value.newestVersion },
     }),
     threadId: last.id,
-    // Note that the words are read from the threads as the review found them, before its own asks, which would end each thread past the comments it sends.
-    words: reviewLineWords(
-      threads.filter((thread) => asked.some((each) => each.id === thread.id)),
-      userId,
-    ),
+    words: reviewLineWords(sent, userId),
+    attachments: files,
     line: { taskId, quote: undefined, page: { id: last.page.id, title: shown.title } },
   }).pipe(
     Effect.onError(() =>

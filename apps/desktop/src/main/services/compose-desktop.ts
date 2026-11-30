@@ -36,7 +36,7 @@ import { effectServiceLayer, serviceLayer } from "@repo/host/service-layer";
 import type { ColorCode } from "@repo/host/task-code-remote";
 import { HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { BrowserWindow, net, type WebContents } from "electron";
+import { app, BrowserWindow, net, type WebContents } from "electron";
 import { buildForEndToEnd } from "../bootstrap";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
@@ -53,6 +53,7 @@ import { createNativeNode, type NativeNode } from "./native-node";
 import { colorCodeInUtilityProcess } from "./task-code-coloring";
 import {
   createTelemetryService,
+  followAccountInReports,
   followUsageDataInReports,
   mainErrorReporting,
   type TelemetryService,
@@ -253,7 +254,9 @@ export function composeDesktop(
         services,
       );
 
-      // Every report main sends goes only while the device shares usage data, as the document says it does now.
+      // Every report main sends names the account signed in, from its first document on.
+      yield* followAccountInReports(state);
+      // And sends only while the device shares usage data, as the document says it does now.
       yield* followUsageDataInReports(state);
       const native = createNativeNode({ config, state });
 
@@ -287,10 +290,19 @@ export function composeDesktop(
       const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
       // A quit, a restart to update, and a sign-out ask first while a panel holds unsaved work.
       const unsavedWork = unsavedWorkHolders<WebContents>((sender) => sender.isDestroyed());
-      // The menu bar dims the commands the focused panel offers none of, drawn again as the focus moves.
+      // The menu bar dims the commands the focused panel offers none of, drawn again as the focus moves and as the app comes forward.
       const offers = menuOffers(config.showMenuBar);
       yield* Effect.acquireRelease(
-        Effect.sync(() => windows.onPanelFocusChanged(() => offers.focusMoved())),
+        Effect.sync(() => {
+          const stop = windows.onPanelFocusChanged((focused) => offers.focusMoved(focused));
+          const cameForward = () => offers.focusMoved(false);
+          app.on("did-become-active", cameForward);
+
+          return () => {
+            stop();
+            app.removeListener("did-become-active", cameForward);
+          };
+        }),
         (stop) => Effect.sync(stop),
       );
 

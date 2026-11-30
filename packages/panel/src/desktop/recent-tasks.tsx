@@ -150,6 +150,8 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
     <TaskListRow
       tasks={taskRowTab(tasks)}
       task={task}
+      // Note that the row wears its key, so a page keeping the reader's place as its Inbox's rows land above holds a row of Recent too (`useNewAbove`).
+      placeKey={task.id}
       opened={openedTaskOf(tasks)}
       workspaceName={tasks.workspace?.name ?? ""}
       cells={cells}

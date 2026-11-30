@@ -373,6 +373,8 @@ interface RepositoryMenuProps {
   onUnreached?: (() => void) | undefined;
   /** Whether a null value is a default still waiting on the read rather than No repository picked, so it reads as waiting while the read could still name one. */
   pending?: boolean | undefined;
+  /** Whether a pick is still owed: a null value reads Choose a repository, even where nothing is reached, until a repository or No repository is picked. */
+  owed?: boolean | undefined;
   /** Hears the repositories each successful read lists, `owner/name`. */
   onListed?: ((repositories: readonly string[]) => void) | undefined;
   /** Counts the asks from elsewhere to open the menu, each opening it. */
@@ -458,7 +460,8 @@ function useRepositoryListing(
 
   // Note that no repository is a choice of its own where the opener lets one go, so it is not said as a pick still owed.
   const nothingReached = rows.length === 0 && listed !== undefined;
-  const none = nothingReached || (onClear !== undefined && props.pending !== true);
+  const settled = nothingReached || (onClear !== undefined && props.pending !== true);
+  const none = props.owed !== true && settled;
 
   const label =
     value ??
@@ -707,6 +710,10 @@ export function RepositoriesChip(
     onToggle: (repository: string) => void;
     /** Hears the repositories each successful read lists, `owner/name`. */
     onListed?: ((repositories: readonly string[]) => void) | undefined;
+    /** Lets every pick go, offered as No repository pinned under the list, where the opener may stand on none; none picked then reads No repository. */
+    onClear?: (() => void) | undefined;
+    /** Whether a pick is still owed, so none picked reads Choose a repository until a repository or No repository is picked. */
+    owed?: boolean | undefined;
   },
 ): React.JSX.Element {
   const { values } = props;
@@ -718,6 +725,8 @@ export function RepositoriesChip(
       chooser: props.chooser,
       onChoose: props.onToggle,
       onListed: props.onListed,
+      onClear: props.onClear,
+      owed: props.owed,
     },
     (pick) => pick(),
   );

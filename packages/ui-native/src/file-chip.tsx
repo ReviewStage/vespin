@@ -2,11 +2,12 @@
 
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { SymbolView } from "expo-symbols";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs, useQuickLook } from "./held-menu.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
+import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
@@ -90,7 +91,7 @@ const READS_AGAIN = "Reads the file again";
  * A file's chip after a message's words, as the panel stands a file's chip:
  * its glyph, its name on one line, cut in its middle so its extension
  * stays, and its kind and its size under it as muted words apart, on
- * `SURFACE` inside a hairline. A press opens it full screen in the
+ * `CARD` inside a hairline. A press opens it full screen in the
  * system's Quick Look, which draws a PDF, a text file,
  * a spreadsheet or any other kind the system reads, and whose share button
  * opens it in another app; a file Quick Look can't read opens the share

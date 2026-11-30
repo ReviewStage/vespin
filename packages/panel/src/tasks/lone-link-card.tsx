@@ -3,7 +3,6 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_BLOCK } from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, readLink, taskNumberOf } from "@repo/features/link-grammar";
-import { LONE_LINK, type LoneLink, loneLinkOf } from "@repo/features/lone-link";
 import {
   decodeMention,
   isBareLink,
@@ -20,6 +19,7 @@ import { pagesQuery } from "../live-reads.js";
 import { pullRequestStateWord } from "./agent-model.js";
 import { LinesChanged, PUBLISHED_META_CLASS } from "./agent-published.js";
 import { InboxCodeCard, type InboxCodeDoors } from "./inbox-code-card.js";
+import { LONE_LINK, type LoneLink, loneLinkOf } from "./lone-link.js";
 import { githubName, MentionChipCard } from "./mention-chip.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { ShownPage } from "./shown-page.js";

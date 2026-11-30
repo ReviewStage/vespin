@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { workspaceIdSchema } from "./task-wire.js";
 import { ASSIGNABLE_ROLE } from "./workspace-wire.js";
@@ -91,6 +92,12 @@ const invitedEmailSchema = EffectSchema.Trim.check(
 );
 
 const invitationRoleSchema = EffectSchema.Literals(Object.values(INVITATION_ROLE));
+
+/** An invitation's role as an answer reads it: a role this build does not know reads as a member, the least one. */
+const invitationRoleReadSchema = literalsReadingUnknown(
+  Object.values(INVITATION_ROLE),
+  INVITATION_ROLE.MEMBER,
+);
 
 const readInvitedEmail = EffectSchema.decodeUnknownOption(invitedEmailSchema);
 
@@ -251,7 +258,7 @@ export function inviteesOf(text: string): readonly TypedInvitee[] {
 export const workspaceInvitationSchema = EffectSchema.Struct({
   id: EffectSchema.String.check(EffectSchema.isNonEmpty()),
   email: EffectSchema.String,
-  role: invitationRoleSchema,
+  role: invitationRoleReadSchema,
   /** When the invitation stops being accepted, as an ISO 8601 instant. */
   expiresAt: EffectSchema.String,
   acceptUrl: EffectSchema.String.check(EffectSchema.isNonEmpty()),
@@ -304,7 +311,7 @@ export const invitationOfferAnswerSchema = EffectSchema.Union([
     offer: EffectSchema.Struct({
       id: EffectSchema.String,
       workspaceName: EffectSchema.String,
-      role: invitationRoleSchema,
+      role: invitationRoleReadSchema,
       inviter: EffectSchema.optionalKey(
         EffectSchema.Struct({ name: EffectSchema.String, email: EffectSchema.String }),
       ),
@@ -314,7 +321,11 @@ export const invitationOfferAnswerSchema = EffectSchema.Union([
     member: EffectSchema.Struct({ workspaceName: EffectSchema.String }),
   }),
   EffectSchema.Struct({
-    refused: EffectSchema.Literals(Object.values(INVITATION_OFFER_REFUSAL)),
+    /** A refusal this build does not know reads as the invitation spent, which offers nothing to accept. */
+    refused: literalsReadingUnknown(
+      Object.values(INVITATION_OFFER_REFUSAL),
+      INVITATION_OFFER_REFUSAL.SPENT,
+    ),
   }),
 ]);
 

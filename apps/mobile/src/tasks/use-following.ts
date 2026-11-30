@@ -21,10 +21,11 @@ import type { TaskFollowerWire } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
+import { useTaskRow } from "./task-windows.js";
 
 /** One person following a task, as its sheet and chip draw them. */
 export interface FollowerFace extends TaskFollowerWire {
@@ -95,7 +96,7 @@ export function useTaskFollowing(taskId: string): TaskFollowing | undefined {
   const acts = useHostActs();
   const write = useWrite();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
+  const task = useTaskRow(taskId);
   const listed = task?.followers;
   const assignee = task?.assignee;
 

@@ -21,12 +21,10 @@ import {
   SLASH_COMMAND,
   type SlashCommand,
 } from "@repo/features/slash-command";
-import { EXPERIMENT } from "@repo/settings";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
 import { type Actor, actorName } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { absurd } from "effect";
 import {
   type ComponentProps,
@@ -43,16 +41,15 @@ import { modEnterSends } from "../enter-sends.js";
 import { failureShown } from "../failure-report.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { PANEL_SPAN } from "../panel-spans.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
 import {
+  ARCHIVED_AGENT_WORDS,
   noteWhileOffline,
   paidByOf,
   planNameOf,
   providerOf,
-  type SentLine,
 } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
@@ -61,7 +58,6 @@ import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
 import { FOLD_WIDTH, MessageBox, OVERFLOW_PRESS, useMessageBox } from "./message-box.js";
-import type { MoveCarry } from "./move-agent.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 import type { SkillSource } from "./skill-picker.js";
 import { useMentionBox } from "./task-mentions.js";
@@ -265,10 +261,8 @@ const COMPOSER_IN_PLACE_ROOM_CLASS =
 export const COMPOSER_DOCK_CLASS = "px-ui-16 pt-0 pb-row-inset";
 
 /**
- * A log that runs right up to the card's top edge, its words dissolving
- * over `--ui-scroll-fade` just above it rather than being sliced short of
- * the card: its foot pads past the fade, so the newest line stands whole
- * above it.
+ * A log that runs right up to the card's top edge: its foot keeps a step
+ * of room, so the newest line stands whole just above the card.
  */
 export const LOG_OVER_COMPOSER_CLASS = "agent-log-over-composer";
 
@@ -324,17 +318,6 @@ export interface ComposerQueueing {
   readonly onCancel: () => void;
 }
 
-/** The continue in the cloud a note of the agent's machine gone offline offers, carrying the message the note is of; none where no move is offered. */
-function continuedInCloud(
-  noted: SentLine | undefined,
-  onContinueInCloud: ((carry: MoveCarry) => void) | undefined,
-): (() => void) | undefined {
-  if (onContinueInCloud === undefined) return undefined;
-
-  return () =>
-    onContinueInCloud({ words: noted?.text ?? "", attachments: noted?.attachments ?? [] });
-}
-
 export function AgentComposer({
   agentId,
   talksIn,
@@ -377,11 +360,11 @@ export function AgentComposer({
   listSide = MENTION_MENU_SIDE.ABOVE,
   queueing,
   answer,
+  onUnarchive,
   mode,
   approvalsWaiting = 0,
   onClear,
   startsGoal = false,
-  onContinueInCloud,
 }: {
   /** The agent the box writes to, which its `@` list does not offer; none for a draft not yet started. */
   agentId?: string | undefined;
@@ -462,6 +445,8 @@ export function AgentComposer({
   queueing?: ComposerQueueing | undefined;
   /** What an Inbox thread's answer lays over the agent's box; none for a message to the agent. */
   answer?: ComposerAnswer | undefined;
+  /** Brings an archived agent back, which the box's note offers beside its field while the agent stands archived, as a Manager thread's box does; none while it stands, or where the box gives way to the archive's note (`ArchivedComposerNote`). */
+  onUnarchive?: (() => void | Promise<void>) | undefined;
   /** The agent's permission mode and its change, offered in the model chip's menu; none for an agent that never asks. */
   mode?: AgentModeControl | undefined;
   /** How many of the agent's tool calls wait on an answer, which a message sent now denies. */
@@ -470,8 +455,6 @@ export function AgentComposer({
   onClear?: (() => Promise<boolean>) | undefined;
   /** Whether the box, with no session yet, starts an agent whose first message may set its goal (`/goal`), as New task's and a draft agent's do; not one whose words are wrapped in a brief or a note before the agent reads them. */
   startsGoal?: boolean | undefined;
-  /** The agent continued in the cloud with the message given, which a note of its machine gone offline offers (`FAILURE_REASON.CONTINUE_IN_CLOUD`); none where no such move is offered. */
-  onContinueInCloud?: ((carry: MoveCarry) => void) | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
   // Note that a Start's box has no runtime yet, so the harness its chosen model runs on stands for it.
@@ -518,14 +501,11 @@ export function AgentComposer({
   const held = composer.sending || closed || clearing;
   const editingQueued = queueing?.editing === true;
 
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
-  // Note that `/model` needs only the model chip, so New task's box and a draft's run it, while `/compact` and `/clear` need a session, and `/goal` a session or a first message, on a harness that runs a goal, while the Goals experiment is on.
+  // Note that `/model` needs only the model chip, so New task's box and a draft's run it, while `/compact` and `/clear` need a session, and `/goal` a session or a first message, on a harness that runs a goal.
   const reach = {
     model: model !== undefined,
     session: onClear !== undefined,
-    goal: goalsOn && runsGoal(runtime) && (onClear !== undefined || startsGoal),
+    goal: runsGoal(runtime) && (onClear !== undefined || startsGoal),
   };
 
   const statuses = useIntegrationStatuses();
@@ -610,13 +590,11 @@ export function AgentComposer({
   const remedy =
     sendNote === undefined
       ? undefined
-      : sendNote.reason === FAILURE_REASON.CONTINUE_IN_CLOUD
-        ? continuedInCloud(composer.notedLine, onContinueInCloud)
-        : // Note that a move's retry goes only while the refusal it was pressed for still stands,
-          // so an edit or a later send meanwhile is never sent over.
-          repositoryRemedy(sendNote, () => {
-            if (latest.current.note === sendNote) latest.current.retry();
-          });
+      : // Note that a move's retry goes only while the refusal it was pressed for still stands,
+        // so an edit or a later send meanwhile is never sent over.
+        repositoryRemedy(sendNote, () => {
+          if (latest.current.note === sendNote) latest.current.retry();
+        });
 
   // Note that a remedy finished where we cannot watch keeps Retry beside it, since the same send goes once it is done.
   const remedyWords = sendNote === undefined ? undefined : remedyLabel(sendNote);
@@ -635,8 +613,8 @@ export function AgentComposer({
   // Note that a send's failure keeps its words and its Retry over the cut paste's, since a paste into a full box changes nothing a send's failure could be taken down by.
   const own = box.note?.cut === true && sendNote !== undefined ? undefined : box.note?.note;
 
-  const note: ComposerNote | undefined =
-    answer?.note ??
+  // Note that an answer's own note stands beside what the rest of the box says, a file it refused or a dictation's word, never over it.
+  const boxNote: ComposerNote | undefined =
     (composer.closed === undefined
       ? undefined
       : { ...refusedNote(composer.closed), mends: closedRemedy }) ??
@@ -967,7 +945,19 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
-        note={note}
+        notes={[
+          answer?.note,
+          onUnarchive === undefined
+            ? undefined
+            : {
+                ...refusedNote(ARCHIVED_AGENT_WORDS.NOTE),
+                remedy: {
+                  label: ARCHIVED_AGENT_WORDS.UNARCHIVE,
+                  onClick: () => void onUnarchive(),
+                },
+              },
+          boxNote,
+        ]}
       />
       {answer?.under}
     </ComposerCard>

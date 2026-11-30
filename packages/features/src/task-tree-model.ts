@@ -1,20 +1,23 @@
 /**
- * task-tree-model.ts -- the phone's Tasks list as the panel's sidebar stands it: Pinned, Following, the member's own sections, then the reader's tasks under the view they chose, each list's child tasks nested under their parents; the groups a wide window's sidebar lists as places of their own; and the workspace's tasks a search finds.
+ * task-tree-model.ts -- the phone's Tasks list as the panel's sidebar stands it: Pinned, Following, the member's own sections, then the reader's tasks under the sidebar's view, each list's child tasks nested under their parents; the groups a wide window's sidebar lists as places of their own; and the workspace's tasks a search finds.
  *
  * Every piece is the sidebar's own (`task-list-model.ts`,
- * `task-sections-model.ts`, `pin-order.ts`) or the Tasks page's
- * (`tasks-page-model.ts`). The tasks no pin or section holds stand under the
- * view the reader chose on the Tasks tab (`TaskTreeView`): whose they are,
- * as the sidebar's Assigned to says, which statuses, how they are grouped
- * and ordered, which finished ones stand, and whether a sub-task stands
- * beside its parent, as the Tasks page's Filter and View options say. It
- * starts as the sidebar starts: the reader's own tasks, to do and in
- * progress, grouped by repository, the pinned repositories' groups first. A
- * pin or a section is the reader's own choice, which the view never thins,
- * as the sidebar's never does.
+ * `task-sections-model.ts`, `pin-order.ts`), read under the sidebar's view
+ * of the workspace (`TaskListView`), which the account keeps and the phone
+ * reads and changes as the sidebar does: whose tasks stand, as Assigned to
+ * says, grouped by repository or in one run, the pinned repositories'
+ * groups first, with each parent's finished sub-tasks under it or not. Like
+ * the sidebar, it stands the work to do and under way (`SHOWN_STATUSES`). A
+ * pin or a section is the reader's own choice, which the view's filters
+ * never thin, as the sidebar's never do.
+ *
+ * A view an earlier build kept on the phone, which read the Tasks page's
+ * choices, moves up as the sidebar's (`keptTreeViewMoved`): its grouping
+ * where the sidebar offers it, its Assigned to, and its sub-tasks shown as
+ * the finished sub-tasks shown.
  */
 
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 import { inPinOrder } from "./pin-order.js";
 import { readsUnread } from "./read-mark.js";
 import { matchesTokens } from "./search-tokens.js";
@@ -25,7 +28,7 @@ import {
 } from "./task-agents-model.js";
 import {
   ASSIGNED_TO,
-  type AssignedTo,
+  DEFAULT_TASK_LIST_VIEW,
   type DrawnTaskRow,
   drawnTaskRows,
   followingTasks,
@@ -33,8 +36,11 @@ import {
   orderTasks,
   repositoryHeadingsDrawn,
   repositoryLabel,
+  TASK_GROUPING,
   TASK_ORDER,
+  type TaskListView,
   taskListed,
+  taskSections,
   tasksAssignedTo,
   tasksById,
   taskTime,
@@ -42,68 +48,43 @@ import {
 } from "./task-list-model.js";
 import type { TaskSection } from "./task-section-wire.js";
 import { NO_TASK_SECTIONS, sectionedTasks, sectionWithoutSettled } from "./task-sections-model.js";
-import {
-  NO_ASSIGNEE_WORDS,
-  TASK_PRIORITY_WORDS,
-  TASK_STATUS_WORDS,
-} from "./task-standing-words.js";
-import { isTaskSettled, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
-import {
-  COMPLETED_WINDOW,
-  type CompletedWindow,
-  standsCompleted,
-  statusOf,
-  TASKS_GROUP,
-  TASKS_GROUPING,
-  TASKS_ORDER,
-  type TasksFilter,
-  type TasksGroup,
-  type TasksGroupHead,
-  type TasksGrouping,
-  type TasksOrder,
-  tasksListGroups,
-} from "./tasks-page-model.js";
+import type { TaskSummary } from "./task-wire.js";
 import type { TaskListParts, TasksView } from "./tasks-view.js";
 import { taskKey } from "./workspace-key.js";
 
 /** What heads the reader's pinned tasks, as the sidebar's section is called. */
-const PINNED_HEAD = "Pinned";
+export const PINNED_HEAD = "Pinned";
 
 /** What heads the tasks the reader follows that no other list holds, as the sidebar's group is called. */
 export const FOLLOWING_HEAD = "Following";
 
-/** What a group of the tree stands for: Pinned, Following, one of the member's sections, or one of the reader's tasks' groups under the view: a repository, a status, a priority, an assignee, or all of them in one. */
+/** What a group of the tree stands for: Pinned, Following, one of the member's sections, a repository under the reader's tasks, or all of them in one where the view groups none. */
 export const TASK_TREE_GROUP = {
   PINNED: "pinned",
   FOLLOWING: "following",
   SECTION: "section",
   REPOSITORY: "repository",
-  STATUS: "status",
-  PRIORITY: "priority",
-  ASSIGNEE: "assignee",
   ALL: "all",
 } as const;
 
 export type TaskTreeGroupKind = (typeof TASK_TREE_GROUP)[keyof typeof TASK_TREE_GROUP];
 
-/** The key of the repository group holding the tasks with no repository, which no repository's full name can take. */
+/** The key of the repository group holding the tasks with no repository, which no repository's full name can take, and of the one run the view groups none in. */
 export const NO_REPOSITORY_KEY = "";
 
 /** One list of the tree: its kind, a key it is told apart by, its heading, and its rows in order, child tasks nested. */
 export interface TaskTreeGroup {
   readonly kind: TaskTreeGroupKind;
-  /** The group's own id: Pinned's or Following's kind, a section's id, or a repository's full name, none for the tasks with none. */
+  /** The group's own id: Pinned's or Following's kind, a section's id, or a repository's full name, none for the tasks with none or the one run. */
   readonly key: string;
-  /** What heads it; none for a repository group where the tree draws no repository headings. */
+  /** What heads it; none for a repository group where the tree draws no repository headings, or the one run. */
   readonly title: string | undefined;
   readonly rows: readonly DrawnTaskRow[];
   /** A section's own icon, where its member gave it one. */
   readonly icon?: TaskSection["icon"];
-  /** What one of the reader's tasks' groups stands for under the view's grouping, which its heading's mark is drawn from; none for Pinned, Following, or a section. */
-  readonly head?: TasksGroupHead;
 }
 
-/** The phone's Tasks list: Pinned where anything is pinned, Following where the reader follows a task no other list holds, the member's sections, and My tasks' repository groups. */
+/** The phone's Tasks list: Pinned where anything is pinned, Following where the reader follows a task no other list holds, the member's sections, and the reader's tasks' groups. */
 export interface TaskTree {
   readonly pinned: TaskTreeGroup | undefined;
   readonly following: TaskTreeGroup | undefined;
@@ -113,131 +94,49 @@ export interface TaskTree {
   readonly tasks: readonly TaskTreeGroup[];
 }
 
-/**
- * How the reader's tasks under the Tasks tab stand, as the sidebar's View
- * options and the Tasks page's Filter and View options say it: whose they
- * are, which statuses, how they are grouped and ordered, which finished ones
- * stand, and whether a sub-task stands beside its parent rather than only
- * under it.
- */
-export interface TaskTreeView {
-  readonly assignedTo: AssignedTo;
-  /** The statuses kept; none keeps the work to do and under way, as the sidebar does, with the finished the completed window keeps. */
-  readonly statuses: readonly TaskStatus[];
-  readonly grouping: TaskTreeGrouping;
-  readonly order: TasksOrder;
-  readonly completed: TaskTreeCompleted;
-  readonly subTasks: boolean;
-}
-
-/**
- * The groupings the phone offers, the Tasks page's but by creator, which a
- * phone's one column has no person card to head with.
- */
-export const TASK_TREE_GROUPINGS = [
-  TASKS_GROUPING.STATUS,
-  TASKS_GROUPING.PRIORITY,
-  TASKS_GROUPING.REPOSITORY,
-  TASKS_GROUPING.ASSIGNEE,
-  TASKS_GROUPING.NONE,
-] as const satisfies readonly TasksGrouping[];
-
-type TaskTreeGrouping = (typeof TASK_TREE_GROUPINGS)[number];
-
-/**
- * The completed windows the phone offers: the Tasks page's but All, since
- * the list a phone holds keeps only the tasks finished in the past month,
- * and pages in no older ones.
- */
-export const TASK_TREE_COMPLETED = [
-  COMPLETED_WINDOW.NONE,
-  COMPLETED_WINDOW.PAST_WEEK,
-  COMPLETED_WINDOW.PAST_MONTH,
-] as const satisfies readonly CompletedWindow[];
-
-type TaskTreeCompleted = (typeof TASK_TREE_COMPLETED)[number];
-
-/** The view until the reader changes it, the sidebar's own: their tasks, to do and in progress, by repository, the latest active first, nothing finished, each sub-task under its parent. */
-export const DEFAULT_TASK_TREE_VIEW: TaskTreeView = {
-  assignedTo: { kind: ASSIGNED_TO.ME },
-  statuses: [],
-  grouping: TASKS_GROUPING.REPOSITORY,
-  order: TASKS_ORDER.UPDATED,
-  completed: COMPLETED_WINDOW.NONE,
-  subTasks: false,
-};
-
-/** A kept Assigned to, as the sidebar keeps its own. */
-const keptAssignedTo = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.ME) }),
-  Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.FOLLOWING) }),
-  Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.ANYONE) }),
-  Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.MEMBER), userId: Schema.String }),
-]);
-
-/** A view as a device keeps it: each choice optional, so one kept before a choice existed reads the default for it. */
+/** A view an earlier build kept on the phone, as the Tasks page's choices read: only what the sidebar's view has a place for is read, the rest left behind. */
 const keptTreeView = Schema.Struct({
-  assignedTo: Schema.optionalKey(keptAssignedTo),
-  statuses: Schema.optionalKey(Schema.Array(Schema.Literals(Object.values(TASK_STATUS)))),
-  grouping: Schema.optionalKey(Schema.Literals(TASK_TREE_GROUPINGS)),
-  order: Schema.optionalKey(Schema.Literals(Object.values(TASKS_ORDER))),
-  completed: Schema.optionalKey(Schema.Literals(TASK_TREE_COMPLETED)),
+  assignedTo: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.ME) }),
+      Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.FOLLOWING) }),
+      Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.ANYONE) }),
+      Schema.Struct({ kind: Schema.Literal(ASSIGNED_TO.MEMBER), userId: Schema.String }),
+    ]),
+  ),
+  grouping: Schema.optionalKey(Schema.String),
   subTasks: Schema.optionalKey(Schema.Boolean),
 });
 
-/** Each workspace's view as a device keeps it, by the workspace's id. */
-export type KeptTreeViews = Readonly<Record<string, typeof keptTreeView.Type>>;
+/** A view an earlier build kept on the phone for one workspace. */
+type KeptTreeView = typeof keptTreeView.Type;
 
-const readKept = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, keptTreeView)),
+/** Each workspace's view an earlier build kept on the phone, by the workspace's id, as its `NSUserDefaults` hold the words. */
+export const keptTreeViewsSchema = Schema.fromJsonString(
+  Schema.Record(Schema.String, keptTreeView),
 );
 
+/** Each workspace's view an earlier build kept, by the workspace's id. */
+export type KeptTreeViews = typeof keptTreeViewsSchema.Type;
+
 /**
- * Each workspace's view from the words a device kept them as, none where
- * it kept none or they read as nothing. Note that a record kept by a later build, naming a
- * choice this one lacks, reads as none, so every workspace opens on the
- * default rather than half a view.
+ * The sidebar's view a view an earlier build kept on the phone moves up
+ * as: its grouping where the sidebar offers it (Repository or None), else
+ * the sidebar's own; its Assigned to, else Me; and whether it stood
+ * sub-tasks beside their parents as whether a parent's finished sub-tasks
+ * stand under it, the nearest choice the sidebar has, else hidden.
  */
-export function readTreeViews(words: string | undefined): KeptTreeViews {
-  if (words === undefined) return {};
-  const read = readKept(words);
+export function keptTreeViewMoved(kept: KeptTreeView): TaskListView {
+  const offered = Object.values(TASK_GROUPING).find((grouping) => grouping === kept.grouping);
 
-  return Option.isSome(read) ? read.value : {};
+  return {
+    grouping: offered ?? DEFAULT_TASK_LIST_VIEW.grouping,
+    assignedTo: kept.assignedTo ?? DEFAULT_TASK_LIST_VIEW.assignedTo,
+    finishedSubTasks: kept.subTasks ?? DEFAULT_TASK_LIST_VIEW.finishedSubTasks,
+  };
 }
 
-/** A workspace's view among those kept, the default for whatever it lacks. */
-export function treeViewIn(views: KeptTreeViews, workspaceId: string): TaskTreeView {
-  return { ...DEFAULT_TASK_TREE_VIEW, ...views[workspaceId] };
-}
-
-/** The words the views are kept as, with one workspace's changed. */
-export function keptTreeViews(
-  views: KeptTreeViews,
-  workspaceId: string,
-  view: TaskTreeView,
-): string {
-  return JSON.stringify({ ...views, [workspaceId]: view });
-}
-
-/** Whether two views stand the list alike, so Reset view offers itself only where it would change it. */
-export function sameTreeView(a: TaskTreeView, b: TaskTreeView): boolean {
-  const sameAssignee =
-    a.assignedTo.kind === b.assignedTo.kind &&
-    (a.assignedTo.kind !== ASSIGNED_TO.MEMBER ||
-      (b.assignedTo.kind === ASSIGNED_TO.MEMBER && a.assignedTo.userId === b.assignedTo.userId));
-
-  return (
-    sameAssignee &&
-    a.statuses.length === b.statuses.length &&
-    a.statuses.every((status) => b.statuses.includes(status)) &&
-    a.grouping === b.grouping &&
-    a.order === b.order &&
-    a.completed === b.completed &&
-    a.subTasks === b.subTasks
-  );
-}
-
-/** What the tree is read from: the host's task list, the workspace it is narrowed to, the reader, and what the group headings say of no repository. */
+/** What the tree is read from: the host's task list, the workspace it is narrowed to, the reader, the sidebar's view, and what the group headings say of no repository. */
 export interface TaskTreeInput {
   readonly view: {
     readonly tasks: TaskListParts["tasks"];
@@ -251,12 +150,8 @@ export interface TaskTreeInput {
   readonly noRepository: string;
   /** What heads the tasks no pin or section holds: "My tasks". */
   readonly tasksHead: string;
-  /** How the tasks no pin or section holds stand. */
-  readonly treeView: TaskTreeView;
-  /** A person's name, which an assignee's group is headed and ordered by. */
-  readonly personName: (userId: string) => string;
-  /** Epoch milliseconds now, which the completed window reaches back from. */
-  readonly now: number;
+  /** The sidebar's view of the workspace, which the tasks no pin or section holds stand under. */
+  readonly treeView: TaskListView;
 }
 
 /** The workspace's tasks; every task while no workspace is known. */
@@ -273,163 +168,33 @@ const ALL_OPEN = () => true;
 /** No row is held standing under a fold, since none is folded. */
 const NONE_STANDING = () => false;
 
-/** The tasks the view keeps by status before the Tasks page's filter reads them: with no status named, the work to do and under way and the finished, as the sidebar holds them, Backlog left out; every one where a status is named, which the filter then keeps. */
-function inViewStatuses(tasks: readonly TaskSummary[], view: TaskTreeView): readonly TaskSummary[] {
-  if (view.statuses.length > 0) return tasks;
-
-  return tasks.filter((task) => taskListed(task) || isTaskSettled(statusOf(task)));
-}
-
-/** The latest a group's tasks saw activity, which the sidebar orders its repositories' groups by. */
-function latestIn(group: TasksGroup): number {
-  return Math.max(0, ...group.tasks.map((task) => taskTime(task, TASK_ORDER.UPDATED)));
-}
-
-/**
- * The repositories' groups in the sidebar's order: the pinned repositories'
- * first, in the order pinned, then the one holding the latest active task
- * first, the tasks with none last whatever their age (`taskSections`).
- */
-function inSidebarOrder(
-  groups: readonly TasksGroup[],
-  pinnedRepositories: readonly string[],
-): readonly TasksGroup[] {
-  const repositoryOf = (group: TasksGroup) =>
-    group.head.kind === TASKS_GROUP.REPOSITORY ? group.head.repository : null;
-
-  const pinnedAt = (group: TasksGroup) => {
-    const repository = repositoryOf(group);
-
-    return repository === null ? -1 : pinnedRepositories.indexOf(repository);
-  };
-
-  const pinned = groups.filter((group) => pinnedAt(group) >= 0);
-  const rest = groups.filter((group) => pinnedAt(group) < 0);
-
-  return [
-    ...pinned.toSorted((a, b) => pinnedAt(a) - pinnedAt(b)),
-    ...rest.toSorted(
-      (a, b) =>
-        Number(repositoryOf(a) === null) - Number(repositoryOf(b) === null) ||
-        latestIn(b) - latestIn(a),
-    ),
-  ];
-}
-
-/** The reader's tasks no pin or section holds as the view groups, orders, and keeps them, through the Tasks page's own List (`tasksListGroups`), the repositories' groups in the sidebar's order. */
-function viewGroups(unplaced: readonly TaskSummary[], input: TaskTreeInput): readonly TasksGroup[] {
-  const { treeView, readerId } = input;
-  const filter: TasksFilter = treeView.statuses.length === 0 ? {} : { status: treeView.statuses };
-
-  const groups = tasksListGroups(
-    inViewStatuses(tasksAssignedTo(unplaced, treeView.assignedTo, readerId), treeView),
-    {
-      filter,
-      display: {
-        grouping: treeView.grouping,
-        order: treeView.order,
-        emptyGroups: false,
-        completed: treeView.completed,
-        pinnedFirst: false,
-        subTasks: treeView.subTasks,
-        properties: [],
-      },
-      pinned: [],
-      sections: [],
-      readerId,
-      personName: input.personName,
-      members: [],
-      now: input.now,
-    },
-  ).filter((group) => group.tasks.length > 0);
-
-  if (treeView.grouping !== TASKS_GROUPING.REPOSITORY) return groups;
-
-  return inSidebarOrder(
-    groups,
+/** The reader's tasks' groups as the view groups them (`taskSections`): each repository's, or the one run. */
+function viewGroups(
+  rest: readonly TaskSummary[],
+  input: TaskTreeInput,
+): readonly { readonly repository: string | null; readonly tasks: readonly TaskSummary[] }[] {
+  const grouped = taskSections(
+    orderTasks(rest),
+    input.treeView.grouping,
     (input.view.repositoryPins ?? []).map((pin) => pin.repository),
   );
-}
 
-/** The kind of tree group one of the view's groups stands as. */
-function groupKind(head: TasksGroupHead): TaskTreeGroupKind {
-  switch (head.kind) {
-    case TASKS_GROUP.STATUS:
-      return TASK_TREE_GROUP.STATUS;
-    case TASKS_GROUP.PRIORITY:
-      return TASK_TREE_GROUP.PRIORITY;
-    case TASKS_GROUP.ASSIGNEE:
-      return TASK_TREE_GROUP.ASSIGNEE;
-    case TASKS_GROUP.REPOSITORY:
-      return TASK_TREE_GROUP.REPOSITORY;
-    default:
-      return TASK_TREE_GROUP.ALL;
-  }
-}
-
-/** The key a view's group is told apart by, such as its fold: its repository's full name, its status, its priority, or its assignee's id; none for the tasks with none, or all of them in one. */
-function groupKey(head: TasksGroupHead): string {
-  switch (head.kind) {
-    case TASKS_GROUP.STATUS:
-      return head.status;
-    case TASKS_GROUP.PRIORITY:
-      return head.priority;
-    case TASKS_GROUP.ASSIGNEE:
-      return head.assigneeId ?? NO_REPOSITORY_KEY;
-    case TASKS_GROUP.REPOSITORY:
-      return head.repository ?? NO_REPOSITORY_KEY;
-    default:
-      return NO_REPOSITORY_KEY;
-  }
-}
-
-/** What heads a view's group: its status, priority, or assignee in the panel's words, its repository as the sidebar names it where the list draws two or more, and none where the list stands as one, which My tasks then heads. */
-function groupTitle(
-  head: TasksGroupHead,
-  groups: readonly TasksGroup[],
-  input: TaskTreeInput,
-): string | undefined {
-  switch (head.kind) {
-    case TASKS_GROUP.STATUS:
-      return TASK_STATUS_WORDS[head.status];
-    case TASKS_GROUP.PRIORITY:
-      return TASK_PRIORITY_WORDS[head.priority];
-    case TASKS_GROUP.ASSIGNEE:
-      return head.assigneeId === null ? NO_ASSIGNEE_WORDS : input.personName(head.assigneeId);
-    case TASKS_GROUP.REPOSITORY: {
-      const repositories = groups.map((group) => ({
-        repository: group.head.kind === TASKS_GROUP.REPOSITORY ? group.head.repository : null,
-        tasks: group.tasks,
-      }));
-
-      if (!repositoryHeadingsDrawn(repositories)) return undefined;
-
-      return head.repository === null
-        ? input.noRepository
-        : repositoryLabel(head.repository, repositories);
-    }
-
-    default:
-      return undefined;
-  }
-}
-
-/** A list's rows standing flat, each sub-task on its own, as the view draws them while it shows sub-tasks beside their parents. */
-function flatRows(tasks: readonly TaskSummary[]): readonly DrawnTaskRow[] {
-  return tasks.map((task) => ({ task, depth: 0, open: undefined }));
+  return grouped.grouping === TASK_GROUPING.REPOSITORY
+    ? grouped.groups
+    : [{ repository: null, tasks: grouped.tasks }];
 }
 
 /**
- * The tree the phone's Tasks tab draws, as the sidebar draws it: Pinned in
- * the order dragged, Following with the tasks to do and in progress the
- * reader follows that no other list holds (`followingTasks`), each section
- * with its open tasks in its own order, and the rest of the reader's tasks
- * under the view (`viewGroups`). While the view folds sub-tasks under their
- * parents, each child task moves under its parent wherever a list holds it
- * (`homedTaskRows`), an open one whatever its status or whoever is on it,
- * and a finished one the completed window keeps (`withSubTasks`), and nests
- * there, but one pinned or put in a section of its own, which stays where it
- * was put; while it shows them, each list stands its own tasks flat.
+ * The tree the phone's Tasks tab draws, as the sidebar draws it under its
+ * view: Pinned in the order dragged, Following with the tasks to do and in
+ * progress the reader follows that no other list holds (`followingTasks`),
+ * each section with its open tasks in its own order, and the rest of the
+ * reader's tasks to do and in progress, whose Assigned to says, grouped as
+ * the view groups them (`viewGroups`). Each child task moves under its
+ * parent wherever a list holds it (`homedTaskRows`), an open one whatever
+ * its status or whoever is on it, and a finished one where the view shows
+ * them (`withSubTasks`), and nests there, but one pinned or put in a
+ * section of its own, which stays where it was put.
  */
 export function taskTree(input: TaskTreeInput): TaskTree {
   const { view, workspaceId, readerId, treeView } = input;
@@ -446,41 +211,35 @@ export function taskTree(input: TaskTreeInput): TaskTree {
 
   const sections = sectioned.sections.map(sectionWithoutSettled);
   const unplaced = free.filter((task) => !sectioned.taskIds.has(task.id));
-  const groups = viewGroups(unplaced, input);
+  const rest = tasksAssignedTo(unplaced, treeView.assignedTo, readerId).filter(taskListed);
+  const followed = followingTasks(unplaced, rest, readerId);
+  const groups = viewGroups(rest, input);
 
-  const followed = followingTasks(
-    unplaced,
-    groups.flatMap((group) => group.tasks),
-    readerId,
+  const homed = withSubTasks(
+    homedTaskRows(
+      [
+        pinned,
+        ...sections.map((drawn) => drawn.tasks),
+        followed,
+        ...groups.map((group) => group.tasks),
+      ],
+      every,
+      1 + sections.length,
+    ),
+    orderTasks(free),
+    treeView.finishedSubTasks,
   );
 
-  const lists = [
-    pinned,
-    ...sections.map((drawn) => drawn.tasks),
-    followed,
-    ...groups.map((group) => group.tasks),
-  ];
-
-  // Note that a pool's finished task stands under its parent only where the completed window keeps it, as the Tasks page keeps it.
-  const homed = treeView.subTasks
-    ? lists
-    : withSubTasks(
-        homedTaskRows(lists, every, 1 + sections.length),
-        orderTasks(free).filter((task) => standsCompleted(task, treeView.completed, input.now)),
-        treeView.completed !== COMPLETED_WINDOW.NONE,
-      );
-
-  const drawn = (at: number) =>
-    treeView.subTasks
-      ? flatRows(homed[at] ?? [])
-      : drawnTaskRows(homed[at] ?? [], ALL_OPEN, NONE_STANDING, every);
-
+  const drawn = (at: number) => drawnTaskRows(homed[at] ?? [], ALL_OPEN, NONE_STANDING, every);
   const followingRows = drawn(1 + sections.length);
 
   // A group whose every task moved under a parent another list holds is left out, as the sidebar leaves it, and the headings read the groups left.
   const homedGroups = groups
-    .map((group, at) => ({ ...group, tasks: homed[at + 2 + sections.length] ?? [], at }))
+    .map((group, at) => ({ ...group, tasks: homed[at + 2 + sections.length] ?? [] }))
     .filter((group) => group.tasks.length > 0);
+
+  const headings =
+    treeView.grouping === TASK_GROUPING.REPOSITORY && repositoryHeadingsDrawn(homedGroups);
 
   return {
     pinned:
@@ -510,11 +269,17 @@ export function taskTree(input: TaskTreeInput): TaskTree {
     })),
     tasksHead: input.tasksHead,
     tasks: homedGroups.map((group) => ({
-      kind: groupKind(group.head),
-      key: groupKey(group.head),
-      title: groupTitle(group.head, homedGroups, input),
-      head: group.head,
-      rows: drawn(group.at + 2 + sections.length),
+      kind:
+        treeView.grouping === TASK_GROUPING.REPOSITORY
+          ? TASK_TREE_GROUP.REPOSITORY
+          : TASK_TREE_GROUP.ALL,
+      key: group.repository ?? NO_REPOSITORY_KEY,
+      title: !headings
+        ? undefined
+        : group.repository === null
+          ? input.noRepository
+          : repositoryLabel(group.repository, homedGroups),
+      rows: drawnTaskRows(group.tasks, ALL_OPEN, NONE_STANDING, every),
     })),
   };
 }

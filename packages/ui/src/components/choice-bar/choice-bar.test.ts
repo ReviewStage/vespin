@@ -29,7 +29,8 @@ import {
  * and folds as a name grows past its width with nothing resized, each
  * folded option then naming itself in its hint; a bar folding the chosen
  * one last keeps its name while the others' fold, and folds it too only
- * once even that does not fit; a row cut short of its
+ * once even that does not fit; an underlined bar's glyphed options stand in
+ * their hints as a filled bar's do; a row cut short of its
  * options brings the chosen one into view; and an option that says more
  * hangs the app's hint saying it.
  */
@@ -455,6 +456,31 @@ test("a row cut short of its options scrolls the least that brings the chosen on
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+test("an underlined bar stands each glyphed option in its hint, so an option whose name it folds still names itself", () => {
+  function Hint({ children }: { label: string | undefined; children: ReactElement }) {
+    return createElement("span", { "data-hint-room": "" }, children);
+  }
+
+  const page = render(
+    createElement(ChoiceBar<View>, {
+      label: "Manager views",
+      items: [
+        { value: VIEW.CONVERSATION, label: "Messages", icon: createElement("svg") },
+        { value: VIEW.FILES, label: "Inbox", icon: createElement("svg") },
+      ],
+      value: VIEW.CONVERSATION,
+      onChange: () => undefined,
+      look: CHOICE_BAR_LOOK.UNDERLINE,
+      hint: Hint,
+    }),
+  );
+
+  assert.ok(
+    option(page, "Inbox").closest("[data-hint-room]"),
+    "a name the bar may fold has its hint",
+  );
 });
 
 test("an option that says more hangs the app's hint saying it, and one that says nothing more hangs none", () => {

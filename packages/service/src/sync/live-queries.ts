@@ -19,12 +19,15 @@ import {
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "../live/reads/browser-tabs.js";
 import { hostsRead } from "../live/reads/hosts.js";
 import { inboxItemsRead } from "../live/reads/inbox-items.js";
+import { inboxOlderRead } from "../live/reads/inbox-older.js";
+import { inboxSearchRead } from "../live/reads/inbox-search.js";
 import { installedSkillsRead } from "../live/reads/installed-skills.js";
 import { integrationStatusesRead } from "../live/reads/integration-statuses.js";
 import { machineAsksRead } from "../live/reads/machine-asks.js";
 import { machineCommandsRead } from "../live/reads/machine-commands.js";
 import { machinesRead } from "../live/reads/machines.js";
 import { managerChatRead } from "../live/reads/manager-chat.js";
+import { managerThreadsRead } from "../live/reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "../live/reads/pages.js";
 import {
   pullRequestChaptersRead,
@@ -44,6 +47,7 @@ import {
   taskSearchRead,
   tasksRead,
 } from "../live/reads/tasks.js";
+import { viewChoicesRead } from "../live/reads/view-choices.js";
 import { workspaceIntegrationsRead } from "../live/reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
 import { workspaceMachinesRead } from "../live/reads/workspace-machines.js";
@@ -61,6 +65,8 @@ export const BOUND_READS: readonly AnyBoundRead[] = [
   personPageRead,
   accountInboxRead,
   inboxItemsRead,
+  inboxOlderRead,
+  inboxSearchRead,
   taskInboxRead,
   agentInboxRead,
   agentTranscriptRead,
@@ -68,6 +74,7 @@ export const BOUND_READS: readonly AnyBoundRead[] = [
   machinesRead,
   workspaceMachinesRead,
   machineAsksRead,
+  viewChoicesRead,
   agentOriginRead,
   taskPagesRead,
   agentPagesRead,
@@ -75,6 +82,7 @@ export const BOUND_READS: readonly AnyBoundRead[] = [
   taskRecordRead,
   taskCommentsRead,
   managerChatRead,
+  managerThreadsRead,
   agentFollowersRead,
   taskBrowserTabsRead,
   agentBrowserTabsRead,

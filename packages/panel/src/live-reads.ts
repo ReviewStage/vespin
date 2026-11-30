@@ -22,7 +22,10 @@
  *   read the document holds into that read's query with `setQueryData`
  *   (`useLiveReadSubscription`), as the docs' guide to data pushed over a
  *   socket does, so a surface mounted after they landed draws them in its
- *   first frame, and the query is never stale (`staleTime: Infinity`) and
+ *   first frame. It is laid over what the query holds by the document's own
+ *   structural sharing (`shareAppState`), so the query holds the document's
+ *   rows themselves and a push that left the read alone passes it by
+ *   identity. The query is never stale (`staleTime: Infinity`) and
  *   never read again, not even a failed one as another reader mounts
  *   (`retryOnMount: false`). A read the host could not answer before it ever had
  *   is the query's error (`LiveReadFailed`); one that holds rows keeps them
@@ -69,6 +72,7 @@ import {
 } from "@repo/features/agent-view";
 import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { IntegrationProviderParams } from "@repo/features/integration-view";
 import { integrationConnectionOf } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -93,6 +97,7 @@ import {
   READ_KEY_DEPTH,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
+import { shareAppState } from "@repo/host/app-state-reads";
 import {
   type Query,
   type QueryClient,
@@ -107,7 +112,7 @@ import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { rendererPromise } from "./renderer-runtime.js";
-import { appStateQuery } from "./use-app-state.js";
+import { appStateQuery, onDocumentWritten } from "./use-app-state.js";
 
 /** A live read, by its name. */
 type LiveReadName = keyof AppHostReads;
@@ -222,6 +227,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.HOSTS]: () => askAct(ACT_KIND.HOSTS_FOLLOW),
   [LIVE_READ.MACHINES]: () => askAct(ACT_KIND.MACHINES_FOLLOW),
   [LIVE_READ.MACHINE_ASKS]: () => askAct(ACT_KIND.MACHINE_ASKS_FOLLOW),
+  [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
@@ -273,6 +279,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.INTEGRATIONS]: () => askAct(ACT_KIND.INTEGRATIONS_FOLLOW),
@@ -348,9 +355,12 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HOSTS,
   LIVE_READ.MACHINES,
   LIVE_READ.MACHINE_ASKS,
+  LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
   LIVE_READ.INBOX_ITEMS,
+  LIVE_READ.INBOX_OLDER,
+  LIVE_READ.INBOX_FOUND,
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
@@ -368,6 +378,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
@@ -500,10 +511,7 @@ function firstAnswer<Read extends LiveReadName>(
     settle();
 
     if (answered) return;
-    // Note that only a write of the document is heard, because every observer of it reports each write again (`observerResultsUpdated`), a thousand times a push in a long transcript.
-    stop = client.getQueryCache().subscribe((event) => {
-      if (isAppState(event.query) && event.type === "updated") settle();
-    });
+    stop = onDocumentWritten(client, settle);
 
     return Effect.sync(() => stop());
   });
@@ -535,6 +543,7 @@ function liveReadQuery<Read extends LiveReadName>(
       ),
     enabled: ids !== undefined,
     staleTime: Infinity,
+    structuralSharing: shareAppState,
     retry: false,
     // Note that a failed read is not read again as another reader mounts, because that read goes pending for every reader, and only the host says a read failed no more (`writeLiveReads`).
     retryOnMount: false,
@@ -578,6 +587,10 @@ export const machinesQuery = (accountId: string | undefined) =>
 export const machineAsksQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MACHINE_ASKS, accountIds(accountId));
 
+/** The account's view choices (a sort, a filter, a fold), by the account. */
+export const viewChoicesQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.VIEW_CHOICES, accountIds(accountId));
+
 /** This Mac's host, by the account, which the host reads on its own every few seconds and holds for the session. */
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
@@ -588,6 +601,13 @@ export const agentOriginQuery = (agentId: string | undefined) =>
 
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
+
+/** The account's settled items older than the feed holds, as All read them a page at a time past it, which the host holds for the session; none before a page is read. */
+export const inboxOlderQuery = () => liveReadQuery(LIVE_READ.INBOX_OLDER, []);
+
+/** The items `place`'s search found on the service past what the host holds, and the words they were found by, held while its words stand; disabled while the place asks nothing. */
+export const inboxFoundQuery = (place: InboxSearchPlace | undefined) =>
+  liveReadQuery(LIVE_READ.INBOX_FOUND, place === undefined ? undefined : [place]);
 
 /** One holder's own inbox, by its kind and its id. */
 export const holderInboxQuery = (holder: InboxHolderKey | undefined) =>
@@ -717,6 +737,10 @@ export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
 /** An agent's own tools, by the agent. */
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
+
+/** The Manager chat threads the account is in, across every Manager it reaches, their newest page, by the account. */
+export const managerThreadsQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
 
 /** The outside MCP clients the account allowed, by the account. */
 export const mcpClientsQuery = (accountId: string | undefined) =>
@@ -871,7 +895,9 @@ function writeLiveReads(client: QueryClient): void {
       const rows = (held as AppHostRead<AppHostReads[typeof read]>).rows;
       const queryKey = [read, ...idsOf(read, ids)];
 
+      // Note that the query is built with the document's sharing where no reader built it first, because Query's own answers a copy for rows that moved, and a query holding a copy never again holds the document's rows, so every push after walked the whole read again, whatever it moved.
       if (rows !== undefined && rows !== client.getQueryData(queryKey)) {
+        client.getQueryCache().build(client, { queryKey, structuralSharing: shareAppState });
         client.setQueryData(queryKey, rows);
       }
     }

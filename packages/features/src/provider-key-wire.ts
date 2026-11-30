@@ -1,3 +1,9 @@
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema as EffectSchema, Option, Predicate, SchemaTransformation } from "effect";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
@@ -194,12 +200,16 @@ export const subscriptionIdSchema = EffectSchema.String.check(
 
 /** What the account sees of one stored key: never the key, only what tells it apart. */
 const providerKeySummarySchema = EffectSchema.Struct({
-  provider: providerSchema,
+  provider: itemKind(providerSchema),
   /** The key's own prefix and its last four characters, as `sk-ant-…abcd`. */
   hint: EffectSchema.String,
   /** When this key was saved, in epoch milliseconds; a replaced key is added anew. */
   addedAt: countedNumber,
-  status: EffectSchema.Literals(Object.values(PROVIDER_KEY_STATUS)),
+  /** A status this build does not know reads as unchecked, which neither pays nor refuses. */
+  status: literalsReadingUnknown(
+    Object.values(PROVIDER_KEY_STATUS),
+    PROVIDER_KEY_STATUS.UNVERIFIED,
+  ),
   /** When the status was last set, in epoch milliseconds. */
   statusAt: countedNumber,
   /** When a plan's reached limit resets, in epoch milliseconds, where the provider said; absent otherwise. */
@@ -238,7 +248,7 @@ export type PlanUsage = typeof planUsageSchema.Type;
 /** What the account sees of one stored subscription credential: never the credential, only what tells it apart. */
 const subscriptionKeySummarySchema = EffectSchema.Struct({
   ...providerKeySummarySchema.fields,
-  kind: providerKeyKindSchema,
+  kind: itemKind(providerKeyKindSchema),
   /** The subscription's own id, which a rename, a reorder, a replace, and a removal name it by. */
   id: EffectSchema.String,
   /** Where it stands in the account's order of its kind, the first paying first; the answer lists them in this order. */
@@ -290,17 +300,21 @@ export type SubscriptionKeySummary = typeof subscriptionKeySummarySchema.Type;
  * that knows no kind never reads one as an API key.
  */
 export const providerKeysAnswerSchema = EffectSchema.Struct({
-  keys: EffectSchema.Array(providerKeySummarySchema),
-  subscriptions: EffectSchema.optionalKey(EffectSchema.Array(subscriptionKeySummarySchema)),
-  rejected: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(PROVIDER_KEY_REJECTION))),
+  /** A key of a provider or a kind this build does not know is left out, as is a subscription's. */
+  keys: arrayReadingKnown(providerKeySummarySchema),
+  subscriptions: EffectSchema.optionalKey(arrayReadingKnown(subscriptionKeySummarySchema)),
+  /** A rejection this build does not know reads as the provider refusing the key. */
+  rejected: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(PROVIDER_KEY_REJECTION), PROVIDER_KEY_REJECTION.INVALID),
+  ),
   /**
    * Set where a ChatGPT sign-in was removed without OpenAI confirming its
    * renewable session revoked: we hold it no longer, and the account may
    * disconnect the app in ChatGPT's settings to end it there.
    */
   revocationUnconfirmed: EffectSchema.optionalKey(EffectSchema.Literal(true)),
-  /** How a reset credit's spend went, on the spend's own answer alone. */
-  resetCredit: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(RESET_CREDIT_OUTCOME))),
+  /** How a reset credit's spend went, on the spend's own answer alone; an outcome this build does not know reads as none said. */
+  resetCredit: optionalReadingUnknown(EffectSchema.Literals(Object.values(RESET_CREDIT_OUTCOME))),
 });
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
@@ -507,7 +521,11 @@ export const chatGptDeviceLoginRequestSchema = EffectSchema.Struct({
  * they then stand once it connected.
  */
 export const chatGptDevicePollAnswerSchema = EffectSchema.Struct({
-  outcome: EffectSchema.Literals(Object.values(CHATGPT_DEVICE_LOGIN)),
+  /** An outcome this build does not know reads as refused, which ends the poll. */
+  outcome: literalsReadingUnknown(
+    Object.values(CHATGPT_DEVICE_LOGIN),
+    CHATGPT_DEVICE_LOGIN.REFUSED,
+  ),
   message: EffectSchema.optionalKey(EffectSchema.String),
   keys: EffectSchema.optionalKey(providerKeysAnswerSchema),
 });

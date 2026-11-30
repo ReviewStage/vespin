@@ -28,7 +28,7 @@
  */
 
 import { describeWire } from "@repo/wire/effect";
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "./agent-wire.js";
 import { BROWSER_SHOWN_MAX_CHARS, isBrowserAddress } from "./browser-acts.js";
 import { CONVERSATION_MEDIA_TYPE, PICTURE_OMISSION } from "./conversation-picture-wire.js";
@@ -161,8 +161,7 @@ export const BROWSER_KEYS = {
 
 type BrowserKeyName = keyof typeof BROWSER_KEYS;
 
-// SAFETY: `Object.keys` of an `as const` literal answers exactly its own keys.
-const BROWSER_KEY_NAMES = Object.keys(BROWSER_KEYS) as readonly BrowserKeyName[];
+const BROWSER_KEY_NAMES: readonly BrowserKeyName[] = Record.keys(BROWSER_KEYS);
 
 /** The modifiers a key is pressed with. */
 export const BROWSER_MODIFIER = {
@@ -627,8 +626,3 @@ export const browserAgentRunSchema = Schema.Struct({
 });
 
 export type BrowserAgentRun = typeof browserAgentRunSchema.Type;
-
-/** A text cut to a cap, its end marked where it was cut. */
-export function cutBrowserText(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
-}

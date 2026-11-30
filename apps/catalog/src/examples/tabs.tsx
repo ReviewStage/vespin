@@ -8,6 +8,7 @@ import {
   STATUS_TONE,
   type StatusTone,
   TABS_GROUND,
+  TABS_MARK,
   Tab,
   TabCard,
   TabCards,
@@ -89,9 +90,11 @@ function movedTabs(tabs: readonly SampleTab[], from: number, to: number): Sample
 function Strip({
   narrow = false,
   frame = false,
+  underline = false,
 }: {
   narrow?: boolean;
   frame?: boolean;
+  underline?: boolean;
 }): React.JSX.Element {
   const [tabs, setTabs] = useState<readonly SampleTab[]>(frame ? FRAME_TABS : SAMPLE_TABS);
   const [chosen, setChosen] = useState("agent");
@@ -105,6 +108,7 @@ function Strip({
       <Tabs
         label={narrow ? "Narrow tabs" : frame ? "Tabs on the frame" : "Tabs"}
         ground={frame ? TABS_GROUND.FRAME : TABS_GROUND.GROUND}
+        mark={underline ? TABS_MARK.UNDERLINE : TABS_MARK.PILL}
         onMove={(from, to) => setTabs((was) => movedTabs(was, from, to))}
       >
         {tabs.map((tab) => (
@@ -200,6 +204,12 @@ function TabsExamples(): React.JSX.Element {
         title="On the frame: the chosen tab lifted in the sheet's ground"
       >
         <Strip frame />
+      </CatalogSection>
+      <CatalogSection
+        id="tabs-underline"
+        title="Underlined: no tab lifted, the chosen one marked by a bar on the row's foot"
+      >
+        <Strip underline />
       </CatalogSection>
       <CatalogSection id="tabs-narrow" title="Narrow: the strip scrolls, the chosen tab pinned">
         <Strip narrow />

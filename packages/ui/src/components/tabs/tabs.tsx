@@ -70,7 +70,7 @@ import { type TabMove, useTabDrag } from "./use-tab-drag.js";
  * tab's hint, or in the card a tab with more to say hangs in its hint's
  * place. Past holding every tab, the strip scrolls along with no bar drawn,
  * a wheel turned up and down running it sideways, with the chosen tab pinned
- * at whichever edge it would pass and a fade where tabs go on. All of that
+ * at whichever edge it would pass. All of that
  * is the stylesheet's (tabs.css): the strip measures nothing, and asks only
  * for its tabs' count, as `--ui-tab-count`, so it may ask for room for
  * every tab at its widest. A narrow tab other than the chosen one stands as
@@ -133,7 +133,7 @@ const WHEEL_LINE = 16;
 /** What an unread tab says in its hint and to a reader beyond its label. */
 const UNREAD_TAB_NOTE = "New result";
 
-/** The ground a strip stands on, which its fades and its pinned tab paint over the tabs passing beneath. */
+/** The ground a strip stands on, which its pinned tab paints over the tabs passing beneath it. */
 export const TABS_GROUND = {
   /** A side panel's well. */
   WELL: "well",
@@ -144,6 +144,19 @@ export const TABS_GROUND = {
 } as const;
 
 export type TabsGround = (typeof TABS_GROUND)[keyof typeof TABS_GROUND];
+
+/**
+ * How the strip marks its chosen tab: lifted as a pill, or a bar under it standing on the row's foot, as a chat app
+ * marks the tab a conversation shows (`--ui-tabs-underline-drop` says how far under the tab that foot is). An
+ * underlined strip's chosen tab stands no wider than 60% of its nearest inline-size container, which its owner makes
+ * the room its bar leaves its tabs.
+ */
+export const TABS_MARK = {
+  PILL: "pill",
+  UNDERLINE: "underline",
+} as const;
+
+export type TabsMark = (typeof TABS_MARK)[keyof typeof TABS_MARK];
 
 /** How a tab other than the chosen one gives way once the strip is narrow. */
 export const TABS_FOLD = {
@@ -297,6 +310,7 @@ function movableTabs(strip: HTMLElement | null): HTMLElement[] {
 export function Tabs({
   label,
   ground = TABS_GROUND.WELL,
+  mark = TABS_MARK.PILL,
   fold = TABS_FOLD.GLYPH,
   onMove,
   onFocusChange,
@@ -305,6 +319,7 @@ export function Tabs({
 }: {
   label: string;
   ground?: TabsGround | undefined;
+  mark?: TabsMark | undefined;
   fold?: TabsFold | undefined;
   onMove?: TabMove | undefined;
   onFocusChange?: ((focused: boolean) => void) | undefined;
@@ -433,6 +448,7 @@ export function Tabs({
       aria-label={label}
       className={STRIP}
       data-ground={ground}
+      data-mark={mark}
       data-fold={fold}
       style={cssCustomProperties({ "--ui-tab-count": count })}
       onKeyDown={keyDown}
@@ -503,7 +519,8 @@ export function Tab({
   id?: string | undefined;
   /** The id of the tab panel this tab shows while chosen (`aria-controls`); none where no panel stands for it. */
   controls?: string | undefined;
-  icon: React.JSX.Element;
+  /** Its glyph before the label; none for a tab its label alone names, as a draft's New agent beside the strip's own "+", which keeps its label when the strip folds to glyphs. */
+  icon?: React.JSX.Element | undefined;
   label: string;
   /** Whether its label and its detail are the app's own words (Overview, Inbox and its count), which a screen recording shows as they read; masked otherwise, as a tab named by a task or a file is. */
   labelReplayUnmasked?: boolean | undefined;
@@ -541,11 +558,12 @@ export function Tab({
   const own = useRef<HTMLButtonElement | null>(null);
   const button = tabRef ?? own;
 
-  const glyph = (
-    <span className="ui-tab-icon relative flex flex-none text-muted-foreground [--ui-glyph-size:var(--ui-control-icon)] [&_svg]:size-control-icon">
-      {icon}
-    </span>
-  );
+  const glyph =
+    icon === undefined ? null : (
+      <span className="ui-tab-icon relative flex flex-none text-muted-foreground [--ui-glyph-size:var(--ui-control-icon)] [&_svg]:size-control-icon">
+        {icon}
+      </span>
+    );
 
   const tab = (
     <button
@@ -623,6 +641,7 @@ export function Tab({
       data-anchored={String(anchored)}
       data-unread={String(unread)}
       data-marked={String(endMark !== undefined)}
+      data-glyph={String(icon !== undefined)}
     >
       {editor === undefined ? (
         hung

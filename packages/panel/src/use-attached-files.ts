@@ -2,10 +2,10 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
-  base64Bytes,
 } from "@repo/features/agent-wire";
 import { PRODUCT_ATTACHMENT_KIND } from "@repo/features/analytics";
 import { base64Of } from "@repo/features/attached-files";
+import { ATTACHMENT_REFUSAL as REFUSAL, takeWithinBounds } from "@repo/features/attachment-bounds";
 import {
   attachedPictureName,
   unusedName,
@@ -71,15 +71,6 @@ import { type FileDrop, useFileDrop } from "./use-file-drop.js";
  * box's editor not loaded or its bound reached, stays attached beside the
  * words, as every file stood before markers.
  */
-
-/** Why a file did not come, in the words the box's note says. */
-const REFUSAL = {
-  TOO_LARGE: (name: string) => `${name} is too large to attach.`,
-  EMPTY: (name: string) => `${name} is empty.`,
-  UNREADABLE: (name: string) => `${name} couldn't be read.`,
-  FULL: (most: number) => `A message can carry up to ${most} files.`,
-  TOO_MUCH: "These files are too large to send together.",
-} as const;
 
 /** Whether bytes spell text a model can read: UTF-8, with no NUL, which no text file holds. */
 function spellsText(bytes: Uint8Array): boolean {
@@ -211,29 +202,13 @@ function withFiles(
   read: FilesRead,
   most: number = AGENT_BOUNDS.MAX_ATTACHMENTS,
 ): FilesRead {
-  const attachments = [...held];
-  let refusal = read.refusal;
+  const taken = takeWithinBounds(held, read.attachments, {
+    most,
+    totalBytes: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
+    full: REFUSAL.FULL(most),
+  });
 
-  for (const attachment of read.attachments) {
-    if (attachments.length >= most) {
-      refusal ??= REFUSAL.FULL(most);
-      break;
-    }
-
-    const total = attachments.reduce(
-      (sum, each) => sum + base64Bytes(each.data),
-      base64Bytes(attachment.data),
-    );
-
-    if (total > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) {
-      refusal ??= REFUSAL.TOO_MUCH;
-      continue;
-    }
-
-    attachments.push(attachment);
-  }
-
-  return { attachments, refusal };
+  return { attachments: taken.attachments, refusal: read.refusal ?? taken.refusal };
 }
 
 /** A file handed to a box whose bytes may still be on their way, as a description's picture pasted in is read: the name and type it is named by, and the file once read, or nothing where it could not be. */

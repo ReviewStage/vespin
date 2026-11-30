@@ -11,6 +11,7 @@ import {
   formatInstant,
   playheadText,
   provenanceText,
+  repliedText,
   runSpanText,
   scheduledText,
   sinceHeard,
@@ -31,6 +32,19 @@ test("a call's header names its day as today, yesterday, a weekday this week, or
   assert.equal(callHeading(at(9, 5), now), "Monday, 3:42 PM");
   assert.equal(callHeading(at(8, 21), now), "Sep 21, 3:42 PM");
   assert.equal(callHeading(at(11, 30, 2025), now), "Dec 30, 2025, 3:42 PM");
+});
+
+test("a thread's last reply names its day in lower case and its time inside a week, and its date past it", () => {
+  const now = new Date(2026, 9, 8, 18, 0).getTime();
+
+  const at = (month: number, day: number, year = 2026) =>
+    new Date(year, month, day, 15, 42).getTime();
+
+  assert.equal(repliedText(at(9, 8), now), "today at 3:42 PM");
+  assert.equal(repliedText(at(9, 7), now), "yesterday at 3:42 PM");
+  assert.equal(repliedText(at(9, 5), now), "Monday at 3:42 PM");
+  assert.equal(repliedText(at(8, 21), now), "Sep 21");
+  assert.equal(repliedText(at(11, 30, 2025), now), "Dec 30, 2025");
 });
 
 test("a run's span names its day once where it ended on it, and both days where it crossed midnight", () => {

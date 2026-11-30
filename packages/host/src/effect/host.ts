@@ -21,11 +21,22 @@ import {
   type NodeRegistry,
   shutdownGatewayEffect,
 } from "@repo/gateway";
-import { Context, Data, Deferred, Effect, Layer, Ref, type Scope, type Stream } from "effect";
+import {
+  Context,
+  Data,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Ref,
+  type Scope,
+  type Stream,
+} from "effect";
 import type { Composer } from "../composer.js";
 import type { HostActTable } from "../host-acts.js";
 import type { HostConcern } from "../host-concerns.js";
 import type { InboxRowsSource } from "../inbox-rows.js";
+import type { TaskListRowsSource } from "../task-list-kept-rows.js";
 import type { TaskListMoved } from "../task-list-moved.js";
 import { layersInOrder } from "./composer.js";
 
@@ -115,6 +126,8 @@ export interface HostAssembly {
   readonly agentsListed: () => readonly ListedAgent[] | undefined;
   /** The pool's Inbox kind as the iPhone's screens read it where its items are kept on disk (`inbox-rows.ts`). */
   readonly inboxRows: InboxRowsSource;
+  /** The task list's plans and agents as the iPhone's screens read them where they are kept on disk (`task-list-kept-rows.ts`). */
+  readonly taskListRows: TaskListRowsSource;
 }
 
 export class HostAssemblyTag extends Context.Service<HostAssemblyTag, HostAssembly>()(
@@ -130,27 +143,93 @@ export interface StandingHost {
 export class HostTag extends Context.Service<HostTag, StandingHost>()("@repo/host/Host") {}
 
 /**
+ * The account's opening (`HostAssembly.armed`) as a host stands it beside
+ * itself rather than before (`hostStandingBesideOpeningLayer`): `begin` lets
+ * it run, once the launch has read what its screens draw first, and
+ * `opened` answers once it ran to its end, dying with whatever ended it.
+ */
+export interface HostOpening {
+  readonly begin: Effect.Effect<void>;
+  readonly opened: Effect.Effect<void>;
+}
+
+export class HostOpeningTag extends Context.Service<HostOpeningTag, HostOpening>()(
+  "@repo/host/HostOpening",
+) {}
+
+/**
+ * The composers started in the assembly's order, then `arming`, then the
+ * drain registered as the last finalizer, so the scope this layer is built
+ * in closes as the quit: drain, disarm, then every composer's stop in the
+ * reverse of its start.
+ */
+function standingOver<Armed>(
+  assembly: HostAssembly,
+  arming: Layer.Layer<Armed>,
+): Layer.Layer<HostTag | Armed> {
+  const composers = layersInOrder(
+    assembly.startOrder.map((composer) => Layer.effectDiscard(composer.lifetime)),
+  );
+
+  const standing = Layer.effect(
+    HostTag,
+    Effect.as(
+      Effect.addFinalizer(() => Effect.ignore(assembly.drain())),
+      { gateway: assembly.gateway, drain: assembly.drain },
+    ),
+  );
+
+  return standing.pipe(Layer.provideMerge(arming), Layer.provideMerge(composers));
+}
+
+/**
  * The composers started in the assembly's order, the loops armed after the
  * last of them, and the drain registered as the last finalizer, so the scope
  * this layer is built in closes as the quit: drain, disarm, then every
  * composer's stop in the reverse of its start.
  */
 export const hostStandingLayer: Layer.Layer<HostTag, never, HostAssemblyTag> = Layer.unwrap(
-  Effect.map(HostAssemblyTag, (assembly) => {
-    const composers = layersInOrder(
-      assembly.startOrder.map((composer) => Layer.effectDiscard(composer.lifetime)),
-    );
+  Effect.map(HostAssemblyTag, (assembly) =>
+    standingOver(assembly, Layer.effectDiscard(assembly.armed)),
+  ),
+);
 
-    const armed = Layer.effectDiscard(assembly.armed);
+/**
+ * The host standing as `hostStandingLayer` stands it, but that the account's
+ * opening runs beside the standing host rather than before it: the iPhone's,
+ * whose host shares the one JavaScript thread with its screens, so they draw
+ * what the phone keeps while the account's concerns open, as they already do
+ * while a sign-in opens them. Note that the opening waits on its `begin`
+ * (`HostOpening`), so the launch reads its first document before any concern
+ * opens and no answer of theirs lands under it, and that it stands where the
+ * arming stands, so the quit still drains first and disarms before any
+ * composer stops. The opening cannot fail (`HostAssembly.armed`); a defect in
+ * it is answered by `opened`, which the launch says as a host that could not
+ * start.
+ */
+export const hostStandingBesideOpeningLayer: Layer.Layer<
+  HostTag | HostOpeningTag,
+  never,
+  HostAssemblyTag
+> = Layer.unwrap(
+  Effect.map(HostAssemblyTag, (assembly) =>
+    standingOver(
+      assembly,
+      Layer.effect(
+        HostOpeningTag,
+        Effect.gen(function* () {
+          const begun = yield* Deferred.make<void>();
 
-    const standing = Layer.effect(
-      HostTag,
-      Effect.as(
-        Effect.addFinalizer(() => Effect.ignore(assembly.drain())),
-        { gateway: assembly.gateway, drain: assembly.drain },
+          const opening = yield* Effect.forkScoped(
+            Effect.andThen(Deferred.await(begun), assembly.armed),
+          );
+
+          return {
+            begin: Effect.asVoid(Deferred.succeed(begun, undefined)),
+            opened: Fiber.join(opening),
+          };
+        }),
       ),
-    );
-
-    return standing.pipe(Layer.provideMerge(armed), Layer.provideMerge(composers));
-  }),
+    ),
+  ),
 );

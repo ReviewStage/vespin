@@ -4,6 +4,7 @@ import {
   type PullRequestStackEntry,
 } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import { STACK_WORDS, stackHeard, stackPlaceOf } from "@repo/features/pull-request-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { CHIP_LOOK, Chip, ChipName, dropBelowStart, Tooltip, useMenu } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -93,13 +94,12 @@ export function PullRequestStack({
   stack: readonly PullRequestStackEntry[];
   number: number;
 }): React.JSX.Element | null {
-  const at = stack.findIndex((entry) => entry.number === number);
-  const shown = stack.length > 1 && at !== -1;
-  const menu = useMenu(shown);
+  const place = stackPlaceOf(stack, number);
+  const menu = useMenu(place !== undefined);
   const { open, inApp } = useOpenEntry();
 
-  if (!shown) return null;
-  const label = `Stack, ${at + 1} of ${stack.length}`;
+  if (place === undefined) return null;
+  const label = stackHeard(place);
 
   const actions: MenuAction[] = [...stack].reverse().map((entry) => {
     const current = entry.number === number;
@@ -128,9 +128,9 @@ export function PullRequestStack({
           >
             <LayersIcon aria-hidden="true" />
             <ChipName>
-              Stack{" "}
+              {STACK_WORDS.CHIP}{" "}
               <span className="text-muted-foreground tabular-nums">
-                {at + 1}/{stack.length}
+                {place.at}/{place.of}
               </span>
             </ChipName>
           </Chip>
@@ -139,7 +139,7 @@ export function PullRequestStack({
       {menu.drawn === undefined ? null : (
         <ActionMenu
           replayUnmasked
-          label="Pull requests in the stack"
+          label={STACK_WORDS.MENU}
           heading={<ReplayUnmask>{`${stack.length} pull requests`}</ReplayUnmask>}
           menu={menu.drawn}
           groups={[actions]}
