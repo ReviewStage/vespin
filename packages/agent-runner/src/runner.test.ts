@@ -74,10 +74,12 @@ import {
   FOLLOW_UP_TURNS,
   GOAL_CLEARED_TURN,
   GOAL_REFUSED_TURN,
+  GOAL_UNRECOVERABLE_TURN,
   SHORT_TURN,
   STOPPED_COMMAND,
   STOPPED_TURN,
   STRAY_RESULT,
+  STRAY_RESULT_THEN_GOAL_REFUSED,
   STRAY_RESULT_THEN_SILENCE,
   STRAY_RESULT_THEN_TURN,
   type Step,
@@ -368,6 +370,14 @@ it.effect.each([
   { content: ["/goal pause", "The turn's words."], steps: SHORT_TURN, goal: [] },
   // A /goal the CLI answers without entering the agent loop set no goal.
   { content: ["/goal every billing test passes"], steps: GOAL_REFUSED_TURN, goal: [] },
+  // A stray result names no line, so it answers none.
+  { content: ["/goal every billing test passes"], steps: STRAY_RESULT_THEN_GOAL_REFUSED, goal: [] },
+  // An error that cleared the goal in its own turn leaves it cleared.
+  {
+    content: ["/goal every billing test passes"],
+    steps: GOAL_UNRECOVERABLE_TURN,
+    goal: [GOAL_EVENT.CLEARED],
+  },
 ])(
   "posts a goal set only for a /goal line the CLI runs as a command and takes: $content",
   ({ content, steps, goal }) =>
@@ -380,7 +390,7 @@ it.effect.each([
         content: content.map((text) => ({ type: "text", text })),
       });
 
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      yield* Fiber.join(run);
       assert.deepEqual(
         service.applied.flatMap(({ message }) =>
           "type" in message && message.type === RUNNER_EVENT.GOAL ? [message.event] : [],

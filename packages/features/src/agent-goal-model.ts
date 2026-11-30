@@ -456,6 +456,12 @@ export function readGoal(
     for (const part of arrivedParts(message, arrived)) {
       if (part.kind === AGENT_PART.ARRIVED) seen(part.line);
 
+      // A session cleared (`/clear`) lets its harness's goal go with it, as Claude Code documents, and Codex's with its thread.
+      if (part.kind === AGENT_PART.SESSION_CLEARED) {
+        goal = undefined;
+        asked = undefined;
+      }
+
       if (part.kind !== AGENT_PART.GOAL) continue;
       const notice = part.notice;
 

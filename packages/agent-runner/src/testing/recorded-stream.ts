@@ -282,6 +282,35 @@ export const GOAL_REFUSED_TURN: readonly Step[] = [
   { emit: result("success", { local_command: "goal" }) },
 ];
 
+/**
+ * A `/goal` whose turn failed on an error the developer has to fix: Claude
+ * Code clears the goal, saying so in its documented warning, a banner
+ * (`SDKInformationalMessage`), ahead of the failed `result`.
+ */
+export const GOAL_UNRECOVERABLE_TURN: readonly Step[] = [
+  { emit: INIT },
+  {
+    emit: {
+      type: "system",
+      subtype: "informational",
+      content:
+        "Goal cleared after an unrecoverable error: credit balance is too low. Run /goal again to continue",
+      level: "warning",
+      session_id: SESSION,
+      uuid: nextUuid(),
+    },
+  },
+  { emit: result("error_during_execution") },
+];
+
+/** A resumed session's stray `result`, naming no prompt, then a `/goal` the CLI would not set (`GOAL_REFUSED_TURN`). */
+export const STRAY_RESULT_THEN_GOAL_REFUSED: readonly Step[] = [
+  { emit: INIT },
+  { emit: STRAY_RESULT, namesNoPrompt: true },
+  { emit: said("/goal is unavailable.") },
+  { emit: result("success", { local_command: "goal" }) },
+];
+
 /** A resumed session's stray `result` (`STRAY_RESULT`), then the turn that answers the service's message. */
 export const STRAY_RESULT_THEN_TURN: readonly Step[] = [
   { emit: INIT },

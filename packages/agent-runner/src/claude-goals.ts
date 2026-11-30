@@ -77,8 +77,9 @@ const GOAL_COMMAND = "goal";
  * `result` names `local_command` only on a turn a command completed without
  * entering it: so a `/goal` the CLI would not set, as where the project's
  * settings disable hooks (`disableAllHooks`), answers with `goal` there, and
- * sets nothing. Note that a `result` naming no line it answers is taken as
- * the line's.
+ * sets nothing. Note that only a `result` naming the line answers it, as the
+ * SDK documents every result of a turn answering a message naming it, so a
+ * resumed session's stray `result` leaves it held.
  */
 export function goalSetIn(
   result: Extract<SDKMessage, { type: "result" }>,
@@ -88,7 +89,7 @@ export function goalSetIn(
     result.user_message_uuids ??
     (result.user_message_uuid === undefined ? undefined : [result.user_message_uuid]);
 
-  if (prompts !== undefined && !prompts.includes(asked.prompt)) return undefined;
+  if (prompts === undefined || !prompts.includes(asked.prompt)) return undefined;
   const refused = result.subtype === "success" && result.local_command === GOAL_COMMAND;
 
   return { set: refused ? undefined : asked.move };

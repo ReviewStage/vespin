@@ -833,10 +833,15 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
   }
 
   // The documented warning of an error that cleared the goal is said ahead of the banner itself.
-  const cleared = goalClearedBy(message, MutableRef.get(launch.goal));
+  // Note that a goal the warning cleared in the turn its line opened, still held, is the one it names, and is set no more.
+  const cleared = goalClearedBy(
+    message,
+    MutableRef.get(launch.goal) ?? MutableRef.get(launch.goalAsked)?.move.condition,
+  );
 
   if (cleared !== undefined) {
     MutableRef.set(launch.goal, undefined);
+    MutableRef.set(launch.goalAsked, undefined);
     yield* launch.sink.emit(cleared);
   }
 

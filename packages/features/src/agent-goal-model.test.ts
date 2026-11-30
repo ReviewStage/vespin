@@ -3,7 +3,12 @@
  */
 
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
-import { GOAL_EVENT, GOAL_PART, type GoalNotice } from "@repo/wire/ui-messages";
+import {
+  GOAL_EVENT,
+  GOAL_PART,
+  type GoalNotice,
+  SESSION_CLEARED_PART,
+} from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_GOAL_STATE,
@@ -162,6 +167,14 @@ describe("readGoal", () => {
     ];
 
     expect(goalOf(cleared)).toBeUndefined();
+
+    // A session cleared lets its goal go with it.
+    const sessionCleared = [
+      turn("t1", [notice(GOAL_EVENT.SET)]),
+      { ...turn("c", []), parts: [{ type: SESSION_CLEARED_PART, data: { at: 2_000 } }] },
+    ];
+
+    expect(goalOf(sessionCleared)).toBeUndefined();
 
     // A clear its harness could not name, as of Claude Code's restored goal or a Codex thread's lost one, drops the goal standing.
     const unnamed = [
