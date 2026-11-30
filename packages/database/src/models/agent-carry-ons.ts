@@ -5,10 +5,15 @@
  * service sends the agent on the `carry_on` channel (`@repo/service`'s
  * `agents/coder-host/carry-on.ts`), and only while few such lines stand
  * since the agent last answered: since the newest message one of its turns
- * wrote, which a turn writes only once it reports its first part
- * (`writer.ts`'s journal), so a runner that dies before it says anything
- * answers nothing. A withdrawn line, which no turn took and whose hand-over
- * failed, counts for nothing.
+ * wrote that holds a part of its own, which a turn writes only once it
+ * reports its first part (`writer.ts`'s journal), so a runner that dies
+ * before it says anything answers nothing. Note that a row holding only the
+ * service's notices (`data-*` parts, a usage limit's among them) or a step's
+ * opening answers nothing either, because a harness out of its plan writes
+ * its usage-limit notice before the model is ever called, and a turn that
+ * ends there at every carry-on would otherwise be carried on without end. A
+ * withdrawn line, which no turn took and whose hand-over failed, counts for
+ * nothing.
  */
 
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
@@ -26,12 +31,18 @@ const answers = alias(messages, "answers");
 /** The channel a line says carried it. */
 const LINE_CHANNEL = sql<string | null>`${messages.metadata} ->> 'channel'`;
 
+/** Whether the agent's row holds a part of its own: anything but a notice (`data-*`) or a step's opening. */
+const SAYS_SOMETHING = sql`exists (
+  select 1 from jsonb_array_elements(${answers.parts}) as part
+  where part ->> 'type' not like 'data-%' and part ->> 'type' <> 'step-start'
+)`;
+
 const countUnanswered = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
   Result: Schema.Struct({ count: Schema.Number }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
-      // The newest message one of the agent's turns wrote; none reads as before every line.
+      // The newest message one of the agent's turns wrote with words of its own; none reads as before every line.
       const answered = db
         .select({ seq: sql<number>`coalesce(max(${answers.seq}), -1)` })
         .from(answers)
@@ -40,6 +51,7 @@ const countUnanswered = SqlSchema.findOneOption({
             eq(answers.conversationId, conversationId),
             eq(answers.role, MESSAGE_ROLE.ASSISTANT),
             isNotNull(answers.turnId),
+            SAYS_SOMETHING,
           ),
         );
 
