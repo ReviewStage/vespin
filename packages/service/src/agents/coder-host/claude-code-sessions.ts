@@ -60,7 +60,7 @@ import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
 import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
-import { claudeCodeCommandRoute } from "./harness-commands.js";
+import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
 import {
@@ -355,6 +355,7 @@ function claudeCode(options: RunnerSessionsOptions): RunnerHarness<{ readonly _t
       }),
     config,
     commandRoute: claudeCodeCommandRoute,
+    heldAsWords: claudeCodeHeldAsWords,
     ahead,
   };
 }

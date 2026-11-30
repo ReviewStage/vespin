@@ -3411,18 +3411,21 @@ function AgentTabView({
   const goalsOn =
     useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
 
-  // Note that a goal's pause, resume, or clear is no message: the row moves at once and the goal's own trail says where.
+  const goalReach = goalReachOf(agent.runtime);
+
+  // Note that a goal's pause, resume, or clear, as its harness takes one, is no message: the row moves at once and the goal's own trail says where.
   const lines = useMemo(
     () =>
       goalsOn
         ? agentLines(
-            kept.filter((message) => !goalControlLine(message)),
+            kept.filter((message) => !goalControlLine(message, goalReach)),
             composer.sent.filter(
-              (line) => line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text),
+              (line) =>
+                line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text, goalReach),
             ),
           )
         : agentLines(kept, composer.sent),
-    [kept, composer.sent, goalsOn],
+    [kept, composer.sent, goalsOn, goalReach],
   );
 
   const conditions = useMemo(() => goalConditions(kept), [kept]);
@@ -3477,7 +3480,6 @@ function AgentTabView({
   const rewinds = boxOpen && transcript.calls.length === 0;
 
   // Only Codex pauses a goal, Cursor keeps none, and only the agent's starter may change it, while the box can send.
-  const goalReach = goalReachOf(agent.runtime);
   const pausesGoal = controlsQueue && boxOpen && goalReach === GOAL_REACH.PAUSES;
   const onEdit = useSteady(rewinds ? composer.edit : undefined);
   const onCancelEdit = useSteady(composer.dropEdit);
@@ -3826,6 +3828,7 @@ function AgentTabView({
             going={pendingWords}
             older={transcript.hasOlder}
             working={standing.working}
+            reach={goalReach}
             onClear={
               controlsQueue && boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined
             }

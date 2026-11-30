@@ -2,13 +2,19 @@
  * agent-goal-model.test.ts -- an agent's goal as its transcript's goal notices leave it: set, judged, settled and seen, or cleared, with a project's own Stop hook moving nothing.
  */
 
-import { MESSAGE_ROLE } from "@repo/wire";
-import { GOAL_EVENT, GOAL_PART, type GoalNotice } from "@repo/wire/ui-messages";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import {
+  GOAL_EVENT,
+  GOAL_PART,
+  type GoalNotice,
+  SESSION_CLEARED_PART,
+} from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_GOAL_STATE,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
+  GOAL_REACH,
   goalAsShown,
   goalConditions,
   goalControlLine,
@@ -161,6 +167,44 @@ describe("readGoal", () => {
     ];
 
     expect(goalOf(cleared)).toBeUndefined();
+
+    // A session cleared lets its goal go with it.
+    const sessionCleared = [
+      turn("t1", [notice(GOAL_EVENT.SET)]),
+      { ...turn("c", []), parts: [{ type: SESSION_CLEARED_PART, data: { at: 2_000 } }] },
+    ];
+
+    expect(goalOf(sessionCleared)).toBeUndefined();
+
+    // A clear its harness could not name, as of Claude Code's restored goal or a Codex thread's lost one, drops the goal standing.
+    const unnamed = [
+      turn("t1", [notice(GOAL_EVENT.SET), notice(GOAL_EVENT.CLEARED, { condition: "" })]),
+    ];
+
+    expect(goalOf(unnamed)).toBeUndefined();
+  });
+
+  it("marks a goal whose harness says no end of it (Claude Code) ended, kept, at the next line that opens a turn, but not at a line steered into its own or a caller's word on a call", () => {
+    const set = [{ ...turn("t1", [notice(GOAL_EVENT.SET)]), finishedAt: 2_000 }];
+    const steered = { ...line("s"), arrivedIn: { journalId: "t1", afterStep: 0 } };
+    const woken = { ...line("w"), sentBy: { kind: AGENT_SENDER.APP, name: "Vespin" } };
+
+    const spoken = {
+      ...line("v"),
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call" },
+    };
+
+    for (const later of [steered, spoken]) {
+      expect(readGoal([...set, later], false, GOAL_REACH.SETS).goal?.ended).toBeUndefined();
+    }
+
+    expect(readGoal([...set, woken], false, GOAL_REACH.SETS).goal).toMatchObject({
+      condition: CONDITION,
+      state: AGENT_GOAL_STATE.ACTIVE,
+      ended: true,
+    });
+    // A harness that says how its goal ended (Codex) keeps it running past the line.
+    expect(readGoal([...set, line("l2")], false, GOAL_REACH.PAUSES).goal?.ended).toBeUndefined();
   });
 });
 
@@ -242,7 +286,7 @@ describe("goalNoticeShown", () => {
 });
 
 describe("goalControlLine", () => {
-  it("takes the developer's pause, resume, and clear for no message, but not a goal set or another sender's line", () => {
+  it("takes the developer's pause, resume, and clear, as the harness takes one, for no message, but not a goal set or another sender's line", () => {
     const own = (text: string): AgentTranscriptMessage => ({
       id: text,
       role: MESSAGE_ROLE.USER,
@@ -252,6 +296,16 @@ describe("goalControlLine", () => {
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) => goalControlLine(own(text))),
     ).toEqual([true, true, true]);
+    // Claude Code's documented /goal only clears, so a pause or resume to it is words, drawn as a message, and moves no goal as shown.
+    expect(
+      ["/goal pause", "/goal resume", "/goal clear"].map((text) =>
+        goalControlLine(own(text), GOAL_REACH.SETS),
+      ),
+    ).toEqual([false, false, true]);
+    const running = readGoal([turn("t1", [notice(GOAL_EVENT.SET)])], false, GOAL_REACH.SETS);
+    expect(goalAsShown(running, ["/goal pause"], true, 0, GOAL_REACH.SETS)?.state).toBe(
+      AGENT_GOAL_STATE.ACTIVE,
+    );
     expect(goalControlLine(own(`/goal ${CONDITION}`))).toBe(false);
     expect(
       goalControlLine({

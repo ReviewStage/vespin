@@ -11,6 +11,8 @@ import {
   type AgentGoal,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
+  GOAL_REACH,
+  type GoalReach,
   goalAsShown,
   goalNoticeShown,
   goalSettled,
@@ -69,9 +71,14 @@ function tokenWords(tokens: number, budget: number | null): string {
     : `${TOKENS.format(tokens)} of ${TOKENS.format(budget)} tokens`;
 }
 
-/** Whether the harness counts the goal's turns (Claude Code) rather than its tokens (Codex, the one harness whose notices carry tokens). */
+/** Whether the harness counts the goal's turns (Claude Code, whose settling a transcript kept before we read only its documented signals) rather than its tokens (Codex, the one harness whose notices carry tokens). */
 function countsTurns(goal: AgentGoal): boolean {
   return goal.tokens === null;
+}
+
+/** Whether the goal stands set but no turn runs toward it, as far as its harness says: none, or one after the turn it was set in, where its harness says nothing of how it ended (`AgentGoal.ended`). */
+function stoppedGoal(goal: AgentGoal, working: boolean): boolean {
+  return goal.state === AGENT_GOAL_STATE.ACTIVE && (!working || goal.ended === true);
 }
 
 /** The tone of a goal that wants the developer: paused or out of budget in the attention tone, blocked in the danger tone. */
@@ -102,7 +109,15 @@ function turnWords(turns: number): string {
 }
 
 /** Where the goal stands, in the few words a row's end holds, as a pull request's row says its state and lines; while it runs, how far it has gone and for how long. */
-function GoalStanding({ goal, working }: { goal: AgentGoal; working: boolean }): ReactNode {
+function GoalStanding({
+  goal,
+  working,
+  reach,
+}: {
+  goal: AgentGoal;
+  working: boolean;
+  reach: GoalReach;
+}): ReactNode {
   switch (goal.state) {
     case AGENT_GOAL_STATE.PAUSED:
       return <span className={`${STANDING_CLASS} font-label text-attention`}>Paused</span>;
@@ -122,37 +137,56 @@ function GoalStanding({ goal, working }: { goal: AgentGoal; working: boolean }):
     case AGENT_GOAL_STATE.BUDGET_LIMITED:
       return <span className={`${STANDING_CLASS} font-label text-attention`}>Budget reached</span>;
     default:
-      // Note that a goal whose agent stopped working is still set, and the harness picks it up again on the next message.
-      return working ? (
+      // Note that a goal whose agent stopped working is still set where its harness says how goals end (Codex), and picks up again on the next message; Claude Code's says nothing of how it ended.
+      return stoppedGoal(goal, working) ? (
         <span className={`${STANDING_CLASS} text-muted-foreground`}>
-          {countsTurns(goal) ? <span>{`Turn ${goal.turns}`}</span> : null}
-          {goal.setAt === undefined ? null : <Time at={goal.setAt} look={TIME_LOOK.DURATION} />}
+          {reach === GOAL_REACH.SETS ? "Ended" : "Stopped"}
         </span>
       ) : (
-        <span className={`${STANDING_CLASS} text-muted-foreground`}>Stopped</span>
+        <span className={`${STANDING_CLASS} text-muted-foreground`}>
+          {goal.setAt === undefined ? null : <Time at={goal.setAt} look={TIME_LOOK.DURATION} />}
+        </span>
       );
   }
 }
 
-/** The card the row hangs as the pointer rests on it: the goal whole, the checker's newest word, and how far it has run. */
-function GoalCard({ goal, working }: { goal: AgentGoal; working: boolean }): ReactNode {
-  const stopped = goal.state === AGENT_GOAL_STATE.ACTIVE && !working;
+/** What the card says of a goal set but not run toward: Claude Code says nothing of whether its goal was met, where Codex's goal stands set. */
+function stoppedWords(reach: GoalReach): string {
+  return reach === GOAL_REACH.SETS
+    ? "Claude Code doesn't say whether this goal was met. If it's still set, the agent works toward it again after your next message. Send /goal to ask, or clear it."
+    : "The agent stopped before the goal was met. Your next message picks it up again.";
+}
 
-  const figures = countsTurns(goal)
-    ? [{ label: "Turns", figure: String(goal.turns) }]
-    : goal.tokens !== null && goalSettled(goal)
-      ? [{ label: "Tokens", figure: tokenWords(goal.tokens, goal.tokenBudget) }]
-      : [];
+/** What the card says of a Claude Code goal's bound, as its docs advise: it keeps no token budget. */
+const UNBOUNDED_WORDS =
+  "Claude Code goals have no token budget. To bound one, end its condition with a turn or time limit, such as “or stop after 20 turns”.";
+
+/** The card the row hangs as the pointer rests on it: the goal whole, the checker's newest word, and how far it has run; a Claude Code goal's, that it keeps no budget. */
+function GoalCard({
+  goal,
+  working,
+  reach,
+}: {
+  goal: AgentGoal;
+  working: boolean;
+  reach: GoalReach;
+}): ReactNode {
+  const stopped = stoppedGoal(goal, working);
+  const unbounded = reach === GOAL_REACH.SETS && goal.state === AGENT_GOAL_STATE.ACTIVE;
+
+  // Note that only a settled goal's count was said by its harness; a running Claude Code goal's turns are counted by no documented word.
+  const figures = !goalSettled(goal)
+    ? []
+    : countsTurns(goal)
+      ? [{ label: "Turns", figure: String(goal.turns) }]
+      : [{ label: "Tokens", figure: tokenWords(goal.tokens ?? 0, goal.tokenBudget) }];
 
   return (
     <HoverCard>
       <HoverCardHead glyph={<GLYPH.GOAL />} name={goal.condition} sub={GOAL_THING} />
       {goal.reason === null ? null : <HoverCardNote>{goal.reason}</HoverCardNote>}
-      {stopped ? (
-        <HoverCardNote>
-          The agent stopped before the goal was met. Your next message picks it up again.
-        </HoverCardNote>
-      ) : null}
+      {stopped ? <HoverCardNote>{stoppedWords(reach)}</HoverCardNote> : null}
+      {unbounded && !stopped ? <HoverCardNote>{UNBOUNDED_WORDS}</HoverCardNote> : null}
       {figures.length === 0 ? null : (
         <>
           <HoverCardRule />
@@ -169,6 +203,7 @@ export function GoalDock({
   going,
   older,
   working,
+  reach,
   onPause,
   onResume,
   onClear,
@@ -181,12 +216,14 @@ export function GoalDock({
   older: boolean;
   /** Whether the agent is at work now, which a running goal's row counts its time by. */
   working: boolean;
+  /** What the agent's harness does with a goal (`goalReachOf`). */
+  reach: GoalReach;
   onPause: (() => void) | undefined;
   onResume: (() => void) | undefined;
   onClear: (() => void) | undefined;
 }): ReactNode {
   const goalsOn = useGoalsOn();
-  const read = useMemo(() => readGoal(messages, older), [messages, older]);
+  const read = useMemo(() => readGoal(messages, older, reach), [messages, older, reach]);
   const [now, setNow] = useState(() => Date.now());
   const sentAt = read.asked?.sentAt;
 
@@ -207,13 +244,16 @@ export function GoalDock({
     return () => clearTimeout(timer);
   }, [sentAt]);
 
-  const goal = goalAsShown(read, going, working, now);
+  const goal = goalAsShown(read, going, working, now, reach);
 
   if (goal === undefined || !goalsOn) return null;
   const paused = goal.state === AGENT_GOAL_STATE.PAUSED;
   const resume = paused ? onResume : undefined;
-  const pause = goal.state === AGENT_GOAL_STATE.ACTIVE ? onPause : undefined;
   const clear = goalSettled(goal) ? undefined : onClear;
+
+  // Note that a goal no turn runs toward has nothing to pause.
+  const pause =
+    goal.state === AGENT_GOAL_STATE.ACTIVE && !stoppedGoal(goal, working) ? onPause : undefined;
 
   const acts =
     resume === undefined && pause === undefined && clear === undefined ? undefined : (
@@ -248,12 +288,12 @@ export function GoalDock({
   return (
     <div className={`agent-goal-dock ${COMPOSER_DOCK_CLASS}`}>
       <List label={GOAL_THING} variant={LIST_VARIANT.CARD} fingerTall>
-        <RowHintOptions card={<GoalCard goal={goal} working={working} />}>
+        <RowHintOptions card={<GoalCard goal={goal} working={working} reach={reach} />}>
           <ListRow
             leading={<GLYPH.GOAL />}
             title={goal.condition}
             titleReplayMasked
-            meta={<GoalStanding goal={goal} working={working} />}
+            meta={<GoalStanding goal={goal} working={working} reach={reach} />}
             hint={{ Hint: RowHint, label: goal.condition }}
             tone={goalTone(goal)}
             actions={acts}

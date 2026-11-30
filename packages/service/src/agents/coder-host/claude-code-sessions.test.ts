@@ -2020,7 +2020,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a message opening with a command the CLI runs goes bare, and one that would change the agent's row goes behind words",
+    "a message opening with a command the CLI runs goes bare, and one that would change the agent's row, or a /goal pause Claude Code's documented /goal has no word for, goes behind words",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -2040,8 +2040,22 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         yield* sessions.send(opened.sessionId, message(agent, "/compact keep the plan"));
         yield* sessions.send(opened.sessionId, message(agent, "/effort low"));
+        yield* sessions.send(opened.sessionId, message(agent, "/goal pause"));
+        yield* sessions.send(opened.sessionId, message(agent, "/goal every test passes"));
 
-        const [compact, effort] = (yield* launchRead(api.commands[0], readClaudeCodeConfig)).lines
+        // A teammate's line, its sender's label leading it.
+        yield* sessions.send(opened.sessionId, {
+          ...message(agent, ""),
+          message: [
+            { type: "text", text: "Ada wrote:" },
+            { type: "text", text: "/goal resume" },
+          ],
+        });
+
+        const [compact, effort, pause, goal, resume] = (yield* launchRead(
+          api.commands[0],
+          readClaudeCodeConfig,
+        )).lines
           .filter(
             (line): line is Extract<InputLine, { type: "message" }> =>
               line.type === INPUT_LINE.MESSAGE,
@@ -2052,6 +2066,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The CLI runs a command from the last text block alone, so the turn's words after it leave it words.
         assert.deepEqual(effort?.content[0], { type: "text", text: "/effort low" });
         assert.equal(effort?.content.length, 2);
+        // Run, a pause would set a goal whose condition is the word, so the turn's words go after it, wherever it stands.
+        assert.equal(pause?.content.length, 2);
+        assert.notDeepEqual(resume?.content.at(-1), { type: "text", text: "/goal resume" });
+        assert.deepEqual(goal?.content, [{ type: "text", text: "/goal every test passes" }]);
       }),
   );
 
