@@ -216,7 +216,7 @@ export function ThreadReplies({
           ))}
         </span>
       )}
-      {/* Note that what stands between the faces and the › gives way on a narrow column, the last reply's time first and then the reason, so the › always stays inside the bar. */}
+      {/* Note that what stands between the faces and the › gives way on a narrow column, the last reply's time taking only the room left over, so it is gone before the reason clips, and the › always stays inside the bar. */}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
           <span className="flex-none font-ui-semibold text-accent-ink">
@@ -229,7 +229,7 @@ export function ThreadReplies({
           )}
         </span>
         {lastAt === undefined ? null : (
-          <OneLine className="ui-thread-replies-last min-w-0 shrink-[2]">
+          <OneLine className="ui-thread-replies-last min-w-0 grow basis-0">
             {CHAT_THREAD_WORDS.LAST_REPLY}{" "}
             <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
           </OneLine>
