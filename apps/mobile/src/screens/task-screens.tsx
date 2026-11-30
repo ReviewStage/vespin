@@ -346,6 +346,8 @@ import {
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
+  COMPOSE_FLOATS,
+  NewTaskFloatingAction,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -4112,18 +4114,20 @@ function TasksStackList({
         />
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
-      {/* Note that View options stands at the bar's edge, as Mail's filter stands by its list, and New task's compose ends the bar, as Messages' and Mail's stand. */}
+      {/* Note that View options stands at the bar's edge, as Mail's filter stands by its list, and New task ends the bar as its compose only where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.View>
           <StackBarMenu menu={viewMenu} />
         </Stack.Toolbar.View>
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {COMPOSE_FLOATS ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
       <Screen>
         <TasksTree
@@ -4137,6 +4141,7 @@ function TasksStackList({
           onRefresh={refreshTasks}
         />
       </Screen>
+      <NewTaskFloatingAction />
     </>
   );
 }

@@ -188,6 +188,8 @@ export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
 
+export { FloatingAction } from "./floating-action.js";
+
 export {
   AttachRow,
   DATE_PICK_PART,

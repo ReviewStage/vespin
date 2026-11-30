@@ -70,7 +70,7 @@ import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, ROUND_EDGE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The send button's round, in points. */
@@ -89,9 +89,6 @@ const PRESS_FRAME = [
   frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
 ];
-
-/** How far the round button's circle stands past the mark inside it, on each axis, in points. */
-const ROUND_EDGE = 12;
 
 /** The mark inside the round button, centered in the circle's own size less its edge, so the system's circle draws at Send's size around it. */
 function roundMark(round: number) {

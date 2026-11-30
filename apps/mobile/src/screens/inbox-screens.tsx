@@ -221,6 +221,8 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import {
+  COMPOSE_FLOATS,
+  NewTaskFloatingAction,
   useComposeAction,
   useDetailColumnBar,
   useListColumn,
@@ -1772,8 +1774,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             <StackBarMenu menu={menu} />
           </Stack.Toolbar.View>
         )}
-        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone. */}
-        {choosing !== undefined || held.agent !== undefined ? null : (
+        {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone, where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
+        {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
             accessibilityLabel={compose.label}
@@ -1860,6 +1862,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
           }
         />
       </Screen>
+      {/* Note that New task floats over the tab bar on the tab's own Inbox alone, and steps aside in Select mode, as the tab bar does. */}
+      {choosing !== undefined || held.agent !== undefined ? null : <NewTaskFloatingAction />}
     </>
   );
 }
@@ -2205,7 +2209,8 @@ function inboxFeedColumn(
  * The Inbox feed in a compact window, as the panel's feed stands on a
  * phone: its cards under the large title, the account's photo and the
  * workspace switcher leading the bar, its lists under the title, and its ⋯
- * (Mark all as read) and compose at its trailing edge; a card's thread pushed as the
+ * (Mark all as read) at its trailing edge, with New task's compose beside
+ * it where it does not float over the tab bar; a card's thread pushed as the
  * Stack's next screen, a Manager's chat thread on the tab's stack.
  */
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
@@ -2226,15 +2231,18 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
         <Stack.Toolbar.View>
           <StackBarMenu menu={screen.menu} />
         </Stack.Toolbar.View>
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
+        {COMPOSE_FLOATS ? null : (
+          <Stack.Toolbar.Button
+            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
+            accessibilityLabel={compose.label}
+            onPress={compose.onPress}
+          >
+            {compose.label}
+          </Stack.Toolbar.Button>
+        )}
       </Stack.Toolbar>
       <Screen>{feedView(screen, held, open)}</Screen>
+      <NewTaskFloatingAction />
     </>
   );
 }
