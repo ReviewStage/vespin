@@ -378,11 +378,23 @@ export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAU
   return ask !== undefined && CONTROLS[reach].has(ask.kind);
 }
 
-/** Whether a line is the developer's own `/goal` pause, resume, or clear, as the harness takes one. */
-function goalControlLine(message: AgentTranscriptMessage, reach: GoalReach): boolean {
+/**
+ * Whether a line is the agent's starter's own `/goal` pause, resume, or
+ * clear, as the harness takes one. Note that a teammate's line reaches the
+ * harness behind their name (`attached-files.ts`), so as words, never as the
+ * goal's control; `starterId` is none where the starter is not known.
+ */
+function goalControlLine(
+  message: AgentTranscriptMessage,
+  reach: GoalReach,
+  starterId: string | undefined,
+): boolean {
+  const sender = message.sentBy?.userId;
+
   return (
     message.role === MESSAGE_ROLE.USER &&
     developersLine(message) &&
+    (sender === undefined || starterId === undefined || sender === starterId) &&
     goalControlWords(lineText(message), reach)
   );
 }
@@ -398,6 +410,7 @@ function goalControlLine(message: AgentTranscriptMessage, reach: GoalReach): boo
 export function goalControlLines(
   messages: readonly AgentTranscriptMessage[],
   reach: GoalReach = GOAL_REACH.PAUSES,
+  starterId?: string,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   const byId = new Map(messages.map((message) => [message.id, message]));
@@ -411,7 +424,7 @@ export function goalControlLines(
       turn?.role === MESSAGE_ROLE.ASSISTANT &&
       agentParts(turn).some((part) => part.kind === AGENT_PART.GOAL);
 
-    if (answered && goalControlLine(message, reach)) ids.add(message.id);
+    if (answered && goalControlLine(message, reach, starterId)) ids.add(message.id);
   }
 
   return ids;

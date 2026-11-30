@@ -3409,7 +3409,12 @@ function AgentTabView({
   );
 
   const goalReach = goalReachOf(agent.runtime);
-  const controls = useMemo(() => goalControlLines(kept, goalReach), [kept, goalReach]);
+  const starterId = agent.startedBy?.userId;
+
+  const controls = useMemo(
+    () => goalControlLines(kept, goalReach, starterId),
+    [kept, goalReach, starterId],
+  );
 
   // Note that a goal's pause, resume, or clear, as its harness takes one, is no message: the row moves at once and the goal's own trail says where.
   const lines = useMemo(
