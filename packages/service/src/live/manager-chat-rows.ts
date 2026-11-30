@@ -68,7 +68,7 @@ function reactionListOf<Value>(
         ${managerChatReaction.kind} as kind,
         count(*)::int as count,
         coalesce(bool_or(${managerChatReaction.reactorUserId} = ${userId}), false) as reacted,
-        coalesce(min(${managerChatReaction.emoji}), '') as emoji,
+        min(${managerChatReaction.emoji}) as emoji,
         min(${managerChatReaction.createdAt}) as given_at
       from ${managerChatReaction}
       where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
