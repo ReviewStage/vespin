@@ -138,7 +138,10 @@ export function useOpenThreadOnWeb(
     ({ taskId, itemId }) =>
       openInSafari(
         linkOf(
-          { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
+          // Note that a thread on no task, a Manager's, names none, since a link reads its task by the key alone.
+          taskId === undefined
+            ? { kind: LINK_DESTINATION.INBOX_ITEM, itemId }
+            : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId },
           linkWorkspaceStep(workspaceId, workspaces ?? []),
         ),
       ),
