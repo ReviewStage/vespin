@@ -43,6 +43,7 @@ import {
   taskName,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type InboxAt, listedInboxChoice } from "../inbox-route.js";
 import {
   agentPageLinks,
@@ -52,6 +53,7 @@ import {
   type LinkThing,
   slugOf,
   type WindowAt,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "../links-at-hand.js";
 import {
   adminRouteStands,

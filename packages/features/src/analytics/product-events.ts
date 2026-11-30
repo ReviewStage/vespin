@@ -161,6 +161,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEPT_ROWS_SECONDS: "kept_rows_seconds",
   INBOX_SENT_SECONDS: "inbox_sent_seconds",
   INBOX_ANSWERED_SECONDS: "inbox_answered_seconds",
+  GATE_ACCESS_SECONDS: "gate_access_seconds",
+  GATE_TASKS_SECONDS: "gate_tasks_seconds",
+  GATE_WORKSPACES_SECONDS: "gate_workspaces_seconds",
+  GATE_AGENTS_SECONDS: "gate_agents_seconds",
+  GATE_OPEN_SECONDS: "gate_open_seconds",
   ACTIVE_SECONDS: "active_seconds",
   DELIVERIES: "deliveries",
   ROW_KIND: "row_kind",
@@ -963,6 +968,11 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
@@ -1038,6 +1048,11 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
@@ -1218,6 +1233,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1236,6 +1256,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
@@ -1489,6 +1514,11 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
@@ -1656,27 +1686,6 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
-}
-
-/**
- * The batch field naming the install it came from: a random UUID one Mac
- * app, browser, or iPhone made for itself and keeps, and that the service
- * files the batch's counts under in place of the account.
- */
-export const PRODUCT_EVENT_INSTALL_ID_FIELD = "installId";
-
-/** A UUID in its canonical lowercase form, so the field can carry nothing else. */
-const INSTALL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
-/**
- * Reads a batch's install id, which is never a reason to refuse it: a build
- * from before the field sends none, and anything but a UUID reads as none.
- */
-export function productEventInstallIdFromWire(value: UnparsedWireValue): string | undefined {
-  if (!isRecord(value)) return undefined;
-  const installId = value[PRODUCT_EVENT_INSTALL_ID_FIELD];
-
-  return isWireString(installId) && INSTALL_ID_PATTERN.test(installId) ? installId : undefined;
 }
 
 /** What every emitter is handed: a name, and exactly that name's properties. */

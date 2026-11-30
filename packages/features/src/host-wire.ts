@@ -1,10 +1,11 @@
+import { literalsReadingUnknown, optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Duration, Schema as EffectSchema } from "effect";
 import {
   DEVICE_ARCH,
   DEVICE_PLATFORM,
+  DEVICE_SETUP,
   DEVICE_SETUP_FAILURE_MAX_CHARS,
   deviceMachineFields,
-  deviceSetupSchema,
   HOST_UPDATE_FAILURE_MAX_CHARS,
   hostUpdateSchema,
 } from "./device-agent-wire.js";
@@ -229,7 +230,7 @@ export const HOST_PAIRING_POLL_STATUS = {
  * where the pairing stands, and once approved, the device's id and its
  * secret, which the box calls on from then on.
  */
-export const hostPairingPollAnswerSchema = EffectSchema.Union([
+const hostPairingPollStatusSchema = EffectSchema.Union([
   EffectSchema.Struct({
     status: EffectSchema.Literals([
       HOST_PAIRING_POLL_STATUS.PENDING,
@@ -244,6 +245,11 @@ export const hostPairingPollAnswerSchema = EffectSchema.Union([
     deviceSecret: secretOf(HOST_WIRE.DEVICE_SECRET_PREFIX),
   }),
 ]);
+
+/** A status this build does not know reads as pending, which polls on until the code lapses. */
+export const hostPairingPollAnswerSchema = readingUnknownAs(hostPairingPollStatusSchema, {
+  status: HOST_PAIRING_POLL_STATUS.PENDING,
+});
 
 export type HostPairingPollAnswer = typeof hostPairingPollAnswerSchema.Type;
 
@@ -327,16 +333,21 @@ export const hostUpgradeNeededDataSchema = EffectSchema.Struct({
 const hostSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   name: EffectSchema.String,
-  platform: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
+  /** A platform this build does not know reads as absent, as from a service before it. */
+  platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
   seenAt: countedNumber,
   version: EffectSchema.NullOr(EffectSchema.String),
   upgradeNeeded: EffectSchema.Boolean,
-  setup: EffectSchema.optionalKey(deviceSetupSchema),
+  /** A setup state this build does not know reads as preparing: neither ready nor failed. */
+  setup: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(DEVICE_SETUP), DEVICE_SETUP.PREPARING),
+  ),
   setupFailure: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_SETUP_FAILURE_MAX_CHARS)),
   ),
   calledIn: EffectSchema.optionalKey(EffectSchema.Boolean),
-  update: EffectSchema.optionalKey(hostUpdateSchema),
+  /** An update state this build does not know reads as absent, as no update under way. */
+  update: optionalReadingUnknown(hostUpdateSchema),
   updateFailure: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(HOST_UPDATE_FAILURE_MAX_CHARS)),
   ),

@@ -205,9 +205,11 @@ export const tasksViewSchema = EffectSchema.Struct({
   /**
    * The tasks outside the list this run read one by one and drew, a task a
    * window opened or the Inbox named, and how long their drawing held the
-   * thread in all, in milliseconds, as the iOS app's `launch:load` counts
-   * them; absent before the first is drawn. Note that a drawing's time rides
-   * with the view's next telling, so the last one's may not be told yet.
+   * thread in all, those the Inbox's read carried the rows of among them, in
+   * milliseconds, as the iOS app's `launch:load` counts them; absent before
+   * the first is drawn. Note that a carried task is drawn but never counted
+   * as read, and that a drawing's time rides with the view's next telling,
+   * so the last one's may not be told yet.
    */
   coldReads: EffectSchema.optionalKey(
     EffectSchema.Struct({ count: countedNumber, drawMs: countedNumber }),

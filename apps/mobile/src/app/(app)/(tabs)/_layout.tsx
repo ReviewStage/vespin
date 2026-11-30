@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
-import { useInboxBadge } from "../../../inbox/use-inbox.js";
+import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useNewTaskAfterSetup } from "../../../setup/setup-place.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
@@ -166,7 +166,7 @@ function PlacesSlot() {
 function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();

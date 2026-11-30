@@ -136,7 +136,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips } from "./dock-chips.js";
+export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -175,7 +175,6 @@ export {
 } from "./feed-card.js";
 
 export {
-  earlierRepliesWords,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
   type FeedCardBody,
@@ -289,6 +288,7 @@ export {
   Markdown,
   type MarkdownFile,
   type MarkdownVideo,
+  type MarkdownWordPicture,
   Picture,
 } from "./markdown.js";
 
@@ -334,6 +334,9 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
+  SpeedRow,
+  type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
@@ -603,6 +606,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  HeldAsk,
+  type MessageParts,
   THREAD_MEDIA,
   type ThreadDrawing,
   type ThreadEvent,
@@ -638,6 +643,10 @@ export {
 } from "./transcript.js";
 
 export {
+  type ChatCardPicture,
+  type ChatInboxReply,
+  type ChatPictureSource,
+  chatCardPictures,
   delegatedWorker,
   drawnCallIds,
   type EndPress,

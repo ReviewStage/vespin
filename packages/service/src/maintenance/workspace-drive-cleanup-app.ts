@@ -19,5 +19,5 @@ import { scheduledCallApp } from "./scheduled-call-app.js";
 export function workspaceDriveCleanupApp(): WebRoutes<
   DatabaseServices | WorkspaceDriveBuildServices | HostedEnvironment
 > {
-  return scheduledCallApp(WORKSPACE_DRIVE_CLEANUP_PATH, publishWorkspaceDriveCleanups());
+  return scheduledCallApp(WORKSPACE_DRIVE_CLEANUP_PATH, () => publishWorkspaceDriveCleanups());
 }

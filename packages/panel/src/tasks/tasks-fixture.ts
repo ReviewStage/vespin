@@ -125,12 +125,13 @@ const FIXTURE_FIRST: Workspace = {
     chosen(EXPERIMENT.DESCRIPTIONS, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
     chosen(EXPERIMENT.MEMORY, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
     chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
+    chosen(EXPERIMENT.MANAGERS, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
   ],
 };
 
 const FIXTURE_TEAM: Workspace = {
   id: "workspace-acme",
-  name: "Acme",
+  name: "Relay",
   slug: "acme",
   role: WORKSPACE_ROLE.ADMIN,
   github: { login: "acme", active: true },

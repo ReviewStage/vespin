@@ -1,5 +1,7 @@
 export { bothInOrder } from "./both-in-order.js";
 
+export { type BudgetedSchedulerSeams, budgetedScheduler } from "./budgeted-scheduler.js";
+
 export { causeKind, failureCode, failureDetail, failureKind } from "./failure-kind.js";
 
 export { catchAllButInterrupt, unlessInterrupted } from "./fallback.js";

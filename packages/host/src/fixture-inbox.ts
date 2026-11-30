@@ -222,6 +222,7 @@ import {
 } from "./app-state.js";
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
+  FIXTURE_DIALOG_PICTURE_ID,
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
   fixtureAgentTranscript,
@@ -495,6 +496,9 @@ const RECORDED = {
   VIDEO: "a3f4c647-8fb0-4cd9-b4f1-2b3c4d5e6f70",
   PLAN: "b4058d71-90c2-4dea-85a2-3c4d5e6f7182",
 } as const;
+
+/** The picture the account sent on the digest's day thread, which its words name, by the attachment it is read by. */
+const DIGEST_PICTURE = "d7e8f9a0-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
 
 /** The turn-end thread's option files, by the attachment each is read by: a still of the card, one of the dock, and a recording of it. */
 const TURN_END = {
@@ -867,6 +871,21 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         reply: INBOX_REPLY.CHOSE,
         choices: ["Monday"],
       }),
+      // Note that the account's later reply names the picture it sent, which every surface draws as its chip where the marker stands.
+      {
+        ...adaSaid(
+          205,
+          3 * DAY - 3 * HOUR,
+          "This is the digest Monday's would replace: [Picture 1]",
+        ),
+        files: [
+          {
+            attachmentId: DIGEST_PICTURE,
+            name: "Picture 1",
+            mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          },
+        ],
+      },
     ],
     {
       status: INBOX_STATUS.ANSWERED,
@@ -969,6 +988,9 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
 
+/** The release Manager's message the account answered in its thread, which the chat's thread opens on. */
+const MANAGER_THREAD_ROOT = "7b2d40e8";
+
 /** The release Manager's chat message that carries its ask on the audit log line, the key of the Inbox item it asks in (`manager-chat-ask.ts`). */
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
@@ -977,7 +999,9 @@ const MANAGER_ASK_ROOT = "a3c9e1f4";
  * questions, which the Inbox lists under the Manager rather than a task, as
  * the account's feed carries it (`AppInboxItems`' `agents`): one keyed by a
  * name, and one keyed by its chat message, which that message's thread holds
- * in its box.
+ * in its box; one on a reply of the thread the account wrote in, answered in
+ * the Inbox, whose answer the thread lays among its messages as the
+ * account's own; and one on that thread's root, waiting on Grace.
  */
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
@@ -993,6 +1017,40 @@ const AGENT_INBOXES = {
         },
       ),
     ]),
+    item(
+      62,
+      AGENT.MANAGER,
+      "c81f0b37",
+      "Merge #128 now?",
+      [
+        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Merge now" }, { label: "Wait" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        }),
+        adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
+          ask: fixtureId(620),
+          reply: INBOX_REPLY.CHOSE,
+          choices: ["Merge now"],
+        }),
+      ],
+      { status: INBOX_STATUS.ANSWERED, answeredBy: ADA, settledAt: LANDED - 112 * MINUTE },
+    ),
+    item(
+      63,
+      AGENT.MANAGER,
+      MANAGER_THREAD_ROOT,
+      "Who reviews #128?",
+      [
+        // Note that it is asked after the account answered the merge ask, since a newer ask in a thread replaces its open one.
+        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
+          ...OPEN,
+        }),
+      ],
+      { waitsOn: GRACE },
+    ),
     item(60, AGENT.MANAGER, "cut-the-release", "Cut the release?", [
       agentSaid(
         600,
@@ -2785,20 +2843,19 @@ const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT
 /** The release Manager's turn, which its two messages were sent in (`fixtureManagerTranscript`). */
 const MANAGER_TURN = "fixture-manager-turn";
 
-/** The release Manager's message the account answered in its thread, which the chat's thread opens on. */
-const MANAGER_THREAD_ROOT = "7b2d40e8";
-
 /**
  * The release Manager's chat as its rows stand, newest first as the host
  * holds them: the account's ask, then the two messages its turn sent the
  * account, a minute apart, so they stand in one run under the ask; in
  * the thread of the first of them, the account's question and the
- * Manager's answer, which the chat sums as "2 replies" under it. First
+ * Manager's answer, carrying the invite dialog's still it kept, which the
+ * chat sums as "2 replies" under it. First
  * of all stands a picture the account sent with no words with its ask,
  * whose own long press opens its thread. The Manager gave the account's
- * ask its 👍, the account and Grace gave its first answer theirs, and the
- * account gave its 👍 to the answer in the thread. The account edited its
- * ask a minute after sending it, which it says after its words.
+ * ask its 👍, the account and Grace gave its first answer theirs, Grace
+ * its 🎉 and the Manager its 👀, and the account gave its 👍 to the
+ * answer in the thread. The account edited its ask a minute after sending
+ * it, which it says after its words.
  */
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
@@ -2810,7 +2867,15 @@ const MANAGER_CHAT: AppManagerChat = {
       authorUserId: null,
       authorName: "Release manager",
       text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
-      attachments: [],
+      attachments: [
+        {
+          id: FIXTURE_DIALOG_PICTURE_ID,
+          mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+          caption: "The invite dialog",
+          width: 320,
+          height: 180,
+        },
+      ],
       threadRoot: MANAGER_THREAD_ROOT,
       broadcast: false,
       turnId: MANAGER_TURN,
@@ -2866,7 +2931,11 @@ const MANAGER_CHAT: AppManagerChat = {
       lineId: null,
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
-      reactions: [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true }],
+      reactions: [
+        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true },
+        { kind: "tada", count: 1, reacted: false, emoji: "🎉" },
+        { kind: "eyes", count: 1, reacted: false, emoji: "👀" },
+      ],
     },
     {
       id: "e0f5a612",
@@ -2943,6 +3012,7 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
       remindThrough: null,
       root: managerThreadMessage(MANAGER_THREAD_ROOT),
       replies: [managerThreadMessage("5d9e2a70"), managerThreadMessage("c81f0b37")],
+      askedEarlier: [],
     },
   ],
 };
@@ -3268,7 +3338,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them, and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3299,6 +3369,18 @@ const MODELS: ModelsAnswer = {
     {
       id: CODEX_MODEL,
       name: "GPT-6.1 Sol",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`,
+      name: "GPT-6.1 Sol Fast",
+      provider: MODEL_PROVIDER.OPENAI,
+      efforts: ["low", "medium", "high", "xhigh"],
+    },
+    {
+      id: `${CODEX_MODEL}${MODEL_SPEED_SUFFIX[MODEL_SPEED.ULTRAFAST]}`,
+      name: "GPT-6.1 Sol Ultrafast",
       provider: MODEL_PROVIDER.OPENAI,
       efforts: ["low", "medium", "high", "xhigh"],
     },
@@ -3702,6 +3784,110 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+/** The words a thread landed by a fixture run says, an ask of the digest's agent. */
+const LANDED_WORDS =
+  "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
+
+/** The `n`th thread a fixture run landed while it stood, `n + 1` minutes after the fixture did, so each stands newer than every staged thread and the one before it. */
+function landedThread(n: number): InboxItem {
+  return item(5000 + n, AGENT.DIGEST, `landed-${n}`, `Thread posted just now ${n + 1}`, [
+    agentSaid(9000 + n, -(n + 1) * MINUTE, LANDED_WORDS, { type: INBOX_ASK.ANSWER, ...OPEN }),
+  ]);
+}
+
+/**
+ * The document with `count` threads landed on the digest's task since the
+ * run began, newest first, as the service's next read carries a thread
+ * posted while a reader reads, so a flow sees cards land over the feed it
+ * scrolled down (`maestro/inbox-feed.yaml`). The very document where none
+ * landed or the feed holds no rows.
+ */
+export function landedThreadsAppState(state: AppStateSnapshot, count: number): AppStateSnapshot {
+  const read = state[LIVE_READ.INBOX_ITEMS];
+  const { rows } = read;
+
+  if (count === 0 || rows === undefined) return state;
+  const tasks = rows[INBOX_SCOPE_KIND.TASK];
+  const landed = Array.from({ length: count }, (_, n) => landedThread(count - 1 - n));
+
+  return {
+    ...state,
+    [LIVE_READ.INBOX_ITEMS]: {
+      ...read,
+      rows: {
+        ...rows,
+        [INBOX_SCOPE_KIND.TASK]: {
+          ...tasks,
+          [TASK.DIGEST]: [...landed, ...(tasks[TASK.DIGEST] ?? [])],
+        },
+      },
+    },
+  };
+}
+
+/** A reminder a fixture run set on a Manager chat thread: when, null where it was cleared, and the message of the thread it stands on, none for the thread as a whole. */
+export interface ThreadReminder {
+  readonly until: number | null;
+  readonly messageId: string | undefined;
+}
+
+/** The reminders a fixture run set on Manager chat threads, by the thread's root. */
+export type ThreadReminders = ReadonlyMap<string, ThreadReminder>;
+
+/**
+ * The staged Manager thread's reminder come due on the account's question
+ * in it ("Which pull request is it?"), as `-dueReminder true` stages it, so a
+ * flow shoots the message a reminder came due on: due as the thread's last
+ * reply landed, which no later change ends.
+ */
+export function dueThreadReminders(): ThreadReminders {
+  const [thread] = MANAGER_THREADS.threads;
+
+  if (thread === undefined) return new Map();
+
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+}
+
+/**
+ * The document with the reminders a fixture run set on Manager chat
+ * threads laid over the threads read, as the host draws one the moment it
+ * is asked, each standing over the thread's last change as the service sets
+ * one. The very document where none was set.
+ */
+export function threadRemindersAppState(
+  state: AppStateSnapshot,
+  reminders: ThreadReminders,
+): AppStateSnapshot {
+  if (reminders.size === 0) return state;
+
+  const reminded = (thread: ManagerThreadsPageView["threads"][number]) => {
+    const reminder = reminders.get(thread.rootId);
+
+    if (reminder === undefined) return thread;
+    const { until, messageId } = reminder;
+
+    return {
+      ...thread,
+      remindAt: until,
+      remindThrough: until === null ? null : thread.lastActivityAt,
+      remindMessageId: until === null ? null : (messageId ?? null),
+    };
+  };
+
+  const held = state[LIVE_READ.MANAGER_THREADS];
+
+  const laid = Object.fromEntries(
+    Object.entries(held).map(([account, read]) => [
+      account,
+      read.rows === undefined
+        ? read
+        : { ...read, rows: { ...read.rows, threads: read.rows.threads.map(reminded) } },
+    ]),
+  );
+
+  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
+}
+
 /**
  * The document with the reminders a fixture run set laid over the staged
  * feed's items, as the host draws one the moment it is asked, so a fixture
@@ -4068,9 +4254,11 @@ export function chosenTasksView(list: ListedTasksView, choices: AgentChoices): L
 
 /* ----- The act door ----- */
 
-/** One staged item by its id, in whichever task's inbox holds it. */
+/** One staged item by its id, in whichever task's inbox or agent on no task's inbox holds it. */
 function stagedItem(itemId: string): InboxItem | undefined {
-  return [...INBOXES.values()].flat().find((each) => each.id === itemId);
+  return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
+    .flat()
+    .find((each) => each.id === itemId);
 }
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
@@ -4523,6 +4711,8 @@ const ANSWERS: StagedAnswers = {
   },
   // Note that a mark is taken as the service takes one, the item's state echoed, though nothing here moves, so its dot stays as staged: the host draws a mark, and none stands behind a fixture run's act door.
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
+  // Note that a thread's reminder is taken as the service takes one, when it comes due echoed; the iOS run lays it over the document itself (`threadRemindersAppState`).
+  [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
   // Note that a reminder is taken as the service takes one, the item's read state echoed; the iOS run lays it over the document itself (`inboxRemindersAppState`).
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
@@ -4534,6 +4724,10 @@ const ANSWERS: StagedAnswers = {
   // Note that the recording is answered as its MP4 copy to a reader that plays MP4, as the service answers one it keeps a copy of.
   [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: ({ itemId, attachmentId, playable }) => {
     if (itemId === TURN_END.ITEM) return turnEndFile(attachmentId, playable);
+
+    if (itemId === fixtureId(13) && attachmentId === DIGEST_PICTURE) {
+      return { contentType: AGENT_ATTACHMENT_TYPE.PNG, base64: FIXTURE_PICTURE_PNG };
+    }
 
     if (itemId !== RECORDED.ITEM) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
@@ -4705,7 +4899,7 @@ const ANSWERS: StagedAnswers = {
 
     return {};
   },
-  [ACT_KIND.AGENTS_CHAT_REACT]: ({ agentId, messageId, kind, reacted }) => {
+  [ACT_KIND.AGENTS_CHAT_REACT]: ({ agentId, messageId, kind, reacted, emoji }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     const message = reactedManagerChat().messages.find((each) => each.id === messageId);
     const mine = message?.reactions?.find((each) => each.kind === kind)?.reacted ?? false;
@@ -4714,7 +4908,8 @@ const ANSWERS: StagedAnswers = {
       (each) => each.messageId !== messageId || each.kind !== kind,
     );
 
-    managerChatPresses = [...others, { messageId, kind, reacted }];
+    // Note that the press keeps the emoji it was given by, as the service stores it beside the kind, so a kind new to the message draws by its emoji once the chat stands with it.
+    managerChatPresses = [...others, { messageId, kind, reacted, emoji }];
 
     return { changed: message !== undefined && mine !== reacted };
   },

@@ -13,7 +13,8 @@ import { ManagerFacePicker, type ManagerFaceRecent } from "./manager-face-picker
  * keeps it first in Recent; a search finds an emoji typed first, then the
  * characters, then the glyphs, then the emoji by name, and Enter presses the
  * first found; an emoji or a glyph picked keeps the character standing
- * beside it.
+ * beside it; and the Emoji tab's category bar stands beside the grid,
+ * never among its choices.
  */
 
 declare global {
@@ -233,4 +234,51 @@ test("a glyph pressed asks its colors, gray first, and the color pressed picks i
 
   await act(async () => button("Rocket").click());
   expect(colorNames(true)).toEqual(["Teal"]);
+});
+
+test("the Emoji tab offers Slack's categories in a bar beside the grid, and Enter with nothing searched still presses the grid's first emoji", async () => {
+  mount({ character: "ghost", color: "blue" }, memoryRecent([]));
+
+  const emojiTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Emoji",
+  );
+
+  await act(async () => emojiTab?.click());
+  await vi.waitFor(() => expect(groups()[0]).toBe("Smileys & People"));
+
+  const bar = [...document.querySelectorAll('[role="toolbar"] button')];
+  expect(bar.map((one) => one.getAttribute("aria-label"))).toEqual(groups());
+  expect(bar.map((one) => one.getAttribute("aria-current"))[0]).toBe("true");
+
+  await act(async () => {
+    search("").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(document.querySelector(".ui-icon-picker-flyout")?.getAttribute("aria-label")).toBe(
+    "grinning face color",
+  );
+});
+
+test("a category pressed in the Emoji tab's bar makes its first emoji the grid's tab stop, and ↓ from the bar enters it", async () => {
+  // Note that the bar reads the group in view off the grid's layout a frame after it is drawn, and jsdom lays nothing out, so that frame, landing after the press on a slow runner, would read the first group whatever was pressed and ↓ would enter "grinning face"; the frame never comes.
+  vi.stubGlobal("requestAnimationFrame", () => 0);
+  mount({ character: "ghost", color: "blue" }, memoryRecent([]));
+
+  const emojiTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Emoji",
+  );
+
+  await act(async () => emojiTab?.click());
+  await vi.waitFor(() => expect(groups()).toContain("Food & Drink"));
+
+  const food = button("Food & Drink");
+
+  await act(async () => food.click());
+  expect(document.querySelector('fieldset button[tabindex="0"]')?.getAttribute("aria-label")).toBe(
+    "grapes",
+  );
+
+  await act(async () => {
+    food.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("grapes");
 });

@@ -66,6 +66,15 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import {
+  type HeldTaskWrites,
+  heldLetGo,
+  heldWritten,
+  NO_HELD_TASK_WRITES,
+  TASK_HELD,
+  type TaskHeldWrite,
+  tasksWithWrites,
+} from "@repo/features/task-writes-drawn";
+import {
   ASSIGNEE_FAILED_NOTE,
   DELETE_FAILED_NOTE,
   deleteTaskWords,
@@ -181,15 +190,48 @@ type HeldStatuses = ReadonlyMap<string, TaskStatus>;
 /** The statuses pressed and not yet drawn, which every screen reads, each told as one is pressed or let go. */
 const heldStatuses = heldValue<HeldStatuses>(new Map());
 
-/** The tasks as the screens draw them: each with the status a press set over the one the document holds. */
-function withHeld(tasks: readonly TaskSummary[], held: HeldStatuses): readonly TaskSummary[] {
-  if (held.size === 0) return tasks;
+/**
+ * The priorities, assignees, pins, and read marks pressed and not yet
+ * answered, which every screen reads, each told as one is pressed or let go.
+ * Note that each is drawn from here rather than from the list, because the
+ * host's draw of it reaches a screen only on the host's next delivery, which
+ * waits behind whatever else the host draws on the one JavaScript thread.
+ */
+const heldWrites = heldValue<HeldTaskWrites>(NO_HELD_TASK_WRITES);
 
-  return tasks.map((task) => {
+/** The tasks as the screens draw them: each with the status a press set over the one the document holds, and the other writes still out laid over it. */
+function withHeld(
+  tasks: readonly TaskSummary[],
+  held: HeldStatuses,
+  writes: HeldTaskWrites,
+): readonly TaskSummary[] {
+  const written = tasksWithWrites(tasks, writes);
+
+  if (held.size === 0) return written;
+
+  return written.map((task) => {
     const status = held.get(task.id);
 
     return status === undefined ? task : { ...task, status };
   });
+}
+
+/**
+ * Sends `act`, the write `write` sets on `taskId`, drawn on every screen at
+ * once and let go once the service answers it, kept or refused, unless a
+ * newer write of its kind was sent since; each attempt, Try again's among
+ * them, draws it anew.
+ */
+function sentHeld<Answer>(
+  taskId: string,
+  write: TaskHeldWrite,
+  act: () => PromiseLike<Answer>,
+): Promise<Answer> {
+  heldWrites.set(heldWritten(heldWrites.read(), taskId, write));
+
+  return Promise.resolve(act()).finally(() =>
+    heldWrites.set(heldLetGo(heldWrites.read(), taskId, write)),
+  );
 }
 
 type UseStatusWritesResult = {
@@ -300,12 +342,18 @@ export function useTaskWrites(): TaskWrites {
         });
       },
       setPriority: (taskId, priority) => {
-        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }), {
-          refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
-          went: BUZZ.SUCCESS,
-        });
+        write(
+          () =>
+            sentHeld(taskId, { kind: TASK_HELD.PRIORITY, priority }, () =>
+              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, priority }),
+            ),
+          {
+            refused: (landed) => (landed ? undefined : PRIORITY_FAILED_NOTE),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.TASK_PRIORITY, id: taskId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       setAssignee: (taskId, assignee) => {
         const standing =
@@ -313,12 +361,18 @@ export function useTaskWrites(): TaskWrites {
             ? { assigneeId: null }
             : { assigneeId: assignee.userId, assigneeName: assignee.name };
 
-        write(() => acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }), {
-          refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
-          went: BUZZ.SUCCESS,
-        });
+        write(
+          () =>
+            sentHeld(taskId, { kind: TASK_HELD.ASSIGNEE, assignee }, () =>
+              acts[ACT_KIND.TASKS_SET_STANDING]({ taskId, ...standing }),
+            ),
+          {
+            refused: (landed) => (landed ? undefined : ASSIGNEE_FAILED_NOTE),
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.TASK_ASSIGNEE, id: taskId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
     }),
     [acts, write],
@@ -847,10 +901,16 @@ export function useTaskRowWrites(): TaskRowWrites {
   const write = useWrite();
 
   return useMemo(() => {
-    // Note that the host draws a mark and a pin on the row the moment they are asked, and puts either back where the service refused it.
+    // Note that a mark and a pin are drawn on the row as they are pressed (`sentHeld`), and the host puts either back where the service refused it.
     const markRead = (taskId: string, unread: boolean) => {
       const readMark = unread ? READ_MARK.UNREAD : READ_MARK.READ;
-      write(() => acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }), {
+
+      const sent = () =>
+        sentHeld(taskId, { kind: TASK_HELD.READ, mark: readMark, at: Date.now() }, () =>
+          acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }),
+        );
+
+      write(sent, {
         retry: true,
         subject: { kind: WRITE_SUBJECT.TASK_READ, id: taskId },
       });
@@ -858,7 +918,12 @@ export function useTaskRowWrites(): TaskRowWrites {
 
     // Note that a pin taps as a toggle does, lighter than a status's buzz.
     const pin = (taskId: string, pinned: boolean) => {
-      write(() => acts[ACT_KIND.TASKS_PIN]({ taskId, pinned }), {
+      const sent = () =>
+        sentHeld(taskId, { kind: TASK_HELD.PIN, pinned, at: Date.now() }, () =>
+          acts[ACT_KIND.TASKS_PIN]({ taskId, pinned }),
+        );
+
+      write(sent, {
         refused: (landed) =>
           landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
         retry: true,
@@ -936,7 +1001,8 @@ export function useTasksListing(
 
   const listRead = view?.listStatus === TASKS_READ.READY;
   const searching = useServiceTaskSearch(search, listRead);
-  const tasks = useMemo(() => withHeld(listed, held), [listed, held]);
+  const writes = useHeldValue(heldWrites);
+  const tasks = useMemo(() => withHeld(listed, held, writes), [listed, held, writes]);
 
   // Note that a parent's completed sub-tasks the list does not hold are asked for while the view shows them, as the sidebar asks.
   useSubTaskReads(tasks, treeView.finishedSubTasks && listRead);
@@ -948,12 +1014,12 @@ export function useTasksListing(
   const found = useMemo(
     () =>
       searchedTasks({
-        tasks: withHeld(searched, held),
+        tasks: withHeld(searched, held, writes),
         workspaceId: workspace?.id,
         workspaceName: workspace?.name,
         tokens,
       }),
-    [searched, held, workspace, tokens],
+    [searched, held, writes, workspace, tokens],
   );
 
   // Note that the agents and pull requests are read for the rows the tree and the search draw alone.
@@ -1187,8 +1253,9 @@ export function useWorkspaceTasks(workspaceId: string | undefined): readonly Tas
   );
 
   const held = useHeldValue(heldStatuses);
+  const writes = useHeldValue(heldWrites);
 
-  return useMemo(() => withHeld(tasks, held), [tasks, held]);
+  return useMemo(() => withHeld(tasks, held, writes), [tasks, held, writes]);
 }
 
 /**
@@ -1264,7 +1331,8 @@ export function useTaskOverview(
   );
 
   const { held: statuses, setStatus } = useStatusWrites();
-  const listed = useMemo(() => withHeld(tasks, statuses), [tasks, statuses]);
+  const writes = useHeldValue(heldWrites);
+  const listed = useMemo(() => withHeld(tasks, statuses, writes), [tasks, statuses, writes]);
   const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
 
   useEffect(() => {

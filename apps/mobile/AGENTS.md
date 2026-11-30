@@ -205,8 +205,9 @@ Each thread, task, agent, and pull request screen advertises an
 its title and its vespin.dev page, so Handoff offers it on the member's other
 devices (`useScreenActivity`, `src/system-activity/`). While an account is
 signed in, the chosen workspace's tasks and Inbox threads stand in the app's
-own Core Spotlight index, each named by its vespin.dev link, emptied on
-sign-out. What is built from the document, the activities, the items, and the
+own Core Spotlight index, each named by its vespin.dev link, built only while
+the app is out of front (`src/system-activity/spotlight-index.tsx`), and
+emptied on sign-out. What is built from the document, the activities, the items, and the
 route a continued activity or a tapped item opens, is
 `@repo/features/ios-system-activity`; the app's native module, autolinked
 from `modules/system-activity/`, sets the activity, writes the index, and
@@ -226,7 +227,7 @@ group's header in the Tasks list, or onto Pinned or a section in the iPad's side
 an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
-controller, so a tab root's large title collapses as the list scrolls. A row's long press menu, its preview, and its swipes are SwiftUI's own,
+controller, so a tab root's large title collapses as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
 none of their views. A view handed a modifier the build does not register draws as it
@@ -267,7 +268,7 @@ four pictures: a share
 extension `app.config.ts` adds beside the other two, whose Swift is under
 `share-extension/`. An extension runs with no React Native and no host, so
 its sheet is plain SwiftUI, drawn from a snapshot the app keeps in their
-App Group (`src/share-sheet.ts`, `@repo/features/ios-share-wire`): the
+App Group (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`): the
 workspace the phone works in, each workspace, and the repositories each
 reaches, and where Start is sent. Start sends the task as New task does
 (`share-extension/ShareStart.swift`), under the account's current access

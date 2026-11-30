@@ -17,7 +17,10 @@ import {
   readConversationPicture,
   readServedConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import {
+  readManagerChatMessage,
+  readManagerChatThread,
+} from "@repo/database/models/manager-chat-messages";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
@@ -78,6 +81,7 @@ import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  ACTION_RESULT_STATUS,
   RUN_EVENT,
   RUN_STATUS,
   RUN_TURN_ORIGIN,
@@ -340,7 +344,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy, and the member's answer reaches the Manager naming that message as thread_ts",
+    "a Manager's chat_send with an ask writes one chat message carrying the ask's picture as its own file and one Inbox thread keyed by its id keeping its own copy; a member's plain reply there lands in that message's thread as their chat message too, naming the Inbox message it was written as, never at the chat's top though a released client sends broadcast, and reaches the Manager once; and their answer reaches the Manager naming that message as thread_ts",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -423,6 +427,35 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         // Note that the two copies are kept apart, since deleting a row removes the bytes under its keys.
         assert.notEqual(item.thread?.[0]?.files?.[0]?.attachmentId, shown.id);
 
+        // A plain reply while the ask stands open is the member's message in its thread too, which a reader drawing the Inbox's copy beside the chat skips by its id.
+        const heard = agentSessions.sent.length;
+        const reply = { text: "What do you recommend?", clientKey: randomUUID(), broadcast: true };
+
+        const replied = readAnswer(
+          inboxMessagedSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* message(item.id, reply),
+        ).item;
+
+        const written = replied.thread?.find((each) => each.clientKey === reply.clientKey);
+        assert.ok(written !== undefined, JSON.stringify(replied.thread));
+        assert.equal(agentSessions.sent.length, heard + 1, "the Manager hears the reply once");
+        const thread = yield* readManagerChatThread(owner, agent.id, messageId);
+
+        assert.deepEqual(
+          thread.map((each) => [
+            each.authorUserId,
+            each.threadRoot,
+            each.text,
+            each.inboxMessageId,
+            each.broadcast,
+          ]),
+          [
+            [null, null, row.text, null, false],
+            [owner, messageId, reply.text, written.id, false],
+          ],
+        );
+
         const before = agentSessions.sent.length;
 
         const answered = yield* message(item.id, {
@@ -435,6 +468,53 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.equal(agentSessions.sent.length, before + 1, "the Manager hears the answer");
         const handed = JSON.stringify(agentSessions.sent.at(-1)?.message.message);
         assert.ok(handed.includes(`chat_send in thread_ts ${messageId}`), handed);
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat_send with no ask carries each picture its words draw that reads as its own file, and leaves one that does not read in its words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, blobs } = yield* openInbox(agentSessions);
+        // The agent stands as a Manager on no task, as every Manager does.
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.id)),
+        );
+        const manager = Option.getOrThrow(yield* readAgent(owner, agent.id));
+        const sessions = agentSessions.agentSessions("deployment");
+        const missing = "![After, dark](shots/missing.png)";
+
+        const sent = yield* runSendToUser(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager, descriptionsOn: true },
+            agentSessions: sessions,
+            agentSessionsAs: () => sessions,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: randomUUID(),
+          },
+          unparsedWire({
+            text: `Fixed in 108.\n\n![Before, light](shots/invite.png)\n\n${missing}`,
+          }),
+          sandboxHolding({ "shots/invite.png": SIZED_PNG }),
+        ).pipe(Effect.provide(blobs.layer));
+
+        assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+        const messageId = String(sent.message_id);
+        const row = Option.getOrThrow(yield* readManagerChatMessage(owner, agent.id, messageId));
+        // The picture kept is cut out of the words, and the one that did not read stands as written.
+        assert.deepEqual(row.text.split(/\n+/u), ["Fixed in 108.", missing]);
+        const [shown, ...more] = row.attachments;
+        assert.ok(shown !== undefined && "id" in shown && more.length === 0, JSON.stringify(row));
+        assert.deepEqual(
+          [shown.mediaType, shown.width, shown.height, shown.caption],
+          [INBOX_IMAGE_TYPE.PNG, 2, 1, "Before, light"],
+        );
+        const kept = yield* readConversationPicture(manager.conversationId, shown.id);
+        assert.ok(Option.isSome(kept), "the chat's picture stands beside the Manager's transcript");
       }),
   );
 
@@ -865,6 +945,8 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           yield* message(id, body),
         );
 
+        // Note that the reply answers the transaction it was written in, which a window following the item waits for before it lets go of the reply it drew.
+        assert.match(sent.txid ?? "", /^\d+$/u);
         assert.deepEqual(
           [sent.item.status, sent.item.revision, sent.item.answeredBy],
           [INBOX_STATUS.ANSWERED, answered.revision, answered.answeredBy],

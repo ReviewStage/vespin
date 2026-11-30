@@ -480,8 +480,11 @@ interface AwaitingLineWrite {
  * A person's message to a Manager's chat as its line's write lands it beside
  * the line (`manager-chat-messages.ts`): the Manager, the member who sent it,
  * as whom the chat is reached, their name as it stands, the id the service
- * minted for it, and the message it replies to. Its words, files, key, line,
- * and turn are the line's own.
+ * minted for it, and the message it replies to. Its files, key, line, and
+ * turn are the line's own, and so are its words but where it names its own:
+ * a reply on an ask's Inbox thread, whose line leads with the words that
+ * name the ask to the agent, keeps the member's words alone, and the Inbox
+ * message it carries.
  */
 export interface AwaitingChatMessage {
   readonly agentId: string;
@@ -489,6 +492,10 @@ export interface AwaitingChatMessage {
   readonly authorName: string;
   readonly id: string;
   readonly inReplyTo: string | null;
+  /** The message's words where they are not the line's; the line's otherwise. */
+  readonly text?: string | undefined;
+  /** The Inbox message whose words it carries; none for a line of the chat's own. */
+  readonly inboxMessageId?: string | undefined;
 }
 
 /**
@@ -2570,12 +2577,13 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: chat.userId,
     authorName: chat.authorName,
-    text: line.text,
+    text: chat.text ?? line.text,
     attachments,
     inReplyTo: chat.inReplyTo,
     broadcast: false,
     turnId: awaited?.turnId ?? null,
     lineId,
+    inboxMessageId: chat.inboxMessageId ?? null,
     now: context.now,
   });
 

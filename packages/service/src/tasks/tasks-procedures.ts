@@ -110,7 +110,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -207,7 +207,10 @@ const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
     if (Option.isNone(made) || made.value.taskId !== taskId) return Option.none();
 
     return Option.some(yield* summaryOf(userId, made.value));
-  }).pipe(Effect.orElseSucceed(() => Option.none()));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.orElseSucceed(() => Option.none()),
+  );
 
 /**
  * The task as it stands once an agent started on it, which moved it into

@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers: their section leading the Tasks list above Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out), its face changed in the face picker from its row's Change face…, its page's ⋯, and its Settings, a character and an emoji each in a color, its Settings from the chat's ⋯, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers: their section leading the Tasks list above Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the face picker from its row's Change face…, its page's ⋯, and its Settings, a character and an emoji each in a color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -149,6 +149,40 @@ env:
 - assertNotVisible: "Reading the invitations task before I answer."
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
+# Under its first answer stand the reactions it was given, a chip to each:
+# the account's 👍 among two lit, Grace's 🎉 and the Manager's 👀.
+- assertVisible: "You and 1 other reacted with thumbs up"
+- assertVisible: "1 reacted with :tada:"
+- assertVisible: "1 reacted with :eyes:"
+# Its long press offers Add reaction, 👍 and 👎 first, then More emoji…,
+# which opens the app's one icon picker over every emoji, Quick reactions
+# leading, searched by an emoji's Unicode name or a name Slack gives it.
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- tapOn: "Add reaction"
+- assertVisible: "Thumbs down"
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat-add-reaction
+- tapOn: "More emoji…"
+- extendedWaitUntil:
+    visible: "Search emoji"
+    timeout: 10000
+- assertVisible: "Quick reactions"
+- waitForAnimationToEnd
+- takeScreenshot: managers-reaction-picker-open
+- tapOn: "Search emoji"
+- inputText: "heart"
+- extendedWaitUntil:
+    visible: "sparkling heart"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-reaction-picker
+# A pick gives the reaction and puts the picker away, its chip standing lit.
+- tapOn: "red heart"
+- extendedWaitUntil:
+    visible: "You reacted with :heart:"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat-reacted
 # Its ⋯ offers Change face… beside Settings…, opening the same picker over
 # the page; Done puts it away.
 - tapOn: "More"
@@ -163,7 +197,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 # Its ⋯ offers Settings… in Rename's place: its name and model to change,
-# its checkout and machine standing as it was made.
+# its repositories and machine standing as it was made.
 - tapOn: "More"
 - tapOn: "Settings…"
 - extendedWaitUntil:
@@ -198,13 +232,33 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
+# Its Repositories row names its checkout and counts the rest, as the
+# desktop's chip does, and its press lists every one on a page of their own.
+# Note that the row takes a press only once the Manager's own read names both,
+# so the flow waits for it rather than tapping the checkout's plain row.
+- extendedWaitUntil:
+    visible:
+      id: "manager-repositories"
+    timeout: 15000
+- tapOn:
+    id: "manager-repositories"
+- extendedWaitUntil:
+    visible: "ada/ledger"
+    timeout: 10000
+- assertVisible: "ada/relay"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-repositories
+# Note that the back button is named for the page under it, Manager settings, so it is found by its id.
+- tapOn:
+    id: "BackButton"
 # Emoji offers every emoji by category, and the search finds one by its
 # name; its menu leads each color with the emoji on that color's disc.
 - tapOn:
     id: "manager-face"
 - tapOn: "Emoji"
 - extendedWaitUntil:
-    visible: "Smileys & Emotion"
+    visible: "Smileys & People"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

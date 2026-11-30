@@ -7,6 +7,7 @@ import {
 } from "@repo/brand/task-status-marks";
 import { identityHue, identityLetter } from "@repo/features/workspace-tile";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { cn } from "../../cn.js";
 import { UserIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayMask } from "../../session-replay-marks.js";
 import {
@@ -14,6 +15,7 @@ import {
   AvatarFallback as ShadcnAvatarFallback,
   AvatarImage as ShadcnAvatarImage,
 } from "../../shadcn/avatar.js";
+import { SkeletonBlock } from "../../shadcn/skeleton.js";
 
 /**
  * avatar.tsx -- a person drawn as a disc, or an app as a square: their picture, their letter on a hue, a glyph, or a quiet figure.
@@ -393,5 +395,25 @@ export function UnassignedAvatar({
         </g>
       </svg>
     </ShadcnAvatar>
+  );
+}
+
+/**
+ * A mark still on its way: a loading block in the box and corner `size` and
+ * `outline` give the avatar it stands in for, breathing with every other
+ * block (`Skeleton`), so a tile reads as a tile and a face as a disc.
+ */
+export function AvatarSkeleton({
+  size = AVATAR_SIZE.ROW,
+  outline = AVATAR_OUTLINE.CIRCLE,
+}: {
+  size?: AvatarSize | undefined;
+  outline?: AvatarOutline | undefined;
+}): React.JSX.Element {
+  return (
+    <SkeletonBlock
+      className={cn("ui-skeleton flex-none", BOX_CLASS[size], OUTLINE_CLASS[outline])}
+      aria-hidden="true"
+    />
   );
 }

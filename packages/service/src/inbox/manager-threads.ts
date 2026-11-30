@@ -2,11 +2,14 @@
  * manager-threads.ts -- the Manager chat threads a member is in, across every Manager they reach: the rule that names them, the Managers it reads, and Mark all as read over them beside the Inbox's items.
  *
  * A thread is a root message of a Manager's chat with at least one reply
- * (`manager_chat_message` by `thread_root`). The member is in it where they
- * wrote its root or a reply, where its words mention them by their person
- * link (`/person/<userId>)`, matched as the words stand, so no column keeps
- * it), or where an Inbox item keyed by one of its messages, the way a
- * Manager's ask is kept, waits on them (`waitingOnReader`). Only the
+ * (`manager_chat_message` by `thread_root`), or a root an Inbox item of its
+ * Manager is keyed by, the way a Manager's ask is kept, before any reply.
+ * The member is in it where they wrote its root or a reply, where its words
+ * mention them by their person link (`/person/<userId>)`, matched as the
+ * words stand, so no column keeps it), or where an Inbox item keyed by one
+ * of its messages waits on them, open or not, or was answered by them
+ * (`askedOrAnsweredBy`), so answering an ask, which writes no message of
+ * the chat's, leaves them in its thread. Only the
  * Managers they reach are read (`agentVisibleTo`), and their membership of
  * each Manager's workspace is joined, so a member taken out of one stops
  * reading its threads at once.
@@ -17,9 +20,10 @@
  * wrote stands past that mark, every message where they made neither; and
  * it mentions them unread where such a message mentions them by their
  * person link (`threadMentionsUnreadFor`), which the Inbox counts as
- * needing them. A
- * thread was last active at its newest reply, whose `seq` orders the threads
- * of every chat at once. Nothing here reads the clock, so the live read
+ * needing them. An answered ask puts the member in its thread and nothing
+ * more: what waits on them stays `waitingOnReader`'s. A
+ * thread was last active at its newest reply, else at its root, whose `seq`
+ * orders the threads of every chat at once. Nothing here reads the clock, so the live read
  * (`live/reads/manager-threads.ts`) holds the same rule.
  */
 
@@ -39,7 +43,7 @@ import { and, eq, exists, isNull, type SQL, type SQLWrapper, sql } from "drizzle
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { type InboxStoreEffect, markInboxRead, waitingOnReader } from "./inbox-store.js";
+import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
 
 /** A thread's root, under a name of its own, since its replies are read from the same table beside it. */
 export const THREAD_ROOT = alias(managerChatMessage, "thread_root_message");
@@ -47,29 +51,36 @@ export const THREAD_ROOT = alias(managerChatMessage, "thread_root_message");
 /** A thread's replies, under a name of their own. */
 const THREAD_REPLY = alias(managerChatMessage, "thread_reply");
 
-/** The newest reply's `seq`, which orders the threads of every chat at once, read as a number rather than a `bigint`'s text. */
-export const THREAD_LATEST_SEQ = sql<number>`(max(${THREAD_REPLY.seq}))::float8`;
+/** The newest reply's `seq`, else the root's for a thread of none yet, which orders the threads of every chat at once, read as a number rather than a `bigint`'s text. */
+export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}), ${THREAD_ROOT.seq}))::float8`;
+
+/** When the thread was last active: at its newest reply, else at its root. */
+export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(max(${THREAD_REPLY.createdAt}), ${THREAD_ROOT.createdAt})`;
 
 /** The member's mark of the thread, else of its whole chat; null where they made neither. */
 const READ_THROUGH = sql<Date | null>`coalesce(${threadRead.readThrough}, ${agentRead.readThrough})`;
 
-/** Whether an Inbox item of the thread's Manager keyed by the message waits on the member, the way a Manager's ask in its chat is kept. */
-function askWaitsOn(userId: string, messageId: SQLWrapper): SQL {
+/** Whether an Inbox item of the thread's Manager is keyed by the message, the way a Manager's ask in its chat is kept, and holds `also` where named. */
+function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
   return exists(
     queryBuilder
       .select({ one: sql`1` })
       .from(inboxItem)
       .where(
-        and(
-          eq(inboxItem.agentId, THREAD_ROOT.agentId),
-          sql`${inboxItem.key} = ${messageId}`,
-          waitingOnReader(userId),
-        ),
+        and(eq(inboxItem.agentId, THREAD_ROOT.agentId), sql`${inboxItem.key} = ${messageId}`, also),
       ),
   );
 }
 
-/** Whether the member is in the thread, over its root and its replies grouped: they wrote one of its messages, are mentioned in one, or are waited on by an ask keyed by one. */
+/** Whether an ask keyed by the message waits on the member or was answered by them. */
+function askOf(userId: string, messageId: SQLWrapper): SQL {
+  return askKeyedBy(messageId, askedOrAnsweredBy(userId));
+}
+
+/** Whether the thread holds a reply, or its root carries an ask, which makes it a thread before any reply. */
+const IS_THREAD = sql`(count(${THREAD_REPLY.seq}) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
+
+/** Whether the member is in the thread, over its root and its replies grouped: they wrote one of its messages, are mentioned in one, or are asked by, or answered, an ask keyed by one. */
 function memberIsIn(userId: string): SQL {
   const mention = `/person/${userId})`;
 
@@ -78,8 +89,8 @@ function memberIsIn(userId: string): SQL {
     or bool_or(${THREAD_REPLY.authorUserId} = ${userId})
     or strpos(${THREAD_ROOT.text}, ${mention}) > 0
     or bool_or(strpos(${THREAD_REPLY.text}, ${mention}) > 0)
-    or ${askWaitsOn(userId, THREAD_ROOT.id)}
-    or bool_or(${askWaitsOn(userId, THREAD_REPLY.id)})
+    or ${askOf(userId, THREAD_ROOT.id)}
+    or bool_or(${askOf(userId, THREAD_REPLY.id)})
   )`;
 }
 
@@ -87,10 +98,11 @@ function memberIsIn(userId: string): SQL {
 export function threadUnreadFor(userId: string): SQL<boolean> {
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
 
+  // Note that a thread of no reply yet reads its replies' terms as null, so each is read as false.
   return sql<boolean>`(
     coalesce(${threadRead.markedUnread}, false)
     or (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId})
-    or bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId})
+    or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}), false)
   )`;
 }
 
@@ -107,11 +119,11 @@ export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
 
   return sql<boolean>`(
     (${THREAD_ROOT.createdAt} > ${past} and ${THREAD_ROOT.authorUserId} is distinct from ${userId} and strpos(${THREAD_ROOT.text}, ${mention}) > 0)
-    or bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0)
+    or coalesce(bool_or(${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and strpos(${THREAD_REPLY.text}, ${mention}) > 0), false)
   )`;
 }
 
-/** What a thread's row may be selected from, beside the root, its Manager, and the member's marks: its replies, read through aggregates alone. */
+/** What a thread's row may be selected from, beside the root, its Manager, and the member's marks: its replies, read through aggregates alone, none for a thread of no reply yet. */
 export const THREAD_COLUMNS = {
   root: THREAD_ROOT,
   reply: THREAD_REPLY,
@@ -139,7 +151,7 @@ export function threadsMemberIsIn(
   return queryBuilder
     .select(selection)
     .from(THREAD_ROOT)
-    .innerJoin(
+    .leftJoin(
       THREAD_REPLY,
       and(
         eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
@@ -180,9 +192,12 @@ export function threadsMemberIsIn(
       threadRead.markedUnread,
       threadRead.remindAt,
       threadRead.remindThrough,
+      threadRead.remindMessageId,
       agentRead.readThrough,
     )
-    .having(and(memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined));
+    .having(
+      and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),
+    );
 }
 
 /** The Managers the member reaches, each of whose chats a thread they are in may stand in. */
@@ -223,7 +238,7 @@ const findUnreadThreads = SqlSchema.findAll({
           {
             agentId: THREAD_ROOT.agentId,
             threadId: THREAD_ROOT.id,
-            lastActiveAt: sql<Date>`max(${THREAD_REPLY.createdAt})`.as("last_active_at"),
+            lastActiveAt: THREAD_LAST_ACTIVE.as("last_active_at"),
           },
           { workspaceId: workspaceId ?? undefined, unreadOnly: true },
         ).as("unread_thread"),
@@ -235,7 +250,7 @@ const findUnreadThreads = SqlSchema.findAll({
  * Every Inbox item of the workspace, or of every workspace where it names
  * none, marked read for the member (`markInboxRead`), and every Manager
  * chat thread they are in there that was unread marked read on its own
- * through its newest reply (`markThreadRead`): how many of both were unread, and the transaction id
+ * through its newest reply, else its root (`markThreadRead`): how many of both were unread, and the transaction id
  * of the items' write, else of the last thread's. Note that their mark of
  * each whole chat (`agent_read`) and their reminders are left as they stand.
  */

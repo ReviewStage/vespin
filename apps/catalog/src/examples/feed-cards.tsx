@@ -1,5 +1,5 @@
 /**
- * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies and New at the words' column.
+ * feed-cards.tsx -- an Inbox feed's cards, read and unread: a head naming where each entry stands as a pill that opens it, what it needs of the reader, its acts at the head's end, and its messages under it, the first naming its own sender, a fold of earlier replies at the words' column and the chat's amber New line.
  */
 
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -12,11 +12,12 @@ import {
   FeedCardSkeleton,
   IconButton,
   LineClamp,
+  NewMessagesRule,
   SKELETON_KIND,
   Skeleton,
+  TEXT_BUTTON_TONE,
   Text,
-  ThreadReplies,
-  ThreadRule,
+  TextButton,
   TIME_LOOK,
   Time,
 } from "@repo/ui";
@@ -83,13 +84,14 @@ function FeedCards(): React.JSX.Element {
     <>
       <CatalogSection
         id="feed-card-unread"
-        title="An unread card: its place's name as a pill in the emphasis weight, Remind me and Mark as read at the head's end, the earlier replies folded and New at the words' column"
+        title="An unread card that needs the reader: its place's name as a pill in the emphasis weight, why it needs them after it in the attention ink, Remind me and Mark as read at the head's end, the earlier replies folded and the amber New line"
       >
         <div className="catalog-frame">
           <FeedCard
             place="Release manager"
             onOpenPlace={() => {}}
             unread
+            need="Asked you"
             actions={<Actions unread />}
           >
             <ChannelMessage
@@ -104,12 +106,12 @@ function FeedCards(): React.JSX.Element {
                 </Text>
               </LineClamp>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                12 earlier replies
+              </TextButton>
             </div>
-            <div className="ps-channel-text">
-              <ThreadRule count={1} label="New" />
-            </div>
+            <NewMessagesRule />
             <ChannelMessage
               avatar={ADA_AVATAR}
               name="Ada Lovelace"
@@ -137,14 +139,10 @@ function FeedCards(): React.JSX.Element {
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
-            <div className="ps-channel-text">
-              <ThreadReplies
-                count={3}
-                faces={[]}
-                label="Show fewer replies"
-                open
-                onOpen={() => {}}
-              />
+            <div className="ps-channel-text text-caption">
+              <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+                Show fewer replies
+              </TextButton>
             </div>
           </FeedCard>
         </div>

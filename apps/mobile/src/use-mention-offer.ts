@@ -5,8 +5,9 @@
  * after it, what the task suggests (its own agents, threads, pull requests
  * and pages, as the panel's Suggested holds them) and then the workspace's
  * people, the reader first; with words typed, the date they name, then the
- * workspace's agents, tasks and people, the task's pages, the workspace's
- * threads and the task's pull requests the words find, as
+ * workspace's agents (the task's own first, and archived ones the service
+ * finds once the typing rests), tasks and people, the task's pages, the
+ * workspace's threads and the task's pull requests the words find, as
  * `@repo/features/mention-offer` groups and scores them, each row wearing
  * the mark the chip a pick writes leads with (`useChipMarkOf`), a pull
  * request its state's and a thread its ask's. Every composer draws pills
@@ -20,12 +21,14 @@
  * such as a feed card scrolled past, reads nothing.
  */
 
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
-import { MENTION_SIGIL } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MENTION_FROM, typedMentionKind } from "@repo/features/mention-kind";
 import {
+  agentCandidate,
   dateCandidates,
   descriptionCandidates,
   isKindChoice,
@@ -44,6 +47,7 @@ import {
   pullRequestCandidate,
   type RepositoryPath,
 } from "@repo/features/mention-offer";
+import { agentName } from "@repo/features/model-label";
 import { PAGE_OWNER } from "@repo/features/page-wire";
 import type { Pill } from "@repo/features/pill-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
@@ -65,15 +69,17 @@ import {
   mentionPickOf,
   PULL_REQUEST_LOOK,
   placeMentionSources,
+  type SharedAgentMention,
   useChipMarkOf,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
+import { useModelCatalog } from "./tasks/use-start.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
 const KIND_GLYPH = {
@@ -132,6 +138,104 @@ async function repositoryPaths(
     path: entry.name,
     folder: entry.kind === TASK_TREE_ENTRY.FOLDER,
   }));
+}
+
+/** The workspace's agents a word typed after an `@` names, archived ones among them, asked of the service for each word the typing rests on. */
+const FOUND_AGENTS_QUERY_ROOT = "mention-found-agents";
+
+/** How long the typing rests on a word before the service is asked for the agents it names, as the panel's `SEARCH_PAUSE`. */
+const AGENT_SEARCH_PAUSE_MS = 250;
+
+/** No agent found, while no word is typed after the `@` or the list is narrowed to another kind. */
+const NO_FOUND: readonly SharedAgentMention[] = [];
+
+/** The words typed after the `@`, or after the kind it narrows to (`agents:`), trimmed: what the panel's list searches by. */
+function mentionTerm(query: string): string {
+  const typed = typedMentionKind(query);
+
+  return (typed === undefined ? query : query.slice(typed.entry.length)).trim();
+}
+
+/** The words the service is asked for the agents they name, once a word is typed; none while the list is narrowed to a kind other than agents. */
+function agentSearchWords(query: string): string | undefined {
+  const typed = typedMentionKind(query);
+
+  if (typed !== undefined && typed.word !== MENTION_FROM.AGENTS) return undefined;
+  const words = mentionTerm(query);
+
+  return words === "" ? undefined : words.slice(0, AGENT_BOUNDS.MAX_SEARCH_CHARS);
+}
+
+/** `words` once the typing has rested on them, or the last words it rested on until then; none while no words are typed. */
+function useRestedWords(words: string | undefined): string | undefined {
+  const [rested, setRested] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (words === undefined) return setRested(undefined);
+    const timer = setTimeout(() => setRested(words), AGENT_SEARCH_PAUSE_MS);
+
+    return () => clearTimeout(timer);
+  }, [words]);
+
+  return words === undefined ? undefined : rested;
+}
+
+/**
+ * The workspace's agents the service finds for `words`, archived ones among
+ * them, as the panel's `@` asks it once the typing rests, so an archived
+ * agent is offered however many the workspace holds; the last words' agents
+ * stand until the next land, and none while no words are typed. Note that
+ * each says its task's name beside it and is found by it, as the panel's
+ * row is, since the service finds an agent by its task's name too.
+ */
+function useFoundAgents(
+  workspaceId: string | undefined,
+  step: string | undefined,
+  words: string | undefined,
+  tasks: ReadonlyMap<string, { readonly name: string }> | undefined,
+): readonly SharedAgentMention[] {
+  const acts = useHostActs();
+  const rested = useRestedWords(words);
+  const models = useModelCatalog()?.models;
+
+  const { data } = useQuery({
+    queryKey: [FOUND_AGENTS_QUERY_ROOT, workspaceId, rested],
+    enabled: workspaceId !== undefined && rested !== undefined,
+    retry: false,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.AGENTS_WORKSPACE_LIST]({
+        workspaceId: workspaceId ?? "",
+        words: rested ?? "",
+        includeArchived: true,
+      });
+
+      if ("failure" in answer) throw new Error(answer.failure);
+
+      return answer.agents;
+    },
+  });
+
+  return useMemo(
+    () =>
+      words === undefined || step === undefined || data === undefined
+        ? NO_FOUND
+        : data.map(
+            (agent): SharedAgentMention => ({
+              ...agentCandidate(
+                {
+                  id: agent.id,
+                  name: agentName(agent, models),
+                  detail: agent.taskId === null ? undefined : tasks?.get(agent.taskId)?.name,
+                },
+                step,
+              ),
+              taskId: agent.taskId ?? undefined,
+              archived: agent.archivedAt !== undefined && agent.archivedAt !== null,
+            }),
+          ),
+    [words, step, data, models, tasks],
+  );
 }
 
 /** No page read, while the place's field is not in use or it stands on no task. */
@@ -290,6 +394,26 @@ function useMentionState(
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
 
+  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile; until a first copy has come, the list opens on what nothing typed offers, so it stands with the `@` rather than once the search catches up.
+  const deferred = useDeferredValue(word?.query);
+  const query = deferred ?? (word === undefined ? undefined : "");
+  const agentWords = asking && query !== undefined ? agentSearchWords(query) : undefined;
+  const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords, shared?.tasks);
+  // Note that an archived agent is offered only once a word is typed, as the panel's list offers it.
+  const typed = query !== undefined && mentionTerm(query) !== "";
+
+  // The entity each found agent's row names, by the link a pick writes, whose chip's mark its row wears.
+  const foundNamed = useMemo(
+    () =>
+      new Map(
+        found.map((agent) => [
+          agent.target,
+          { kind: LINK_DESTINATION.AGENT, agentId: agent.id } as const,
+        ]),
+      ),
+    [found],
+  );
+
   const candidates = useMemo((): Candidates | undefined => {
     if (!building || shared === undefined) return undefined;
     const { step } = shared.rows;
@@ -334,6 +458,8 @@ function useMentionState(
     const sources = placeMentionSources(shared.rows, {
       taskId,
       agentId,
+      typed,
+      found,
       describing: description !== undefined,
       followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
       pages: pageRows,
@@ -356,11 +482,10 @@ function useMentionState(
     repository,
     readsPaths,
     pathsPending,
+    typed,
+    found,
   ]);
 
-  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile; until a first copy has come, the list opens on what nothing typed offers, so it stands with the `@` rather than once the search catches up.
-  const deferred = useDeferredValue(word?.query);
-  const query = deferred ?? (word === undefined ? undefined : "");
   const step = shared?.rows.step;
   const workspaceName = shared?.workspaceName;
   const describedName = current?.name;
@@ -406,7 +531,7 @@ function useMentionState(
     const own = candidates?.marks.get(target) ?? shared?.marks.get(target);
 
     if (own !== undefined) return own;
-    const destination = shared?.named.get(target);
+    const destination = shared?.named.get(target) ?? foundNamed.get(target);
 
     return destination === undefined ? undefined : markOf(entityOfDestination(destination));
   };
@@ -417,10 +542,10 @@ function useMentionState(
 
     // Note that once the words run past a space with nothing found, the offer closes, as the panel's list closes, so a sentence that began with an `@` goes on unhindered.
     if (groups.length === 0 && words.includes(" ")) return undefined;
-    const typed = typedMentionKind(words);
+    const narrowedBy = typedMentionKind(words);
 
     const crumb =
-      narrowed === undefined || typed === undefined
+      narrowed === undefined || narrowedBy === undefined
         ? undefined
         : {
             name: narrowed.name,
@@ -428,7 +553,9 @@ function useMentionState(
             // Note that the way back keeps the words searched and deletes the `kind:`, as the panel's crumb does.
             // Note that a folder walked into steps back out to the folder it stands in.
             onBack: () =>
-              pills.rewrite(`${MENTION_SIGIL}${narrowed.back ?? words.slice(typed.entry.length)}`),
+              pills.rewrite(
+                `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
+              ),
           };
 
     return {
@@ -480,7 +607,7 @@ export function useMentionOffer(
   return useMentionState(place, pills, false).offered;
 }
 
-/** What an `@` offers in a composer's field of pills, and what a bare `@` offers there, built from the moment the field takes the keyboard, which the field's native list stands the moment an `@` is typed. */
+/** What an `@` offers in a composer's field of pills, and what a bare `@` offers there, built once the field has settled into the keyboard, which the field's native list stands the moment an `@` is typed. */
 export function useComposerMentions(
   place: Parameters<typeof useMentionState>[0],
   pills: MentionPills,

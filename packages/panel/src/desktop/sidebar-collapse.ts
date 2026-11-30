@@ -19,7 +19,7 @@
  */
 
 import { Schema } from "effect";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import { keptFlag, keptKey, useKept } from "../use-kept.js";
 import { PANE_FLOAT, type PaneFloat } from "./hover-pane.js";
 
@@ -49,6 +49,15 @@ const SIDEBAR_COMPACT = {
 
 /** How the folded sidebar stands over the work: as every pane that floats does (`hover-pane.ts`). */
 export const SIDEBAR_OVERLAY = PANE_FLOAT;
+
+/**
+ * The window's frame round the panel, a wide room's title bar and its column
+ * of workspaces (`window-frame.tsx`), which the pointer crosses between the
+ * sidebar's toggle, or the window's edge, and the sidebar peeking out beside
+ * them: a peek stays while the pointer stands on it, and goes once it leaves
+ * the frame for the work.
+ */
+export const WINDOW_FRAME = ".window-title-bar, .window-workspaces";
 
 type SidebarOverlay = PaneFloat;
 
@@ -90,6 +99,14 @@ export interface SidebarCollapse {
 export function sidebarInSight(sidebar: Pick<SidebarCollapse, "collapsed" | "overlay">): boolean {
   return !sidebar.collapsed || sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
 }
+
+/**
+ * Whether the sidebar stands pinned beside the page, so a page may leave to
+ * it what it already says, as Home leaves a task list that could not be read
+ * to the sidebar's My tasks. Not pinned where no shell provides it, or while
+ * it floats, since a peek comes and goes.
+ */
+export const SidebarPinnedContext = createContext(false);
 
 /**
  * The collapse, the width, and the overlay. The chord is the sidebar toggle's

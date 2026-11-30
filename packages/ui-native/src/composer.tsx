@@ -23,7 +23,6 @@ import {
   buttonStyle,
   clipped,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -53,6 +52,7 @@ import type { CaretAtWord } from "./caret-at-word.js";
 import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
+import { font } from "./font.js";
 import {
   BAR_EDGE,
   BAR_FOOT_GAP,

@@ -8,9 +8,11 @@ import { ROOT_TASKS, TEST_TASK, turboInvocation, WORKSPACE_TASKS } from "./lib/t
 // local cache or, given a TURBO_TOKEN, from the remote one CI and every other
 // machine share. The checks are independent of one another, so they run at
 // once. No build runs here: Vercel builds web on every deploy and the
-// release workflow builds the desktop app, and knip and
-// biome's formatter are for running by hand (`pnpm knip`, `pnpm format`) or
-// on commit (lint-staged), never a check.
+// release workflow builds the desktop app, and biome's formatter is for
+// running by hand (`pnpm format`) or on commit (lint-staged), never a check.
+// knip runs as a root check that fails on unused code its baseline does not
+// already list, and notes a baseline entry knip no longer reports for
+// `pnpm knip --prune` to take out (`scripts/knip.mjs`).
 //
 // Note that the tests run one task at a time beside the other checks rather
 // than as more tasks among them, because two vitest processes on one machine

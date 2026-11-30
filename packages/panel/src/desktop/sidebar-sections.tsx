@@ -582,6 +582,9 @@ export function newSectionAction(onSelect: () => void): MenuAction {
   return { label: NEW_SECTION, icon: <FolderPlusIcon />, onSelect };
 }
 
+/** What a row's one Move to is called once it holds the sections, as a task's and a Manager's menus both say it. */
+export const MOVE_TO = "Move to";
+
 /**
  * The Move to section of a task's menu, or a Manager's: its workspace's
  * sections, the one it stands in checked, New section to make one with it

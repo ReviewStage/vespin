@@ -698,8 +698,10 @@ test("a filter chosen, and ⌘K run again, choose the first row wherever the arr
   assert.equal(chosenRowAt(), 0, "the first row is chosen again");
 });
 
-test("in a row too narrow for every filter, the filter a key chooses is scrolled into view along the row alone", () => {
+test("in a row too narrow for every filter, the filter a key chooses is scrolled into view along the row alone", async () => {
   openPalette();
+  // Note that the field takes focus once the card is no longer hidden, a beat after the palette opens.
+  await vi.waitFor(() => assert.ok(document.activeElement === field(), "the field takes focus"));
   const bar = document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Filter"]');
   assert.ok(bar);
   // Note that the test lays the row out itself, a hundred pixels wide with each filter fifty, because jsdom lays nothing out.

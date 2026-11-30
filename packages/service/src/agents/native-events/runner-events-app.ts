@@ -90,7 +90,7 @@ import {
   parseJsonBytes,
   readBodyBytesEffect,
 } from "../../http/http-effect.js";
-import { isDataException, storeFailureWords } from "../../http/store-failure.js";
+import { isDataException, logStoreFailure, storeFailureWords } from "../../http/store-failure.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
@@ -900,6 +900,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
       // Note that a read of the names that fails stamps none, so the turn's calls keep the names their ids give, and the turn goes on.
       if (state.turn === undefined && opening === undefined) {
         opening = yield* turnAccountNames(applying.target.userId).pipe(
+          Effect.tapError(logStoreFailure),
           Effect.orElseSucceed(() => ({})),
         );
       }

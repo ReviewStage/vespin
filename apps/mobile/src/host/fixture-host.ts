@@ -15,6 +15,7 @@
 
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -50,6 +51,7 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueThreadReminders,
   FIXTURE_RECORDING_ID,
   fixtureResetPlan,
   type InboxReadMarks,
@@ -66,6 +68,7 @@ import {
   inboxTasksView,
   type KeptQueues,
   type KeptViewChoices,
+  landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   NEW_MEMORY_ID,
@@ -78,7 +81,9 @@ import {
   queuedAppState,
   type SavedMemoryWords,
   savedMemoriesAppState,
+  type ThreadReminders,
   type ThreadResolves,
+  threadRemindersAppState,
   threadResolveOf,
   viewChoicesAppState,
   viewChoicesKept,
@@ -86,7 +91,7 @@ import {
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 
 /** The one workspace a fixture run's account is in. */
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
@@ -103,8 +108,7 @@ type KeptReadMarks = ReadonlyMap<string, KeptReadMark>;
 /** A task with a kept read mark laid on it: the very task where it stands so already. */
 function markedTask<Task extends ReadMarked>(task: Task, kept: KeptReadMark): Task {
   const marked = markedAs(kept.mark, task, kept.at);
-  // SAFETY: the keys of a mark are the fields of `ReadMarked` it sets.
-  const keys = Object.keys(marked) as (keyof ReadMarked)[];
+  const keys = Struct.keys(marked);
 
   return keys.every((key) => task[key] === marked[key]) ? task : { ...task, ...marked };
 }
@@ -165,6 +169,12 @@ const REMINDERS = new WeakMap<object, InboxReminders>();
 /** No reminder set yet. */
 const NO_REMINDERS: InboxReminders = new Map();
 
+/** The reminders each run set on the fixture's Manager chat threads, by the store the run stages, each map replaced whole as one is set; a run under `-dueReminder true` starts with the staged thread's come due (`dueThreadReminders`). */
+const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
+
+/** No thread's reminder set yet. */
+const NO_THREAD_REMINDERS: ThreadReminders = new Map();
+
 /** The Inbox read marks each fixture run made, by its store. */
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
 
@@ -191,6 +201,26 @@ const INBOX_OFF = new WeakSet<object>();
 
 /** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_FEED_ON = new WeakSet<object>();
+
+/** The runs that list more automations than a screen holds, as `-longLists true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const LONG_LISTS = new WeakSet<object>();
+
+/** The automations a long list adds after the fixture's own, by id and name, each a copy of its first enabled workspace automation. */
+const LONG_LIST_AUTOMATIONS = [
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d02", name: "Tidy stale branches" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d03", name: "Bump dependencies" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d04", name: "Sweep flaky tests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d05", name: "Summarize support tickets" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d06", name: "Label pull requests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d07", name: "Audit access keys" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d08", name: "Close answered questions" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d09", name: "Review open drafts" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d10", name: "Post the release notes" },
+] as const;
+
+/** How many threads each run landed on its feed while it stood, as `-landThreads true` asks, by the store each stages. */
+const LANDED_THREADS = new WeakMap<object, number>();
 
 /** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const RESET_CREDITS = new WeakSet<object>();
@@ -245,8 +275,7 @@ type StorePatch = Parameters<AppStateStore["update"]>[0];
 
 /** The slices of the document as staged that differ from the document as held, which is what the store is handed. */
 function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
-  // SAFETY: the keys of a snapshot are its slices beside the window's facts and the version, which are the store's own to keep and are left out here.
-  const names = Object.keys(staged) as (keyof AppStateSnapshot)[];
+  const names = Struct.keys(staged);
 
   // SAFETY: each entry carries a slice's own name with the staged value of that slice.
   return Object.fromEntries(
@@ -289,6 +318,25 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
 
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
+}
+
+/** The fixture workspace's automations with a long list's after them, where the run asks it, so the Automations tab scrolls far enough to collapse its large title (`maestro/large-titles.yaml`). */
+function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
+  const automations = held[LIVE_READ.AUTOMATIONS];
+  const listed = automations?.[FIXTURE_IDS.WORKSPACE];
+  const rows = listed?.rows;
+  const model = rows?.find((row) => row.enabled && row.scope === AUTOMATION_SCOPE.WORKSPACE);
+
+  if (!longLists || rows === undefined || model === undefined) return held;
+  const added = LONG_LIST_AUTOMATIONS.map(({ id, name }) => ({ ...model, id, name }));
+
+  return {
+    ...held,
+    [LIVE_READ.AUTOMATIONS]: {
+      ...automations,
+      [FIXTURE_IDS.WORKSPACE]: { ...listed, rows: [...rows, ...added] },
+    },
+  };
 }
 
 /** The account's settings with the Inbox feed experiment on, where the run asks it, so the Inbox stands as the feed (`maestro/inbox-feed.yaml`). */
@@ -383,6 +431,14 @@ function keepChatSend(
 
   KEPT_CHAT.set(state, new Map(held).set(sent.agentId, [...rows, row]));
   stageFixture(state);
+}
+
+/** Lays the document again once the run took a reaction to a Manager chat's message, which the fixture keeps for the run (`@repo/host/fixture-inbox`), so the chat stands with it as its next read would carry it; nothing for any other act. */
+function keepChatReaction(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
 }
 
 /** The document with each message the run sent a Manager's chat standing as the newest of its rows, as the chat's next read carries it. */
@@ -485,7 +541,11 @@ function keepSend(
  * `resetCredits`, as `-resetCredits true` asks, the account holds the
  * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
  * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
- * feed experiment on (`maestro/inbox-feed.yaml`).
+ * feed experiment on (`maestro/inbox-feed.yaml`). Where `dueReminder`, as
+ * `-dueReminder true` asks, the staged Manager thread's reminder stands come
+ * due on the account's question in it (`maestro/message-reminder.yaml`).
+ * Where `longLists`, as `-longLists true` asks, the workspace lists more
+ * automations than a screen holds (`maestro/large-titles.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -495,7 +555,12 @@ export function stageFixture(
   inboxOff = false,
   resetCredits = false,
   inboxFeed = false,
+  dueReminder = false,
+  longLists = false,
 ): void {
+  if (dueReminder && !THREAD_REMINDERS.has(state))
+    THREAD_REMINDERS.set(state, dueThreadReminders());
+
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
@@ -505,6 +570,8 @@ export function stageFixture(
   if (resetCredits) RESET_CREDITS.add(state);
 
   if (inboxFeed) INBOX_FEED_ON.add(state);
+
+  if (longLists) LONG_LISTS.add(state);
 
   const snapshot = state.snapshot();
 
@@ -537,9 +604,15 @@ export function stageFixture(
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
 
-  const sendsKept = chatSentAppState(
-    sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
-    KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+  const sendsKept = threadRemindersAppState(
+    landedThreadsAppState(
+      chatSentAppState(
+        sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      ),
+      LANDED_THREADS.get(state) ?? 0,
+    ),
+    THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
   const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
@@ -558,9 +631,12 @@ export function stageFixture(
   const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
 
   const staged = {
-    ...withInboxFeed(
-      withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
-      INBOX_FEED_ON.has(state),
+    ...withLongLists(
+      withInboxFeed(
+        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+        INBOX_FEED_ON.has(state),
+      ),
+      LONG_LISTS.has(state),
     ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
@@ -568,6 +644,67 @@ export function stageFixture(
   };
 
   state.update(stagedPatch(held, staged), listed.lists);
+}
+
+/**
+ * Lands one more thread on the run's feed and stages the document again, as
+ * the service's next read carries a thread posted while the reader reads
+ * (`-landThreads true`, `maestro/inbox-feed.yaml`).
+ */
+export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  LANDED_THREADS.set(state, (LANDED_THREADS.get(state) ?? 0) + 1);
+  stageFixture(state);
+}
+
+/** What a Manager says, in turn, as a run lands its messages in its chat (`-landManagerChat true`). */
+const LANDED_CHAT_WORDS = [
+  "**Checks:** all green on the release branch.",
+  "**Notarized:** the DMG passed Apple's check.",
+  "**Published:** the update manifest is live.",
+] as const;
+
+/**
+ * Lands one more message of each Manager whose chat the run holds, written
+ * by the Manager as the newest of its rows, and stages the document again,
+ * as the service's next read carries a message the Manager sent while the
+ * reader reads (`-landManagerChat true`, `maestro/manager-chat-new-below.yaml`).
+ */
+export function landManagerMessage(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  const chats = state.snapshot()[LIVE_READ.MANAGER_CHAT];
+  const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
+  const kept = new Map(held);
+
+  for (const [agentId, chat] of Object.entries(chats)) {
+    const said = chat?.rows?.messages.find(
+      (message) => message.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
+    );
+
+    if (said === undefined) continue;
+    const rows = kept.get(agentId) ?? [];
+    const at = rows.length;
+
+    kept.set(agentId, [
+      ...rows,
+      {
+        ...said,
+        id: `fixture-landed-${String(at)}`,
+        clientKey: `fixture-landed-${String(at)}`,
+        seq: SENT_CHAT_SEQ + at,
+        text: LANDED_CHAT_WORDS[at % LANDED_CHAT_WORDS.length] ?? "",
+        attachments: [],
+        threadRoot: null,
+        turnId: null,
+        lineId: null,
+        createdAt: Date.now(),
+        editedAt: null,
+      },
+    ]);
+  }
+
+  KEPT_CHAT.set(state, kept);
+  stageFixture(state);
 }
 
 /**
@@ -657,6 +794,18 @@ function keepReminder(
   if (act.kind !== ACT_KIND.AGENTS_INBOX_REMIND) return;
   const { itemId, until } = act.payload;
   REMINDERS.set(state, new Map(REMINDERS.get(state) ?? NO_REMINDERS).set(itemId, until));
+  stageFixture(state);
+}
+
+/** Keeps a reminder the fixture took on a Manager chat thread, set on one of its messages or the whole thread, or cleared, and lays it over the threads read at once, as the host draws one; nothing for any other act. */
+function keepThreadReminder(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_REMIND_THREAD) return;
+  const { thread, until, messageId } = act.payload;
+  const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
+  THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
   stageFixture(state);
 }
 
@@ -1008,6 +1157,7 @@ export function fixtureActs(
         if (staged === undefined) return sent.call(target, payload, ...rest);
         keepMove(state, act);
         keepReminder(state, act);
+        keepThreadReminder(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);
@@ -1021,6 +1171,7 @@ export function fixtureActs(
         keepSend(state, act, false);
         // Note that a message the run took for a Manager's chat lands as its row at once, a reply in its thread's, as the chat's next read carries it.
         keepChatSend(state, act);
+        keepChatReaction(state, act);
 
         return Promise.resolve(staged.answer);
       };

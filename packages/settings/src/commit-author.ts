@@ -15,7 +15,7 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Schema } from "effect";
 
 export const COMMIT_AUTHOR = {
-  /** The developer authors, the bot credited as co-author: how every agent wrote before the choice. */
+  /** The developer authors, the bot credited as co-author. */
   DEVELOPER_WITH_APP: "developer-with-app",
   /** The developer authors, with no co-author. */
   DEVELOPER: "developer",

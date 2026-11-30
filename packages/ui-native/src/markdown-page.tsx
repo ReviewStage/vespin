@@ -1,12 +1,13 @@
 // markdown-page.tsx -- a detail page of words: its title in SwiftUI, and the Markdown under it in React Native views hosted inside SwiftUI's scroller.
 
-import { ScrollView, VStack } from "@expo/ui/swift-ui";
+import { VStack } from "@expo/ui/swift-ui";
 import { frame } from "@expo/ui/swift-ui/modifiers";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { View } from "react-native";
 import { HostedViews } from "./hosted-views.js";
 import { Markdown } from "./markdown.js";
 import { PageHeader } from "./page-header.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { SPACE } from "./tokens/space.js";
 
 const WORDS_FRAME = { paddingHorizontal: SPACE.EDGE, paddingBottom: SPACE.PAGE } as const;
@@ -42,7 +43,7 @@ export function MarkdownPage({
   typed,
 }: MarkdownPageProps) {
   return (
-    <ScrollView>
+    <Scroll bar={SCROLL_BAR.APART}>
       <VStack
         alignment="leading"
         spacing={0}
@@ -61,6 +62,6 @@ export function MarkdownPage({
           </View>
         </HostedViews>
       </VStack>
-    </ScrollView>
+    </Scroll>
   );
 }

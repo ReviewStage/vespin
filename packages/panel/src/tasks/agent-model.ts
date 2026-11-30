@@ -55,7 +55,7 @@ import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/gl
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { type OfferedModel, offeredModels } from "@repo/features/model-search";
+import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -65,7 +65,6 @@ import {
   type ModelChoice,
   type ModelProvider,
   type ModelSpeed,
-  modelSpeedOf,
   NO_EFFORT,
 } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
@@ -508,6 +507,12 @@ export const START_NEEDS_TASK = "Open a task to start an agent";
 export const UNHEARD_OFFLINE = {
   BESIDE_RETRY: "You're offline.",
   ALONE: "You're offline. Try again once you're back online.",
+} as const;
+
+/** What a box says of an archived agent, beside the press that brings it back: an Inbox card's after a send it refused, and a Manager thread's box while the Manager stands archived. */
+export const ARCHIVED_AGENT_WORDS = {
+  NOTE: "This agent is archived.",
+  UNARCHIVE: "Unarchive",
 } as const;
 
 /** What the agent's own box says once a message closed it on an ended agent, beside the press that continues it in a new one (`ContinueAgent`), which says the rest. */
@@ -1050,64 +1055,11 @@ export { agentName, modelLabel, providerOf };
 /** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
-/** What the Fast row says where the service withholds the model's fast version because Anthropic never granted the organization of the key the account's agents run on fast mode. */
-const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
-
 /** Where an organization asks Anthropic for fast mode, which it grants organization by organization. */
 export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 
 /** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
-
-/** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
-}
-
-/** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */
-function versionAt(offered: OfferedModel, speed: ModelSpeed): CatalogModel | undefined {
-  if (speed === MODEL_SPEED.FAST) return offered.fast;
-
-  if (speed === MODEL_SPEED.ULTRAFAST) return offered.ultrafast;
-
-  return offered.model;
-}
-
-/** The speeds a model offers, slowest first: standard, and fast and Ultrafast where the catalog lists each. */
-export function speedsOf(offered: OfferedModel): readonly ModelSpeed[] {
-  return Object.values(MODEL_SPEED).filter((speed) => versionAt(offered, speed) !== undefined);
-}
-
-/** A stored id as the menus draw it: the base model's id, and the speed it named. */
-export interface ModelChoiceRead {
-  readonly base: string;
-  readonly speed: ModelSpeed;
-}
-
-export function readModelChoice(models: readonly CatalogModel[], modelId: string): ModelChoiceRead {
-  const offered = offeredModels(models).find(
-    (each) =>
-      each.model.id === modelId || each.fast?.id === modelId || each.ultrafast?.id === modelId,
-  );
-
-  if (offered === undefined) return { base: modelId, speed: MODEL_SPEED.STANDARD };
-  const speed = modelId === offered.model.id ? MODEL_SPEED.STANDARD : modelSpeedOf(modelId);
-
-  return { base: offered.model.id, speed };
-}
-
-/** The catalog id a base and a speed name: the version at that speed where the model has one, else the base's, at standard speed. */
-export function choiceModelId(offered: OfferedModel, speed: ModelSpeed): string {
-  return (versionAt(offered, speed) ?? offered.model).id;
-}
 
 /**
  * What a choice says after its model's name: the effort, Fast or Ultrafast

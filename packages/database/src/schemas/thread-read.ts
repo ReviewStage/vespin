@@ -46,6 +46,15 @@ export const threadRead = pgTable(
     remindAt: timestamptz("remind_at"),
     /** The thread's last change as it stood when the member set the reminder: a later change ends the reminder early. Null where `remind_at` is. */
     remindThrough: timestamptz("remind_through"),
+    /**
+     * The message of the thread the member set the reminder on, the root or
+     * a reply (`manager_chat_message.id`), which the reminder marks when it
+     * comes due; null where it was set on the thread as a whole, as every
+     * reminder set before messages could be named, and always where
+     * `remind_at` is. Nothing ties it to its message: a reminder on a
+     * message since deleted marks none.
+     */
+    remindMessageId: text("remind_message_id"),
   },
   (table) => [
     // One mark per member per thread, which every read of a member's marks looks up.
@@ -56,6 +65,10 @@ export const threadRead = pgTable(
     check(
       "thread_read_reminder",
       sql`(${table.remindAt} is null) = (${table.remindThrough} is null)`,
+    ),
+    check(
+      "thread_read_reminder_message",
+      sql`${table.remindMessageId} is null or ${table.remindAt} is not null`,
     ),
   ],
 );

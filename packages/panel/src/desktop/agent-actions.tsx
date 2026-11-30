@@ -11,7 +11,6 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import type { ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion } from "@repo/features/suggestion-model";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -41,6 +40,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import type { SuggestDoor } from "../tasks/fork-action.js";
 import { useMoveToEntry } from "../tasks/move-agent.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -48,7 +48,7 @@ import type { SidePanelControl } from "../tasks/use-side-panel.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import type { MenuAction, MenuEntry, MenuSubmenu } from "./action-menu.js";
+import { type MenuAction, type MenuEntry, type MenuSubmenu, rowMenuGroups } from "./action-menu.js";
 import { useAgentArchive, useAgentUnarchive } from "./agent-archive.js";
 import { useAgentDelete } from "./agent-delete.js";
 import { RecentManagerFaceMenuPanel } from "./manager-face-recent.js";
@@ -56,6 +56,7 @@ import {
   type ManagerSettingsSubject,
   useManagerSettingsDialog,
 } from "./manager-settings-dialog.js";
+import { MOVE_TO } from "./sidebar-sections.js";
 import { type TranscriptRead, useTranscriptCopier } from "./transcript-copier.js";
 
 /**
@@ -280,6 +281,59 @@ export function rowDoors(doors: AgentDoors): RowDoors {
   const offered = Object.entries(doors).filter(([door]) => !Object.hasOwn(NOT_ON_A_ROW, door));
 
   return Object.fromEntries(offered);
+}
+
+/**
+ * An agent's row's menu, in the order every row's menu keeps
+ * (`rowMenuGroups`), so its acts stand where a task row's stand: Copy
+ * link and Open in new tab; Rename, Change face, and Settings…; Archive,
+ * where a task's Status holds Done; Open in Slack, where a task's Task
+ * relation stands; Pin and Move to; and Permanently delete,
+ * last and alone. A Manager's sections stand under Move to, as a task's do,
+ * unless the agent's own Move to (the places it may run) stands beside them,
+ * where they keep the name Move to section. Each item prints its chord
+ * where it acts on `subject`, the row as it is drawn.
+ */
+export function agentRowMenuGroups(
+  doors: RowDoors,
+  row: {
+    readonly subject: ShortcutSubject;
+    /** Pin or Unpin, none for an archived agent. */
+    readonly pin: readonly MenuEntry[];
+    /** Move to section, a Manager's where the reader keeps sections; none otherwise. */
+    readonly section: MenuEntry | undefined;
+  },
+): MenuEntry[][] {
+  const { subject, pin, section } = row;
+  const { links, onRename, changeFace, onSettings, onOpenInSlack } = doors;
+  const { moveTo, archive, deletion } = doors;
+
+  // Note that the sections are the one Move to, as a task's are, unless the agent's own Move to already holds that name.
+  const sections =
+    section === undefined
+      ? []
+      : moveTo === undefined && "items" in section
+        ? [{ ...section, label: MOVE_TO }]
+        : [section];
+
+  return rowMenuGroups({
+    links: links ?? [],
+    naming: [
+      ...(onRename === undefined ? [] : [commandAction(PANEL_COMMAND.RENAME, onRename, subject)]),
+      ...(changeFace === undefined ? [] : [changeFace]),
+      ...(onSettings === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.SETTINGS, onSettings, subject)]),
+    ],
+    standing: archive === undefined ? [] : [archive],
+    relations:
+      onOpenInSlack === undefined
+        ? []
+        : [commandAction(PANEL_COMMAND.OPEN_IN_SLACK, onOpenInSlack, subject)],
+    keeping: [...pin, ...sections, ...(moveTo === undefined ? [] : [moveTo])],
+    work: [],
+    removal: deletion === undefined ? [] : [{ ...deletion, subject }],
+  });
 }
 
 /** The doors a column opens an agent's terminals through, by the agent; each none where it is not offered. */

@@ -1,4 +1,11 @@
-import { literalsReadingUnknown, taskFollowerSchema, WireValueSchema } from "@repo/wire";
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  taskFollowerSchema,
+  WireValueSchema,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   AGENT_MACHINE,
@@ -180,6 +187,9 @@ export const taskPriorityReadSchema = literalsReadingUnknown(
 );
 
 export const taskModeSchema = EffectSchema.Literals(Object.values(TASK_MODE));
+
+/** How a task is worked as a reader decodes it: a mode this build does not know reads as worked by its agents, as every task is. */
+const taskModeReadSchema = literalsReadingUnknown(Object.values(TASK_MODE), TASK_MODE.AGENT);
 
 /**
  * The member a task is assigned to, by their account's id, as a start or a
@@ -684,8 +694,10 @@ const taskRunsOnSchema = EffectSchema.Struct({
   device: EffectSchema.optionalKey(
     EffectSchema.Struct({
       name: EffectSchema.String,
-      kind: EffectSchema.Literals(Object.values(DEVICE_KIND)),
-      platform: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
+      /** A kind this build does not know reads as a host, which every device runs. */
+      kind: literalsReadingUnknown(Object.values(DEVICE_KIND), DEVICE_KIND.HOST),
+      /** A platform this build does not know reads as unsaid, as from a service older than it. */
+      platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
       seenAt: countedNumber,
     }),
   ),
@@ -734,9 +746,10 @@ const taskSummaryFields = {
   /**
    * Who made the task for `createdBy`, where they did not make it by hand: a
    * coding agent; absent for a task its member made by hand, and from a
-   * service before it was sent.
+   * service before it was sent, and a maker this build does not know reads
+   * as one by hand.
    */
-  origin: EffectSchema.optionalKey(taskOriginSchema),
+  origin: optionalReadingUnknown(taskOriginSchema),
   /** Where the task stands; absent from a service before tasks had one. */
   status: EffectSchema.optionalKey(taskStatusReadSchema),
   /**
@@ -758,9 +771,10 @@ const taskSummaryFields = {
   /**
    * Where the task's newest agent runs (`taskRunsOnSchema`), kept for
    * released desktops alone: absent for the cloud, for a task with no agent,
-   * and from a service before tasks said.
+   * and from a service before tasks said; a place this build does not know
+   * reads as unsaid.
    */
-  runsOn: EffectSchema.optionalKey(taskRunsOnSchema),
+  runsOn: optionalReadingUnknown(taskRunsOnSchema),
   /** The task this one is a child of; absent for a task at the top, and from a service before child tasks. */
   parentTaskId: EffectSchema.optionalKey(wireUuidSchema),
   /**
@@ -773,7 +787,7 @@ const taskSummaryFields = {
     EffectSchema.Struct({ finished: countedNumber, total: countedNumber }),
   ),
   /** How the task is worked; absent from a service before modes, where every task is worked by its agents. */
-  mode: EffectSchema.optionalKey(taskModeSchema),
+  mode: EffectSchema.optionalKey(taskModeReadSchema),
   /**
    * True while a task it waits on (`blockedBy`) is neither done nor
    * canceled, as its sidebar row is marked; absent while none is, and from a
@@ -843,8 +857,10 @@ export type TaskAgentLine = typeof taskAgentLineSchema.Type;
 const taskPullRequestLineSchema = EffectSchema.Struct({
   number: countedNumber,
   title: EffectSchema.String,
-  state: EffectSchema.Literals(Object.values(PULL_REQUEST_STATE)),
-  checks: EffectSchema.Literals(Object.values(CHECK_SUMMARY)),
+  /** A state this build does not know reads as open, one still under way. */
+  state: literalsReadingUnknown(Object.values(PULL_REQUEST_STATE), PULL_REQUEST_STATE.OPEN),
+  /** A summary this build does not know reads as none run, which claims nothing of the checks. */
+  checks: literalsReadingUnknown(Object.values(CHECK_SUMMARY), CHECK_SUMMARY.NONE),
   additions: countedNumber,
   deletions: countedNumber,
   /** Its page on GitHub, which the hover card opens; absent from a service before it was sent. */
@@ -985,7 +1001,8 @@ export type DescriptionEditor = typeof descriptionEditorSchema.Type;
 
 /** The newest revision of a description, as its "Edited by" line reads it, and as a conflict over the developer's edit names who wrote the text it met. */
 export const descriptionLastEditSchema = EffectSchema.Struct({
-  actor: EffectSchema.Literals(Object.values(DESCRIPTION_ACTOR)),
+  /** A writer this build does not know reads as one nobody can be named for. */
+  actor: literalsReadingUnknown(Object.values(DESCRIPTION_ACTOR), DESCRIPTION_ACTOR.EARLIER),
   /** The member who wrote it; absent for a coding agent's, for one nobody can be named for, and from a service before writers were kept. */
   by: EffectSchema.optionalKey(descriptionEditorSchema),
   /** The coding agent as its row names it now; present only where a coding agent wrote it. */
@@ -1139,11 +1156,14 @@ export const taskRestoreAnswerSchema = EffectSchema.Struct({
 const taskAgentRefusalSchema = EffectSchema.Struct({
   error: EffectSchema.String,
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
-  provider: EffectSchema.optionalKey(modelProviderSchema),
-  /** Why the task's device would not take the agent, where that is why. */
-  localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+  /** A provider this build does not know reads as unsaid. */
+  provider: optionalReadingUnknown(modelProviderSchema),
+  /** Why the task's device would not take the agent, where that is why; a reason this build does not know reads as unsaid, the error alone saying it. */
+  localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   /** Why billing refused a cloud agent, and whether its starter manages billing, where that is why. */
   ...billingRequiredDataSchema.fields,
+  /** A billing reason this build does not know reads as unsaid, the error alone saying it. */
+  billingRefusal: optionalReadingUnknown(billingRequiredDataSchema.fields.billingRefusal.schema),
 });
 
 export type TaskAgentRefusal = typeof taskAgentRefusalSchema.Type;
@@ -1360,7 +1380,8 @@ export const taskFileWindowSchema = EffectSchema.Struct({
  * from an agent's checkout, which may hold a file that branch does not.
  */
 export const taskFileRefusalSchema = EffectSchema.Struct({
-  refusal: EffectSchema.Literals(Object.values(TASK_FILE_REFUSAL)),
+  /** A refusal this build does not know reads as GitHub not answering, which a read may pass again. */
+  refusal: literalsReadingUnknown(Object.values(TASK_FILE_REFUSAL), TASK_FILE_REFUSAL.UNAVAILABLE),
   branch: EffectSchema.optionalKey(EffectSchema.String),
 });
 
@@ -1414,7 +1435,8 @@ const taskTreeEntrySchema = EffectSchema.Struct({
     EffectSchema.isNonEmpty(),
     EffectSchema.isMaxLength(CODE_PATH_MAX_CHARS),
   ),
-  kind: EffectSchema.Literals(Object.values(TASK_TREE_ENTRY)),
+  /** A kind this build does not know reads as a file, as anything but a folder is. */
+  kind: literalsReadingUnknown(Object.values(TASK_TREE_ENTRY), TASK_TREE_ENTRY.FILE),
 });
 
 export type TaskTreeEntry = typeof taskTreeEntrySchema.Type;
@@ -1484,7 +1506,7 @@ const taskSkillSchema = EffectSchema.Struct({
   description: EffectSchema.String.check(
     EffectSchema.isMaxLength(TASK_SKILL_BOUNDS.MAX_DESCRIPTION_CHARS),
   ),
-  source: EffectSchema.Literals(Object.values(TASK_SKILL_SOURCE)),
+  source: itemKind(EffectSchema.Literals(Object.values(TASK_SKILL_SOURCE))),
   path: EffectSchema.optionalKey(
     EffectSchema.String.check(
       EffectSchema.isNonEmpty(),
@@ -1506,7 +1528,8 @@ const taskSkillSchema = EffectSchema.Struct({
 export const taskSkillsSchema = EffectSchema.Struct({
   repository: EffectSchema.NullOr(githubRepositoryFullNameSchema),
   branch: EffectSchema.NullOr(EffectSchema.String),
-  skills: EffectSchema.Array(taskSkillSchema).check(
+  /** A skill from a source this build does not know is left out, since it could not say whose it is. */
+  skills: arrayReadingKnown(taskSkillSchema).check(
     EffectSchema.isMaxLength(TASK_SKILL_BOUNDS.MAX_SKILLS),
   ),
 });

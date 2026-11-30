@@ -13,8 +13,8 @@
  * (`useCrashReports`). The SDK
  * runs with its default data collection and the desktop renderer's filters:
  * a breadcrumb or an event that names an access token is dropped whole
- * (`@repo/features/sentry-breadcrumbs`), and no event names the account,
- * since the app sets no user (`PRIVACY.md`).
+ * (`@repo/features/sentry-breadcrumbs`), and each event names the account
+ * signed in by its id alone (`@repo/features/sentry-account`).
  *
  * It traces a launch, and after it every screen change and tap, never a
  * request. A launch is Sentry's app start, from the process's start through
@@ -67,8 +67,9 @@
  */
 
 import { RENEWAL_REFUSED } from "@repo/credentials";
-import type { AccountProvider } from "@repo/credentials/snapshot";
+import { type AccountProvider, signedInAccountId } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
@@ -93,6 +94,7 @@ import {
   reactNativeTracingIntegration,
   type Span,
   setTag,
+  setUser,
   spanToJSON,
   startInactiveSpan,
   withTouchEventBoundary,
@@ -289,6 +291,9 @@ function nameTap(span: Span): void {
 /** Whether this launch traces its screens already, which it starts once and keeps across every start of the SDK (`tracing`). */
 let screensTraced = false;
 
+/** The account Sentry's user names now, kept so a restart of the SDK names it again (`shareCrashReports`). */
+let namedAccountId: string | undefined;
+
 /**
  * Traces each screen change from now on, through Expo Router's navigation,
  * with the time to each screen's first frame, once a launch, and profiles
@@ -372,7 +377,8 @@ function shareCrashReports(shares: boolean): void {
   standing = shares;
 
   if (shares) {
-    init(sentryOptions(true, false));
+    // Note that the native half starts again on a fresh scope, and takes a user only once its init has finished, so the account is named on it again from `onReady`.
+    init({ ...sentryOptions(true, false), onReady: () => setUser(sentryUser(namedAccountId)) });
     traceScreens();
   } else void close();
 }
@@ -387,6 +393,22 @@ export function useCrashReports(): void {
   useEffect(() => {
     if (shares !== undefined) shareCrashReports(shares);
   }, [shares]);
+}
+
+/**
+ * Names the account signed in as Sentry's user, by its id alone, for as long
+ * as it is, on the native half's scope too, so a native crash names it.
+ */
+export function useCrashReportAccount(): void {
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  useEffect(() => {
+    namedAccountId = accountId;
+    setUser(sentryUser(accountId));
+  }, [accountId]);
 }
 
 /**

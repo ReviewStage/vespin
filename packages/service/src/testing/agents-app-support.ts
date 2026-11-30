@@ -173,8 +173,9 @@ const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 /** A suggestion in an agent's reply, read or sent, at its public path on the hosted oRPC router. */
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
 
-/** A member's reaction on a message of a Manager's chat, or their edit of one, at its public path on the hosted oRPC router. */
-const CHAT_MESSAGE_PATH = /^\/api\/agents\/[^/]+\/chat-messages\/[^/]+(?:\/reactions)?$/u;
+/** A member's reaction on a message of a Manager's chat, their edit of one, or their reminder on one of its threads, at its public path on the hosted oRPC router. */
+const CHAT_MESSAGE_PATH =
+  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/remind)$/u;
 
 export const RELAY = { owner: "Acme", name: "Relay" } as const;
 export const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -429,7 +430,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
@@ -708,6 +708,10 @@ export const chatReactionPath = (messageId: string) =>
 /** The public path of a member's edit of this message of a Manager's chat, its agent's id named by `request`. */
 export const chatMessagePath = (messageId: string) =>
   `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}`;
+
+/** The public path of a member's reminder on this thread of a Manager's chat, by its root message's id, its agent's id named by `request`. */
+export const chatThreadRemindPath = (thread: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/remind`;
 
 export function request(
   path: string,
