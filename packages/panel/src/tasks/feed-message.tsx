@@ -12,18 +12,16 @@
  * (`useMessageActions`), each where the message takes it.
  */
 
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, GlyphSlot, LineClamp, TIME_LOOK, Time } from "@repo/ui";
-import { ICON_SIZE } from "@repo/ui/icons";
+import { ChannelMessage, LineClamp, TIME_LOOK, Time } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
-import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
+import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
@@ -65,15 +63,30 @@ interface WriterParts {
   readonly name: ReactNode;
 }
 
-/** The agent's face on its message: its Manager's, else its glyph. */
-function AgentFace({ face }: { face: ManagerFaceValue | undefined }): React.JSX.Element {
-  return face === undefined ? (
-    <GlyphSlot size={ICON_SIZE.LARGE}>
-      <EntityGlyph kind={ENTITY_KIND.AGENT} />
-    </GlyphSlot>
-  ) : (
-    <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
-  );
+/**
+ * The agent's face on its message, as every place naming an agent draws it
+ * (`ActorMark`): its Manager's face where it is one, else its harness's mark
+ * on its square, the worker's hard hat until the harness is known.
+ */
+function AgentFace({
+  face,
+  subject,
+  name,
+}: {
+  face: ManagerFaceValue | undefined;
+  subject: AgentSubject | undefined;
+  name: string;
+}): React.JSX.Element {
+  if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />;
+
+  const actor: Actor = subject?.tile ?? {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+  };
+
+  return <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
 }
 
 /** A member's face and name, read against the workspace's members, each hanging their card and opening their page. */
@@ -96,7 +109,7 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   const { subject, models, onOpen } = writer;
 
   return {
-    avatar: <AgentFace face={writer.face} />,
+    avatar: <AgentFace face={writer.face} subject={subject} name={writer.name} />,
     name:
       subject === undefined ? (
         writer.name
