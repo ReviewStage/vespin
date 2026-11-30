@@ -58,6 +58,9 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
         "readAgentContext(u, a).pipe(Effect.ignore({ log: true }));",
         "Effect.catch(readAgentContext(u, a), () => Effect.fail(REFUSED));",
         "Effect.catch(readAgentContext(u, a), refused);",
+        "Effect.catch(readAgentContext(u, a), function () { return Effect.fail(REFUSED); });",
+        'readAgentContext(u, a).pipe(Effect.ignore({ "log": "Warning" }));',
+        "readAgentContext(u, a).pipe(Effect.catch((e) => Effect.gen(function* () { yield* logStoreFailure(e); })));",
         "readAgentContext(u, a).pipe(Effect.mapError(() => REFUSED), Effect.orElseSucceed(() => undefined));",
       ].join("\n"),
     ),
@@ -73,6 +76,12 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
     // Effect's options log only where `log` is truthy.
     unlogged('Effect.ignore(readAgentContext(u, a), { message: "lost" });', "ignore"),
     unlogged("readAgentContext(u, a).pipe(Effect.ignore({ log: false }));", "ignore"),
+    unlogged("readAgentContext(u, a).pipe(Effect.ignore({ log: undefined }));", "ignore"),
+    // Logging inside a function the handler only defines never runs.
+    unlogged(
+      "readAgentContext(u, a).pipe(Effect.catch((e) => { const later = () => logStoreFailure(e); return Effect.void; }));",
+      "catch",
+    ),
     // `tapCause` hands its handler a Cause, which a store logger passes over.
     unlogged(
       "readAgentContext(u, a).pipe(Effect.tapCause(logStoreFailureAmong), Effect.ignore);",
