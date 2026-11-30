@@ -6,7 +6,8 @@ import { DialogReplayUnmasked } from "./dialog-foot.js";
 /**
  * dialog-actions.tsx -- a dialog's foot, the one way its answers are drawn:
  * Cancel and then the act, an other way on between them where the question
- * offers one, or a single Done where the dialog only shows.
+ * offers one, a single Done where the dialog only shows, or Cancel alone
+ * where the dialog acts from its own body and its one way out keeps nothing.
  *
  * It is what `Dialog`'s `actions` slot holds, so the foot lays them out at
  * its end at a common width. Cancel is quiet and comes first; the act comes
@@ -16,7 +17,10 @@ import { DialogReplayUnmasked } from "./dialog-foot.js";
  * act's words until it has been seen. An other way on (`other`), one that
  * goes on without the act as Cancel does not, stands quiet in an outline
  * between them, and is stilled with Cancel. A dialog that asks nothing, one that
- * shows a secret or a result, closes from its one Done in the accent.
+ * shows a secret or a result, closes from its one Done in the accent. A
+ * dialog that saves from its own body as it goes, a paste kept as it lands,
+ * and closes itself once that is kept, closes otherwise from Cancel alone,
+ * since its way out keeps nothing and Done would read as if it had.
  * Cancel and Done are the foot's own words, so a screen recording shows
  * them as they read (`ReplayUnmask`); the act's word is its owner's, shown
  * where its card unmasks its own words (`Dialog`'s `replayUnmasked`).
@@ -65,7 +69,7 @@ export interface DialogOther {
   onPress: () => void;
 }
 
-/** What the foot is told: Cancel, an other way on where there is one, and the act; or the one Done. */
+/** What the foot is told: Cancel, an other way on where there is one, and the act; Cancel alone; or the one Done. */
 export type DialogActionsProps =
   | {
       onCancel: () => void;
@@ -76,6 +80,13 @@ export type DialogActionsProps =
       onDone?: undefined;
     }
   | {
+      onCancel: () => void;
+      cancelRef?: undefined;
+      other?: undefined;
+      act?: undefined;
+      onDone?: undefined;
+    }
+  | {
       onDone: () => void;
       onCancel?: undefined;
       cancelRef?: undefined;
@@ -83,7 +94,7 @@ export type DialogActionsProps =
       act?: undefined;
     };
 
-/** A dialog's answers at its foot: Cancel, an other way on, then the act; or Done alone. */
+/** A dialog's answers at its foot: Cancel, an other way on, then the act; Cancel alone; or Done alone. */
 export function DialogActions(props: DialogActionsProps): React.JSX.Element {
   const unmasked = useContext(DialogReplayUnmasked);
 
@@ -91,6 +102,14 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
     return (
       <Button variant={BUTTON_VARIANT.PRIMARY} onClick={props.onDone}>
         <ReplayUnmask>{DONE}</ReplayUnmask>
+      </Button>
+    );
+  }
+
+  if (props.act === undefined) {
+    return (
+      <Button variant={BUTTON_VARIANT.QUIET} onClick={props.onCancel}>
+        <ReplayUnmask>{CANCEL}</ReplayUnmask>
       </Button>
     );
   }

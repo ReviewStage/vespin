@@ -256,7 +256,13 @@ export function GitHubTokenPaste({
   );
 }
 
-/** The dialog the Profile row's Add opens: setup's token paste, closed once the token is kept. */
+/**
+ * The dialog the Profile row's Add opens: setup's token paste, closed once
+ * the token is kept. Note that its foot holds Cancel alone, never Done,
+ * because the paste saves from the field and the dialog closes itself once
+ * the token is kept, so its one way out keeps nothing: a token GitHub
+ * rejected, or one typed and not yet sent, is left unsaved.
+ */
 export function GitHubTokenDialog({
   open,
   onClose,
@@ -279,7 +285,7 @@ export function GitHubTokenDialog({
       initialFocus={field}
       onDismiss={onClose}
       onExited={onExited}
-      actions={<DialogActions onDone={onClose} />}
+      actions={<DialogActions onCancel={onClose} />}
     >
       <GitHubTokenPaste field={field} onSave={save} />
     </Dialog>

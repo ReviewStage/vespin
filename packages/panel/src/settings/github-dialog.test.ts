@@ -283,6 +283,9 @@ test("each refused save says why and what to do next, and keeps the field", asyn
         undefined,
     );
     assert.ok(tokenField(), "the field stands as pasted");
+    // Note that the dialog's way out keeps nothing, so it never reads as Done.
+    assert.equal(drawn("Done"), false, "no Done stands while nothing is saved");
+    assert.ok(button("Cancel", dialog()), "Cancel stands at the dialog's foot");
   }
 
   assert.deepEqual(Object.fromEntries(said), {
@@ -386,22 +389,22 @@ test("the row draws no other account's token when Profile is drawn for another a
   assert.ok(!(container.textContent ?? "").includes("octo-member"), "Ada's token is gone");
 });
 
-/** The token dialog opened from the row's Add, which held focus as it was pressed, and then put away by its Done. */
-async function openedThenDone(): Promise<HTMLButtonElement> {
+/** The token dialog opened from the row's Add, which held focus as it was pressed, and then put away by its Cancel. */
+async function openedThenCanceled(): Promise<HTMLButtonElement> {
   await mountAndOpen(false);
   const opener = button("Add");
   opener.focus();
   act(() => opener.click());
   await settle();
-  act(() => button("Done").click());
+  act(() => button("Cancel").click());
 
   return opener;
 }
 
-test("Done fades the token dialog out, still drawn and in its ending state, then takes it away with focus back on its button", async () => {
+test("Cancel fades the token dialog out, still drawn and in its ending state, then takes it away with focus back on its button", async () => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   const exits = holdExits();
-  const opener = await openedThenDone();
+  const opener = await openedThenCanceled();
   const fading = document.querySelector('[role="dialog"]');
   act(() => vi.advanceTimersToNextFrame());
   const stillDrawn = document.querySelector('[role="dialog"]') !== null;
@@ -413,10 +416,10 @@ test("Done fades the token dialog out, still drawn and in its ending state, then
   assert.equal(document.activeElement, opener, "focus is back on the button that opened it");
 });
 
-test("Done takes the token dialog away at once where motion is held", async () => {
+test("Cancel takes the token dialog away at once where motion is held", async () => {
   holdExits();
   holdMotion();
-  const opener = await openedThenDone();
+  const opener = await openedThenCanceled();
 
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.equal(document.activeElement, opener);
