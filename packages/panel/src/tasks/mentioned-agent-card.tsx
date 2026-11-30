@@ -1,15 +1,24 @@
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { listedPullRequestOf } from "@repo/ui/pull-request-link";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { tabCard } from "../desktop/tab-card.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { AGENTS_LISTED, appStateQuery, selectAgentsListed } from "../use-app-state.js";
+import {
+  AGENTS_LISTED,
+  appStateQuery,
+  selectAgentsListed,
+  selectWorkspaces,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
+import { type CardFoot, taskFoot } from "./agent-tab-card.js";
+import { linkChip } from "./mention-chip.js";
 import { type MentionedAgentsPlace, useMentionedPlace } from "./mentioned-place.js";
 import { TAB_KIND } from "./tab-look.js";
+import { useMentionDoors } from "./task-mentions.js";
 import { useListedPullRequest } from "./use-agent-pull-request.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKnownNames } from "./use-known-names.js";
@@ -105,14 +114,46 @@ export function ReadAgentModel({
   return children(useListedModel(agentId));
 }
 
-/** What a card of an agent's says of the task it works on: its name as the window lists it, or another the window does not list. */
-function useTaskFoot(agent: AgentSummary | undefined): string | undefined {
-  const tasks = useKnownNames().tasks;
+/** What leads the chip of the task an agent works on at its card's foot. */
+const TASK_LEAD = "On";
+
+/**
+ * What a card of an agent's says of the task it works on: the task's chip,
+ * as a mention of it is drawn in a transcript or the Inbox (`linkChip`),
+ * which wears the task's status as its mark, names it as the window lists
+ * it, hangs its card, and opens it; or another task the window does not
+ * list. Note that the row wears no glyph of its own where the chip stands,
+ * because the chip already leads with the task's.
+ */
+function useTaskFoot(agent: AgentSummary | undefined): CardFoot | undefined {
+  const name = useKnownNames().tasks;
+  const doors = useMentionDoors();
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const taskId = agent?.taskId ?? undefined;
+  const task = useTaskListRow(useTaskListCollections().tasks, taskId);
 
   if (agent === undefined) return undefined;
-  const task = agent.taskId === null ? undefined : tasks.get(agent.taskId);
+  const known = taskId === undefined ? undefined : name.get(taskId);
 
-  return task === undefined ? TASK_WORDS.UNKNOWN : `On ${task}`;
+  if (taskId === undefined || known === undefined) return taskFoot(TASK_WORDS.UNKNOWN);
+
+  // Note that a link is found by its task's id alone, so a workspace with no slug is named by its id.
+  const workspace = workspaces?.find((each) => each.id === task?.workspaceId);
+  const step = workspace?.slug ?? workspace?.id ?? doors.place.workspace;
+  const href = step === "" ? undefined : linkOf({ kind: LINK_DESTINATION.TASK, taskId }, step);
+  const chip = href === undefined ? undefined : linkChip(href, known, doors);
+
+  if (chip === undefined) return taskFoot(`${TASK_LEAD} ${known}`);
+
+  return {
+    glyph: undefined,
+    words: (
+      <span className="inline-flex min-w-0 items-center gap-tight-gap">
+        {TASK_LEAD}
+        {chip}
+      </span>
+    ),
+  };
 }
 
 /** An agent as its tab's card names it, from the list's line of it. */

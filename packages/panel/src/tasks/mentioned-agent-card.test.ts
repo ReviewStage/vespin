@@ -284,7 +284,10 @@ async function cardOf(chip: Element | undefined) {
     model: card.querySelector("[data-model-label]")?.textContent,
     corner: card.querySelector(".ui-hover-card-corner")?.textContent,
     working: card.querySelector('.ui-hover-card-lead .state-glyph[data-state="working"]') !== null,
-    foot: card.querySelector(".ui-hover-card-row:last-child .ui-hover-card-row-label")?.textContent,
+    // The task the card's foot names by its chip, as a mention of the task is drawn.
+    foot: card.querySelector(
+      ".ui-hover-card-row:last-child [data-mention-ref] .ui-inline-ref-label",
+    )?.textContent,
     words: card.textContent,
   };
 
@@ -313,12 +316,13 @@ test("chips of agents off their task's page read nothing, and hang their tab's c
 
   assert.deepEqual(
     [prorate.agent, prorate.name, prorate.model, prorate.foot],
-    [true, "Prorate seat changes", "Opus 5.5 High", "On Billing by seat"],
+    [true, "Prorate seat changes", "Opus 5.5 High", "Billing by seat"],
   );
+
   assert.match(prorate.words ?? "", /Started by.*Sam Okafor/u);
   assert.deepEqual(
     [sweeper.agent, sweeper.name, sweeper.foot],
-    [true, "Sweep flaky tests", "On Billing by seat"],
+    [true, "Sweep flaky tests", "Billing by seat"],
   );
   assert.doesNotMatch(
     sweeper.words ?? "",
@@ -481,6 +485,6 @@ test("Vespin and an agent named as actors hang Vespin's card and the agent's tab
   assert.equal(lukeCard.actor, ACTOR_KIND.APP);
   assert.deepEqual(
     [agentCard.agent, agentCard.led, agentCard.name, agentCard.foot],
-    [true, true, "Prorate seat changes", "On Billing by seat"],
+    [true, true, "Prorate seat changes", "Billing by seat"],
   );
 });
