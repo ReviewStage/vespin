@@ -39,6 +39,23 @@ export const EXPERIMENT = {
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
 
 /**
+ * The workspace experiments that graduated while a released build still
+ * draws their switch, which that build's admin may still press. Note that
+ * such a write changes nothing and is answered with the workspace as it
+ * stands rather than refused, so the older switch settles back instead of
+ * failing. A key leaves once every client is released past its graduation.
+ */
+export const GRADUATED_WORKSPACE_EXPERIMENT = {
+  /** Memory, graduated on Nov 30, 2026; desktop v0.46.0 and the iOS app before it draw its switch. */
+  MEMORY: "memory",
+} as const;
+
+/** Whether a key names a workspace experiment that graduated while a released build still draws its switch. */
+export const isGraduatedWorkspaceExperiment = Schema.is(
+  Schema.Literals(Object.values(GRADUATED_WORKSPACE_EXPERIMENT)),
+);
+
+/**
  * Whose choice an experiment is, which every entry of `EXPERIMENTS` names.
  *
  * - `WORKSPACE`: the workspace's owners and admins choose it for every member

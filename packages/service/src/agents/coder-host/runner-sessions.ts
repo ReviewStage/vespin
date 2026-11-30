@@ -1642,7 +1642,10 @@ export const runnerSessions = <
         const next: TurnHanded = {
           ...(read ? opened.handed : handed),
           experiments:
-            fresh && Option.isNone(pending) ? experiments : (handed.experiments ?? experiments),
+            fresh && Option.isNone(pending)
+              ? // Note that memoryOn is still written, because a service from before Memory left Experimental requires it, so a rollback keeps reading what this one kept.
+                { ...experiments, memoryOn: true }
+              : (handed.experiments ?? { ...experiments, memoryOn: true }),
         };
 
         return {

@@ -92,7 +92,7 @@ export const TurnHandedSchema = Schema.Struct({
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.Boolean,
-      /** Whether the workspace had Memory on, kept by a session opened before Memory left Experimental; absent on any opened since. Note that one opened with it off is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories. */
+      /** Whether the workspace had Memory on as the session opened: false only on one opened before Memory left Experimental, which is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories; true on any since, written for a service from before then, which requires it. */
       memoryOn: Schema.optionalKey(Schema.Boolean),
       /** True on a session opened with Done and follow-ups on, which told the agent to end every turn with the removed `end_turn`, so a message to it opens a fresh session; false or absent on any other. */
       turnEndOn: Schema.optionalKey(Schema.Boolean),

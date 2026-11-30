@@ -50,7 +50,7 @@ import {
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient, webmBytes } from "@repo/wire/testing";
@@ -2406,7 +2406,7 @@ it.effect(
 );
 
 it.effect(
-  "an owner or admin turns a workspace experiment on or off for every member, naming who did, and a member, an outsider, or an account's own experiment is refused",
+  "an owner or admin turns a workspace experiment on or off for every member, naming who did, an older build's switch for a graduated one changes nothing, and a member, an outsider, or an account's own experiment is refused",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -2446,6 +2446,14 @@ it.effect(
         );
 
         const accountsOwn = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.SKILLS, true);
+
+        // An older build's switch for an experiment that graduated since is answered, and changes nothing.
+        const graduated = readAs(
+          yield* settingExperiment(plugin, ada, acme, GRADUATED_WORKSPACE_EXPERIMENT.MEMORY, false),
+          workspaceAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+        ).workspace;
+
         const alansListed = yield* workspacesOf(plugin.seams, NO_GITHUB_TO_READ, alan);
 
         assert.equal(byOwner.status, HOSTED_HTTP_STATUS.OK);
@@ -2463,6 +2471,7 @@ it.effect(
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);
+        assert.deepEqual(chosen(graduated), expected);
         assert.deepEqual(chosen(alansListed.find((each) => each.id === acme)), expected);
         assert.deepEqual(
           byMember,
