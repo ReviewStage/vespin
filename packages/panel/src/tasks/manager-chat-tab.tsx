@@ -1615,6 +1615,7 @@ export function ManagerThreadTab({
   onGone,
   place,
   opened,
+  takesFocus = true,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
@@ -1624,6 +1625,8 @@ export function ManagerThreadTab({
   onGone?: (() => void) | undefined;
   /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
   place?: ConversationPlace | undefined;
+  /** Whether its box takes the caret as it opens, as a thread the reader opens does; not one standing again as its page opens, whose chat's box takes it. */
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1833,6 +1836,7 @@ export function ManagerThreadTab({
                 talks: false,
                 inThread: true,
                 replyScope: logDrawn ? list : undefined,
+                takesFocus,
               })}
             />
           </AgentTabFoot>
