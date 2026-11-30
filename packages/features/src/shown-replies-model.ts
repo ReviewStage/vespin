@@ -27,7 +27,7 @@ export interface ShownReply {
 }
 
 /** How a card draws its replies: how many of the latest, and whether its read carries only the latest rather than every reply. */
-export interface ShownCount {
+interface ShownCount {
   readonly count: number;
   readonly partial: boolean;
 }
