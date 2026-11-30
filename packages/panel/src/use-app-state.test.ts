@@ -163,6 +163,7 @@ test("a live read whose rows moved holds the document's own rows, so a later del
 
   const { deliver } = await window(withModels("B", 1));
   const client = testQueryClientNow();
+
   const rowsHeld = () =>
     client.getQueryData(appStateQuery.queryKey)?.[LIVE_READ.MODELS]?.[accountId]?.rows;
 
