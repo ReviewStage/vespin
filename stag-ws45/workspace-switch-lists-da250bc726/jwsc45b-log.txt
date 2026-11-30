@@ -1,0 +1,24 @@
+-- jwsc45b: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to da250bc726
+== bundle PJjwsc45b base da250bc726d
+  built da250bc726d base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head da250bc726 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift apps/mobile/modules/pill-field/ios/PillFieldModule.swift ); built over kept base Vmain19.app (natsrc 11b558b398), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+p1-parent-menu-head: fails 4 shots 5       Scrolling DOWN until "${ROW}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+== bundle PJwscmain base 62f6a0541b0
+  built 62f6a0541b0 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== wscmain bundle 62f6a0541b built
+p2-parent-menu-main-62f6a0541b: fails 1 shots 1 Assert that "Teammate invitations" is visible... FAILED
+r1-iphone-tasks-3x3s: fails 4 shots 7     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+r2-iphone-inbox-3x3s: fails 4 shots 7     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+r3-iphone-tasks-6x300: fails 4 shots 7     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+r4-iphone-norelay-3x3s: fails 4 shots 7     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+r5-ipad-tasks-3x3s: fails 5 shots 9     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+r6-ipad-inbox-3x3s: fails 5 shots 9     Scrolling DOWN until "${ITEM}" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
