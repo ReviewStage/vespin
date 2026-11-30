@@ -144,6 +144,10 @@ env:
 - tapOn: "Photos"
 - waitForAnimationToEnd:
     timeout: 30000
+# Note that a picker that failed to open says so on the sheet, which the
+# whole tree still reads, so its note is looked for before the shot: the
+# steps after it would pass over a sheet that never stood under a picker.
+- assertNotVisible: "Photos couldn.t be opened.*"
 - takeScreenshot: new-task-picker
 # On an iPad, whose floating tabs `FLOATING_TABS` names, the picker is drawn
 # down from its top to close it, and its close pressed where that drag left
