@@ -199,20 +199,31 @@ export function useMessageActions({
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
 
-  const groups = [
+  const leading = [
     reactions?.items ?? [],
     [...present(threadItem, copyItem), ...linkItems],
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
-    remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
-    present(workItem),
-  ].filter((group) => group.length > 0);
+  ];
+
+  // Note that the reminder's entries are built only as the menu opens, because each says its times in a date chip's words, which cost every message's every draw too much to build unseen.
+  const groups = () =>
+    [
+      ...leading,
+      remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
+      present(workItem),
+    ].filter((group) => group.length > 0);
 
   // Note that Open in new tab goes with Copy link (`linkItems`), so the keyboard reaches it from the ⋯ as the pointer does from a right-click.
   const moreItems = [...linkItems, ...present(readItem)];
 
-  const offered = groups.length > 0;
+  const offered =
+    leading.some((group) => group.length > 0) ||
+    remind !== undefined ||
+    removeDue !== undefined ||
+    workItem !== undefined;
+
   const moreOffered = moreItems.length > 0;
 
   // Note that each bar item is keyed by its act, never its words, because Show work turns to Hide work under the focus that pressed it.
@@ -288,7 +299,7 @@ export function useMessageActions({
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
             menu={menu.drawn}
-            groups={groups}
+            groups={groups()}
             replayUnmasked
             onClose={menu.close}
           />
