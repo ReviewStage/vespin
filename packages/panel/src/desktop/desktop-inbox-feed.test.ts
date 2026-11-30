@@ -51,6 +51,7 @@ import {
   sidebarInboxCount,
   TEAMMATE,
   THRESHOLD,
+  takenCloses,
   threadMessage,
   world,
 } from "../testing/desktop-inbox.js";
@@ -1067,6 +1068,23 @@ test("a card read by viewing it stays unread once it is marked unread on screen,
   assert.deepEqual(world.readMarks, [`read:${THRESHOLD.id}`, `read:${THRESHOLD.id}`]);
 });
 
+test("E closes nothing while the keyboard stands outside the feed, as on a focused sidebar row", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), THRESHOLD.id);
+
+  // A button outside the feed takes the keyboard, as a sidebar row would.
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.focus();
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  outside.remove();
+  assert.deepEqual(sent.closes, [], "the feed's E stands aside");
+});
+
 test("viewing a Manager thread's card whose reminder came due leaves the thread's mark, so its reminder stands", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
@@ -1343,6 +1361,40 @@ test("an ask answered from a Manager thread card's box lets the box go to a plai
   await settle();
   assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
   await vi.waitFor(() => composerEditor(card));
+});
+
+/** The key of the card the keyboard stands on, none where it stands on none. */
+function stoodOn(page: HTMLElement): string | undefined {
+  return page.querySelector('[aria-current="true"]')?.closest<HTMLElement>("[data-place-key]")
+    ?.dataset.placeKey;
+}
+
+test("J and K step between the cards, and E resolves the card stood on, closing its ask, and stands on the next", async () => {
+  // Note that each card asks the reader something still open, Expiry's the later.
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const sent = takenCloses();
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page).map((card) => card.dataset.placeKey);
+  assert.deepEqual([first, second], [EXPIRY.id, THRESHOLD.id]);
+  assert.equal(stoodOn(page), undefined, "the feed opens standing on no card");
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second);
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first);
+
+  act(() => runAppCommand(APP_COMMAND.RESOLVE));
+  await settle();
+  assert.deepEqual(
+    sent.closes.map((close) => close.itemId),
+    [first],
+  );
+  assert.equal(stoodOn(page), second, "E stands on the next card");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {
