@@ -38,6 +38,31 @@
 import ExpoModulesCore
 import SDWebImage
 import UIKit
+import os
+
+// DIAGNOSTIC ONLY (STAG-6382): never merged. Logs each link of the composer field's growth under `dev.vespin.diag`.
+private let diag = Logger(subsystem: "dev.vespin.diag", category: "composer")
+
+/// Every ancestor of a view up to its window, innermost first: its type, frame, and whether it clips.
+private func diagChain(_ view: UIView) -> String {
+  var parts: [String] = []
+  var current: UIView? = view
+  var depth = 0
+  while let each = current, depth < 24 {
+    let f = each.frame
+    parts.append("\(depth):\(type(of: each)) y=\(Int(f.minY)) h=\(Int(f.height)) w=\(Int(f.width))\(each.clipsToBounds ? " clips" : "")")
+    current = each.superview
+    depth += 1
+  }
+  return parts.joined(separator: " | ")
+}
+
+/// The few frames that called into a setter, so a log says who moved a view: Fabric's mount or SwiftUI's layout.
+private func diagCallers() -> String {
+  Thread.callStackSymbols.dropFirst(2).prefix(7).map { line in
+    line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(1).joined()
+  }.joined(separator: " < ")
+}
 
 public final class PillFieldModule: Module {
   public func definition() -> ModuleDefinition {
@@ -630,6 +655,21 @@ final class PillTextView: UITextView {
 }
 
 final class PillFieldView: ExpoView, UITextViewDelegate {
+  // DIAGNOSTIC: who sets the field's frame, and to what.
+  override var frame: CGRect {
+    didSet {
+      guard abs(frame.height - oldValue.height) >= 0.5 else { return }
+      diag.log("frame h \(Int(oldValue.height), privacy: .public)->\(Int(self.frame.height), privacy: .public) t=\(CACurrentMediaTime(), privacy: .public) by \(diagCallers(), privacy: .public)")
+    }
+  }
+
+  override var bounds: CGRect {
+    didSet {
+      guard abs(bounds.height - oldValue.height) >= 0.5 else { return }
+      diag.log("bounds h \(Int(oldValue.height), privacy: .public)->\(Int(self.bounds.height), privacy: .public) t=\(CACurrentMediaTime(), privacy: .public) by \(diagCallers(), privacy: .public)")
+    }
+  }
+
   let onWords = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -1175,7 +1215,16 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     if let toldHeight, abs(toldHeight - height) < heightStep { return }
     toldHeight = height
+    diag.log("ask h=\(Int(height), privacy: .public) natural=\(Int(natural), privacy: .public) bounds=\(Int(self.bounds.height), privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
     setViewSize(CGSize(width: CGFloat.nan, height: height))
+    diag.log("after setViewSize bounds=\(Int(self.bounds.height), privacy: .public) t=\(CACurrentMediaTime(), privacy: .public) chain: \(diagChain(self), privacy: .public)")
+    // Note that the main thread is free while JavaScript is held, so these show whether anything grew a moment later without it.
+    for delay in [0.3, 2.0] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard let self else { return }
+        diag.log("+\(delay, privacy: .public)s asked=\(Int(height), privacy: .public) bounds=\(Int(self.bounds.height), privacy: .public) chain: \(diagChain(self), privacy: .public)")
+      }
+    }
     onHeight(["height": height])
   }
 }
