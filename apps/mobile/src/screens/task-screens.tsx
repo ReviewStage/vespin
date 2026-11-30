@@ -44,7 +44,6 @@ import {
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import type { PinPlace } from "@repo/features/pin-order";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
@@ -86,7 +85,6 @@ import {
 } from "@repo/features/task-standing-words";
 import {
   NO_REPOSITORY_KEY,
-  PINNED_HEAD,
   TASK_ROW_FACE,
   TASK_TREE_GROUP,
   type TaskBranch,
@@ -123,14 +121,7 @@ import {
   VERB,
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import {
-  MANAGER_SORT,
-  MANAGER_SORT_WORDS,
-  managerChatUnread,
-  managersAmongRows,
-  PLACED_RUN,
-  type PlacedManager,
-} from "@repo/features/workspace-managers-model";
+import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -233,10 +224,8 @@ import {
 } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
-import { useManagerSort } from "../agents/manager-sort.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
-import { usePlacedManagers, useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -268,7 +257,7 @@ import {
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { useOnOwnTab, useOnTab } from "../tab-route.js";
+import { useOnOwnTab } from "../tab-route.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -1419,20 +1408,6 @@ function groupAdd(
   return { label, acts: [{ label, symbol: GLYPH.ADD, onPress: opens }] };
 }
 
-/** No Manager in a group, the same array every render. */
-const NO_PLACED_MANAGERS: readonly PlacedManager<ListedAgent>[] = [];
-
-/** No task placed: a group whose tasks no Manager stands among. */
-const NO_PLACE = (): PinPlace | undefined => undefined;
-
-/** Pinned holding no task, where only Managers are pinned. */
-const NO_PINNED_TASKS: TaskTreeGroup = {
-  kind: TASK_TREE_GROUP.PINNED,
-  key: TASK_TREE_GROUP.PINNED,
-  title: PINNED_HEAD,
-  rows: [],
-};
-
 /**
  * My tasks, the header the panel's sidebar heads the reader's own tasks
  * with, drawn whatever the list's grouping, as the desktop's and the web's
@@ -1498,18 +1473,11 @@ function GroupSection({
   group,
   listing,
   hold,
-  managers = NO_PLACED_MANAGERS,
-  placeOf = NO_PLACE,
 }: {
   readonly group: TaskTreeGroup;
   readonly listing: TasksListing;
   readonly hold: TreeHold;
-  /** The Managers it holds among its tasks, Pinned's pinned and a section's kept there, each its Managers row at its place; none elsewhere. */
-  readonly managers?: readonly PlacedManager<ListedAgent>[] | undefined;
-  /** Where a task of its stands among its Managers: its pin, or its entry in the section. */
-  readonly placeOf?: ((taskId: string) => PinPlace | undefined) | undefined;
 }) {
-  const asking = useAgentRowAsk();
   const newTaskIn = useNewTaskIn();
   const newTaskInRepository = useNewTaskInRepository();
   const askIcon = useSectionIconAsk();
@@ -1529,21 +1497,14 @@ function GroupSection({
       repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
-      count={group.rows.length + managers.length}
-      foldable={headed && group.rows.length + managers.length > 0}
+      count={group.rows.length}
+      foldable={headed && group.rows.length > 0}
       folded={headed && hold.folded(group)}
       onFold={(shut) => hold.setFolded(group, shut)}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={groupAdd(group, newTaskIn, newTaskInRepository)}
     >
-      {/* Note that a run of task rows is keyed by its place among the runs, not by its first task, so a task added at its top keeps its rows, and a row's question open, mounted. */}
-      {managersAmongRows(group.rows, managers, placeOf).map((run, at) =>
-        run.kind === PLACED_RUN.MANAGER ? (
-          <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
-        ) : (
-          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
-        ),
-      )}
+      <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
     </ListSection>
   );
 }
@@ -1647,16 +1608,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   // Note that a list its tab has not yet read says it is reading, never that it holds no task, as the tab first comes forward and its rows are read.
   const read = useWholeListRead() ? status : TASKS_READ.READING;
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
-  const managers = useWorkspaceManagers(listing.workspace?.id);
-
-  // Note that a Manager's row opens its page over the list in either window, as an agent's row on a task's page does, since the split view's detail stands a task alone.
-  const open = (id: string) => {
-    if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
-    else onSelect(id);
-  };
-
   const found = listing.found;
 
   // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
@@ -1695,77 +1646,52 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list.
-  const unread = treeEmpty(tree) && managers.length === 0 ? notRead(read, onRefresh) : undefined;
+  // Note that a list still reading or that failed says so in the system's empty view, as the Inbox's does, rather than a bare list, and an empty workspace says it holds no task.
+  if (treeEmpty(tree)) {
+    return notRead(read, onRefresh) ?? <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />;
+  }
 
-  if (unread !== undefined) return unread;
-
-  // Note that an empty workspace still draws Managers, whose + is the phone's one New Manager, with No tasks said under it only once the tasks are read.
   return (
     <RowList
       look={look}
       selected={selected}
-      onSelect={open}
+      onSelect={onSelect}
       onRefresh={onRefresh}
       newAbove={newAbove}
     >
-      <TreeSections listing={listing} hold={hold} managers={managers} />
-      {treeEmpty(tree) && read === TASKS_READ.READY ? (
-        <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
-      ) : null}
+      <TreeSections listing={listing} hold={hold} />
     </RowList>
   );
 }
 
 /**
- * The tree's sections inside a list: Pinned, Managers, Following, then My
- * tasks heading the member's sections and the repository groups, as the Tasks list and an
- * iPad's sidebar both draw them, as the panel's sidebar does.
+ * The tree's sections inside a list: Pinned, Following, then My tasks
+ * heading the member's sections and the repository groups, as the Tasks
+ * list and an iPad's sidebar both draw them, as the panel's sidebar does.
+ * Note that Managers stand in DMs instead (`dms-screens.tsx`).
  */
 function TreeSections({
   listing,
   hold,
-  managers,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
-  readonly managers: readonly ListedAgent[];
 }) {
   const { tree } = listing;
-  const placed = usePlacedManagers(managers, listing.workspace?.id);
-
-  const sectionManagers = (group: TaskTreeGroup) =>
-    group.kind === TASK_TREE_GROUP.SECTION ? (placed.bySection.get(group.key) ?? []) : [];
 
   const underMyTasks = [...tree.sections, ...tree.tasks].reduce(
-    (count, group) => count + group.rows.length + sectionManagers(group).length,
+    (count, group) => count + group.rows.length,
     0,
   );
 
   const underMyTasksAny = tree.sections.length + tree.tasks.length > 0;
   const myTasksFolded = underMyTasksAny && hold.tasksFolded;
-  // Note that a Manager pinned stands Pinned even where no task is pinned, as the panel's Pinned stands once anything is.
-  const pinned = tree.pinned ?? (placed.pinned.length > 0 ? NO_PINNED_TASKS : undefined);
-  const pinnedTasks = new Map(pinned?.rows.map(({ task }) => [task.id, task]));
-
-  const pinPlaceOf = (taskId: string): PinPlace | undefined => {
-    const task = pinnedTasks.get(taskId);
-
-    return task === undefined ? undefined : { position: task.pinPosition, at: task.pinnedAt ?? 0 };
-  };
 
   return (
     <PartedSections>
-      {pinned === undefined ? null : (
-        <GroupSection
-          group={pinned}
-          listing={listing}
-          hold={hold}
-          managers={placed.pinned}
-          placeOf={pinPlaceOf}
-        />
+      {tree.pinned === undefined ? null : (
+        <GroupSection group={tree.pinned} listing={listing} hold={hold} />
       )}
-      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}
@@ -1779,100 +1705,11 @@ function TreeSections({
       {myTasksFolded ? null : (
         <PartedSections>
           {[...tree.sections, ...tree.tasks].map((group) => (
-            <GroupSection
-              key={group.key}
-              group={group}
-              listing={listing}
-              hold={hold}
-              managers={sectionManagers(group)}
-              placeOf={(taskId) => placed.sectionPlaces.get(taskId)}
-            />
+            <GroupSection key={group.key} group={group} listing={listing} hold={hold} />
           ))}
         </PartedSections>
       )}
     </PartedSections>
-  );
-}
-
-/** The Managers section's words: its header, its +, and what it says while it holds none, as the desktop's sidebar says them. */
-const MANAGERS_WORDS = {
-  HEAD: "Managers",
-  SORT_BY: "Sort by",
-  NEW: "New Manager",
-  NONE: "No Managers yet.",
-} as const;
-
-/** Where New Manager opens, as a sheet over the tabs. */
-const NEW_MANAGER_ROUTE = "/new-manager";
-
-/**
- * The workspace's Managers as the Tasks list's section under Pinned,
- * as the desktop's sidebar stands them (`sidebar-managers.tsx`): each a
- * task's row with its face in the ring's place (`ManagerTaskRow`), newest
- * started first until a sort is chosen, and its press opening its chat
- * (`TasksTree`), its long press and swipes an agent's own. Its header's +
- * opens New Manager, and it says so where it holds none yet. A long press
- * on its header offers Sort by, as the sidebar's View options does, the
- * account's sort for the workspace, so every device lists them alike
- * (`manager-sort.ts`). It folds under
- * its header and count as the other groups do.
- */
-function ManagersSection({
-  workspaceId,
-  managers,
-  hold,
-}: {
-  /** The workspace whose Managers these are, whose sort the header chooses. */
-  readonly workspaceId: string | undefined;
-  readonly managers: readonly ListedAgent[];
-  readonly hold: TreeHold;
-}) {
-  const router = useRouter();
-  const asking = useAgentRowAsk();
-  const sorting = useManagerSort(workspaceId);
-
-  const sortBy: RowSubmenu = {
-    label: MANAGERS_WORDS.SORT_BY,
-    symbol: GLYPH.OPTIONS,
-    choices: Object.values(MANAGER_SORT).map((sort) => ({
-      label: MANAGER_SORT_WORDS[sort],
-      on: sorting.sort === sort,
-      onPress: () => sorting.onSort(sort),
-    })),
-  };
-
-  return (
-    <ListSection
-      title={MANAGERS_WORDS.HEAD}
-      glyph={GLYPH.MANAGER}
-      leadColumn={LEAD_COLUMN.TASK}
-      count={managers.length}
-      foldable={managers.length > 0}
-      folded={hold.managersFolded}
-      onFold={hold.setManagersFolded}
-      look={SECTION_LOOK.GROUP}
-      footer={managers.length === 0 ? MANAGERS_WORDS.NONE : undefined}
-      menu={[[sortBy]]}
-      add={{
-        label: MANAGERS_WORDS.NEW,
-        acts: [
-          {
-            label: MANAGERS_WORDS.NEW,
-            symbol: GLYPH.ADD,
-            onPress: () => router.push(NEW_MANAGER_ROUTE),
-          },
-        ],
-      }}
-    >
-      {managers.map((agent) => (
-        <ManagerTaskRow
-          key={agent.id}
-          agent={agent}
-          asking={asking}
-          among={MANAGER_ROW_AMONG.MANAGERS}
-        />
-      ))}
-    </ListSection>
   );
 }
 
@@ -4256,29 +4093,16 @@ const SharedTasksContext = createContext<SharedTasks | undefined>(undefined);
  * draws whole, so an account's thousands of tasks are read once rather than
  * once for each tab, and a group folded in one tab's sidebar stands folded
  * in every tab's; and the questions a row's status or delete asks, and the
- * icon picker a section's header opens, asked once for all. A Manager's row pressed in a sidebar opens its page; a
- * task's opens on Tasks (`AppSidebarPane`).
+ * icon picker a section's header opens, asked once for all. A task's row
+ * pressed in a sidebar opens on Tasks (`AppSidebarPane`).
  */
 export function SidebarTasksProvider({ children }: { readonly children: ReactNode }) {
-  const router = useRouter();
-  const onTab = useOnTab();
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
-  const workspaceId = screen.listing.workspace?.id;
-  const managers = useWorkspaceManagers(workspaceId);
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
 
-  const tasks = {
-    sections: <TreeSections listing={screen.listing} hold={hold} managers={managers} />,
-    opens: (id: string) => {
-      if (!managers.some((agent) => agent.id === id)) return false;
-
-      router.push(onTab(iosAgentRoute(id)));
-
-      return true;
-    },
-  };
+  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} /> };
 
   return (
     <SharedTasksContext value={shared}>
