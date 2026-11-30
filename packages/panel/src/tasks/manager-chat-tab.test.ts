@@ -18,6 +18,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_REACTION_REFUSED_WORDS } from "@repo/features/manager-chat-view";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
@@ -31,7 +32,7 @@ import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
-import { managerChatQuery } from "../live-reads.js";
+import { managerChatQuery, managerThreadsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -730,6 +731,64 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
     [READ_MARK.SEEN, "first"],
     [READ_MARK.SEEN, "first"],
   ]);
+});
+
+test("a thread whose opening read the service did not take keeps a Mark as unread the reader set during the stay as they look back", async () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let refusing = true;
+
+  const thread = [
+    row("first", 1, "On it."),
+    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+  ];
+
+  const { marks } = await drawChat(thread, {
+    opened: "first",
+    threadMarksRefused: () => refusing,
+  });
+
+  refusing = false;
+
+  // The reader marks the thread unread from its card while it stands open, which the threads read then holds.
+  const [root, reply] = thread;
+  assert.ok(root !== undefined && reply !== undefined);
+
+  const marked: ManagerThreadView = {
+    agentId: MANAGER.id,
+    rootId: "first",
+    rootSeq: 1,
+    latestSeq: 2,
+    replyCount: 1,
+    managerTitle: null,
+    managerFace: null,
+    lastActivityAt: 2_000,
+    unread: true,
+    readThrough: 1_500,
+    markedUnread: true,
+    remindAt: null,
+    remindThrough: null,
+    root: { ...root, agentId: MANAGER.id },
+    replies: [{ ...reply, agentId: MANAGER.id }],
+    askedEarlier: [],
+  };
+
+  act(() =>
+    testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
+      threads: [marked],
+    }),
+  );
+
+  focused.mockReturnValue(false);
+  act(() => window.dispatchEvent(new FocusEvent("blur")));
+  focused.mockReturnValue(true);
+  act(() => window.dispatchEvent(new FocusEvent("focus")));
+  await settleQueries();
+
+  assert.deepEqual(
+    marks.flatMap((mark) => (mark.thread === undefined ? [] : [mark.readMark])),
+    [READ_MARK.READ],
+    "only the opening read the service refused",
+  );
 });
 
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
