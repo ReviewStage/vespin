@@ -1,5 +1,5 @@
 /**
- * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat while its page stands open.
+ * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat and at each of its threads while its page stands open.
  *
  * A Manager is an agent on no task that its workspace shares, which the
  * task list's live read carries beside the tasks' agents, so the list is
@@ -287,6 +287,52 @@ export function useManagerChatLooks(
     newOverOwn: current && stay.newOverOwn,
     markUnread: agentId === undefined ? undefined : markUnread,
   };
+}
+
+/**
+ * Moves the reader's own mark of one thread of a Manager's chat, the one
+ * rooted at `root`, while its page stands open, as the panel's thread tab
+ * does (`manager-chat-looks.ts`): read through as it opens, which takes back
+ * a mark of it as unread; seen each time a message of it lands while it
+ * stands (`newestAt` moving); and seen as it is left. Nothing while
+ * `agentId` names none, as before the thread's root is read. Note that a
+ * thread's own mark, once it holds one, is what the Inbox reads it by over
+ * the whole chat's, so only a look at the thread itself reads it, and that
+ * each look goes quietly, since no person pressed for it.
+ */
+export function useManagerThreadLooks(
+  agentId: string | undefined,
+  root: string,
+  newestAt: number | undefined,
+): void {
+  const acts = useHostActs();
+
+  useEffect(() => {
+    if (agentId === undefined) return undefined;
+
+    const look = (readMark: ReadMark) => {
+      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread: root }).catch(lookRefused);
+    };
+
+    look(READ_MARK.READ);
+
+    return () => look(READ_MARK.SEEN);
+  }, [acts, agentId, root]);
+
+  // Note that what the thread held as it opened, its messages landing after the look too, is read by the look opening it, so only a message landing while it stands is a look of its own.
+  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+
+    if (agentId === undefined || was === undefined || was.agentId !== agentId) return;
+
+    if (was.root !== root || was.newestAt === undefined || was.newestAt === newestAt) return;
+    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
+      lookRefused,
+    );
+  }, [acts, agentId, root, newestAt]);
 }
 
 /** What New Manager makes: its name, its repositories, the first its checkout, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
