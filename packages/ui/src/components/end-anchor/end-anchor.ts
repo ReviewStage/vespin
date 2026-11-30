@@ -126,6 +126,8 @@ export function useEndAnchor({
 }): EndAnchor {
   const [stuck, setStuck] = useState(opensStuck);
   const held = useRef(opensStuck);
+  // Whether the log opened let go of its end, as one drawn again where it was left scrolled up does, until its box is first laid out.
+  const openedAway = useRef(!opensStuck);
   const moveTo = useRef(toEnd);
   moveTo.current = toEnd;
 
@@ -156,13 +158,12 @@ export function useEndAnchor({
     if (box === null) return undefined;
 
     // Note that a log opened let go of its end that stands at it once its box is first laid out, as one whose lines all fit its box does, keeps to it, as reaching it by a scroll does.
-    let opening = true;
-
+    // A log let go after it opened, as one landing on its New rule is, stays where it was taken.
     const heard = new ResizeObserver(() => {
       if (held.current) pin();
-      else if (opening && box.clientHeight > 0 && standsAtEnd(box)) hold(true);
+      else if (openedAway.current && box.clientHeight > 0 && standsAtEnd(box)) hold(true);
 
-      if (box.clientHeight > 0) opening = false;
+      if (box.clientHeight > 0) openedAway.current = false;
     });
 
     // Note that what it holds is heard by its border box, so its padding growing, as room at its end does, moves the end too.

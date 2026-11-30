@@ -423,23 +423,25 @@ export function ConversationRows({
 
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
-  // Note that where the log stands is kept each time it scrolls, never as it is let go: by then its box may be hidden, as a thread drawn over a chat hides it, and read no scroll, so the place it was last shown at stands. None while it keeps to its end, else the line it stands scrolled to.
+  // Note that where the log stands is kept each time it scrolls, by where it stands alone, never as it is let go: by then its box may be hidden, as a thread drawn over a chat hides it, and read no scroll, so the place it was last shown at stands. None at its end, else the line it stands scrolled to.
   // The box is heard once it stands, after the run's own layout effects, since its ref is an ancestor's.
-  const keepsEnd = useRef(stuck);
-  keepsEnd.current = stuck;
   useEffect(() => {
     const box = list.current;
 
     if (place === undefined || box === null) return undefined;
 
     const keep = () => {
-      place.at = keepsEnd.current || standsAtEnd(box) ? undefined : run.current?.placeAt();
+      place.at = standsAtEnd(box) ? undefined : run.current?.placeAt();
     };
 
     box.addEventListener("scroll", keep, { passive: true });
 
     return () => box.removeEventListener("scroll", keep);
   }, [place, list]);
+  // A log keeping to its end again, as one whose lines all fit does with no scroll to say so, keeps no place, so it opens at its end the next time.
+  useEffect(() => {
+    if (place !== undefined && stuck) place.at = undefined;
+  }, [place, stuck]);
 
   const keepMeasured = useCallback(
     (measured: VirtualRowMeasurements) => {

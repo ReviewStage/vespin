@@ -8,6 +8,7 @@ import { relayout } from "../../testing/resize-observer.js";
 import {
   Conversation,
   ConversationContent,
+  ConversationLanding,
   ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
@@ -215,6 +216,74 @@ test("a log opened on its kept place keeps to its end where its lines all fit it
     again.container.querySelector(WAY_BACK) === null,
     "it keeps to its end, offering no way back",
   );
+});
+
+test("a log whose first scroll from its end brings a line just focused into view keeps that place", () => {
+  const place = new ConversationPlace();
+  const first = mountLog(undefined, place);
+
+  const line =
+    [...first.box.querySelectorAll<HTMLElement>("p")].at(0) ?? assert.fail("a line is drawn");
+
+  line.tabIndex = 0;
+  act(() => line.focus());
+
+  // The focused line stands within the box's view as the scroll that brought it in is heard.
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    return this.getAttribute("role") === "log"
+      ? new DOMRect(0, 0, 800, 600)
+      : new DOMRect(0, 100, 800, 40);
+  });
+
+  scroll(first.box, 1000);
+  rect.mockRestore();
+  first.leave();
+
+  const again = mountLog(undefined, place);
+  assert.equal(again.box.scrollTop, 1000, "it opens where the focus brought it");
+});
+
+test("a log that kept to its end once its lines all fit opens at its end the next time, though its box is short again", () => {
+  const place = new ConversationPlace();
+  const first = mountLog(undefined, place);
+  act(() => {
+    first.box.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  scroll(first.box, 300);
+  first.leave();
+
+  const tall = mountLog(undefined, place, 2000);
+  act(() => relayout());
+  tall.leave();
+
+  const again = mountLog(undefined, place);
+  scroll(again.box, again.box.scrollTop);
+  assert.equal(again.box.scrollTop, 1400, "it opens at its end");
+});
+
+test("a log opened on a line it lands on, as a thread at its New rule, stays there though its lines all fit its box", () => {
+  logsLaidOut(2000);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(
+        Conversation,
+        null,
+        createElement(
+          ConversationContent,
+          null,
+          createElement(ConversationLanding, null, createElement("p", null, "New")),
+        ),
+        createElement(ConversationScrollButton),
+      ),
+    ),
+  );
+  act(() => relayout());
+  assert.ok(container.querySelector(WAY_BACK) !== null, "it stays let go of its end");
 });
 
 test("lines landing below a reader scrolled up the log are counted on the way back, older lines read in above are not", () => {
