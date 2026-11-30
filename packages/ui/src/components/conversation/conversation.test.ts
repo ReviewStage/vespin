@@ -8,6 +8,7 @@ import { relayout } from "../../testing/resize-observer.js";
 import {
   Conversation,
   ConversationContent,
+  ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
 } from "./conversation.js";
@@ -18,7 +19,8 @@ import {
  * something floating over its end takes more room or its box shrinks, as a
  * phone's keyboard shrinks it, and asks for older lines
  * as the reader nears its top, counts the lines landing below a reader
- * scrolled up it, and stands the room at its end its class says. jsdom lays nothing out, so the log's heights
+ * scrolled up it, opens drawn again where its kept place says the reader
+ * left it, and stands the room at its end its class says. jsdom lays nothing out, so the log's heights
  * are stood in for.
  */
 
@@ -86,8 +88,8 @@ function scroll(box: HTMLElement, top: number): void {
   });
 }
 
-/** Draws a long log of ten lines, asking for older lines through `onNearTop` where one is handed, and answers its box and ways to draw it again with room floating over its end or with other lines. */
-function mountLog(onNearTop?: () => void) {
+/** Draws a long log of ten lines, asking for older lines through `onNearTop` where one is handed and keeping where it is left in `place` where one is handed, and answers its box, ways to draw it again with room floating over its end or with other lines, and its leaving. */
+function mountLog(onNearTop?: () => void, place?: ConversationPlace) {
   logsLaidOut();
   // jsdom has no `scrollTo` on an element, which the virtualizer writes through.
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
@@ -106,7 +108,7 @@ function mountLog(onNearTop?: () => void) {
     root.render(
       createElement(
         Conversation,
-        { onNearTop, overEnd },
+        { onNearTop, overEnd, place },
         createElement(
           ConversationContent,
           null,
@@ -136,7 +138,9 @@ function mountLog(onNearTop?: () => void) {
     act(() => draw(floated));
   };
 
-  return { container, box, float, land };
+  const leave = () => act(() => root.unmount());
+
+  return { container, box, float, land, leave };
 }
 
 test("a long log opens on its newest line, and offers the way back to it once the reader scrolls away", () => {
@@ -154,6 +158,27 @@ test("a long log opens on its newest line, and offers the way back to it once th
   scroll(box, box.scrollTop);
   assert.equal(box.scrollTop, 1400, "the way back takes the log to its end");
   assert.equal(container.querySelector(WAY_BACK), null);
+});
+
+test("a log drawn again with its place kept opens on the line the reader left it scrolled to, and at its end where they left it there", () => {
+  const place = new ConversationPlace();
+  const first = mountLog(undefined, place);
+  act(() => {
+    first.box.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+  });
+  scroll(first.box, 300);
+  first.leave();
+
+  const again = mountLog(undefined, place);
+  assert.equal(again.box.scrollTop, 300, "it opens where it was left");
+  assert.notEqual(again.container.querySelector(WAY_BACK), null, "it offers the way back");
+  scroll(again.box, 1400);
+  again.leave();
+
+  const atEnd = mountLog(undefined, place);
+  scroll(atEnd.box, atEnd.box.scrollTop);
+  assert.equal(atEnd.box.scrollTop, 1400, "left at its end, it opens at its end");
+  assert.equal(atEnd.container.querySelector(WAY_BACK), null);
 });
 
 test("lines landing below a reader scrolled up the log are counted on the way back, older lines read in above are not", () => {

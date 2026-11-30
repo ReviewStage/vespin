@@ -35,7 +35,9 @@
  *   (`@repo/ui/virtual-rows`) stays its one writer.
  *
  * What the log itself scrolls to away from its end, as a link to one of its
- * lines does, lets go first (`release`).
+ * lines does, lets go first (`release`). A log drawn again where the reader
+ * left it scrolled up opens let go of its end (`opensStuck`), as a chat app
+ * keeps a channel's place, until the reader reaches its end again.
  */
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
@@ -102,19 +104,23 @@ export interface EndAnchor {
  * Anchors the log `scroller` scrolls to its end, as this file's header
  * says: `content` is what it holds, heard as it grows and shrinks; `toEnd`
  * takes it to its end and answers whether it could, the box's own scroll
- * taking it there where it could not or none is handed.
+ * taking it there where it could not or none is handed; `opensStuck`, read
+ * as it is first drawn, says whether it opens keeping to its end, as it does
+ * unless said.
  */
 export function useEndAnchor({
   scroller,
   content,
   toEnd,
+  opensStuck = true,
 }: {
   scroller: RefObject<HTMLElement | null>;
   content: RefObject<HTMLElement | null>;
   toEnd?: (() => boolean) | undefined;
+  opensStuck?: boolean | undefined;
 }): EndAnchor {
-  const [stuck, setStuck] = useState(true);
-  const held = useRef(true);
+  const [stuck, setStuck] = useState(opensStuck);
+  const held = useRef(opensStuck);
   const moveTo = useRef(toEnd);
   moveTo.current = toEnd;
 

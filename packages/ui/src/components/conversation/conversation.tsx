@@ -22,6 +22,8 @@ import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
+  type VirtualRowAt,
+  type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
   type VirtualRowsHandle,
@@ -63,6 +65,13 @@ import {
  * count lets go as the log keeps to its end again. The lines are known by their keys, which `ConversationRows`
  * says, or the caller hands where it draws its lines itself (`keys`).
  *
+ * A log handed a place to keep (`ConversationPlace`), as a Manager's chat
+ * is by its page, keeps where the reader left it, as a chat app keeps a
+ * channel's: let go while the reader stands scrolled up it, it opens on the
+ * same line at the same height when it is drawn again, let go of its end,
+ * and left at its end it opens at its end and keeps to it. A log handed
+ * none opens at its end, as every log does.
+ *
  * The log scrolls in `@repo/ui`'s `ScrollArea`, and holds its lines in one
  * block of its own inside it
  * (`.conversation-log`), which carries the log's padding. That block is
@@ -82,6 +91,17 @@ const NEAR_TOP_SCREENS = 1;
 /** No lines, as a log stands before any are said. */
 const NO_KEYS: readonly string[] = [];
 
+/**
+ * Where a log was left, kept by whoever outlives it, as a page keeps it
+ * across its visits: the line the reader stood scrolled to, none while
+ * the log was left at its newest line or not yet left, and what its run
+ * measured, which it lays its lines out by as it opens on that line.
+ */
+export class ConversationPlace {
+  at: VirtualRowAt | undefined = undefined;
+  measured: VirtualRowMeasurements = [];
+}
+
 interface ConversationScroll {
   /** Whether the log keeps to its end (`@repo/ui/end-anchor`). */
   readonly stuck: boolean;
@@ -97,6 +117,8 @@ interface ConversationScroll {
   readonly overEnd: number;
   /** The scroll box, which `ConversationContent` is. */
   readonly list: RefObject<HTMLDivElement | null>;
+  /** Where the log was left, which its run opens on and keeps as it is let go; none where nothing keeps it. */
+  readonly place: ConversationPlace | undefined;
   /** The block the lines stand in inside the scroll box, which says the log's room at its end (`--conversation-log-end`). */
   readonly log: RefObject<HTMLDivElement | null>;
   /** The log's room at its end, in pixels, as its block last said it (`ConversationContent`). */
@@ -144,6 +166,8 @@ export type ConversationProps = ComponentProps<"div"> & {
    * reader.
    */
   keys?: readonly string[] | undefined;
+  /** Where the log was left, kept by whoever outlives it, which it opens on and keeps as it is let go; none where the log opens at its end each time. */
+  place?: ConversationPlace | undefined;
 };
 
 export function Conversation({
@@ -153,6 +177,7 @@ export function Conversation({
   onNearTop,
   overEnd = 0,
   keys,
+  place,
   style,
   ...props
 }: ConversationProps): ReactNode {
@@ -180,7 +205,15 @@ export function Conversation({
     return true;
   }, []);
 
-  const { stuck, stick, release } = useEndAnchor({ scroller: list, content: log, toEnd });
+  // Whether the log opens on a line the reader left it scrolled to, rather than at its end.
+  const leftUp = useRef(place?.at !== undefined);
+
+  const { stuck, stick, release } = useEndAnchor({
+    scroller: list,
+    content: log,
+    toEnd,
+    opensStuck: !leftUp.current,
+  });
 
   // The log's lines as last said, and those it held as the reader left its end, none while it keeps to it.
   const lines = useRef<readonly string[]>(NO_KEYS);
@@ -203,11 +236,13 @@ export function Conversation({
     if (keys !== undefined) sayKeys(keys);
   }, [keys, sayKeys]);
 
-  // Note that a run standing anew opens at its end, as an Inbox item's thread does in the box the item before it was scrolled in.
+  // Note that a run standing anew opens at its end, as an Inbox item's thread does in the box the item before it was scrolled in, but for the first of a log left scrolled up, which opens where it was left.
   const hold = useCallback(
     (run: RefObject<VirtualRowsHandle | null>) => {
       rows.current = run;
-      stick();
+
+      if (leftUp.current) leftUp.current = false;
+      else stick();
 
       return () => {
         if (rows.current === run) rows.current = undefined;
@@ -257,6 +292,7 @@ export function Conversation({
       release,
       overEnd,
       list,
+      place,
       log,
       logEnd,
       sayLogEnd,
@@ -272,6 +308,7 @@ export function Conversation({
       release,
       overEnd,
       list,
+      place,
       logEnd,
       sayLogEnd,
       hold,
@@ -381,9 +418,28 @@ export function ConversationRows({
   /** Draws the line at an index, which wears `place` where the lines are list items of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
-  const { list, hold, askOlder, stick, release, overEnd, logEnd, sayKeys } = useConversation();
+  const { list, hold, askOlder, stick, release, overEnd, logEnd, sayKeys, stuck, place } =
+    useConversation();
+
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
+  // Note that where the log stands is kept as its lines are let go, before the run lets go of its rows: none while it keeps to its end, else the line the reader left it scrolled to.
+  const keepsEnd = useRef(stuck);
+  keepsEnd.current = stuck;
+  useLayoutEffect(
+    () => () => {
+      if (place !== undefined) place.at = keepsEnd.current ? undefined : run.current?.placeAt();
+    },
+    [place],
+  );
+
+  const keepMeasured = useCallback(
+    (measured: VirtualRowMeasurements) => {
+      if (place !== undefined) place.measured = measured;
+    },
+    [place],
+  );
+
   const counted = lines ?? keys;
   useLayoutEffect(() => sayKeys(counted), [counted, sayKeys]);
   // The reader's own line landing takes the log back to its end; the line the log opened on does not, since the log opens there.
@@ -415,6 +471,7 @@ export function ConversationRows({
         release();
         now()?.scrollBy(delta);
       },
+      placeAt: () => now()?.placeAt(),
     };
   }, [stick, release]);
   // Note that the lines changing may leave the box unfilled, which no scroll would say.
@@ -436,6 +493,9 @@ export function ConversationRows({
       aria-label={label}
       handle={run}
       paddingEnd={logEnd + overEnd}
+      opensAt={place?.at}
+      measurements={place?.measured}
+      onMeasurements={place === undefined ? undefined : keepMeasured}
     >
       {children}
     </VirtualRows>
