@@ -768,6 +768,11 @@ function OwnAgentPage({
   });
 
   const closeThread = () => setBesideThread(undefined);
+
+  // Shuts the thread of `root` while it is still the one open beside the chat.
+  const closeGone = (root: string) =>
+    held.besideThread.setState((open) => (open === root ? undefined : open));
+
   // Whether the thread stands alone over the chat, as last drawn, which a link's ask reads without waiting on it.
   const threadAlone = useRef(false);
   useLayoutEffect(() => {
@@ -832,8 +837,8 @@ function OwnAgentPage({
           root={besideThread}
           onOpenTarget={openTarget}
           cards={cards.agent(agent.id)}
-          // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone.
-          onGone={closeThread}
+          // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone, unless another was opened over it since, as a link to a reply opens its own.
+          onGone={() => closeGone(besideThread)}
         />
       </FindScope>
     );

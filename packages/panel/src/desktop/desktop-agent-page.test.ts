@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -1298,5 +1298,32 @@ test("a Manager's page come back to after the thread left open beside its chat w
     container.querySelector(".agent-page")?.textContent ?? "",
     /On it\./u,
     "the chat stands",
+  );
+});
+
+test("a link to a reply that brings the reader back to a Manager whose kept thread was deleted lands in the reply's thread", async () => {
+  const manager = managerWithThread();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
+  const held = new ManagerPagesHeld();
+  held.of(MANAGER.id).besideThread.setState(() => "dropped");
+
+  // The page under the link's standing ask for the reply.
+  function Asked(): React.ReactNode {
+    const reveal: MessageReveal = { agentId: manager.id, messageId: "reply", ask: 1 };
+
+    return createElement(
+      MessageRevealProvider,
+      { value: { reveal, onRevealed: () => undefined } },
+      createElement(AgentRoutePage, { tasks, held }),
+    );
+  }
+
+  const container = await mountAgentPage(history, tasks, Asked);
+
+  assert.match(
+    threadShown(container)?.textContent ?? "",
+    /The web app's\./u,
+    "the reply's thread stands",
   );
 });
