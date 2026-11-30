@@ -30,6 +30,8 @@ export const SKILL_KEY = {
   NAME: "name",
   DESCRIPTION: "description",
   USER_INVOCABLE: "user-invocable",
+  /** Claude Code's and Cursor's `true` keeps a model from loading the skill on its own; a member still picks it by name. */
+  DISABLE_MODEL_INVOCATION: "disable-model-invocation",
 } as const;
 
 /** What a `SKILL.md` says of itself: its frontmatter's keys, each as text, and the body under it. */
@@ -109,6 +111,30 @@ function scalarOf(rest: string, continuation: readonly string[]): string {
   const comment = folded.search(/[ \t]#/u);
 
   return comment === -1 ? folded : folded.slice(0, comment).trimEnd();
+}
+
+/**
+ * The frontmatter's lines less the keys named and the lines that continue
+ * them, every other key kept as written.
+ */
+export function frontmatterLinesWithout(
+  lines: readonly string[],
+  keys: ReadonlySet<string>,
+): readonly string[] {
+  const kept: string[] = [];
+  let dropping = false;
+
+  for (const line of lines) {
+    const key = TOP_LEVEL_KEY.exec(line);
+
+    // A blank or indented line continues the key above it; any other line ends it.
+    if (key !== null) dropping = keys.has(key[1] ?? "");
+    else if (line.trim() !== "" && !/^[ \t]/u.test(line)) dropping = false;
+
+    if (!dropping) kept.push(line);
+  }
+
+  return kept;
 }
 
 /** A `SKILL.md` read for its frontmatter's top-level keys and its body; nothing where it opens with no frontmatter. */
