@@ -624,7 +624,6 @@ const EXPERIMENT_CLIENT_PARITY = {
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
     ),
   ),
-  [EXPERIMENT.GOALS]: EVERYWHERE,
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   [EXPERIMENT.REWIND_FILES]: panel(

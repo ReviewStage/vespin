@@ -3408,24 +3408,19 @@ function AgentTabView({
     [transcript.messages, cut],
   );
 
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
   const goalReach = goalReachOf(agent.runtime);
 
   // Note that a goal's pause, resume, or clear, as its harness takes one, is no message: the row moves at once and the goal's own trail says where.
   const lines = useMemo(
     () =>
-      goalsOn
-        ? agentLines(
-            kept.filter((message) => !goalControlLine(message, goalReach)),
-            composer.sent.filter(
-              (line) =>
-                line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text, goalReach),
-            ),
-          )
-        : agentLines(kept, composer.sent),
-    [kept, composer.sent, goalsOn, goalReach],
+      agentLines(
+        kept.filter((message) => !goalControlLine(message, goalReach)),
+        composer.sent.filter(
+          (line) =>
+            line.state !== SENT_LINE_STATE.PENDING || !goalControlWords(line.text, goalReach),
+        ),
+      ),
+    [kept, composer.sent, goalReach],
   );
 
   const conditions = useMemo(() => goalConditions(kept), [kept]);

@@ -140,7 +140,6 @@ test("the workspace's experiments and the account's own stand in two groups, eac
     [
       "Suggestions",
       "Computer use",
-      "Goals",
       "Inbox feed",
       "Rewind restores files",
       "Skills",
@@ -221,7 +220,6 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
   assert.deepEqual(feedbackAbout, [
     EXPERIMENT.REPLY_BUTTONS,
     EXPERIMENT.COMPUTER_USE,
-    EXPERIMENT.GOALS,
     EXPERIMENT.INBOX_FEED,
     EXPERIMENT.REWIND_FILES,
     EXPERIMENT.SKILLS,
