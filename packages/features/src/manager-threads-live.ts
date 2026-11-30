@@ -179,3 +179,50 @@ export function managerThreadsPageOf(
     ? { threads, before: oldest.latestSeq }
     : { threads };
 }
+
+/**
+ * `thread` with the reader's own replies in it that their Manager's chat
+ * read already holds and the threads read does not yet: each written past
+ * the newest message the thread holds, laid after its replies, the replies
+ * kept to the latest `MANAGER_THREAD_REPLIES_SHOWN` and counted, the one
+ * that leaves them standing among `askedEarlier`, so a box keyed by it
+ * still finds it. Note that the chat's follow lets a reply on its way go in
+ * the draw its row lands in the chat (`manager-chat-follow.ts`), while the
+ * threads read is a poll of its own that lands later, so a card drawn off
+ * the threads read alone would draw the reply on its way, then nothing,
+ * then the reply; laid in here, its row stands from that same draw, under
+ * its own id, and is the threads read's own once that lands. Only the
+ * reader's are laid in, since what someone else wrote weighs on the
+ * thread's unread and New, which the threads read alone says. `thread`
+ * itself where there is nothing to lay in.
+ */
+export function withChatReplies(
+  thread: ManagerThreadView,
+  chat: readonly ManagerChatLiveMessage[] | undefined,
+  readerId: string | undefined,
+): ManagerThreadView {
+  if (chat === undefined || readerId === undefined) return thread;
+  const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
+  const newest = Math.max(...held.map((message) => message.seq));
+
+  const laid = chat
+    .filter(
+      (message) =>
+        message.threadRoot === thread.rootId &&
+        message.authorUserId === readerId &&
+        message.seq > newest,
+    )
+    .toSorted((a, b) => a.seq - b.seq)
+    .map((message): ManagerThreadMessage => ({ ...message, agentId: thread.agentId }));
+
+  if (laid.length === 0) return thread;
+  const replies = [...thread.replies, ...laid];
+  const latest = Math.max(0, replies.length - MANAGER_THREAD_REPLIES_SHOWN);
+
+  return {
+    ...thread,
+    replyCount: thread.replyCount + laid.length,
+    replies: replies.slice(latest),
+    askedEarlier: [...thread.askedEarlier, ...replies.slice(0, latest)],
+  };
+}

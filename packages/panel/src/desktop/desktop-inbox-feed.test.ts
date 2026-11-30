@@ -802,3 +802,81 @@ test("an answer with a note, sent from a Manager thread card on an ask its earli
   assert.equal(last().by, READER.name, "landed, the answer is still the reader's own message");
   assert.ok(last().words.includes("Why so much gap?"), "its note stands once it lands");
 });
+
+test("a reply sent from a Manager thread card stands in it the whole way, as its chat read lands the row before the threads read does", async () => {
+  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card =
+    cardsOf(page).find(
+      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
+    ) ?? assert.fail("the Manager's thread's card");
+
+  await vi.waitFor(() => composerEditor(card));
+  const words = "Ship it once the notes are in.";
+  const clientKey = "5d6e7f8a-0000-4000-8000-000000000001";
+  const held = [THREAD.replies[0] ?? assert.fail("the thread's reply"), THREAD.root];
+  const times = () => (card.textContent ?? "").split(words).length - 1;
+
+  const landed: ManagerThreadMessage = {
+    ...chatMessage("5d6e7f8a", ROOT, 6_000),
+    clientKey,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: READER.userId,
+    authorName: READER.name,
+    text: words,
+  };
+
+  // The reply on its way, as the host holds it for the chat.
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER_ID]: {
+          rows: {
+            messages: held,
+            sending: [
+              { clientKey, text: words, sentAt: 6_000, sentBy: READER.userId, threadRoot: ROOT },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  await settle();
+  assert.equal(times(), 1, "the reply stands as it goes");
+
+  // The chat read lands its row, which lets the line on its way go, while the threads read still lacks it.
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER_ID]: { rows: { messages: [landed, ...held], sending: [] } },
+      },
+    }),
+  );
+  await settle();
+  assert.equal(times(), 1, "the reply stands once the chat holds it");
+
+  // The threads read lands it too.
+  const caughtUp: ManagerThreadView = {
+    ...THREAD,
+    latestSeq: 6_000,
+    replyCount: 2,
+    replies: [...THREAD.replies, landed],
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [caughtUp] } } },
+    }),
+  );
+  await settle();
+  assert.equal(times(), 1, "the reply stands once, once the threads read holds it");
+});
