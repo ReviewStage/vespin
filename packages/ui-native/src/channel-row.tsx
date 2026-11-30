@@ -60,11 +60,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "stretch",
     minHeight: PRESS_SIZE,
-    gap: 8,
-    paddingHorizontal: SPACE.ROW,
-    paddingVertical: 6,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-    borderRadius: RADIUS.BLOCK,
+    gap: 6,
   },
   summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: 2 },
@@ -255,14 +251,15 @@ function ReminderLine() {
 }
 
 /**
- * A thread's summary under the message it hangs on, drawn as the panel's
- * thread bar, after Slack's: one rounded, outlined row across the column
- * that opens the thread wherever it is pressed (`onOpen`), holding up to
- * three of its repliers' faces, how many replies it holds in the accent's
- * ink, why it needs the reader or where its asks stand (`MetaReason`), when
- * the last reply came, and a chevron at its end; Reply in thread in the
- * count's place where no one answered yet, and none where no one answered
- * and it says nothing.
+ * A thread's summary under the message it hangs on, as the panel's thread
+ * bar stands at rest: a quiet row across the column, no outline, that opens
+ * the thread wherever it is pressed (`onOpen`), holding up to three of its
+ * repliers' faces, how many replies it holds in the accent's ink, and why it
+ * needs the reader or where its asks stand (`MetaReason`); Reply in thread
+ * in the count's place where no one answered yet, and none where no one
+ * answered and it says nothing. Note that a touch screen has no hover to
+ * show the panel's outline and last reply on, so the last reply's time is
+ * heard by VoiceOver alone.
  */
 export function ThreadReplies({
   thread,
@@ -275,7 +272,6 @@ export function ThreadReplies({
 }) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
-  const chevronSize = useScaledSize(ROLE_SIZE.TIME);
 
   if (thread.replies === 0 && thread.reason === undefined) return null;
 
@@ -287,7 +283,7 @@ export function ThreadReplies({
     <Press
       accessibilityRole="button"
       accessibilityLabel={heard.join(", ")}
-      style={[styles.summary, { borderColor: colors.CHIP_EDGE }]}
+      style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
       {thread.repliers.length === 0 ? null : (
@@ -302,18 +298,11 @@ export function ThreadReplies({
           ))}
         </View>
       )}
-      {/* Note that the count, the reason, and the last reply are one text that shrinks beside the faces, so it wraps inside the bar at the largest sizes rather than running off its edge. */}
+      {/* Note that the count and the reason are one text that shrinks beside the faces, so it wraps inside the row at the largest sizes rather than running off its edge. */}
       <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
         <Text style={{ fontWeight: "600", color: colors.ACCENT_TEXT }}>{thread.words}</Text>
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
-        {thread.last === undefined ? null : `  ${thread.last}`}
       </Text>
-      <SymbolView
-        name={glyphSymbol(GLYPH.DISCLOSURE)}
-        size={chevronSize}
-        tintColor={colors.TEXT_MUTED}
-        accessibilityElementsHidden
-      />
     </Press>
   );
 }
