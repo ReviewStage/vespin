@@ -1,9 +1,12 @@
 /**
- * share-sheet.ts -- the app's half of the share extension (`share-extension/`): the snapshot of workspaces, repositories, and where a share may go that its sheet offers, kept current in the App Group, and the draft it kept, opened as New task once the app comes forward.
+ * share-sheet.tsx -- the app's half of the share extension (`share-extension/`): the snapshot of workspaces, repositories, and where a share may go that its sheet offers, written to the App Group as the app leaves the front, and the draft it kept, opened as New task once the app comes forward.
  *
  * The extension runs with no host, so it reads what New task would offer,
  * and where its Start is sent, from the snapshot the app writes
- * (`@repo/features/ios-share-wire`) whenever what it holds changes. Where it
+ * (`@repo/features/ios-share-wire`). The sheet opens only over another app,
+ * so its reads stand only while this one is out of front, and the snapshot
+ * is written as they answer and again as what they hold moves; nothing of
+ * it is read in front, a launch's first frames among it. Where it
  * can't start the task itself (`@repo/host`'s `issued-token-account-source.ts`), it keeps
  * what the member wrote as a draft
  * the app opens New task on, prefilled, each time it comes forward with an
@@ -28,7 +31,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import {
   APP_GROUP_FILE,
@@ -41,7 +44,6 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
-import { useSplashReleased } from "./splash.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 /** Where the share sheet's Start goes, named as this build. */
@@ -51,7 +53,37 @@ const SHARE_SERVICE = {
 };
 
 /**
- * What the snapshot is read from, once `reading`: the workspace the phone
+ * Whether the app has come active this launch. Note that it's heard from
+ * the module's first run, before any screen subscribes, so a launch woken
+ * in the background, which never stood in front, reads nothing for the
+ * sheet, and the snapshot it wrote last stands.
+ */
+let cameActive = AppState.currentState === "active";
+
+AppState.addEventListener("change", (state) => {
+  if (state === "active") cameActive = true;
+});
+
+/** Hears the app come to the front or leave it. */
+function hearAppState(heard: () => void): () => void {
+  const subscription = AppState.addEventListener("change", heard);
+
+  return () => subscription.remove();
+}
+
+/**
+ * Whether the app stands out of front since it came active: going home or
+ * to another app, the app switcher, or a system screen over it, where the
+ * share sheet may open over what stands in front. Note that `inactive`
+ * counts, since going home passes through it before `background`, and the
+ * reads start that much sooner before iOS suspends the app.
+ */
+function awayFromFront(): boolean {
+  return cameActive && AppState.currentState !== "active";
+}
+
+/**
+ * What the snapshot is read from: the workspace the phone
  * works in, the tasks it names, and where a share may go there. Note that
  * each is a window of the list (`@repo/host/task-list-windows`) rather than
  * the whole of it, since a read of every task held the launch's first frame
@@ -62,13 +94,13 @@ const SHARE_SERVICE = {
  * agents are on, which name their rows (`shareDestinationsOf`). Where a
  * share may go is read from the lists the Inbox reads (`useChosenInbox`).
  */
-function useShareReads(reading: boolean) {
+function useShareReads() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosenId = useChosenWorkspace(workspaces).chosen?.id;
-  const recent = useRecentTasksRead(reading);
+  const recent = useRecentTasksRead();
 
   const agentsRead = useAgentWindowRead(
-    reading && chosenId !== undefined
+    chosenId !== undefined
       ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: chosenId, archived: false }
       : undefined,
   );
@@ -111,21 +143,16 @@ function useShareReads(reading: boolean) {
 
 /** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
 export function useShareDestinations(): ShareDestinations | undefined {
-  return useShareReads(true).destinations;
+  return useShareReads().destinations;
 }
 
-/**
- * The snapshot's JSON for the account signed in, read off the document as it
- * changes; none while none is. Note that it is read only once the launch's
- * first screen stands (`useShareReads`), and the snapshot written at the
- * last launch stands until then.
- */
-function useSnapshotJson(accountId: string | undefined): string | undefined {
-  const { chosenId, tasks, destinations } = useShareReads(useSplashReleased());
+/** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names have been read. */
+function useSnapshotJson(accountId: string): string | undefined {
+  const { chosenId, tasks, destinations } = useShareReads();
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
-      accountId === undefined || tasks === undefined
+      tasks === undefined
         ? undefined
         : JSON.stringify(
             shareSnapshotOf(
@@ -145,6 +172,32 @@ function useSnapshotJson(accountId: string | undefined): string | undefined {
   );
 
   return useQuery({ ...appStateQuery, select }).data;
+}
+
+/** Writes the snapshot for `accountId` as its reads answer, and again each time it moves; mounted only while the app is out of front (`ShareSheetSnapshot`). */
+function SnapshotWriter({ accountId }: { readonly accountId: string }) {
+  const snapshot = useSnapshotJson(accountId);
+  useEffect(() => {
+    if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
+  }, [snapshot]);
+
+  return null;
+}
+
+/**
+ * Keeps the share sheet's snapshot for the account signed in, read and
+ * written only while the app is out of front, where the sheet may open
+ * (`awayFromFront`), and let go as it comes back. Note that until the app
+ * first leaves the front, the snapshot written at an earlier launch stands,
+ * and that a sheet opened over another app beside this one in front, as an
+ * iPad's Split View stands them, reads the one written as it last left.
+ */
+export function ShareSheetSnapshot() {
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
+  const away = useSyncExternalStore(hearAppState, awayFromFront);
+
+  return away && accountId !== undefined ? <SnapshotWriter accountId={accountId} /> : null;
 }
 
 /** Removes every picture file a draft may have kept but those in `kept`. */
@@ -216,21 +269,17 @@ function useOpenDraft(accountId: string | undefined): void {
 }
 
 /**
- * Keeps the share sheet's snapshot current while an account is signed in,
- * opens New task on a draft it kept, unless the update screen holds the app
- * (`updateNeeded`), where New task cannot open, and removes both once the account
- * signs out. Note that the files are removed on the change from signed in to
- * out, never on a launch's first read before the account is restored, which
- * would drop a draft kept while the app was closed.
+ * Opens New task on a draft the share sheet kept while an account is signed
+ * in, unless the update screen holds the app (`updateNeeded`), where New task
+ * cannot open, and removes the snapshot and the draft once the account signs
+ * out. Note that the files are removed on the change from signed in to out,
+ * never on a launch's first read before the account is restored, which would
+ * drop a draft kept while the app was closed.
  */
 export function useShareSheet(updateNeeded: boolean): void {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
-  const snapshot = useSnapshotJson(accountId);
   const signedInBefore = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
-  }, [snapshot]);
   useEffect(() => {
     if (accountId === undefined && signedInBefore.current !== undefined) {
       removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);

@@ -31,7 +31,7 @@ import { usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
-import { useShareSheet } from "../../share-sheet.js";
+import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { releaseSplashForLanding } from "../../splash.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
@@ -134,7 +134,8 @@ function screenLayout({
  * screen handed over from another device opens (`system-activity/`). The
  * iPad's menu bar acts on whatever stands in front, its account's commands
  * enabled while one is signed in (`menu-commands/`), and the share sheet's
- * snapshot is kept current and its draft opens New task (`share-sheet.ts`),
+ * snapshot is written as the app leaves the front and its draft opens New
+ * task (`share-sheet.tsx`),
  * and a machine's pairing link opens Settings › Machines on its code
  * (`host-connect-link.ts`).
  * Over every screen stands the one notice of a write that did not go
@@ -201,6 +202,7 @@ export default function GuardedScreens() {
   return (
     <>
       <MenuCommands signedIn={signedIn && !updateNeeded} />
+      <ShareSheetSnapshot />
       {/* An ask one of the developer's machines holds for an agent, over whatever screen stands. */}
       <MachineAsks signedIn={signedIn && !updateNeeded} />
       {/* Note that every sheet's bar takes the ink here as its default, so a sheet that sets no ink of its own never stands its title in the system's black on the dark ground; a sheet's own options still win, key by key. */}

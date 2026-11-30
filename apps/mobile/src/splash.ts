@@ -77,7 +77,7 @@ function hearRelease(heard: () => void): () => void {
 
 /**
  * Whether the splash has been let go this launch, so work nobody waits on,
- * such as the Spotlight index or the share sheet's snapshot, starts once the
+ * such as the Spotlight index, starts once the
  * first screen stands rather than holding it.
  */
 export function useSplashReleased(): boolean {
