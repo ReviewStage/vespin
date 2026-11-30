@@ -24,6 +24,7 @@ import {
   type InboxAnyHolder,
   type InboxThreadMessage,
   inboxThreadMessages,
+  isUnread,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
@@ -46,6 +47,7 @@ import {
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { type NewLineHolds, newLineHolds, newLineOf } from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
@@ -71,8 +73,8 @@ import {
   type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
@@ -273,6 +275,8 @@ interface FeedDoors {
   readonly inView: (key: string) => (inView: boolean) => void;
   /** Remind me about this on a card's messages, each the thread's one reminder (`useRemind`'s `messageMenu`). */
   readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu">;
+  /** Where each card's New stands while the feed stays in front, as the card was first drawn (`@repo/features/new-line-model`). */
+  readonly newLines: NewLineHolds;
 }
 
 /** A message's long press menu offering Mark as unread from it alone, which `onPress` marks, and Remind me about this on it (`remind`) where it offers one. */
@@ -454,12 +458,18 @@ function TaskThreadCard({
   const weighed = messages.map((message) => ({ ...message, own: ownMessage(message, readerId) }));
   const [first, ...rest] = weighed;
 
-  const body = feedCardBody({
+  const drawnThread = {
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
     replyCount: whole ? rest.length : undefined,
-    unread: entry.unread,
-  });
+    // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
+    unread: isUnread(item),
+  };
+
+  const body = feedCardBody(
+    drawnThread,
+    doors.newLines.line(entry.key, true, newLineOf(drawnThread)),
+  );
 
   const openPlace = () =>
     router.push(
@@ -854,14 +864,17 @@ function ManagerThreadCard({
   const replies = [...messages.filter((message) => message !== root), ...sending];
   const laidIn = lines.length - 1 - thread.replies.length + sending.length;
 
-  const body = feedCardBody({
+  const weighed = {
     root,
     replies,
     // Note that the Inbox lines laid in count among the thread's replies, so the fold counts what the card leaves out of the whole log.
     replyCount: thread.replyCount + laidIn,
-    unread: entry.unread,
+    // Note that New reads the thread's own unread, never a reminder come due or a folded ask's, which makes no reply new.
+    unread: thread.unread,
     readThrough: thread.readThrough,
-  });
+  };
+
+  const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)));
 
   const open = () =>
     router.push({
@@ -1000,16 +1013,24 @@ export function InboxFeedList({
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
   const inView = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu }), [messageMenu]);
+  // Note that each card's New stands where it stood as the card was first drawn for as long as the feed stays in front, and is weighed afresh as the feed comes back to it, as Slack's New line stands.
+  const [newLines, setNewLines] = useState(newLineHolds);
+
+  useFocusEffect(
+    useCallback(() => {
+      setNewLines(newLineHolds());
+    }, []),
+  );
 
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
         key={entry.key}
         entry={entry}
-        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind }}
+        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind, newLines }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind],
+    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind, newLines],
   );
 
   return (
