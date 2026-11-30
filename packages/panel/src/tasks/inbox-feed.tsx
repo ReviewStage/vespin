@@ -2319,7 +2319,7 @@ function OpenedFeed({
   const newAbove = useNewAbove({
     scroller: stream,
     keys: drawnKeys,
-    narrowing: list !== FEED_LIST.ALL,
+    narrowing: list,
     holding: centering,
   });
 
