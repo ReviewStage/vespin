@@ -168,8 +168,8 @@ interface ThreadStay {
   readonly root: string;
   /** Whether the stay's opening read was asked and not refused. */
   read: boolean;
-  /** Whether the reader had marked the thread unread by hand as the stay began, which its opening read takes back. */
-  readonly markedAsBegun: boolean;
+  /** Where the reader's mark set by hand stood as the stay began, which its opening read takes back; none where they had set none. */
+  readonly markedAsBegun: number | undefined;
   /** The newest message the stay's last look saw. */
   newestAt: number | undefined;
 }
@@ -211,17 +211,21 @@ export function useManagerThreadLooks({
   const { mutateAsync: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const looked = useWindowLooked();
 
-  const { data: markedUnread = false } = useQuery({
+  // Note that a mark the reader set by hand is told apart from another by where it stands, since each Mark as unread moves it to just before its message.
+  const { data: handMark } = useQuery({
     ...managerThreadsQuery(readerId),
-    select: (page) =>
-      page.threads.some(
-        (thread) => thread.agentId === agentId && thread.rootId === root && thread.markedUnread,
-      ),
+    select: (page) => {
+      const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      return thread?.markedUnread === true
+        ? (thread.readThrough ?? Number.NEGATIVE_INFINITY)
+        : undefined;
+    },
   });
 
-  // Note that whether the reader marked the thread unread is read as each look goes, so their mark set mid-stay holds without a look of its own.
-  const handMarked = useRef(markedUnread);
-  handMarked.current = markedUnread;
+  // Note that the reader's mark set by hand is read as each look goes, so their mark set mid-stay holds without a look of its own.
+  const handMarked = useRef(handMark);
+  handMarked.current = handMark;
 
   // The thread the reader's stay is on: whether its opening read was taken, whether they had marked it unread by hand as the stay began, and the newest message its last look saw, past which alone a later look moves the mark.
   const stay = useRef<ThreadStay>(undefined);
@@ -243,15 +247,21 @@ export function useManagerThreadLooks({
 
     stay.current = current;
 
-    // Note that the opening read takes back a mark the reader set by hand before the stay, but never one they set during it, though the service did not take that read the first time.
+    // Note that the opening read takes back the mark the reader set by hand before the stay, but never one they set during it, though the service did not take that read the first time.
     const opening = !current.read;
 
-    if (opening && handMarked.current && !current.markedAsBegun) return;
+    if (
+      opening &&
+      handMarked.current !== undefined &&
+      handMarked.current !== current.markedAsBegun
+    ) {
+      return;
+    }
 
     // Note that a look reads through the service's own clock, so one goes only once the thread drew a message past the last look, never on the reader looking back alone, which would read past a reply still on its way.
     if (
       !opening &&
-      (newestAt === undefined || newestAt === current.newestAt || handMarked.current)
+      (newestAt === undefined || newestAt === current.newestAt || handMarked.current !== undefined)
     ) {
       return;
     }

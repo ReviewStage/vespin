@@ -194,6 +194,8 @@ async function drawChat(
     readonly unreadRefused?: string;
     /** Whether the service refuses a move of a thread's own mark as it is asked, as one it does not reach. */
     readonly threadMarksRefused?: () => boolean;
+    /** The Manager chat threads the reader is in, as the threads read holds them as the page opens. */
+    readonly threads?: readonly ManagerThreadView[];
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
     readonly linkedUnder?: string;
   } = {},
@@ -263,6 +265,9 @@ async function drawChat(
           },
         },
       },
+      ...(held.threads === undefined
+        ? undefined
+        : { [LIVE_READ.MANAGER_THREADS]: { [DEAN.userId]: { rows: { threads: held.threads } } } }),
     },
   );
 
@@ -733,63 +738,77 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
   ]);
 });
 
-test("a thread whose opening read the service did not take keeps a Mark as unread the reader set during the stay as they look back", async () => {
-  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  let refusing = true;
+/** Where the reader's mark of the thread set by hand stood as its stay began: nowhere, or on its root, before they mark its reply unread during the stay. */
+const BEGUN_MARKS = [
+  { begun: "none", before: undefined },
+  { begun: "one on its root", before: 500 },
+] as const;
 
-  const thread = [
-    row("first", 1, "On it."),
-    { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
-  ];
+test.each(BEGUN_MARKS)(
+  "a thread whose opening read the service did not take, its mark set by hand as the stay began $begun, keeps a Mark as unread the reader set during the stay as they look back",
+  async ({ before }) => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    let refusing = true;
 
-  const { marks } = await drawChat(thread, {
-    opened: "first",
-    threadMarksRefused: () => refusing,
-  });
+    const thread = [
+      row("first", 1, "On it."),
+      { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
+    ];
 
-  refusing = false;
+    const [root, reply] = thread;
+    assert.ok(root !== undefined && reply !== undefined);
 
-  // The reader marks the thread unread from its card while it stands open, which the threads read then holds.
-  const [root, reply] = thread;
-  assert.ok(root !== undefined && reply !== undefined);
+    /** The thread as the threads read holds it, marked unread by hand where `readThrough` names where the mark stands. */
+    const marked = (readThrough: number | undefined): ManagerThreadView => ({
+      agentId: MANAGER.id,
+      rootId: "first",
+      rootSeq: 1,
+      latestSeq: 2,
+      replyCount: 1,
+      managerTitle: null,
+      managerFace: null,
+      lastActivityAt: 2_000,
+      unread: readThrough !== undefined,
+      readThrough: readThrough ?? 2_000,
+      markedUnread: readThrough !== undefined,
+      remindAt: null,
+      remindThrough: null,
+      root: { ...root, agentId: MANAGER.id },
+      replies: [{ ...reply, agentId: MANAGER.id }],
+      askedEarlier: [],
+    });
 
-  const marked: ManagerThreadView = {
-    agentId: MANAGER.id,
-    rootId: "first",
-    rootSeq: 1,
-    latestSeq: 2,
-    replyCount: 1,
-    managerTitle: null,
-    managerFace: null,
-    lastActivityAt: 2_000,
-    unread: true,
-    readThrough: 1_500,
-    markedUnread: true,
-    remindAt: null,
-    remindThrough: null,
-    root: { ...root, agentId: MANAGER.id },
-    replies: [{ ...reply, agentId: MANAGER.id }],
-    askedEarlier: [],
-  };
+    /** Lays the thread on the threads read as the service holds it. */
+    const hold = (readThrough: number | undefined) =>
+      act(() =>
+        testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
+          threads: [marked(readThrough)],
+        }),
+      );
 
-  act(() =>
-    testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
-      threads: [marked],
-    }),
-  );
+    const { marks } = await drawChat(thread, {
+      opened: "first",
+      threadMarksRefused: () => refusing,
+      threads: [marked(before)],
+    });
 
-  focused.mockReturnValue(false);
-  act(() => window.dispatchEvent(new FocusEvent("blur")));
-  focused.mockReturnValue(true);
-  act(() => window.dispatchEvent(new FocusEvent("focus")));
-  await settleQueries();
+    refusing = false;
+    // The reader marks the thread's reply unread from its card while it stands open.
+    hold(1_500);
 
-  assert.deepEqual(
-    marks.flatMap((mark) => (mark.thread === undefined ? [] : [mark.readMark])),
-    [READ_MARK.READ],
-    "only the opening read the service refused",
-  );
-});
+    focused.mockReturnValue(false);
+    act(() => window.dispatchEvent(new FocusEvent("blur")));
+    focused.mockReturnValue(true);
+    act(() => window.dispatchEvent(new FocusEvent("focus")));
+    await settleQueries();
+
+    assert.deepEqual(
+      marks.flatMap((mark) => (mark.thread === undefined ? [] : [mark.readMark])),
+      [READ_MARK.READ],
+      "only the opening read the service refused",
+    );
+  },
+);
 
 test("a chat the reader marked unread from their own last line opens with New over it", async () => {
   const { container } = await drawChat(
