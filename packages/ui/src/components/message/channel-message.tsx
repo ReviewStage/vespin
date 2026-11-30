@@ -216,18 +216,26 @@ export function ThreadReplies({
           ))}
         </span>
       )}
-      <span className="flex flex-none items-center gap-icon-gap-compact">
-        <span className="font-ui-semibold text-accent-ink">
-          {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+      {/* Note that what stands between the faces and the › gives way on a narrow column, the last reply's time first and then the reason, so the › always stays inside the bar. */}
+      <span className="flex min-w-0 flex-1 items-center gap-ui-8">
+        <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
+          <span className="flex-none font-ui-semibold text-accent-ink">
+            {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+          </span>
+          {mark === undefined ? null : (
+            <span className="min-w-0 overflow-hidden whitespace-nowrap">
+              <MetaReason reason={mark} />
+            </span>
+          )}
         </span>
-        {mark === undefined ? null : <MetaReason reason={mark} />}
+        {lastAt === undefined ? null : (
+          <OneLine className="ui-thread-replies-last min-w-0 shrink-[2]">
+            {CHAT_THREAD_WORDS.LAST_REPLY}{" "}
+            <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
+          </OneLine>
+        )}
       </span>
-      {lastAt === undefined ? null : (
-        <OneLine className="ui-thread-replies-last min-w-0">
-          {CHAT_THREAD_WORDS.LAST_REPLY} <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
-        </OneLine>
-      )}
-      <span className="ms-auto flex flex-none items-center" aria-hidden>
+      <span className="flex flex-none items-center" aria-hidden>
         <ChevronRightIcon />
       </span>
     </ButtonPrimitive>

@@ -387,9 +387,14 @@ function Messages(): React.JSX.Element {
             onOpen={() => {}}
           />
           <ThreadReplies
-            count={1}
-            faces={[]}
-            mark={{ words: "Waiting on Grace Hopper", tone: STATUS_TONE.NEUTRAL }}
+            count={3}
+            faces={[
+              <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="grace" name="Grace Hopper" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="alan" name="Alan Turing" size={AVATAR_SIZE.INLINE} decorative />,
+            ]}
+            lastAt={SENT_AT}
+            mark={{ words: "Waiting on Alexandria Montgomery", tone: STATUS_TONE.NEUTRAL }}
             onOpen={() => {}}
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
