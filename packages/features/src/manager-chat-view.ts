@@ -59,6 +59,8 @@ const CHAT_WORK_WORDS = {
 /** The words of a thread's presses, its box, and its page, on every client: Reply in thread on a message, the box that answers in it, and the page it stands on. */
 export const CHAT_THREAD_WORDS = {
   REPLY: "Reply in thread",
+  /** What a thread's summary says before when it was last answered, as Slack's thread bar does. */
+  LAST_REPLY: "Last reply",
   BOX: "Reply…",
   /** What a thread's own page is called. */
   TITLE: "Thread",

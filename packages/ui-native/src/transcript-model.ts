@@ -133,6 +133,7 @@ import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
 import {
   callHeading,
+  repliedText,
   WORKED_WORDS,
   WORKING_LINE,
   workedForText,
@@ -437,6 +438,8 @@ export interface ChatThreadMark {
   readonly words: string;
   /** Why the thread needs the reader, or where its asks stand, said after the count, as the panel's summary says it; none where it says nothing. */
   readonly reason?: ThreadReason | undefined;
+  /** When the last reply came, as Slack's thread bar says it ("Last reply today at 5:05 PM"); none before anyone answered. */
+  readonly last?: string | undefined;
 }
 
 /**
@@ -2551,11 +2554,21 @@ function repliersOf(replies: readonly ManagerChatLine[]): readonly ChatSender[] 
   return repliers;
 }
 
+/** When a thread's last reply came, as its bar says it after the count; none before anyone answered. */
+function lastReplyWords(replies: readonly ManagerChatLine[], now: number): string | undefined {
+  const last = replies.at(-1);
+
+  return last === undefined
+    ? undefined
+    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(last.message.createdAt, now)}`;
+}
+
 /** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it. */
 function threadMarkOf(
   line: ManagerChatLine,
   view: ManagerChatView,
   reasons: ReadonlyMap<string, ThreadReason>,
+  now: number,
 ): ChatThreadMark {
   const root = line.message.threadRoot ?? line.message.id;
   const replies = view.threads.get(root) ?? [];
@@ -2575,6 +2588,7 @@ function threadMarkOf(
     repliers: repliersOf(replies),
     words,
     reason,
+    last: lastReplyWords(replies, now),
   };
 }
 
@@ -2605,7 +2619,7 @@ function chatLineItems(
     joinsAbove: false,
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
-    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads),
+    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading.now),
     edited: message.editedAt !== null,
     reactions: message.reactions ?? [],
   } as const;
