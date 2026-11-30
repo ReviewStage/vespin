@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
-import { WorkingMark } from "./working-mark.js";
+import { WORKING_MARK_MOTION, WorkingMark } from "./working-mark.js";
 
 /**
  * working-mark.test.ts -- the loading marks are decorative, hidden from a
- * reader, and the working mark lights several cells.
+ * reader, the working mark lights several cells, and no more than one mark
+ * a window holds the lap.
  */
 
 declare global {
@@ -39,4 +40,37 @@ test("the working mark lights at least three cells, not one stacked dot", () => 
 
   const cells = new Set([...dots].map((dot) => dot.style.transform));
   assert.ok(cells.size >= 3, `the still mark lights ${cells.size} cells`);
+});
+
+test("one mark a window holds the lap: the newest that asks, then the one before it once it goes", () => {
+  const lapping = () =>
+    [...document.querySelectorAll<HTMLElement>(".ui-working-mark[data-lap]")].map((mark) =>
+      mark.closest("[data-place]")?.getAttribute("data-place"),
+    );
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  onTestFinished(() => act(() => root.unmount()));
+
+  const draw = (places: readonly string[]) =>
+    act(() =>
+      root.render(
+        places.map((place) =>
+          createElement(
+            "span",
+            { key: place, "data-place": place },
+            createElement(WorkingMark, {
+              motion: place === "row" ? WORKING_MARK_MOTION.STILL : WORKING_MARK_MOTION.LAP,
+            }),
+          ),
+        ),
+      ),
+    );
+
+  draw(["row", "head"]);
+  assert.deepEqual(lapping(), ["head"]);
+  draw(["row", "head", "side"]);
+  assert.deepEqual(lapping(), ["side"]);
+  draw(["row", "head"]);
+  assert.deepEqual(lapping(), ["head"]);
 });

@@ -102,6 +102,7 @@ import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./pict
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
+import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
@@ -1728,8 +1729,8 @@ interface RowDrawing {
   readonly messageMore?: ((item: MessageItem) => readonly HeldAct[]) | undefined;
   /** The groups a sent line's long press holds after its acts, such as Remind me about this on a Manager's chat message; none where it holds none. */
   readonly messageGroups?: ((item: MessageItem) => readonly LongPressGroup[]) | undefined;
-  /** Whether the reader's reminder on a Manager's chat thread came due on this message, which stands it on the attention tint with Reminder over it; none where no message is reminded. */
-  readonly messageReminded?: ((item: MessageItem) => boolean) | undefined;
+  /** The reader's reminder on a Manager's chat thread where it came due on this message, which stands it on the attention tint with Reminder and when it was for over it; none where it did not, or no message is reminded. */
+  readonly messageReminded?: ((item: MessageItem) => MessageReminded | undefined) | undefined;
   /** Opens an Inbox thread by its id, as a press on a call's thread chip asks; none where the app opens no thread from here. */
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   /** Goes on from the turn by the end line's press (`withEndLine`); none where the list offers no press there. */

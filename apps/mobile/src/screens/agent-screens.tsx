@@ -1,4 +1,4 @@
-// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
+// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
@@ -54,13 +54,10 @@ import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAgentPinned,
-  selectExperiment,
   selectInboxReader,
   selectWorkspaces,
   shareAppState,
-  workspaceExperimentOnIn,
 } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -183,7 +180,6 @@ import {
   useAgentComposer,
 } from "../agents/use-agent-composer.js";
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
-import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
@@ -192,7 +188,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
+import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
@@ -254,7 +250,6 @@ const MENU_WORDS = {
   UNPIN: "Unpin",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
-  MOVE_TO: "Move to",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
@@ -411,11 +406,7 @@ function agentFirstBar(
       : {
           more: FIRST_MORE,
           hideThread: undefined,
-          overview:
-            agent.kind === AGENT_KIND.MANAGER &&
-            workspaceExperimentOnIn(state, agent.workspaceId, EXPERIMENT.MANAGERS)
-              ? NO_PRESS
-              : undefined,
+          overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
           archive: reads.regular
             ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
             : undefined,
@@ -987,10 +978,6 @@ const AgentConversation = memo(function AgentConversation({
   const held = useAgentTranscript(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  // A goal's notices stand behind the Goals experiment, as the panel's do.
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
   const address = useAgentAddress(id, shown?.workspaceId, shown?.taskId ?? undefined);
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
@@ -1164,13 +1151,11 @@ const AgentConversation = memo(function AgentConversation({
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
-            goalsOn,
             workers,
             delegations,
           }),
     [
       chat,
-      goalsOn,
       waitingCalls,
       messages,
       sending,
@@ -1402,9 +1387,8 @@ const AgentConversation = memo(function AgentConversation({
   const box = useAgentBox(id, agent);
 
   // Note that the newest refusal of the page's own acts stands over the field, so a server's switch refused after a Pin says its own words rather than the older one's.
-  const move = useAgentMove(agent);
 
-  const note = useNewestNote([actions.note, move.note, transcriptCopy.note, ...box.notes]);
+  const note = useNewestNote([actions.note, transcriptCopy.note, ...box.notes]);
 
   // Note that Copy transcript waits only for the transcript's first answer, failed or not, since the copy reads the whole transcript itself.
   const copiable = held !== undefined;
@@ -1418,8 +1402,8 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : () => router.push(onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId })));
 
-  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar, where the workspace lists its Managers.
-  const overviewShown = useManagersListed(shown?.workspaceId) && chat;
+  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
+  const overviewShown = shown !== undefined && chat;
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
@@ -1430,7 +1414,8 @@ const AgentConversation = memo(function AgentConversation({
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
   const copyable = address !== undefined || copiable;
   const openable = address !== undefined || agent !== undefined;
-  const talk = useAgentTalk(id, taskId);
+  // Note that Talk is handed the agent's task as it stands, null for a Manager on no task, as the panel's box is, so a Manager's chat takes calls too.
+  const talk = useAgentTalk(id, shown?.taskId);
   const otherCall = useStandingCallCard(id);
 
   // Note that only a message the chat holds is edited in place, never one still on its way or refused, which goes by its send's key.
@@ -1843,23 +1828,7 @@ const AgentConversation = memo(function AgentConversation({
                   ],
           },
           {
-            // Note that Move to stands before Archive, as the panel's menu stands them.
             items: [
-              ...(agent === undefined || move.places === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MOVE_TO,
-                      symbol: GLYPH.MOVE,
-                      choices: [],
-                      actions: move.places.map((place) => ({
-                        label: place.label,
-                        symbol: place.glyph,
-                        detail: place.detail,
-                        onPress: place.onPress,
-                      })),
-                    },
-                  ]),
               ...(agent === undefined || barActs
                 ? []
                 : [

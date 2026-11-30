@@ -102,10 +102,19 @@ const FAILED_RETRY =
  * A tile's frame, filling the tile's room at the picture's shape, what stands
  * in for the picture centered in it: a gone one's words, inset, a file's long
  * name wrapping rather than running out of the frame, or a failed one's glyph
- * and Retry.
+ * and Retry. A box sized by its shape grows to fit what it holds, which
+ * lets a short frame grow to its Retry.
  */
 const FRAME =
   "ui-picture-set-frame grid w-full place-items-center aspect-picture text-muted-foreground [&>.ui-picture-stand-in]:p-ui-8";
+
+/**
+ * A drawn picture's frame, whose height is its shape's alone (`min-h-0`).
+ * Note that a video's player stands 150 pixels tall until its first frame is
+ * read, which grew a thumbnail taller for a moment and moved everything under
+ * it, while a picture fills its frame rather than sizing it.
+ */
+const FRAME_DRAWN = `${FRAME} min-h-0`;
 
 /**
  * A tile's room in the row: a few grow by their shape from a common height,
@@ -338,7 +347,7 @@ export function PictureSetTile({
       dashed={gone}
       role={gone ? "img" : undefined}
       aria-label={gone ? goneWords(words, why ?? MEDIA_READ_WORDS.NOT_AVAILABLE) : undefined}
-      className={FRAME}
+      className={state.kind === PICTURE_STATE.READY ? FRAME_DRAWN : FRAME}
     >
       <TileFace state={state} words={words} why={why} onDrawn={setDrawn} />
       {/* Note that a failed tile wears no veil, because the veil would cover its Retry, and the words under the set still say how many it holds. */}

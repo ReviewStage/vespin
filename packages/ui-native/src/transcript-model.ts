@@ -22,8 +22,8 @@
  * where it could not be read. The quiet notices a harness keeps between
  * stretches of work stand in place in the panel's words
  * (`@repo/features/agent-notice-words`): a compaction, a new session, a
- * move, a lost connection, and, while the Goals experiment is on, each move
- * of the goal as the panel draws it (`goalNoticeShown`).
+ * move, a lost connection, and each move of the goal as the panel draws it
+ * (`goalNoticeShown`).
  */
 
 import type { EndLinePress } from "@repo/features/agent-end-line";
@@ -758,8 +758,6 @@ interface TranscriptReading {
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
   /** When each worker the newest turn still waits on began, by the call that started it (`delegations`), which its row counts from where its standing says nothing. */
   readonly delegations?: ReadonlyMap<string, number> | undefined;
-  /** Whether the Goals experiment is on, which a goal's notices stand behind, as the panel's do; off where not said. */
-  readonly goalsOn?: boolean | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
@@ -776,6 +774,8 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly newAfter?: number | undefined;
   /** Whether New may stand over the reader's own message too, as where they marked the chat unread from it. */
   readonly newOverOwn?: boolean | undefined;
+  /** On a thread's own page, the reply New stands over by its id, as the page holds it while it stands in front (`@repo/features/new-line-model`); none where New stands nowhere. */
+  readonly newLine?: string | undefined;
   /** Each thread's mark by its root's id, why it needs the reader or where its asks stand (`managerThreadReason`), which its summary and the rule over its replies say after their count; none for a thread that says nothing. */
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
   /** On a thread's own page, the Inbox threads of the asks its messages carry, as much of each as the read holds, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; none in the chat, which draws no answer. */
@@ -788,10 +788,10 @@ interface TodosReading {
   readonly live: string | undefined;
 }
 
-/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), none while goals are off, and where its to-do lists stand. */
+/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), and where its to-do lists stand. */
 type ItemsReading = TranscriptReading & {
   readonly computerApps: ComputerApps;
-  readonly goals: ReadonlySet<string> | undefined;
+  readonly goals: ReadonlySet<string>;
   readonly todos: TodosReading;
 };
 
@@ -806,7 +806,7 @@ function itemsReading(
   return {
     ...reading,
     computerApps: computerAppsOf(messages),
-    goals: reading.goalsOn === true ? goalConditions(messages) : undefined,
+    goals: goalConditions(messages),
     todos: { lists, live },
   };
 }
@@ -1945,7 +1945,7 @@ function goalMark(event: GoalNoticeShown["event"]): NoticeMark {
   }
 }
 
-/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting, a project's own Stop hook, or while goals are off. */
+/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting or a project's own Stop hook. */
 function goalNotice(
   shown: GoalNoticeShown | undefined,
   place: TranscriptPlace,
@@ -2017,9 +2017,7 @@ function noticeOf(
     case AGENT_PART.USAGE_LIMIT:
       return usageLimitNotice(part.notice, reading.now, true);
     case AGENT_PART.GOAL:
-      return reading.goals === undefined
-        ? undefined
-        : goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
+      return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
@@ -2886,9 +2884,10 @@ function inboxReplyItem(
  * thread tab draws it: the message it hangs on (`root`, by its id), alone in
  * its run, then the rule counting its replies where anyone answered, its
  * replies oldest first in their runs, and the reader's replies on their way
- * after them; none of them offering a thread. None where the root is not
- * among the chat's messages read, as a rewind drops it or an older page holds
- * it.
+ * after them; none of them offering a thread; and New over the reply the
+ * page holds it over (`newLine`), which opens a run of its own. None where
+ * the root is not among the chat's messages read, as a rewind drops it or an
+ * older page holds it.
  */
 export function managerThreadItems(
   view: ManagerChatView,
@@ -2929,7 +2928,12 @@ export function managerThreadItems(
       return [inboxReplyItem(line.item, line.message, read)];
     const reply = byId.get(line.message.id);
 
-    return reply === undefined ? [] : chatLineItems(reply, view, read, undefined);
+    if (reply === undefined) return [];
+
+    return [
+      ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
+      ...chatLineItems(reply, view, read, undefined),
+    ];
   });
 
   const runs = new Map<string, ChatRunPlace>([
@@ -2938,7 +2942,10 @@ export function managerThreadItems(
       (line) =>
         [
           line.message.id,
-          opened.has(line.message.id) ? { ...line.place, opens: true } : line.place,
+          // Note that the reply under New opens a run of its own, under its sender's name, as the panel's thread heads it.
+          opened.has(line.message.id) || line.message.id === reading.newLine
+            ? { ...line.place, opens: true }
+            : line.place,
         ] as const,
     ),
     ...sending.map(({ item, place }) => [item.place.message, place] as const),

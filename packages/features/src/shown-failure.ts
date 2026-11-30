@@ -82,8 +82,6 @@ export const FAILURE_SURFACE = {
   AGENT_REWIND: "agent.rewind",
   /** A `/clear` the service did not take: the agent's harness was not started on a fresh session. */
   AGENT_CLEAR: "agent.clear",
-  /** A move the service did not take: the agent still runs where it ran. */
-  AGENT_MOVE: "agent.move",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
   AGENT_START: "agent.start",
@@ -155,7 +153,6 @@ export const FAILURE_SURFACE = {
   MEMORY_FORGET: "memory.forget",
   MEMORY_SAVE: "memory.save",
   MENTIONS_READ: "mentions.read",
-  MERGE_QUEUE_READ: "merge_queue.read",
   MESSAGE_EDIT: "message.edit",
   MESSAGE_REVEAL: "message.reveal",
   MODELS_READ: "models.read",
@@ -312,7 +309,6 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.MEMBERS_READ,
   FAILURE_SURFACE.MEMORIES_READ,
   FAILURE_SURFACE.MENTIONS_READ,
-  FAILURE_SURFACE.MERGE_QUEUE_READ,
   FAILURE_SURFACE.MODELS_READ,
   FAILURE_SURFACE.PAGE_READ,
   FAILURE_SURFACE.PALETTE_READ,

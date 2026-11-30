@@ -154,18 +154,14 @@ function useContinueStart(
     const carried = carry?.now() ?? NOTHING_CARRIED;
     const words = carried.words.trim();
     void starting.run(() =>
-      continueAgent(
-        agentId,
-        words === "" ? undefined : words,
-        carried.attachments,
-        undefined,
-        choice,
-      ).then((failed) => {
-        // The words went on into the new agent, so the box lets them go, where nothing newer stands.
-        if (failed === undefined) letGo(carried);
+      continueAgent(agentId, words === "" ? undefined : words, carried.attachments, choice).then(
+        (failed) => {
+          // The words went on into the new agent, so the box lets them go, where nothing newer stands.
+          if (failed === undefined) letGo(carried);
 
-        return failed;
-      }),
+          return failed;
+        },
+      ),
     );
   };
 

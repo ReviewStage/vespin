@@ -19,7 +19,7 @@ import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/task
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { EXPERIMENT, INTRO } from "@repo/settings";
+import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -123,7 +123,6 @@ import type { TaskLooks } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
 import { AGENTS_SECTION } from "./agent-entries.js";
@@ -279,6 +278,7 @@ function TaskPage({
       ref={areaRef}
       className="desktop-task relative flex min-h-0 flex-1"
       data-panel-open={String(panelOpen)}
+      data-panel-beside={panelOpen && !fullScreen ? "true" : undefined}
       data-barless={barless ? "true" : undefined}
     >
       {tabs}
@@ -293,6 +293,26 @@ function TaskPage({
 /** The column's body under its toolbar: what the column shows. */
 function TaskBody({ children }: { children: React.ReactNode }): React.JSX.Element {
   return <div className="desktop-description-body relative flex min-h-0 flex-1">{children}</div>;
+}
+
+/**
+ * The row the task's topbar stands in, which a task's page closes with its
+ * title's hairline (desktop.css's `task-topbar`): drawn by the loaded page
+ * and its skeleton alike, so the line stands where it will as the task
+ * lands; `hidden` on a phone, whose head names the task instead.
+ */
+function TaskTopbarRow({
+  hidden,
+  children,
+}: {
+  hidden: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={hidden ? "task-topbar" : "task-topbar contents"} hidden={hidden}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -346,7 +366,11 @@ function TaskPageSkeleton({
     <>
       {head}
       {/* Note that the bars stand empty, never in blocks for the words, tabs, and actions they land with, and a phone, whose page hides them, draws none. */}
-      {head === undefined ? <Toolbar measure /> : null}
+      {head === undefined ? (
+        <TaskTopbarRow hidden={false}>
+          <Toolbar measure />
+        </TaskTopbarRow>
+      ) : null}
       <TaskPage
         panelOpen={panel !== undefined}
         fullScreen={panel?.fullScreen === true}
@@ -420,19 +444,8 @@ function AgentColumn({ children }: { children: React.ReactNode }): React.JSX.Ele
  * A focused agent's pane or tab offers its transcript's copy over it
  * (`main-tabs.tsx`, `side-panel.tsx`).
  */
-function CopyChord({
-  copy,
-  workspaceId,
-}: {
-  copy: TasksControl["copy"];
-  /** The workspace of the task drawn. */
-  workspaceId: string;
-}): null {
-  // While the task's workspace has Descriptions off there is no description to copy, so the chord is an agent's alone.
-  useAppCommand(
-    APP_COMMAND.COPY_CONTENT,
-    useWorkspaceExperiment(workspaceId, EXPERIMENT.DESCRIPTIONS) ? copy.onPress : undefined,
-  );
+function CopyChord({ copy }: { copy: TasksControl["copy"] }): null {
+  useAppCommand(APP_COMMAND.COPY_CONTENT, copy.onPress);
 
   return null;
 }
@@ -568,18 +581,11 @@ function DescriptionDocument({
     agents: tasks.agents,
   });
 
-  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them; none are read while its workspace, the listed one while it is read, has Descriptions off.
+  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them.
   // The open task as the list holds it, read by its id, its name as it is being typed.
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
-  const shownWorkspaceId =
-    region.kind === TASK_REGION.READY
-      ? region.task.workspaceId
-      : (listedActive?.workspaceId ?? tasks.workspace?.id);
-
-  const descriptionsOn = useWorkspaceExperiment(shownWorkspaceId, EXPERIMENT.DESCRIPTIONS);
-
-  const commentsTaskId = tasks.shown && descriptionsOn ? tasks.activeTaskId : undefined;
+  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
@@ -1657,7 +1663,7 @@ function DescriptionDocument({
                   />
                   {head}
                   {/* On a phone no bar stands, its head naming the task instead, the bars drawn hidden so the chords they hold still answer. */}
-                  <div className={phone ? "task-topbar" : "task-topbar contents"} hidden={phone}>
+                  <TaskTopbarRow hidden={phone}>
                     <TaskTopbar
                       task={listed}
                       trail={
@@ -1691,7 +1697,7 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
-                          <CopyChord copy={tasks.copy} workspaceId={task.workspaceId} />
+                          <CopyChord copy={tasks.copy} />
                           {terminalDoors.terminals ? (
                             <TerminalCommands
                               here={terminalHere}
@@ -1715,7 +1721,7 @@ function DescriptionDocument({
                         </>
                       }
                     />
-                  </div>
+                  </TaskTopbarRow>
                   {/* Note that the column is hidden rather than left out while the
           panel fills the window, and keeps its layout beneath the panel, so
           leaving full screen uncovers it as it was. */}

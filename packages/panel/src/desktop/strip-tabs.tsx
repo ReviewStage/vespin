@@ -435,6 +435,8 @@ export interface TabLook {
   /** The id of the panel the tab shows (`Tab`'s). */
   controls?: string | undefined;
   icon: React.JSX.Element;
+  /** Draws the tab without its glyph, which the switcher's cards still wear: a draft's New agent, which the strip's own "+" beside it already marks. */
+  glyphless?: boolean | undefined;
   label: string;
   /** Whether the label is the app's own word, a fixed kind's (Inbox, New agent, Pull request), which a screen recording shows as it reads, and the detail with it; a tab named for a task, an agent, a file, or a page leaves this off (`Tab`'s). */
   labelReplayUnmasked?: boolean | undefined;
@@ -480,6 +482,7 @@ export function DoorsTab({
   return (
     <MenuTab
       {...look}
+      icon={look.glyphless === true ? undefined : look.icon}
       editor={editor}
       tabRef={tabRef}
       onClose={doors.onClose}

@@ -62,7 +62,6 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -131,7 +130,6 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentRowPlace, agentMenuRow, useAgentRowPlace } from "./agent-menu-row.js";
 import { useComputerApps } from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
@@ -1157,7 +1155,6 @@ function heldKinds(
     readonly apps: number;
     readonly servers: number;
   },
-  descriptionsOn: boolean,
 ): ReadonlySet<MentionOfferFrom> {
   const { holder, repository } = source;
   const taskId = holder?.taskId;
@@ -1170,7 +1167,7 @@ function heldKinds(
     [MENTION_FROM.AGENTS, agents],
     [MENTION_FROM.TASKS, held.tasks > 0],
     [MENTION_FROM.PEOPLE, held.people > 0],
-    [MENTION_FROM.DESCRIPTION, taskId !== undefined && descriptionsOn],
+    [MENTION_FROM.DESCRIPTION, taskId !== undefined],
     [MENTION_FROM.PAGES, holder !== undefined && (source.pages ?? NO_PAGES).length > 0],
     [
       MENTION_FROM.FILES,
@@ -1369,21 +1366,11 @@ export function useMentionPicker({
   const people =
     directory.members === undefined ? [] : directoryPeople(directory.members, readerId);
 
-  // While the workspace has Descriptions off there is no description to mention, its sections or the whole of it, so the task itself is offered among the workspace's tasks.
-  const descriptionsOn = useWorkspaceExperiment(tasksWorkspaceId, EXPERIMENT.DESCRIPTIONS);
-
   // Note that the rows are built once for what they are made from rather than on every key typed, which searches them anew but changes none.
   const taskRowsOffered = useMemo(
     () =>
-      open
-        ? workspaceTaskRows(
-            descriptionsOn ? taskId : undefined,
-            tasksWorkspace,
-            workspaceTasks ?? NO_TASKS,
-            slug,
-          )
-        : NO_ROWS,
-    [open, descriptionsOn, taskId, tasksWorkspace, workspaceTasks, slug],
+      open ? workspaceTaskRows(taskId, tasksWorkspace, workspaceTasks ?? NO_TASKS, slug) : NO_ROWS,
+    [open, taskId, tasksWorkspace, workspaceTasks, slug],
   );
 
   // The threads offered are the workspace's as the account's feed holds them, which the host holds for the session.
@@ -1472,21 +1459,16 @@ export function useMentionPicker({
   // The list is narrowed to the kind a key opened or whose word was typed, and searched by the words after it.
   const kinds = open
     ? mentionKinds(
-        heldKinds(
-          source,
-          self,
-          {
-            tasks: taskRowsOffered.length,
-            people: people.length,
-            threads: threadRowsOffered.length,
-            automations: automationRowsOffered.length,
-            skills: (skills?.known ?? []).length,
-            machines: machineRowsOffered.length,
-            apps: appRowsOffered.length,
-            servers: servers.length,
-          },
-          descriptionsOn,
-        ),
+        heldKinds(source, self, {
+          tasks: taskRowsOffered.length,
+          people: people.length,
+          threads: threadRowsOffered.length,
+          automations: automationRowsOffered.length,
+          skills: (skills?.known ?? []).length,
+          machines: machineRowsOffered.length,
+          apps: appRowsOffered.length,
+          servers: servers.length,
+        }),
         servers,
       )
     : [];
@@ -1582,7 +1564,7 @@ export function useMentionPicker({
               ...pagesOffered,
             ],
             description:
-              descriptionsOn && taskId !== undefined
+              taskId !== undefined
                 ? descriptionCandidates(
                     { taskId, name: source.taskName, key: planKey },
                     source.text(),

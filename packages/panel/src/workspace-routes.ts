@@ -218,8 +218,6 @@ export interface RoutedViews {
   readonly automations: AutomationsPlace | undefined;
   /** The name of the automation whose page stands, once its workspace's automations are read; none on any other page. */
   readonly automationName: string | undefined;
-  /** Whether the Merge queue page stands. */
-  readonly mergeQueue: boolean;
   /** Whether the Inbox stands, the item chosen in it as its address names it, of whichever workspace (`listedInboxChoice`), and the task its list is narrowed to. */
   readonly inbox: Pick<InboxRoute, "open" | "chosen" | "narrowed">;
   /** The Admin view standing, none while Admin does not stand. */
@@ -235,7 +233,6 @@ export function useRoutedViews(): RoutedViews {
   const automations = useAutomationsPlace();
   const here = useWindowPlace();
   const access = useRouteAccess();
-  const mergeQueue = here.place === ROUTED_PLACE.MERGE_QUEUE;
   const inbox = useInboxRoute();
   const admin = useAdminView();
   const { place } = automations;
@@ -257,7 +254,6 @@ export function useRoutedViews(): RoutedViews {
     person: { userId, name, workspace },
     automations: automations.open ? place : undefined,
     automationName: editing === undefined ? undefined : automationName,
-    mergeQueue,
     inbox: { open: inbox.open, chosen: inbox.chosen, narrowed: inbox.narrowed },
     admin: here.place === ROUTED_PLACE.ADMIN ? admin : undefined,
     settings:

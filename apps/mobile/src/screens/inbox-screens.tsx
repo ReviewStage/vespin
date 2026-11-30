@@ -2183,6 +2183,7 @@ function feedView(
       narrowing={screen.list !== FEED_LIST.ALL}
       scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
+      removeDue={held.remind.removeDue}
       empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
     />
   );

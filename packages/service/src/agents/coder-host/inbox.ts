@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import {
@@ -1116,8 +1116,9 @@ function addresseeOf(to: string): string | undefined {
  * member the thread under its key was addressed to, kept as it stands, a
  * post under no key yet, a Manager's chat ask, opening a thread. A
  * first post under a key that names none waits, from a Manager, on whoever
- * asked for its turn (`turnAsker`), its owner where no member did, since a
- * Manager is shared and its ask is theirs; a coder's is refused, since its
+ * asked for its turn (`askAddressee`), its owner where no member did or
+ * another Manager's line opened it, since a Manager is shared and its ask
+ * is theirs; a coder's is refused, since its
  * first post names whom it waits on. Note that whether that person is of
  * the workspace and may see the thread is the store's to say, under the
  * lock it writes the post under (`postInboxThread`).
@@ -1156,7 +1157,7 @@ function placeOf(
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
       const target = { userId: agent.userId, conversationId: agent.conversationId };
 
-      return Effect.map(turnAsker(target), (addresseeId) => Result.succeed({ addresseeId }));
+      return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));
     },
   );
 }
