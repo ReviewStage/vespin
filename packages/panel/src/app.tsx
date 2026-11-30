@@ -54,7 +54,7 @@ import { ServiceReachedByWindow } from "./connection.js";
 import { CommandPalette } from "./desktop/command-palette.js";
 import { DesktopShell } from "./desktop/desktop-shell.js";
 import { ListedAutomations } from "./desktop/listed-automations.js";
-import { useSidebarCollapse } from "./desktop/sidebar-collapse.js";
+import { SidebarPinnedContext, useSidebarCollapse } from "./desktop/sidebar-collapse.js";
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
@@ -134,6 +134,7 @@ import {
   selectSettingsHeld,
   selectSharesUsageData,
   selectTasks,
+  useAppStateSlice,
 } from "./use-app-state.js";
 import { useSignIn } from "./use-sign-in.js";
 import { usePrefetchBundles, useSessionReplay } from "./use-startup-work.js";
@@ -292,7 +293,7 @@ const WindowNotices = memo(function WindowNotices(): React.JSX.Element {
 export function App(): React.JSX.Element {
   const fixtureMode = useQuery({ ...appStateQuery, select: selectFixtureMode }).data === true;
   const landed = useTasksFixtureLanded(fixtureMode);
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppStateSlice(selectAccount);
   const accountKey = windowAccountOf(account);
 
   // Note that the account's key is read above the window, because every message box's Dictate reads it, and every terminal and cloud Browser tab is held under it.
@@ -341,7 +342,7 @@ function AppWindow(): React.JSX.Element {
   // for a slice it draws from and for no other: a setting that moves draws
   // Settings and ⌘K, which read their own (`app-settings.ts`), and leaves the
   // window, and the tasks it holds, as they were.
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const account = useAppStateSlice(selectAccount);
   const run = useQuery({ ...appStateQuery, select: selectRun }).data;
   const planning = useQuery({ ...appStateQuery, select: selectTasks }).data;
   const taskListCollections = useTaskListCollections();
@@ -1028,17 +1029,19 @@ function AppWindow(): React.JSX.Element {
                                         onShowAgent={tasks.onShowAgent}
                                         onOpenOwnAgent={tasks.agentView.onOpen}
                                       >
-                                        <SettingsShell
-                                          gates={gates}
-                                          tab={tab}
-                                          onTabChange={changeTab}
-                                          tasks={tasks}
-                                          history={history}
-                                          sidebar={sidebar}
-                                          room={room}
-                                          settingsStep={settingsStep}
-                                          doors={settingsDoors}
-                                        />
+                                        <SidebarPinnedContext value={!sidebar.collapsed}>
+                                          <SettingsShell
+                                            gates={gates}
+                                            tab={tab}
+                                            onTabChange={changeTab}
+                                            tasks={tasks}
+                                            history={history}
+                                            sidebar={sidebar}
+                                            room={room}
+                                            settingsStep={settingsStep}
+                                            doors={settingsDoors}
+                                          />
+                                        </SidebarPinnedContext>
                                       </StandingCallProvider>
                                     </ThreadRevealProvider>
                                   </MessageRevealProvider>

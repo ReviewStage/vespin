@@ -25,11 +25,7 @@ import type { AdminBilling } from "@repo/features/admin-billing-wire";
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import type { AdminCost } from "@repo/features/admin-cost-wire";
 import { ADMIN_REFUSED, ADMIN_USER_ID_PARAM, adminRefusedOf } from "@repo/features/admin-wire";
-import {
-  BrowserRedirected,
-  browserClient,
-  browserRefusal,
-} from "@repo/features/contract/browser-client";
+import { BrowserRedirected, browserRefusal } from "@repo/features/contract/browser-client";
 import {
   type AdminDoors,
   AdminDoorsProvider,
@@ -45,6 +41,7 @@ import {
 } from "@repo/panel/admin/routing";
 import { useMemo } from "react";
 import { impersonate } from "../auth-client";
+import { browserClient } from "../web-browser-client";
 import { ForbiddenCard, SignInCard } from "./chrome/gate-cards";
 
 /**

@@ -1745,6 +1745,9 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.CHAT_SEARCH, input, output, "keywords"),
   [AGENT_TOOL.REACT_CHAT]: ({ input, output }) =>
     namedCall(CALL_KIND.CHAT_REACT, input, output, "name"),
+  // Note that a Manager made reads as a start, its row naming the new Manager by its chip.
+  [AGENT_TOOL.CREATE_MANAGER]: ({ input, output }) =>
+    namedCall(CALL_KIND.START_AGENT, input, output, "message"),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 /**
@@ -2072,7 +2075,7 @@ function shownPage(call: TargetedCall): ToolTarget | undefined {
 export function shownPageVersion(
   call: TargetedCall,
 ): { readonly page: string; readonly version: number } | undefined {
-  if (call.tool !== AGENT_TOOL.SHOW_PAGE || call.output === undefined || refused(call.output)) {
+  if (call.tool !== AGENT_TOOL.SHOW_PAGE || call.output === undefined || callRefused(call.output)) {
     return undefined;
   }
 
@@ -2158,7 +2161,7 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
  * of its own the renderer cannot reach, and no answer that did what was
  * asked carries one.
  */
-function refused(output: WireValue | undefined): boolean {
+export function callRefused(output: WireValue | undefined): boolean {
   return stringAt(output, "reason") !== undefined;
 }
 
@@ -2169,7 +2172,7 @@ function refused(output: WireValue | undefined): boolean {
  * does one its tool refused, whose body is where the refusal is read.
  */
 export function toolTarget(call: TargetedCall): ToolTarget | undefined {
-  if (call.output === undefined || refused(call.output)) return undefined;
+  if (call.output === undefined || callRefused(call.output)) return undefined;
 
   return TOOL_TARGETS.get(call.tool)?.(call);
 }
@@ -2236,6 +2239,7 @@ const AGENT_CALL_TOOLS: ReadonlySet<string> = new Set([
   AGENT_TOOL.READ_AGENT_CHANGES,
   AGENT_TOOL.MESSAGE_AGENT,
   AGENT_TOOL.START_AGENT,
+  AGENT_TOOL.CREATE_MANAGER,
   AGENT_TOOL.ARCHIVE_AGENT,
   AGENT_TOOL.UNARCHIVE_AGENT,
   AGENT_TOOL.STOP_AGENT,

@@ -25,13 +25,18 @@ import {
   MessageFrame,
   MessageHead,
   MessageLine,
+  MessageNotSent,
+  MetaReason,
   NewMessagesRule,
   RetryIcon,
+  STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
+  TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   ThreadReplies,
   ThreadRule,
   TIME_LOOK,
@@ -245,6 +250,7 @@ function Messages(): React.JSX.Element {
                 faces={[
                   <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
                 ]}
+                lastAt={SENT_AT}
                 open
                 onOpen={() => {}}
               />
@@ -267,6 +273,54 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="channel-message-reminded"
+        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            reminded
+          >
+            <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Let me look at the changelog first.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="channel-message-not-sent"
+        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            faded
+            under={
+              <MessageNotSent
+                label="Not sent"
+                reason="No answer came back."
+                acts={[
+                  { label: "Retry", onPress: () => {} },
+                  { label: "Delete", onPress: () => {} },
+                ]}
+                failure={CATALOG_FAILURE}
+              />
+            }
+          >
+            <Text>Let's put the Inbox feed on a card like the rest of our pages.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="message-thread"
         title="A thread, as its side panel tab draws it: the message it answers, then its replies under a rule that counts them"
       >
@@ -286,6 +340,65 @@ function Messages(): React.JSX.Element {
           >
             <Text>Give me five minutes.</Text>
           </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-thread-labels"
+        title="A fold of earlier replies at the message's words, and a thread's rule in words of its own"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Wanna do standup now?</Text>
+          </ChannelMessage>
+          <div className="ps-channel-text text-caption">
+            <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+              12 earlier replies
+            </TextButton>
+          </div>
+          <ThreadRule count={12} label="Show fewer replies" />
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-thread-asks"
+        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says it beside Reply in thread"
+      >
+        <div className="catalog-frame">
+          <ThreadReplies
+            count={2}
+            faces={[]}
+            lastAt={SENT_AT}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={4}
+            faces={[]}
+            mark={{ words: "Mentioned you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={3}
+            faces={[
+              <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="grace" name="Grace Hopper" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="alan" name="Alan Turing" size={AVATAR_SIZE.INLINE} decorative />,
+            ]}
+            lastAt={SENT_AT}
+            mark={{ words: "Waiting on Alexandria Montgomery", tone: STATUS_TONE.NEUTRAL }}
+            onOpen={() => {}}
+          />
+          <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
+          <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
     </>

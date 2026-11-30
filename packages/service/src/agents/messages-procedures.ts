@@ -86,7 +86,7 @@ import {
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
-import { isOfferedReaction, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
@@ -100,6 +100,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
+import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { admitsPlanWriter, controlsAgent } from "./agent-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";
 import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
@@ -130,6 +131,7 @@ import {
   transcriptNow,
   transcriptPast,
 } from "./coder-host/transcript.js";
+import { reactionNamed } from "./reaction-emoji.js";
 
 /** oRPC's own code for an input its schema refused. */
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
@@ -464,9 +466,20 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, channel, delegationId, lines, ...words } = input.body;
-        const metadata = spokenLineMetadata({ channel, delegationId });
-        const spoken = metadata === undefined ? words : { ...words, metadata };
+        const { retry, channel, delegationId, lines, comment, ...words } = input.body;
+
+        // Note that notes on a page go as a comment's line, its member's words drawn in place of the words the agent reads, and the servers they name read from those words alone, as a comment's are.
+        const metadata =
+          comment === undefined
+            ? spokenLineMetadata({ channel, delegationId })
+            : commentLineMetadata({
+                threadId: words.clientKey,
+                page: { title: comment.title },
+                words: comment.words,
+              });
+
+        const said = comment === undefined ? words : { ...words, serverWords: comment.words };
+        const spoken = metadata === undefined ? said : { ...said, metadata };
         // A delegation starts its turn on the caller's lines already recorded, rather than writing its words again.
         const line = lines === undefined ? spoken : { ...spoken, adopts: lines };
 
@@ -494,7 +507,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, threadRoot, ...words } = input.body;
+        // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
+        const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
 
@@ -541,17 +555,17 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         }
 
         yield* admitsPlanWriter(context.userId, agent);
-        const { kind } = input.body;
+        const reaction = reactionNamed(input.body.kind);
 
-        // Note that the service takes 👍 and 👎 alone until every client it serves reads any kind.
-        if (!isOfferedReaction(kind)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
         const outcome = yield* hostedStoreOrUnavailable(
           reactManagerChat(context.userId, {
             agentId: agent.id,
             messageId: input.params.message,
             by: MANAGER_CHAT_AUTHOR.PERSON,
-            kind,
+            kind: reaction.name,
+            emoji: reaction.emoji,
             reacted: input.body.reacted,
             now: yield* DateTime.nowAsDate,
           }),

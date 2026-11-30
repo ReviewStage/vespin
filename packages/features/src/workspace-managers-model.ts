@@ -7,12 +7,16 @@
  * The desktop's sidebar (`@repo/panel`'s `workspace-managers.ts`) and the
  * iOS app's Tasks tab and Search list them alike from here. A reader may
  * sort them otherwise (`MANAGER_SORT`, `sortedManagers`): by when each last
- * moved, by name, or by when each was started, the default.
+ * moved, by name, or by when each was started, the default. The ones the
+ * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
+ * its pin stands.
  */
 
 import { AGENT_KIND, type AgentSummary, type ListedAgent } from "./agent-wire.js";
+import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { readsUnread } from "./read-mark.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
+import type { TaskAgentPin } from "./task-wire.js";
 
 /** An agent as a list of Managers reads it: who it is, where, whether archived, and when it started. */
 type ListedManager = Pick<
@@ -35,6 +39,13 @@ export const MANAGER_SORT = {
 } as const;
 
 export type ManagerSort = (typeof MANAGER_SORT)[keyof typeof MANAGER_SORT];
+
+/** What each sort is called among a Managers list's Sort by choices, in the order they are offered, on every client. */
+export const MANAGER_SORT_WORDS = {
+  [MANAGER_SORT.RECENT_ACTIVITY]: "Recent activity",
+  [MANAGER_SORT.NAME]: "Name",
+  [MANAGER_SORT.CREATED]: "Date created",
+} as const satisfies Record<ManagerSort, string>;
 
 /** What a list of Managers is sorted by where the reader chose nothing: newest started first, as it always stood. */
 export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.CREATED;
@@ -104,4 +115,138 @@ export function managerChatUnread(
     { ...(agent.readThrough === undefined ? undefined : { readThrough: agent.readThrough }) },
     agent.saidAt,
   );
+}
+
+/** A Manager the reader pinned, and where its pin stands among the reader's other pins. */
+export interface PinnedManager<Agent extends AgentSummary = ListedAgent> {
+  readonly agent: Agent;
+  readonly place: PinPlace;
+}
+
+/**
+ * The Managers of `managers` the reader pinned, by `pins`, the reader's pins
+ * of agents, each with where its pin stands, in the order Pinned stands its
+ * pins: those dragged to a place by it, then the rest newest pinned first
+ * (`pin-order.ts`).
+ */
+export function pinnedManagersOf<Agent extends AgentSummary>(
+  managers: readonly Agent[],
+  pins: readonly TaskAgentPin[],
+): readonly PinnedManager<Agent>[] {
+  const byId = new Map(managers.map((agent) => [agent.id, agent]));
+
+  const pinned = pins.flatMap((pin): PinnedManager<Agent>[] => {
+    const agent = pin.taskId === null ? byId.get(pin.agentId) : undefined;
+
+    return agent === undefined
+      ? []
+      : [{ agent, place: { at: pin.pinnedAt, position: pin.pinPosition } }];
+  });
+
+  return inPinOrder(pinned, (each) => each.place);
+}
+
+/** An agent this window pinned or unpinned, on the task it stands on (none for a Manager on none), and when, which the service has not answered. */
+export interface PendingAgentPin {
+  readonly pinned: boolean;
+  readonly taskId: string | null;
+  readonly at: number;
+}
+
+/** `pins` with each agent still out pinned or unpinned, a pin made here standing last among them; the same array where none is out. */
+export function agentPinsWith(
+  pins: readonly TaskAgentPin[],
+  pending: ReadonlyMap<string, PendingAgentPin>,
+): readonly TaskAgentPin[] {
+  if (pending.size === 0) return pins;
+  const left = pins.filter(({ agentId }) => !pending.has(agentId));
+
+  const kept = [...pending].flatMap(([agentId, { pinned, taskId, at }]) =>
+    pinned
+      ? [pins.find((pin) => pin.agentId === agentId) ?? { agentId, taskId, pinnedAt: at }]
+      : [],
+  );
+
+  return [...left, ...kept];
+}
+
+/** What a run of a group's rows is: task rows, or one Manager. */
+export const PLACED_RUN = {
+  ROWS: "rows",
+  MANAGER: "manager",
+} as const;
+
+/** A run of a group's rows: consecutive task rows, each top row with the rows under it, or one Manager. */
+export type PlacedRun<Row, Agent> =
+  | { readonly kind: typeof PLACED_RUN.ROWS; readonly rows: readonly Row[] }
+  | { readonly kind: typeof PLACED_RUN.MANAGER; readonly agent: Agent };
+
+/** A Manager a group holds, and where it stands among the group's tasks. */
+export interface PlacedManager<Agent> {
+  readonly agent: Agent;
+  readonly place: PinPlace;
+}
+
+/**
+ * A group's rows with its Managers standing among its tasks in the one order
+ * of their places, as the desktop's Pinned mixes pinned Managers among its
+ * pins and a section mixes the Managers it keeps among its tasks
+ * (`sidebar-entries.tsx`): each top task row, with the rows under it, at
+ * `placeOf` its task, each Manager at its own place. A top row `placeOf`
+ * places nowhere keeps its place after the ones placed, in the group's order.
+ */
+export function managersAmongRows<
+  Row extends { readonly depth: number; readonly task: { readonly id: string } },
+  Agent,
+>(
+  rows: readonly Row[],
+  managers: readonly PlacedManager<Agent>[],
+  placeOf: (taskId: string) => PinPlace | undefined,
+): PlacedRun<Row, Agent>[] {
+  type Item =
+    | { readonly rows: readonly Row[]; readonly place: PinPlace | undefined }
+    | { readonly agent: Agent; readonly place: PinPlace };
+
+  const tops: Row[][] = [];
+
+  for (const row of rows) {
+    const last = tops.at(-1);
+
+    if (row.depth === 0 || last === undefined) tops.push([row]);
+    else last.push(row);
+  }
+
+  const taskItems: Item[] = tops.map((top) => ({
+    rows: top,
+    place: top[0] === undefined ? undefined : placeOf(top[0].task.id),
+  }));
+
+  const placed = (item: Item): item is Item & { readonly place: PinPlace } =>
+    item.place !== undefined;
+
+  const ordered: Item[] = [
+    ...inPinOrder(
+      [...taskItems.filter(placed), ...managers.map((each) => ({ ...each }))],
+      (item) => item.place,
+    ),
+    ...taskItems.filter((item) => !placed(item)),
+  ];
+
+  const runs: PlacedRun<Row, Agent>[] = [];
+  // Note that a run of task rows is gathered into one array it owns, appended to in place, since copying it for every top row would be quadratic in a long group.
+  let gathering: Row[] | undefined;
+
+  for (const item of ordered) {
+    if ("agent" in item) {
+      gathering = undefined;
+      runs.push({ kind: PLACED_RUN.MANAGER, agent: item.agent });
+    } else if (gathering === undefined) {
+      gathering = [...item.rows];
+      runs.push({ kind: PLACED_RUN.ROWS, rows: gathering });
+    } else {
+      gathering.push(...item.rows);
+    }
+  }
+
+  return runs;
 }

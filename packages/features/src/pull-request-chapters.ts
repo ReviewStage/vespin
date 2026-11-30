@@ -1,3 +1,4 @@
+import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import ignore from "ignore";
 import type { AgentChangedFile, ReviewThread } from "./agent-wire.js";
@@ -67,17 +68,25 @@ export type HunkRef = typeof hunkRefSchema.Type;
 /** A line of a file, counted from one. */
 const lineNumberSchema = EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(1));
 
+/** A line reference's fields, which its stored schema and a client's read share. */
+const lineRefFields = {
+  path: EffectSchema.String,
+  side: EffectSchema.Literals(Object.values(LINE_REF_SIDE)),
+  startLine: lineNumberSchema,
+  endLine: lineNumberSchema,
+};
+
+/** A line reference's lines run forward. */
+const forwardLines = EffectSchema.makeFilter(
+  (ref: { readonly startLine: number; readonly endLine: number }) => ref.startLine <= ref.endLine,
+);
+
 /**
  * Lines of one file a key change points at: the new file's where it counts
  * additions, the old file's where it counts deletions, from its first line
  * to its last.
  */
-export const lineRefSchema = EffectSchema.Struct({
-  path: EffectSchema.String,
-  side: EffectSchema.Literals(Object.values(LINE_REF_SIDE)),
-  startLine: lineNumberSchema,
-  endLine: lineNumberSchema,
-}).check(EffectSchema.makeFilter((ref) => ref.startLine <= ref.endLine));
+export const lineRefSchema = EffectSchema.Struct(lineRefFields).check(forwardLines);
 
 export type LineRef = typeof lineRefSchema.Type;
 
@@ -103,6 +112,31 @@ export const chapterSchema = EffectSchema.Struct({
 });
 
 export type Chapter = typeof chapterSchema.Type;
+
+/**
+ * One chapter as a client reads it from the service, which may have
+ * learned words this build does not know: a kind it does not know reads as
+ * a story, a risk as medium, and a line reference on a side it does not
+ * know is left out, since it could place it on neither file. The stored
+ * chapter keeps its strict schema (`chapterSchema`).
+ */
+export const chapterReadSchema = EffectSchema.Struct({
+  ...chapterSchema.fields,
+  kind: literalsReadingUnknown(Object.values(CHAPTER_KIND), CHAPTER_KIND.STORY),
+  keyChanges: EffectSchema.Array(
+    EffectSchema.Struct({
+      ...keyChangeSchema.fields,
+      lineRefs: arrayReadingKnown(
+        EffectSchema.Struct({ ...lineRefFields, side: itemKind(lineRefFields.side) }).check(
+          forwardLines,
+        ),
+      ),
+    }),
+  ),
+  risk: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(CHAPTER_RISK), CHAPTER_RISK.MEDIUM),
+  ),
+});
 
 /** One hunk a chapter may hold: its name, and the hunk itself, null for a file with no hunks. */
 export interface ChapterHunk {

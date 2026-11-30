@@ -9,8 +9,10 @@ import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openRunningTurn, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { afterEach, vi } from "vitest";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -180,7 +182,10 @@ const openAgent = (connected: boolean) =>
     return { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
   });
 
-/** Charles's workspace, connected to the Slack team, with Dean a member of it and a Manager Charles started there in a turn Dean opened. */
+/** The address this deployment answers at, which a Manager's face's picture is served from. */
+const DEPLOYMENT_ORIGIN = "https://vespin.test";
+
+/** Charles's workspace, connected to the Slack team, with Dean a member of it and a Manager Charles started there, named and wearing the yellow ghost, in a turn Dean opened. */
 const openManagerDeanAsked = Effect.gen(function* () {
   const db = yield* Database;
   const [charles, dean] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -205,6 +210,8 @@ const openManagerDeanAsked = Effect.gen(function* () {
       prompt: null,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       kind: AGENT_KIND.MANAGER,
+      title: "Release captain",
+      face: { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.YELLOW },
     }),
   ).agent;
 
@@ -216,6 +223,10 @@ const openManagerDeanAsked = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it.effect("a workspace that holds no Slack bot token is refused", () =>
     Effect.gen(function* () {
       const caller = yield* openAgent(false);
@@ -257,6 +268,32 @@ it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {
       assert.deepEqual(
         [shared?.args.channel_id, shared?.args.thread_ts],
         ["D0001", "1700000000.000100"],
+      );
+      const posted = calls.find((call) => call.method === "chat.postMessage");
+      assert.deepEqual([posted?.args.username, posted?.args.icon_url], [undefined, undefined]);
+    }),
+  );
+
+  it.effect("a Manager's message shows its own name and face in the bot's place", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("APP_DEPLOYMENT_ORIGIN", DEPLOYMENT_ORIGIN);
+      const { dean, caller } = yield* openManagerDeanAsked;
+      const calls: SlackCall[] = [];
+
+      const answer = yield* runSendSlackMessage(
+        { caller },
+        { text: "The release is out.", member: dean },
+        noSandbox,
+      ).pipe(Effect.provideService(SlackBot, slackBotOver(postingSlack(calls))));
+
+      assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
+      const posted = calls.find((call) => call.method === "chat.postMessage");
+      assert.deepEqual(
+        [posted?.args.username, posted?.args.icon_url],
+        [
+          "Release captain",
+          "https://vespin.test/api/slack/manager-face?character=ghost&color=yellow&v=1",
+        ],
       );
     }),
   );

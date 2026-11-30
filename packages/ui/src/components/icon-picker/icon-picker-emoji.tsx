@@ -1,26 +1,41 @@
+import {
+  EMOJI_CATEGORY,
+  type EmojiCategory,
+  type EmojiGroup,
+  emojiGroups,
+  findEmoji,
+} from "@repo/features/emoji-model";
 import { emojiSchema } from "@repo/features/emoji-wire";
 import { noMatchWords, readingWords } from "@repo/features/words";
 import { queryOptions, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { memo, type ReactNode } from "react";
-import { type EmojiGroup, emojiGroups, findEmoji } from "../../section-icon-model.js";
+import { memo, type ReactNode, useRef } from "react";
+import { createPortal } from "react-dom";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
+import { IconPickerCategories, type IconPickerCategory } from "./icon-picker-categories.js";
+import { useIconPickerFrame } from "./icon-picker-frame.js";
 
 /**
  * icon-picker-emoji.tsx -- the icon picker's emoji: every emoji by category, loaded the first time they are shown, and the emoji a search finds, an emoji typed or pasted into it first.
  *
- * The emoji are `unicode-emoji-json`'s, a chunk of their own loaded once
+ * The emoji are `@repo/features/emoji-data`'s, a chunk of their own loaded once
  * per window the first time a picker reads them (`useEmojiGroups`, which
  * the picker's owner calls where it shows them or a search looks in them),
  * so no window parses them before. With nothing
  * searched, `IconPickerEmoji` draws every emoji under its category's name,
- * the one chosen, or else the first, the grid's tab stop. A search draws
+ * Slack's, the one chosen, or else the first, the grid's tab stop, and
+ * stands a category bar in the picker's band (`IconPickerCategories`), the
+ * owner's own group first under a clock, then each category under its glyph;
+ * a press jumps the grid to the group, and the group in view is underlined
+ * as the grid scrolls, its name standing at the grid's top. A search draws
  * an emoji typed or picked into it (⌃⌘Space) first, so one newer than the
  * grid's still can be chosen, then whatever the owner's own set found
  * beside the emoji (`beside`, as a section's glyphs), then the emoji whose
- * name it matches; the first drawn is the tab stop. Where nothing is
- * found, the grid says why: the owner's set still loading or failed, the
+ * name, keywords, or shortcodes it matches, best first
+ * (`@repo/features/emoji-model`); the first drawn is the tab stop. Where
+ * nothing is found, the grid says why: the owner's set still loading or failed, the
  * emoji's, or that nothing matched. An owner whose emoji is picked in a
  * color, as a Manager's face is, hands `colors`, and a press then floats the
  * emoji's colors from it (`IconPickerChoice`'s flyout) rather than choosing it.
@@ -44,6 +59,26 @@ const TYPED_EMOJI = "Emoji";
 /** What the emoji found by name are offered under after one typed. */
 const MORE_EMOJI = "More emoji";
 
+/** The glyph each category wears in the category bar. */
+const CATEGORY_GLYPH = {
+  [EMOJI_CATEGORY.SMILEYS_PEOPLE]: GLYPH.EMOJI_SMILEYS_PEOPLE,
+  [EMOJI_CATEGORY.NATURE]: GLYPH.EMOJI_NATURE,
+  [EMOJI_CATEGORY.FOOD]: GLYPH.EMOJI_FOOD,
+  [EMOJI_CATEGORY.TRAVEL]: GLYPH.EMOJI_TRAVEL,
+  [EMOJI_CATEGORY.ACTIVITIES]: GLYPH.EMOJI_ACTIVITIES,
+  [EMOJI_CATEGORY.OBJECTS]: GLYPH.EMOJI_OBJECTS,
+  [EMOJI_CATEGORY.SYMBOLS]: GLYPH.EMOJI_SYMBOLS,
+  [EMOJI_CATEGORY.FLAGS]: GLYPH.EMOJI_FLAGS,
+} as const satisfies Record<EmojiCategory, React.ComponentType>;
+
+/** A group as the category bar offers it: under its category's glyph, or the lead's, an owner's own group standing under none. */
+function categoryOf(group: EmojiGroup): IconPickerCategory {
+  return {
+    name: group.name,
+    glyph: group.category === undefined ? GLYPH.EMOJI_LEAD : CATEGORY_GLYPH[group.category],
+  };
+}
+
 /** Whether a search, trimmed, is one emoji. */
 const isOneEmoji = Schema.is(emojiSchema);
 
@@ -51,8 +86,8 @@ const isOneEmoji = Schema.is(emojiSchema);
 const emojiQuery = queryOptions({
   queryKey: EMOJI_KEY,
   queryFn: (): Promise<EmojiGroup[]> =>
-    import("unicode-emoji-json/data-by-group.json").then(
-      (module) => emojiGroups(module.default),
+    import("@repo/features/emoji-data").then(
+      (module) => emojiGroups(module.EMOJI_DATA),
       () => Promise.reject(new Error(EMOJI_FAILED)),
     ),
   staleTime: Number.POSITIVE_INFINITY,
@@ -110,7 +145,7 @@ export function IconPickerEmojiChoice({
   onPress,
 }: {
   emoji: string;
-  /** What a reader hears it as: its Unicode name, or the emoji itself where none is known. */
+  /** What a reader hears it as: its CLDR name, or the emoji itself where none is known. */
   label: string;
   pressed: boolean;
   stop: boolean;
@@ -199,29 +234,57 @@ function emojiNote({ groups, failed }: EmojiLoaded): string {
   return groups === undefined ? EMOJI_READING : NO_EMOJI_MATCH;
 }
 
-/** The emoji with nothing searched: every one under its category's name; the one chosen, or the first, is the grid's tab stop. */
+/** The emoji with nothing searched: the owner's own group first (`lead`), then every one under its category's name, with the category bar in the picker's band; the one chosen, or the first, is the grid's tab stop. */
 function EmojiGroups({
   loaded,
+  lead,
   chosen,
   press,
 }: {
   loaded: EmojiLoaded;
+  lead: EmojiGroup | undefined;
   chosen: string | undefined;
   press: EmojiPress;
 }): React.JSX.Element {
-  const groups = loaded.groups;
+  const loadedGroups = loaded.groups ?? [];
+  const groups = lead === undefined ? loadedGroups : [lead, ...loadedGroups];
 
-  if (groups === undefined || groups.length === 0) {
-    return <NoteLine look={NOTE_LINE_LOOK.LIST}>{emojiNote(loaded)}</NoteLine>;
-  }
+  const note =
+    loadedGroups.length === 0 ? (
+      <NoteLine look={NOTE_LINE_LOOK.LIST}>{emojiNote(loaded)}</NoteLine>
+    ) : null;
 
   const all = groups.flatMap((group) => group.emojis);
   const stop = all.find((one) => one.emoji === chosen) ?? all[0];
 
+  // Each group's box, in the bar's order, which the bar jumps the grid to and reads the place of.
+  const boxes = useRef<(HTMLElement | null)[]>([]);
+  boxes.current.length = groups.length;
+  const frame = useIconPickerFrame();
+
+  const bar =
+    frame.band === null || frame.scroller === null || loadedGroups.length === 0
+      ? null
+      : createPortal(
+          <IconPickerCategories
+            categories={groups.map(categoryOf)}
+            groups={boxes}
+            scroller={frame.scroller}
+          />,
+          frame.band,
+        );
+
   return (
     <>
-      {groups.map((group) => (
-        <IconPickerGroup key={group.name} name={group.name}>
+      {bar}
+      {groups.map((group, at) => (
+        <IconPickerGroup
+          key={group.name}
+          name={group.name}
+          ref={(box) => {
+            boxes.current[at] = box;
+          }}
+        >
           {group.emojis.map((one) => (
             <EmojiCell
               key={one.emoji}
@@ -236,13 +299,14 @@ function EmojiGroups({
           ))}
         </IconPickerGroup>
       ))}
+      {note}
     </>
   );
 }
 
 /**
  * What a search found: an emoji typed into it first, then what the owner's
- * set found (`beside`), then the emoji whose name it matches. The first
+ * set found (`beside`), then the emoji it matches, best first. The first
  * found is the grid's tab stop.
  */
 function FoundEmoji({
@@ -260,8 +324,8 @@ function FoundEmoji({
 }): React.JSX.Element {
   const typed = query.trim();
   const typedOne: readonly EmojiOne[] = isOneEmoji(typed) ? [{ emoji: typed, name: typed }] : [];
-  const groups = loaded.groups === undefined ? [] : findEmoji(loaded.groups, query);
-  const named = groups.flatMap((group) => group.emojis).filter((one) => one.emoji !== typed);
+  const found = loaded.groups === undefined ? [] : findEmoji(loaded.groups, query);
+  const named = found.filter((one) => one.emoji !== typed);
   const besideFound = beside?.found;
 
   if (besideFound === undefined && typedOne.length === 0 && named.length === 0) {
@@ -325,6 +389,7 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   beside,
   colors,
   opened,
+  lead,
 }: {
   /** Every emoji by category; none while they load or where they failed to. */
   groups: readonly EmojiGroup[] | undefined;
@@ -341,11 +406,15 @@ export const IconPickerEmoji = memo(function IconPickerEmoji({
   colors?: IconPickerEmojiColors | undefined;
   /** The emoji whose colors stand open, where `colors` is handed; none where none do. */
   opened?: string | undefined;
+  /** The owner's own group, drawn first with nothing searched, as a reaction's 👍 and 👎; none where every emoji stands under its category alone. */
+  lead?: EmojiGroup | undefined;
 }): React.JSX.Element {
   const loaded = { groups, failed };
   const press = { onEmoji, colors, opened };
 
-  if (query.trim() === "") return <EmojiGroups loaded={loaded} chosen={chosen} press={press} />;
+  if (query.trim() === "") {
+    return <EmojiGroups loaded={loaded} lead={lead} chosen={chosen} press={press} />;
+  }
 
   return <FoundEmoji loaded={loaded} query={query} chosen={chosen} press={press} beside={beside} />;
 });

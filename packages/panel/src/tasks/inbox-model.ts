@@ -13,7 +13,7 @@ import {
 import type { TaskFileRequest } from "@repo/features/task-wire";
 import type { TasksFileAnswer } from "@repo/features/tasks-view";
 import type { AppInboxWaitingItem } from "@repo/host/app-state";
-import { UNHEARD_OFFLINE } from "./agent-model.js";
+import { ARCHIVED_AGENT_WORDS, UNHEARD_OFFLINE } from "./agent-model.js";
 import type { SnippetLines } from "./code-snippet-model.js";
 import { refusalLine, refusalPasses } from "./file-tab-model.js";
 
@@ -45,9 +45,6 @@ export interface InboxNoteReading {
   readonly unarchive: boolean;
 }
 
-/** What a card says of a send refused because its agent is archived on its own. */
-const AGENT_ARCHIVED_NOTE = "This agent is archived.";
-
 /**
  * What a card says of its last send, by its agent as the window lists it.
  * Note that the service refuses a send to an agent archived on its own as
@@ -64,7 +61,7 @@ export function inboxNoteReading(
 ): InboxNoteReading {
   const archived = note.failure === AGENT_CALL_FAILURE.NOT_FOUND && agent?.archivedAt !== undefined;
 
-  if (archived) return { words: AGENT_ARCHIVED_NOTE, unarchive: true };
+  if (archived) return { words: ARCHIVED_AGENT_WORDS.NOTE, unarchive: true };
   const offline = !connected && note.failure === AGENT_CALL_FAILURE.UNANSWERED;
 
   return { words: offline ? UNHEARD_OFFLINE.ALONE : note.words, unarchive: false };

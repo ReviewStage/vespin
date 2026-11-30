@@ -36,9 +36,10 @@
  * Postgres orders them.
  */
 
+import { defineMeta } from "@orpc/contract";
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
-import { Option, Schema, SchemaTransformation } from "effect";
+import { Effect, Option, Schema, SchemaTransformation } from "effect";
 import { ANY_PROCEDURE_REFUSALS, declaredProcedure, refuses } from "./contract/base.js";
 import type { HOSTED_ERRORS } from "./contract/errors.js";
 import { LIVE_POLL, sealedLiveQuerySchema } from "./live-wire.js";
@@ -344,6 +345,66 @@ function rowsReading<Row extends LiveRowSchema>(row: Row) {
 type RowsReading<Row extends LiveRowSchema> = ReturnType<typeof rowsReading<Row>>;
 
 /**
+ * How many rows a sliced decode reads before it yields (`liveRowsInSlices`):
+ * some 5 ms of Schema's work on a Mac.
+ */
+const ROWS_A_SLICE = 1_000;
+
+/** A read's rows decoded a slice at a time, as `liveRowsInSlices` makes them. */
+export interface SlicedLiveRows<Rows> {
+  readonly decodeInSlices: (
+    carried: Readonly<Record<string, readonly unknown[]>>,
+  ) => Effect.Effect<Rows>;
+}
+
+/**
+ * A read's rows decoded as its `rows` decodes them, each row under its
+ * part's `row` and one that does not read left out, but `rowsASlice` rows
+ * at a time (`ROWS_A_SLICE` where none is named), yielding between slices.
+ * Note that it is for a read whose whole answer runs to thousands of rows,
+ * an account's Inbox or task list, because the Mac's host decodes on
+ * Electron's main process, where one decode of such an answer held main's
+ * loop for hundreds of milliseconds, and a phone's host decodes on its JS
+ * thread, which a read of thousands of agents slices finer. A part an
+ * answer leaves out decodes as no rows, or, one declared optional, as absent.
+ */
+export function liveRowsInSlices<const Parts extends LiveParts>(
+  parts: Parts,
+  rowsASlice: number = ROWS_A_SLICE,
+): SlicedLiveRows<Schema.Struct<RowsFields<Parts>>["Type"]> {
+  const decoders = Object.entries<AnyLiveRows>(parts).map(
+    ([part, rows]) => [part, Schema.decodeUnknownOption(rows.row), rows.optional === true] as const,
+  );
+
+  return {
+    decodeInSlices: (carried) =>
+      Effect.gen(function* () {
+        const decoded: Record<string, unknown[]> = {};
+        let read = 0;
+
+        for (const [part, decodeRow, optional] of decoders) {
+          // Note that an optional part the answer leaves out stays out, as `rows` decodes it, so a reader tells a service before it from one that answered it empty.
+          if (optional && carried[part] === undefined) continue;
+          const kept: unknown[] = [];
+
+          for (const row of carried[part] ?? []) {
+            if (read > 0 && read % rowsASlice === 0) yield* Effect.yieldNow;
+            read += 1;
+            const one = decodeRow(row);
+
+            if (Option.isSome(one)) kept.push(one.value);
+          }
+
+          decoded[part] = kept;
+        }
+
+        // SAFETY: every part is decoded above under its own row, as `rowsReading` decodes it.
+        return decoded as Schema.Struct<RowsFields<Parts>>["Type"];
+      }),
+  };
+}
+
+/**
  * Declares a live read, deriving its query, its answer, and its rows from
  * what it names. Fails where a part names no order, since its rows would
  * stand as Postgres happens to read them.
@@ -421,6 +482,17 @@ export function liveRead<
 }
 
 /**
+ * Each part's rows, carried on the read's procedure. Note that its answer
+ * holds the rows as JSON text, which no walk of the output reaches, so the
+ * repository check that every answer a client decodes reads its closed sets
+ * tolerantly reads the rows here (`scripts/strict-read-sets.ts`).
+ */
+export const [liveRowsMeta, getLiveRows] = defineMeta(
+  "liveRows",
+  (incoming: LiveParts, _current: LiveParts | undefined) => incoming,
+);
+
+/**
  * The read's procedure in the live contract: a GET at its path, its query
  * the declared params and the mode's poll fields, its output its answer
  * flipped (`packages/service/src/orpc/base.ts`), and the refusals it names.
@@ -432,6 +504,7 @@ export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
       read.errors as Read["errors"],
     )
     .meta(openapi({ method: HTTP_METHOD.GET, path: read.path }))
+    .meta(liveRowsMeta(read.parts))
     .input(
       // SAFETY: a query's fields decode with no services, so it is the codec from its `Encoded` to its `Type`.
       read.input as Schema.Codec<Read["input"]["Type"], Read["input"]["Encoded"]>,

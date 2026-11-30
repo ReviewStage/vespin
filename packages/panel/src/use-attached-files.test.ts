@@ -9,7 +9,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { pointAtTurns } from "@repo/ui/testing/point-at-turns";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { closeHistory } from "@tiptap/pm/history";
-import { Effect } from "effect";
+import { Effect, Record } from "effect";
 import { act, createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test } from "vitest";
@@ -278,8 +278,7 @@ function held(container: HTMLElement) {
 }
 
 test("a picture and a PDF dropped on the agent's box are held as their chips in the words by their own names, and say nothing", async () => {
-  // SAFETY: BOXES is a literal keyed by its boxes alone.
-  for (const box of Object.keys(BOXES) as (keyof typeof BOXES)[]) {
+  for (const box of Record.keys(BOXES)) {
     const container = await mounted(box);
     await drop(container, [png("IMG_1234.png"), pdf("spec.pdf")]);
     assert.deepEqual(
@@ -301,9 +300,39 @@ test("two files of one name, and one whose name holds brackets, each stand in th
   });
 });
 
+test("a file that is no picture, PDF, or text is held as a file of any other kind, whatever its name and type say", async () => {
+  let composer: ReturnType<typeof useAgentComposer> | undefined;
+
+  const container = await drawn(
+    createElement(HandedBox, {
+      hand: (each) => {
+        composer = each;
+      },
+    }),
+  );
+
+  const zip = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00])], "bundle.zip", {
+    type: "application/zip",
+  });
+
+  // Note that bytes with a NUL in them are no text, though the file is named and typed as one.
+  const binary = new File([new Uint8Array([0x68, 0x00, 0x69])], "notes.txt", {
+    type: "text/plain",
+  });
+
+  await drop(container, [zip, binary]);
+  assert.equal(held(container).note, null);
+  assert.deepEqual(
+    composer?.held.attachments.map((file) => [file.name, file.mediaType]),
+    [
+      ["bundle.zip", AGENT_ATTACHMENT_TYPE.OTHER],
+      ["notes.txt", AGENT_ATTACHMENT_TYPE.OTHER],
+    ],
+  );
+});
+
 test("a picture and a PDF pasted into the agent's box are held as their chips in the words, the paste writing no words of its own", async () => {
-  // SAFETY: BOXES is a literal keyed by its boxes alone.
-  for (const box of Object.keys(BOXES) as (keyof typeof BOXES)[]) {
+  for (const box of Record.keys(BOXES)) {
     const container = await mounted(box);
     assert.equal(
       await paste(container, [png("image.png"), pdf("spec.pdf")]),
@@ -739,8 +768,7 @@ test("pictures past the bytes a message carries together leave the last out of t
   const size = Math.floor(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES / 2.5);
   assert.ok(size <= AGENT_BOUNDS.MAX_IMAGE_BYTES);
 
-  // SAFETY: BOXES is a literal keyed by its boxes alone.
-  for (const box of Object.keys(BOXES) as (keyof typeof BOXES)[]) {
+  for (const box of Record.keys(BOXES)) {
     const container = await mounted(box);
     await drop(container, [png("one.png", size), png("two.png", size), png("three.png", size)]);
     assert.deepEqual(

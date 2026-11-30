@@ -24,8 +24,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const task = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-      // A sandbox state the wire names no longer, as a service ahead of or behind this build may answer.
-      const unread = { ...agentListRow(task, 2), id: "agent-2", sandboxState: "stopped" };
+      // A title of no shape the wire reads, as a service that wrote the row wrong may answer.
+      const unread = { ...agentListRow(task, 2), id: "agent-2", title: 42 };
       const dropped: Array<readonly [string, number]> = [];
       const taken: number[] = [];
 

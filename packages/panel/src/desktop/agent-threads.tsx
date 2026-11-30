@@ -12,7 +12,9 @@ import {
   inboxSearchWordsOf,
   listedItems,
   NOTHING_HERE,
+  postedBy,
 } from "@repo/features/inbox-list-model";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BackButton, FILL_ELEMENT, Fill, Toolbar, useMinute } from "@repo/ui";
@@ -119,6 +121,7 @@ export function AgentThreads({
   shown,
   active,
   onChoose,
+  onOpenElsewhere,
   onBack,
   tabbed,
 }: {
@@ -137,6 +140,8 @@ export function AgentThreads({
   /** Whether the card holds the keys, for K, J, and Escape, and an item opened to be read. */
   active: boolean;
   onChoose: (itemId: string | undefined) => void;
+  /** Opens an item pressed somewhere other than beside the list, answering whether it did: a Manager's ask, in its chat's thread (`manager-chat-ask.tsx`); none where every item opens beside the list. */
+  onOpenElsewhere?: ((item: Pick<InboxItem, "key">) => boolean) | undefined;
   /** Goes back to the agent's transcript, as its crumb in a thread does. */
   onBack: () => void;
   /** Whether the transcript is a sibling tab rather than the step behind, so the list leads with no ‹ Transcript and Escape leaves it be. */
@@ -151,7 +156,7 @@ export function AgentThreads({
 
   // Note that the list draws the agent's items as rows, and the pane draws the chosen one whole, found by its id.
   const posted = useMemo(
-    () => [...open, ...settled].filter((item) => item.agentId === agentId),
+    () => [...open, ...settled].filter(postedBy(agentId)),
     [open, settled, agentId],
   );
 
@@ -204,6 +209,7 @@ export function AgentThreads({
   });
 
   const choose = (each: InboxListed<InboxAnyHolder>) => {
+    if (onOpenElsewhere?.(each.item) === true) return;
     columns.onOpen(each.item.id);
     onChoose(each.item.id);
   };

@@ -359,13 +359,13 @@ const ROLE_WORDS = {
   [WORKSPACE_ROLE.MEMBER]: "a member",
 } as const satisfies Record<WorkspaceRole, string>;
 
-/** What a mention of a person is handed as: who they are in the workspace, and that the agent reaches them only by naming them in what it writes. */
+/** What a mention of a person is handed as: who they are in the workspace, and how the agent reaches them. */
 function personNoteOf(userId: string, name: string, reads: MentionedReads): string {
   const person = reads.people.get(userId);
 
   if (person === undefined) return `The person "${name}": not a member of your workspace.`;
 
-  return `The developer pointed you at ${person.name}, ${ROLE_WORDS[person.role]} of your workspace. No tool of yours reaches them, so where the work needs them, name them in what you write, as the developer's mention of them is written.`;
+  return `The developer pointed you at ${person.name}, ${ROLE_WORDS[person.role]} of your workspace. Where the work needs them, reach them with a tool of yours that takes a member, or name them in what you write, as the developer's mention of them is written.`;
 }
 
 /**

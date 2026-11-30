@@ -1,8 +1,10 @@
-# search.yaml -- the Search tab: what it says before anything is typed, a place a query finds as a "Go to …" command, the tasks, Inbox items, agents, people, and automations a query finds, each in its own section, a task opened from them, what it says where nothing matches, and the task opened standing under Recent once nothing is typed.
+# search.yaml -- the Search tab: what it says before anything is typed, a place a query finds as a "Go to …" command, the tasks, Inbox items, agents, people, and automations a query finds, each in its own section, an Inbox thread older than the phone holds that the service's search finds, a task opened from them, what it says where nothing matches, and the task opened standing under Recent once nothing is typed.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as `tasks.yaml` is, so the search
 # finds the fixture's tasks, the Inbox's threads, and the agents on the
@@ -12,7 +14,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 # Note that the tab is tapped by its id, since a list's round search button
 # in a compact window's bar, and a split view's search field in a regular
@@ -24,18 +26,19 @@ appId: dev.vespin.ios
     commands:
       - tapOn:
           id: "search-tab"
-# The iPad's top tab bar carries no id, so there the tab is the Search right of Tasks.
+# An iPad stands no tabs, so there Search is its sidebar's row, as a reader picks it.
 - runFlow:
     when:
-      notVisible: "Search Vespin"
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn:
-          text: "Search"
-          rightOf: "Tasks"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
 - assertVisible: "Search Vespin"
 - takeScreenshot: search-empty
-# The field is focused as the tab opens; it is pressed anyway, which a
-# focused field takes as nothing. Words nothing answers say so.
+# The tab leaves its field as it was, unfocused at first, as the system's
+# search tabs do, so the field is pressed to type. Words nothing answers say so.
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
 - assertVisible: "No results for “zzqx”"
@@ -68,6 +71,15 @@ appId: dev.vespin.ios
 - inputText: "deploy"
 - assertVisible: "Check each deploy"
 - takeScreenshot: search-automations
+# An Inbox thread settled three months back, past every item the phone
+# holds, is found by the service's search of the words once typing pauses
+# (`AGENTS_INBOX_SEARCH`, which the fixture answers), as ⌘K finds it.
+- eraseText
+- inputText: "quarter close"
+- extendedWaitUntil:
+    visible: "Quarter close: why the ledger rounds to even"
+    timeout: 10000
+- takeScreenshot: search-older-found
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
