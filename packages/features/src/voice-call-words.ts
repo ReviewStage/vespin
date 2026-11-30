@@ -50,7 +50,7 @@ export function callLengthWords(span: CallSpan): string | undefined {
 }
 
 /** What the empty transcript of an agent started blank says: its call connecting, the call listening for its first words, or the box waiting on them. */
-export const BLANK_AGENT_LINE = {
+const BLANK_AGENT_LINE = {
   CONNECTING: "Connecting the call.",
   LISTENING: "Listening. Say what you want done.",
   WAITING: "Waiting for your first message.",
