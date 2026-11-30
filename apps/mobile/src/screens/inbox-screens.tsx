@@ -2105,10 +2105,18 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
  * mention in a thread needs them, and says the read failed where they did.
  */
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
-  const { feed, read, threads } = screen.shown;
+  const { feed, read, threads, retryThreads } = screen.shown;
   const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
   const words = LIST_WORDS.ACTIVITY;
-  const failed = feed === INBOX_FEED.FAILED || (needsYou && threads === THREADS_READ.FAILED);
+  const threadsFailed = needsYou && threads === THREADS_READ.FAILED;
+  const failed = feed === INBOX_FEED.FAILED || threadsFailed;
+
+  // Note that Try again reads again whichever read failed, the Inbox's and the Manager threads' alike.
+  const tryAgain = () => {
+    if (threadsFailed) retryThreads();
+
+    if (feed === INBOX_FEED.FAILED) void screen.refresh();
+  };
 
   const reading =
     feed === INBOX_FEED.READING || !read || (needsYou && threads === THREADS_READ.READING);
@@ -2123,7 +2131,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
         readFailed
         action={{
           label: TRY_AGAIN,
-          onPress: () => void screen.refresh(),
+          onPress: tryAgain,
           look: BUTTON_LOOK.BORDERED,
         }}
       />

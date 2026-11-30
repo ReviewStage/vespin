@@ -69,6 +69,8 @@ export interface InboxFeedShown {
   readonly held: number;
   /** Where the Manager threads read stands, which an empty Needs you waits on before saying the reader is caught up, since a mention in a thread needs them. */
   readonly threads: ThreadsRead;
+  /** Reads the Manager threads again after their read failed, as an empty Needs you's Try again asks it. */
+  readonly retryThreads: () => void;
   /** Every entry unread, which Mark all as read marks. */
   readonly unread: readonly PhoneFeedEntry[];
   /** Where the account's Inbox read stands, so an empty feed says it still reads, or could not. */
@@ -94,6 +96,7 @@ interface FeedEntriesRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly groupsRead: boolean;
   readonly threads: ThreadsRead;
+  readonly retryThreads: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
 }
@@ -109,7 +112,7 @@ interface FeedEntriesRead {
 function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
   const workspaceId = chosen?.id;
-  const { page, failed } = useManagerThreads(on);
+  const { page, failed, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
@@ -147,7 +150,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
       ? THREADS_READ.READING
       : THREADS_READ.READ;
 
-  return { entries, groupsRead: read, threads: threadsRead, readerId, workspaceId };
+  return { entries, groupsRead: read, threads: threadsRead, retryThreads, readerId, workspaceId };
 }
 
 /**
@@ -197,7 +200,14 @@ function heldFeed(
  * it keeping its place until another list is chosen (`feedListed`).
  */
 export function useInboxFeed(list: FeedList): InboxFeedShown {
-  const { entries, groupsRead: read, threads, readerId, workspaceId } = useFeedEntries(true, true);
+  const {
+    entries,
+    groupsRead: read,
+    threads,
+    retryThreads,
+    readerId,
+    workspaceId,
+  } = useFeedEntries(true, true);
 
   const { data: feed = INBOX_FEED.READING } = useQuery({
     ...appStateQuery,
@@ -222,12 +232,13 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       needing: feedNeedsYouCount(ordered.entries),
       held: ordered.entries.length,
       threads,
+      retryThreads,
       unread: ordered.entries.filter((entry) => entry.unread),
       feed,
       read,
       readerId,
       workspaceId,
     }),
-    [ordered, listed, threads, feed, read, readerId, workspaceId],
+    [ordered, listed, threads, retryThreads, feed, read, readerId, workspaceId],
   );
 }
