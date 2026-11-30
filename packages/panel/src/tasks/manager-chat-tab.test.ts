@@ -649,7 +649,7 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
   );
 });
 
-test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back, and nothing as it closes", async () => {
+test("a thread opened beside the chat moves the reader's own mark of it while they look at it: read as it opens, seen as a reply lands, nothing while the window is away, seen as they look back at a reply that landed meanwhile, and nothing as they look back at nothing new or as it closes", async () => {
   const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
 
   const thread = [
@@ -696,6 +696,9 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
     "a reply landing while the reader looks away reads nothing",
   );
 
+  look(true);
+  // The reader looks away and back with nothing new drawn, which reads nothing past what the thread showed.
+  look(false);
   look(true);
   act(() => root.unmount());
   roots.splice(roots.indexOf(root), 1);

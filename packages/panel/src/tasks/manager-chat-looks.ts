@@ -178,8 +178,8 @@ export interface ThreadLooking {
  * reader can be looking at the window (`useWindowLooked`): read through as
  * the thread is first looked at in a stay, which takes back a mark of it as
  * unread; seen each time a message of it lands while it stays looked at
- * (`newestAt` moving), and as the reader looks back at the window, so what
- * it showed them, and nothing after, is read. A mark the reader set by hand
+ * (`newestAt` moving), and as the reader looks back at the window where one
+ * landed meanwhile, so what it showed them, and nothing after, is read. A mark the reader set by hand
  * (Mark as unread, from its card beside it) stands for the rest of the stay:
  * nothing but a new stay reads it. Note that it sends nothing as it stops
  * being shown or closes, unlike the whole chat's (`useManagerChatLooks`),
@@ -210,41 +210,32 @@ export function useManagerThreadLooks({
   // Note that whether the reader marked the thread unread is read as each look goes, so their mark set mid-stay holds without a look of its own.
   const handMarked = useRef(markedUnread);
   handMarked.current = markedUnread;
-  // The thread a stay's first look read, which a look back at the window sees rather than reads.
-  const opened = useRef<{ agentId: string; root: string }>(undefined);
+
+  // The thread a stay looked at last, and its newest message drawn then, past which alone a later look moves the mark.
+  const lastLook = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(
+    undefined,
+  );
 
   useEffect(() => {
     if (!shown) {
-      opened.current = undefined;
+      lastLook.current = undefined;
 
       return;
     }
 
     if (!looked) return;
-    const stay = opened.current;
+    const last = lastLook.current;
 
-    if (stay === undefined || stay.agentId !== agentId || stay.root !== root) {
-      opened.current = { agentId, root };
+    if (last === undefined || last.agentId !== agentId || last.root !== root) {
+      lastLook.current = { agentId, root, newestAt };
       markThread({ agentId, readMark: READ_MARK.READ, thread: root });
 
       return;
     }
 
-    if (!handMarked.current) markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
-  }, [agentId, root, shown, looked, markThread]);
-
-  // Note that what the thread held as it was looked at, its messages landing after the look too, is read by that look, so only a message landing while it stays looked at is a look of its own.
-  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
-
-  useEffect(() => {
-    const was = seen.current;
-    seen.current = shown ? { agentId, root, newestAt } : undefined;
-
-    if (!shown || !looked || handMarked.current || was === undefined) return;
-
-    if (was.agentId !== agentId || was.root !== root) return;
-
-    if (was.newestAt === undefined || was.newestAt === newestAt) return;
+    // Note that a look reads through the service's own clock, so one goes only once the thread drew a message past the last look, never on the reader looking back alone, which would read past a reply still on its way.
+    if (newestAt === undefined || newestAt === last.newestAt || handMarked.current) return;
+    lastLook.current = { agentId, root, newestAt };
     markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
   }, [agentId, root, shown, looked, newestAt, markThread]);
 }
