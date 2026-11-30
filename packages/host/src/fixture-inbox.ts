@@ -50,7 +50,6 @@ import {
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_KIND,
-  AGENT_MACHINE,
   AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentQueueChange,
@@ -352,10 +351,9 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, Move agents', which an agent's Move to › stands behind, and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
+/** The account's own experiments its screens stand behind: Skills', which a `/` typed in a composer offers skills by, and Goals', which the notices agent's goal moves stand behind (`fixture-notices-agent.ts`). Task descriptions' is its workspace's ({@link FIXTURE_WORKSPACE}). */
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.SKILLS]: true,
-  [EXPERIMENT.MOVE_AGENTS]: true,
   [EXPERIMENT.GOALS]: true,
 } as const;
 
@@ -3328,7 +3326,7 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run or be moved to, as Settings › Machines lists them. */
+/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run on, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -4850,24 +4848,6 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
-  },
-  // Note that a move is taken as the service takes one, answered with the agent where it now runs, on the device named or in the cloud.
-  [ACT_KIND.AGENTS_MOVE]: ({ agentId, runsOn }) => {
-    const held = stagedAgent(agentId);
-
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const { machine: _machine, mac: _mac, ...cloud } = held;
-
-    if (runsOn.machine === AGENT_MACHINE.VERCEL) return { agent: cloud };
-    const host = HOSTS.find((each) => each.id === runsOn.deviceId);
-
-    return {
-      agent: {
-        ...cloud,
-        machine: AGENT_MACHINE.DEVICE,
-        mac: { name: host?.name ?? "", deviceId: runsOn.deviceId },
-      },
-    };
   },
   // Note that a change of model, of permission mode, of servers, of name, or of pin is taken as the service takes one, answered with the agent as it then stands; the iOS run lays it over the list itself (`chosenTasksView`).
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
