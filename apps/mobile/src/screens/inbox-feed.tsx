@@ -10,6 +10,7 @@ import {
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
+  feedEntryRead,
   feedThreadPlace,
   itemMessageReminder,
   type MessageReminder,
@@ -237,11 +238,9 @@ function rowAsk(item: InboxRow, readerId: string | undefined): FootAsk {
   return asking.ask;
 }
 
-/** The Inbox items whose reminder came due, which reading `entry` lets go of, as the feed model weighs them: a thread's own item where its reminder came due (`due`), a Manager thread's asks whose reminder did (`dueAsks`), and none for a failed agent. */
+/** The Inbox items whose reminder came due, which reading `entry` lets go of, as the feed model weighs them (`feedEntryRead`). */
 export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
-  if (entry.kind === FEED_ENTRY.TASK_THREAD) return entry.due ? [entry.item.id] : [];
-
-  return entry.kind === FEED_ENTRY.MANAGER_THREAD ? entry.dueAsks : [];
+  return feedEntryRead(entry).dueItems.map(({ item }) => item.id);
 }
 
 /** Clears the reminders `itemIds` name as one write, as reading their entries does, since an item keeps no mark that would read it past its reminder; nothing where none came due. */
@@ -273,6 +272,8 @@ interface FeedDoors {
   readonly writerOpen: ReturnType<typeof useWriterOpen>;
   /** Each card's door telling the feed whether it stands in view, by its key, which reads it as the reader views it (`useFeedViewReads`). */
   readonly inView: (key: string) => (inView: boolean) => void;
+  /** Tells the feed a card's thread was opened, by its key, which lets go of its reminders come due, as viewing it does (`useFeedViewReads`). */
+  readonly opened: (key: string) => void;
   /** Remind me about this on a card's messages, each the thread's one reminder (`useRemind`'s `messageMenu`). */
   readonly remind: Pick<ReturnType<typeof useRemind>, "messageMenu">;
   /** Where each card's New stands while the feed stays in front, as the card was first drawn (`@repo/features/new-line-model`). */
@@ -417,8 +418,13 @@ function TaskThreadCard({
   );
 
   const files = useThreadMedia(item.id, media, pending);
-  const { onOpenItem } = doors;
-  const open = useCallback(() => onOpenItem(item.id), [onOpenItem, item.id]);
+  const { onOpenItem, opened } = doors;
+
+  const open = useCallback(() => {
+    opened(entry.key);
+    onOpenItem(item.id);
+  }, [opened, onOpenItem, entry.key, item.id]);
+
   const openThreadOnWeb = useOpenThreadOnWeb(holderWorkspaceId(holder));
   const repository = holderRepository(holder);
   const { onOpenLink } = doors.drawing;
@@ -876,11 +882,13 @@ function ManagerThreadCard({
 
   const body = feedCardBody(weighed, doors.newLines.line(entry.key, true, newLineOf(weighed)));
 
-  const open = () =>
+  const open = () => {
+    doors.opened(entry.key);
     router.push({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: agentId, root: rootId },
     });
+  };
 
   // The newest of the thread's asks that waits on the reader, which its box holds.
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined)?.item;
@@ -1011,7 +1019,7 @@ export function InboxFeedList({
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
-  const inView = useFeedViewReads(entries);
+  const { inView, opened } = useFeedViewReads(entries);
   const remind = useMemo(() => ({ messageMenu }), [messageMenu]);
   // Note that each card's New stands where it stood as the card was first drawn for as long as the feed stays in front, and is weighed afresh as the feed comes back to it, as Slack's New line stands.
   const [newLines, setNewLines] = useState(newLineHolds);
@@ -1027,10 +1035,20 @@ export function InboxFeedList({
       <FeedEntryCard
         key={entry.key}
         entry={entry}
-        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind, newLines }}
+        doors={{
+          readerId,
+          pictureOf,
+          onOpenItem,
+          drawing,
+          writerOpen,
+          inView,
+          opened,
+          remind,
+          newLines,
+        }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, remind, newLines],
+    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView, opened, remind, newLines],
   );
 
   return (

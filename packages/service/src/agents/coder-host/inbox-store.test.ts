@@ -1780,6 +1780,32 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's read state", (i
   );
 
   it.effect(
+    "a cancel naming when the reminder it saw came due leaves one set again since, and cancels the one it saw",
+    () =>
+      Effect.gen(function* () {
+        const { agent } = yield* openAgentIn;
+        const id = yield* postedId(agent, SETTINGS.key);
+        const taskId = agent.taskId ?? "";
+
+        const reminder = Effect.map(
+          taskInboxItems(agent.userId, taskId),
+          (items) => items.find((item) => item.id === id)?.remindAt,
+        );
+
+        const seen = new Date("2001-01-01T09:00:00Z");
+        const setAgain = new Date("2999-01-01T09:00:00Z");
+
+        yield* remindInboxItem(agent.userId, id, setAgain);
+        yield* remindInboxItem(agent.userId, id, null, null, seen);
+        assert.equal(yield* reminder, setAgain.getTime(), "a reminder set again since stands");
+
+        yield* remindInboxItem(agent.userId, id, seen);
+        yield* remindInboxItem(agent.userId, id, null, null, seen);
+        assert.equal(yield* reminder, undefined, "the reminder it saw is canceled");
+      }),
+  );
+
+  it.effect(
     "a reminder set on a message of the item's thread names it to its member alone, whom a teammate's own reminder leaves as it stands, a message of another item is refused, and setting it on the item as a whole names none",
     () =>
       Effect.gen(function* () {

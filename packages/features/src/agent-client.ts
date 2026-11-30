@@ -185,6 +185,7 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
   type InboxRemindRequest,
@@ -1913,10 +1914,10 @@ export class HostedAgentClient {
     );
   }
 
-  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
+  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null (the one that came due at `dueAt` alone, where it is named), whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
   remindInboxItem(
     itemId: string,
-    reminder: InboxRemindRequest,
+    reminder: InboxItemRemindRequest,
     key?: string,
   ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
     return Effect.map(

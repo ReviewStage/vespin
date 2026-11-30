@@ -21,6 +21,7 @@ import {
   type InboxChange,
   type InboxKeeping,
   type PlacedInboxFields,
+  remindPassesOver,
   settles,
 } from "./inbox-collections.js";
 import { answeredCollection, rowsOf } from "./live-collection.js";
@@ -163,7 +164,9 @@ function entryChanged(change: InboxChange, entry: Entry): Entry | "gone" | undef
   if (change.kind === INBOX_CHANGE.REMINDED) {
     const { until } = change;
 
-    return (entry.remindAt ?? null) === until ? undefined : { ...entry, remindAt: until };
+    return (entry.remindAt ?? null) === until || remindPassesOver(change, entry.remindAt)
+      ? undefined
+      : { ...entry, remindAt: until };
   }
 
   if (change.kind === INBOX_CHANGE.ANSWERED && entry.updatedAt > change.item.updatedAt) {

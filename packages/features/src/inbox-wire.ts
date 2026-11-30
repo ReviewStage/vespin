@@ -1595,6 +1595,22 @@ export const inboxRemindRequestSchema = EffectSchema.Struct({
 
 export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;
 
+/** Setting an Inbox item's reminder (`inboxRemindRequestSchema`), or canceling it, the one that came due at an instant alone where one is named. */
+export const inboxItemRemindRequestSchema = EffectSchema.Struct({
+  ...inboxRemindRequestSchema.fields,
+  /**
+   * On a cancel, the instant the reminder the caller saw came due at, which
+   * cancels that reminder alone, so one set again since stands, as a feed
+   * letting a reminder go once it is seen names it; absent to cancel
+   * whichever stands, as Remove does, and a client from before it did.
+   */
+  dueAt: EffectSchema.optionalKey(
+    countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT)),
+  ),
+});
+
+export type InboxItemRemindRequest = typeof inboxItemRemindRequestSchema.Type;
+
 /**
  * Marking every item of the reader's Inbox read: every item it lists, in
  * the one workspace named, or in every workspace of the account's where
