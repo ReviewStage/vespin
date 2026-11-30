@@ -17,6 +17,7 @@ import {
   type DraftState,
   draftState,
   dropsLine,
+  fillable,
   filledFrom,
   formOfInstalled,
   formSendable,
@@ -45,6 +46,7 @@ import {
   type FieldControl,
   FormField,
   GAP,
+  Inline,
   SpinnerRegion,
   Stack,
   TEXT_FIELD_FONT,
@@ -68,16 +70,17 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { replayMaskedError } from "./marks.js";
 
 /**
- * skill-form-dialog.tsx -- Settings › Skills' Create skill and Edit skill: one form of a skill's name, its description, whether agents use it on their own, and its instructions in Markdown, which a paste fills in.
+ * skill-form-dialog.tsx -- Settings › Skills' Create skill and Edit skill: one form of a skill's name, its description, whether agents use it on their own, and its instructions in Markdown, which a source's Fill or a pasted SKILL.md fills in.
  *
  * New skill opens it empty, for the people of the group whose New skill
  * opened it; a row's Edit opens it filled from the skill's `SKILL.md`, read
  * as it opens, and says what saving drops where the skill holds files
- * beside it. Pasting a `SKILL.md` into the empty Instructions fills every
- * field at once; pasting a GitHub source there asks the service to draft
- * it (`skill-form-model.ts`), a source of several skills listing them to
- * choose one from, and the draft fills the form and says so where it left a
- * skill's scripts out. Instructions read as written or drawn, Edit and
+ * beside it. The box at its head takes an `npx skills add` line or a
+ * GitHub link, and its Fill asks the service to draft it
+ * (`skill-form-model.ts`), a source of several skills listing them under
+ * the box to choose one from, and the draft fills the fields below and
+ * says so where it left a skill's scripts out. Pasting a `SKILL.md` into
+ * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
  * Preview. Create or Save waits for a name by the rule and some
  * instructions, and a refusal is said under the instructions in words.
  */
@@ -283,6 +286,7 @@ export function SkillFormDialog({
   );
 
   const [tab, setTab] = useState<InstructionsTab>(INSTRUCTIONS_TAB.WRITE);
+  const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
 
@@ -314,7 +318,7 @@ export function SkillFormDialog({
     setForm(formOfInstalled(editing, read));
   }
 
-  // A pasted source's draft fills the form as it lands, once.
+  // A source's draft, asked by Fill, fills the form as it lands, once.
   const drafted = useQuery(skillDraftQueryOptions(workspace.id, drafting));
   const state = drafting === undefined ? undefined : draftState(draftView(drafted));
 
@@ -348,9 +352,12 @@ export function SkillFormDialog({
     }
 
     setForm({ ...form, instructions: next });
-    setDrafting(asked.kind === INSTRUCTIONS_CHANGE.SOURCE ? { text: next } : undefined);
+  };
 
-    if (next.trim() === "") setLeftOut(0);
+  const fill = () => {
+    if (!fillable(source) || busy) return;
+    writing.clear();
+    setDrafting({ text: source.trim() });
   };
 
   const send = () => {
@@ -441,6 +448,40 @@ export function SkillFormDialog({
         )
       ) : (
         <Stack gap={GAP.FIELD}>
+          <FormField label={SKILLS_LINE.SOURCE}>
+            {(field) => (
+              <Inline gap={GAP.CONTROL} wrap={false} growFirst>
+                <TextField
+                  field={field}
+                  value={source}
+                  font={TEXT_FIELD_FONT.MONO}
+                  autoCorrect={false}
+                  spellCheck={false}
+                  disabled={busy}
+                  placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
+                  onEnter={fill}
+                  onChange={setSource}
+                />
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  disabled={!fillable(source) || busy}
+                  busy={state?.kind === DRAFT_STATE.READING}
+                  busyLabel={SKILLS_LINE.READING}
+                  onClick={fill}
+                >
+                  <ReplayUnmask>{SKILLS_LINE.FILL}</ReplayUnmask>
+                </Button>
+              </Inline>
+            )}
+          </FormField>
+          {shownDraft === undefined || shownDraft.kind === DRAFT_STATE.READING ? null : (
+            <DraftShown
+              state={shownDraft}
+              onRetry={() => void drafted.refetch()}
+              onChoose={(skill) => setDrafting({ text: drafting?.text ?? source.trim(), skill })}
+            />
+          )}
+          {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
           <FormField
             label={SKILLS_LINE.NAME}
             error={replayMaskedError(inputProblem(nameProblem(form)))}
@@ -492,16 +533,6 @@ export function SkillFormDialog({
               />
             )}
           </FormField>
-          {shownDraft === undefined ? null : (
-            <DraftShown
-              state={shownDraft}
-              onRetry={() => void drafted.refetch()}
-              onChoose={(skill) =>
-                setDrafting({ text: drafting?.text ?? form.instructions, skill })
-              }
-            />
-          )}
-          {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
           {drops === undefined ? null : <FormLine text={drops} attention />}
         </Stack>
       )}

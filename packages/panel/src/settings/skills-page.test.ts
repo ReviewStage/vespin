@@ -39,8 +39,8 @@ import { SkillsPage } from "./skills-page.js";
  * who is not an owner or admin sees View alone in a workspace skill's ⋯,
  * which reads the skill's text and files; Delete asks first; and a skill
  * made lights its row. In the form, a SKILL.md pasted into the empty
- * Instructions fills every field; a GitHub source pasted there is drafted,
- * several skills listed to choose one, and a draft that left scripts out
+ * Instructions fills every field; a GitHub source in the box at its head
+ * is drafted by Fill, several skills listed to choose one, and a draft that left scripts out
  * says so; Create waits for a name by the rule and some instructions and
  * sends the form for the group it was opened for; Edit fills the form from
  * the skill and says what saving drops; a refusal is said in words; and
@@ -382,12 +382,22 @@ const automatic = () =>
     ?.querySelector<HTMLInputElement>('input[type="checkbox"]') ??
   assert.fail("no Allow agents box");
 
-/** Whether the form still says it is reading what was pasted. */
-const draftReading = () => (document.body.textContent ?? "").includes(SKILLS_LINE.READING);
+/** Whether the form's Fill is still reading the source. */
+const draftReading = () =>
+  [...document.querySelectorAll("button")].some(
+    (each) => each.getAttribute("aria-busy") === "true",
+  );
 
-/** Pastes `text` into the empty Instructions and waits for anything it asked to land. */
-async function paste(text: string): Promise<void> {
+/** Pastes `text` into the empty Instructions. */
+function paste(text: string): void {
   typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), text);
+}
+
+/** Puts `source` in the box at the form's head, presses Fill, and waits for its draft to land. */
+async function fillFrom(source: string): Promise<void> {
+  typeInto(fieldOf(SKILLS_LINE.SOURCE), source);
+  act(() => button(SKILLS_LINE.FILL).click());
+  await settle();
   await vi.waitFor(() => assert.equal(draftReading(), false));
 }
 
@@ -586,7 +596,7 @@ test("Create waits for a name by the rule and some instructions, and a name off 
 
 test("a SKILL.md pasted into the empty instructions fills every field, and Create sends the form", async () => {
   const written = await mountDialog();
-  await paste(TEXT);
+  paste(TEXT);
 
   assert.equal(fieldOf(SKILLS_LINE.NAME).value, "pr-style");
   assert.equal(fieldOf(SKILLS_LINE.DESCRIPTION).value, "How PRs read here.");
@@ -615,9 +625,9 @@ test("a SKILL.md pasted into the empty instructions fills every field, and Creat
   );
 });
 
-test("a pasted source of several skills lists them to choose one, which fills the form and says its scripts are left out", async () => {
+test("Fill on a source of several skills lists them to choose one, which fills the form and says its scripts are left out", async () => {
   await mountDialog();
-  await paste(SOURCE);
+  await fillFrom(SOURCE);
 
   act(() =>
     (
@@ -735,7 +745,7 @@ test("Escape with words in the form holds it open, and the next one closes it", 
   await mountDialog(workspace(), () => {
     closed += 1;
   });
-  await paste(TEXT);
+  paste(TEXT);
   escapeInBox();
   assert.equal(closed, 0, "the words are held, not put away");
   assert.ok(document.querySelector('[role="dialog"]'), "the form stands");
@@ -747,7 +757,7 @@ test("Escape with words in the form holds it open, and the next one closes it", 
 test("a draft the service never answers says the paste could not be read, and Retry asks again", async () => {
   unreachedDrafts = 1;
   await mountDialog();
-  await paste(SOURCE);
+  await fillFrom(SOURCE);
 
   const text = document.body.textContent ?? "";
   assert.match(text, /That paste could not be read\./u);

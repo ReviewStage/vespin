@@ -63,8 +63,10 @@ export const SKILLS_LINE = {
   DESCRIPTION_PLACEHOLDER: "Describe when an agent should use this skill",
   AUTOMATIC: "Allow agents to use this skill automatically",
   INSTRUCTIONS: "Instructions",
-  INSTRUCTIONS_PLACEHOLDER:
-    "Write in Markdown, or paste a SKILL.md, a GitHub link, or an npx skills add line.",
+  INSTRUCTIONS_PLACEHOLDER: "Write in Markdown, or paste a SKILL.md.",
+  SOURCE: "Or paste an npx skills command or GitHub link",
+  SOURCE_PLACEHOLDER: "npx skills add vercel-labs/agent-skills --skill frontend-design",
+  FILL: "Fill",
   WRITE_TAB: "Edit",
   PREVIEW_TAB: "Preview",
   /** What the Instructions' Edit and Preview are heard as. */

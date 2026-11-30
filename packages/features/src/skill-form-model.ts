@@ -1,15 +1,14 @@
 /**
- * skill-form-model.ts -- Settings › Skills' Create skill form judged without drawing, on the desktop, the web, and the iOS app alike: what a paste into the empty Instructions fills in, whether the form may be sent, what it says of a name off the rule, of files a draft left out or a save drops, and what each draft's wait or failure says.
+ * skill-form-model.ts -- Settings › Skills' Create skill form judged without drawing, on the desktop, the web, and the iOS app alike: whether its source box may Fill, what a paste into the empty Instructions fills in, whether the form may be sent, what it says of a name off the rule, of files a draft left out or a save drops, and what each draft's wait or failure says.
  *
  * The form opens empty for a new skill, or filled from an installed
- * skill's `SKILL.md` to edit it (`skill-form.ts`). Instructions going from
- * empty to a pasted `SKILL.md` fill every field from its frontmatter at
- * once; going from empty to a GitHub source, a repository, a link to one
- * of its folders or files, or an `npx skills add` line, asks the service
- * to draft it, which answers one skill's form or the skills there to
- * choose one from. The rule reads one change of the field, so a paste and
- * a dictated or autofilled source read alike on every platform, and typing
- * never trips it.
+ * skill's `SKILL.md` to edit it (`skill-form.ts`). The box at its head
+ * takes a GitHub source, a repository, a link to one of its folders or
+ * files, or an `npx skills add` line, and Fill asks the service to draft
+ * it, which answers one skill's form or the skills there to choose one
+ * from. Instructions going from empty to a pasted `SKILL.md` fill every
+ * field from its frontmatter at once; the rule reads one change of the
+ * field, so typing never trips it.
  */
 
 import {
@@ -36,14 +35,11 @@ export const INSTRUCTIONS_CHANGE = {
   TYPED: "typed",
   /** A `SKILL.md` pasted, read into every field at once. */
   SKILL_FILE: "skill-file",
-  /** A GitHub source pasted, for the service to draft. */
-  SOURCE: "source",
 } as const;
 
 export type InstructionsChange =
   | { readonly kind: typeof INSTRUCTIONS_CHANGE.TYPED }
-  | { readonly kind: typeof INSTRUCTIONS_CHANGE.SKILL_FILE; readonly form: SkillForm }
-  | { readonly kind: typeof INSTRUCTIONS_CHANGE.SOURCE };
+  | { readonly kind: typeof INSTRUCTIONS_CHANGE.SKILL_FILE; readonly form: SkillForm };
 
 const TYPED = { kind: INSTRUCTIONS_CHANGE.TYPED } as const;
 
@@ -51,8 +47,8 @@ const TYPED = { kind: INSTRUCTIONS_CHANGE.TYPED } as const;
  * What Instructions changing from `before` to `after` asks, the form as it
  * stands beside it: a paste into it while empty of a `SKILL.md` that opens
  * on frontmatter fills the form, keeping a name or description the member
- * already gave where the file declares none; of a GitHub source, a draft;
- * anything else, and anything into words already there, is typed.
+ * already gave where the file declares none; anything else, and anything
+ * into words already there, is typed.
  */
 export function instructionsChange(
   form: SkillForm,
@@ -62,8 +58,6 @@ export function instructionsChange(
   if (before.trim() !== "" || after.trim() === "") return TYPED;
   const paste = parseSkillPaste(after);
 
-  if (paste.kind === SKILL_PASTE_KIND.SOURCE) return { kind: INSTRUCTIONS_CHANGE.SOURCE };
-
   if (paste.kind !== SKILL_PASTE_KIND.TEXT || readSkillFile(paste.markdown) === undefined) {
     return TYPED;
   }
@@ -72,6 +66,11 @@ export function instructionsChange(
     kind: INSTRUCTIONS_CHANGE.SKILL_FILE,
     form: filledFrom(form, skillFormOf(paste.markdown)),
   };
+}
+
+/** Whether the source box holds what Fill drafts: a GitHub repository, a link to one of its folders or files, or an `npx skills add` line naming one. */
+export function fillable(source: string): boolean {
+  return parseSkillPaste(source).kind === SKILL_PASTE_KIND.SOURCE;
 }
 
 /** A draft laid over the form: every field the draft says, a name or description it leaves empty kept as the member gave it. */
