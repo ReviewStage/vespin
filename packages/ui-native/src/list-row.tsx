@@ -1008,7 +1008,7 @@ export function RowHead({
       </HStack>
     );
 
-  // Note that at an accessibility size the line's end stands under the title rather than beside it, as Mail's rows stack their date, so the title keeps the row's width rather than wrapping a word to a line, and the dot stands on the title's first line rather than centered on the whole stack.
+  // Note that at an accessibility size the line's end, and what stands after the title, such as a kind's badge, stand under the title rather than beside it, as Mail's rows stack their date, so the title keeps the row's width rather than wrapping a word to a line, and the dot stands on the title's first line rather than centered on the whole stack.
   const line = (
     <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
       {/* Note that the fold and the marks stand centered on each other, so the chevron sits beside the ring rather than on the row's top edge where an accessibility size aligns the line to its top. */}
@@ -1022,7 +1022,8 @@ export function RowHead({
       {beside}
       {stacked ? (
         <VStack alignment="leading" spacing={2}>
-          {words}
+          {titled}
+          {after}
           {end}
         </VStack>
       ) : (
