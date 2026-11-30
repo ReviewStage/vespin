@@ -49,7 +49,7 @@ import type { InboxImageReads } from "./use-task-inbox.js";
  * decoded pictures and players at once rather than all of them, which a
  * phone's browser cannot. A
  * picture a comment carried that its words do not draw, a member's file,
- * is drawn after them by the same `InboxPicture` and walked with the rest. A
+ * is drawn over them as a thumbnail (`InboxPictureTile`) and walked with the rest. A
  * picture of another item, one copied across, is that item's to read, and
  * stands as its link here; a picture from outside the app is never fetched.
  * Every picture is left out of the session recording (`picture-block.tsx`).
@@ -110,7 +110,7 @@ function viewerFile(picture: WalkedPicture, url: string): FileChip {
  * first comes near the screen, and away from it stands as a box of the
  * height it last stood. Nothing is drawn outside `InboxPictures`.
  */
-export function InboxPicture({
+function InboxPicture({
   attachmentId,
   alt,
   caption,
