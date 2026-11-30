@@ -94,6 +94,11 @@ function heldOn<Reply extends ShownReply>(
   return [...drawn, ...replies.slice(at).filter((reply) => !heldIds.has(reply.id))];
 }
 
+/** Whether `one` and `other` hold the very same replies, in the same order. */
+function sameReplies(one: readonly ShownReply[], other: readonly ShownReply[]): boolean {
+  return one.length === other.length && one.every((reply, at) => reply === other[at]);
+}
+
 /** A view's held replies (`ShownHolds`), none yet: each taken the first time its thread is `ready`, and moved on with each draw while the holds stand. */
 export function shownHolds(): ShownHolds {
   const held = new Map<string, readonly ShownReply[]>();
@@ -107,7 +112,9 @@ export function shownHolds(): ShownHolds {
     ): readonly Reply[] => {
       // SAFETY: a key's replies are only ever held from the draws of that one card, whose replies are all of its one kind.
       const was = held.get(key) as readonly Reply[] | undefined;
-      const drawn = was === undefined ? replies.slice(-count) : heldOn(was, replies, partial);
+      const fresh = was === undefined ? replies.slice(-count) : heldOn(was, replies, partial);
+      // Note that a draw that changed nothing answers the very list it answered last, so what a view builds from it, such as the files it reads, stands still.
+      const drawn = was !== undefined && sameReplies(was, fresh) ? was : fresh;
 
       if (was !== undefined || ready) held.set(key, drawn);
 

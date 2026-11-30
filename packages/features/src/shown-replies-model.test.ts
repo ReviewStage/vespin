@@ -118,6 +118,14 @@ test("a held reply that ages out of the latest stands between an older ask's rep
   ]);
 });
 
+test("a draw that changes nothing answers the very list the last one did", () => {
+  const holds = shownHolds();
+  const read = replies("a", "b", "c");
+  const first = holds.shown("card", true, read, WHOLE);
+
+  expect(holds.shown("card", true, read, WHOLE)).toBe(first);
+});
+
 test("a view opened again draws the latest afresh", () => {
   const first = shownHolds();
 
