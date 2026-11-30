@@ -8,8 +8,8 @@ import { GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { type ReactNode, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { LINK_COPY, useCopyToast, useMenuCopy } from "../copy-feedback.js";
-import { useLinkItems, usePlaceLink } from "../copy-link-item.js";
+import { useMenuCopy } from "../copy-feedback.js";
+import { useLinkItems } from "../copy-link-item.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
@@ -22,20 +22,20 @@ import {
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 
 /**
- * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy link, Mark as unread, Edit on the reader's own, and ⋯), and the menu its ⋯, a right-click, or a long press opens (👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
+ * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy, Show work, Edit on the reader's own, and ⋯), the menu its ⋯ opens (Copy link, Open in new tab where the window opens tabs, and Mark as unread), and the menu a right-click or a long press opens (every act: 👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
  *
  * The chat, a thread's tab, and the Inbox feed's Manager cards draw every
  * message's actions from here, so a message offers the same wherever it
  * stands. The bar is a channel's: the reactions first, then Reply in
- * thread and Copy link, the two a reader reaches for most, then Mark as
- * unread, then Edit on the reader's own message alone, last so the presses
- * before it stand in the same place on every message, then the ⋯ that
- * opens the whole menu, the same one a right-click opens, so nothing the
- * bar leaves out is out of reach. Mark as unread and Edit stand in the
- * menu too, and Resolve, on a message whose Inbox ask stands open, stands
- * there alone, settling it without an answer as the Inbox's Resolve does
- * (`inbox-close.tsx`). A message is answered in its thread
- * (Reply in thread), never by a quote of it laid into the box.
+ * thread and Copy, the two a reader reaches for most, then Show work, then
+ * Edit on the reader's own message alone, then the ⋯. The ⋯ holds only what
+ * the bar leaves out, Copy link and Mark as unread, so it repeats nothing
+ * the reader already sees; the right-click keeps the whole list, as a
+ * system's context menu does. Resolve, on a message whose Inbox ask stands
+ * open, stands on the right-click alone, beside the ask's own ×, settling
+ * it without an answer as the Inbox's Resolve does (`inbox-close.tsx`). A
+ * message is answered in its thread (Reply in thread), never by a quote of
+ * it laid into the box.
  */
 
 /** The words of a chat message's actions. */
@@ -101,15 +101,16 @@ export interface ChatMessageActions {
 }
 
 /**
- * A message's actions, its bar and its menu built from one set of
- * offers. The menu leads with the reactions, as the bar does, apart
- * (`useChatReactionMenu`), then Reply in thread, then Copy
- * of its Markdown words, where it has any, carrying the files they name
- * where the message hands them down (`useMessageCopy`), then Copy link to the message
+ * A message's actions, its bar and its two menus built from one set of
+ * offers. The right-click's menu leads with the reactions, as the bar does,
+ * apart (`useChatReactionMenu`), then Reply in thread, then Copy of its
+ * Markdown words, where it has any, carrying the files they name where the
+ * message hands them down (`useMessageCopy`), then Copy link to the message
  * and Open in new tab, as Slack's menu offers it, where the surface hands
  * down a workspace to write it under; then apart Edit on the reader's own,
  * Mark as unread, Resolve where the message carries an open ask, and Show
- * work or Hide work where the message opens a turn that did work.
+ * work or Hide work where the message opens a turn that did work. The ⋯'s
+ * menu is Copy link, with Open in new tab, and Mark as unread alone, what the bar leaves out.
  */
 export function useMessageActions({
   words,
@@ -122,38 +123,33 @@ export function useMessageActions({
   work,
   resolve,
 }: MessageOffers): ChatMessageActions {
-  const copy = useCopyToast();
   const menuCopy = useMenuCopy();
   const copyMessage = useMessageCopy(files);
+  // Note that the ⋯ and the right-click open menus of their own, because the ⋯ holds only what the bar leaves out.
+  const more = useMenu(true);
   const menu = useMenu(true);
   const linkItemsOf = useLinkItems();
-  const placeLink = usePlaceLink();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
-  const linked = link === undefined ? undefined : placeLink(link);
 
-  const items = [
-    ...(onThread === undefined
-      ? []
-      : [
-          {
-            label: THREAD_WORDS.REPLY,
-            icon: <MessageSquareTextIcon aria-hidden="true" />,
-            onSelect: onThread,
-          },
-        ]),
-    ...(words === ""
-      ? []
-      : [
-          {
-            label: ACTION_WORDS.COPY,
-            icon: <CopyIcon aria-hidden="true" />,
-            onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
-          },
-        ]),
-    ...linkItems,
-  ];
+  // Note that each act is one item, drawn on the bar or in the ⋯ and in the right-click's menu alike, so the two never word or mark it apart.
+  const threadItem: MenuAction | undefined =
+    onThread === undefined
+      ? undefined
+      : {
+          label: THREAD_WORDS.REPLY,
+          icon: <MessageSquareTextIcon aria-hidden="true" />,
+          onSelect: onThread,
+        };
 
-  // Note that Edit and Mark as unread are one item each, drawn on the bar and in the menu alike, so the two never word or mark them apart.
+  const copyItem: MenuAction | undefined =
+    words === ""
+      ? undefined
+      : {
+          label: ACTION_WORDS.COPY,
+          icon: <CopyIcon aria-hidden="true" />,
+          onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
+        };
+
   const editItem: MenuAction | undefined =
     onEdit === undefined
       ? undefined
@@ -164,52 +160,54 @@ export function useMessageActions({
       ? undefined
       : commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined);
 
-  const editItems = editItem === undefined ? [] : [editItem];
-  const readItems = readItem === undefined ? [] : [readItem];
-  const resolveItems = resolve === undefined ? [] : [resolve];
-
-  const workItems =
+  const workItem: MenuAction | undefined =
     work === undefined
-      ? []
-      : [
-          {
-            label: chatWorkWords(work.shown),
-            icon: <ListTreeIcon aria-hidden="true" />,
-            onSelect: work.onToggle,
-          },
-        ];
+      ? undefined
+      : {
+          label: chatWorkWords(work.shown),
+          icon: <ListTreeIcon aria-hidden="true" />,
+          onSelect: work.onToggle,
+        };
 
-  const groups = [reactions?.items ?? [], items, editItems, readItems, resolveItems, workItems].filter(
-    (group) => group.length > 0,
-  );
+  const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
+    given.filter((item): item is MenuAction => item !== undefined);
+
+  const groups = [
+    reactions?.items ?? [],
+    [...present(threadItem, copyItem), ...linkItems],
+    present(editItem),
+    present(readItem),
+    resolve === undefined ? [] : [resolve],
+    present(workItem),
+  ].filter((group) => group.length > 0);
+
+  // Note that Open in new tab goes with Copy link (`linkItems`), so the keyboard reaches it from the ⋯ as the pointer does from a right-click.
+  const moreItems = [...linkItems, ...present(readItem)];
 
   const offered = groups.length > 0;
+  const moreOffered = moreItems.length > 0;
 
-  const barred =
-    reactions !== undefined || onThread !== undefined || linked !== undefined || offered;
+  // Note that each bar item is keyed by its act, never its words, because Show work turns to Hide work under the focus that pressed it.
+  const barItems = (
+    [
+      ["thread", threadItem],
+      ["copy", copyItem],
+      ["work", workItem],
+      ["edit", editItem],
+    ] as const
+  ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
+
+  const barred = reactions !== undefined || barItems.length > 0 || moreOffered;
 
   const bar = !barred ? null : (
     <>
       {reactions?.bar}
-      {onThread === undefined ? null : (
-        <MessageAction label={THREAD_WORDS.REPLY} tooltip onClick={onThread}>
-          <MessageSquareTextIcon />
-        </MessageAction>
-      )}
-      {linked === undefined ? null : (
-        <MessageAction
-          label={LINK_COPY.LABEL}
-          tooltip
-          onClick={() => copy(linked, LINK_COPY.COPIED)}
-        >
-          <GLYPH.LINK />
-        </MessageAction>
-      )}
-      {readItem === undefined ? null : <BarItem item={readItem} />}
-      {editItem === undefined ? null : <BarItem item={editItem} />}
-      {offered ? (
+      {barItems.map(({ key, item }) => (
+        <BarItem key={key} item={item} />
+      ))}
+      {moreOffered ? (
         <HeldMessageAction>
-          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...menu.trigger()} />
+          <MoreButton thing={ACTION_WORDS.THING} size={BUTTON_SIZE.COMPACT} {...more.trigger()} />
         </HeldMessageAction>
       ) : null}
     </>
@@ -218,17 +216,29 @@ export function useMessageActions({
   return {
     bar,
     contextMenu: offered ? menu.contextMenu() : undefined,
-    held: menu.open !== undefined || reactions?.picking === true,
-    menu:
-      !offered || menu.drawn === undefined ? null : (
-        <ActionMenu
-          label={moreLabel(ACTION_WORDS.THING)}
-          menu={menu.drawn}
-          groups={groups}
-          replayUnmasked
-          onClose={menu.close}
-        />
-      ),
+    held: menu.open !== undefined || more.open !== undefined || reactions?.picking === true,
+    menu: (
+      <>
+        {!moreOffered || more.drawn === undefined ? null : (
+          <ActionMenu
+            label={moreLabel(ACTION_WORDS.THING)}
+            menu={more.drawn}
+            groups={[moreItems]}
+            replayUnmasked
+            onClose={more.close}
+          />
+        )}
+        {!offered || menu.drawn === undefined ? null : (
+          <ActionMenu
+            label={moreLabel(ACTION_WORDS.THING)}
+            menu={menu.drawn}
+            groups={groups}
+            replayUnmasked
+            onClose={menu.close}
+          />
+        )}
+      </>
+    ),
   };
 }
 

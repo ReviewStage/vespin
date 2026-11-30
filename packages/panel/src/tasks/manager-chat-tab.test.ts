@@ -434,7 +434,7 @@ function messageMore(message: Element): HTMLButtonElement {
   );
 }
 
-test("a message's bar offers its reactions, Reply in thread, Copy link, which copies the message's link, Mark as unread, which marks the chat unread from it, Edit on the reader's own alone, and a ⋯ opening the menu its right-click opens", async () => {
+test("a message's bar offers its reactions, Reply in thread, Copy, Edit on the reader's own alone, and a ⋯ holding only Copy link, which copies the message's link, and Mark as unread, which marks the chat unread from it, while its right-click holds every act", async () => {
   const copied: string[] = [];
   const restore = fakeAppPlatform(copyingInto(copied));
 
@@ -458,13 +458,9 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
     "Thumbs down",
     "Add reaction",
     "Reply in thread",
-    "Copy link",
-    "Mark as unread",
+    "Copy",
     "Message actions",
   ]);
-
-  await act(async () => button(bar, "Copy link").click());
-  assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
 
   const items = () =>
     [...document.querySelectorAll<HTMLElement>("[role='menuitem']")].map(
@@ -472,18 +468,24 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
     );
 
   act(() => messageMore(message).click());
-  const fromMore = items();
+  assert.deepEqual(items(), ["Copy link", "Mark as unread"]);
+  await act(async () => menuItem("Copy link").click());
+  assert.deepEqual(copied, [`https://vespin.dev/acme/agent/${MANAGER.id}/message/first`]);
+
   act(() => messageMore(message).click());
+  assert.deepEqual(items(), ["Copy link", "Mark as unread"]);
+  await act(async () => menuItem("Mark as unread").click());
+  await settleQueries();
+  assert.deepEqual(marks.at(-1)?.unreadFrom, { messageId: "first", sentAt: 1_000 });
 
   act(() => {
-    message
-      .querySelector(".ui-channel-message-words")
+    container
+      .querySelector('[data-message-id="first"] .ui-channel-message-words')
       ?.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 8 }),
       );
   });
-  assert.deepEqual(fromMore, items());
-  assert.deepEqual(fromMore.slice(0, 6), [
+  assert.deepEqual(items().slice(0, 6), [
     "👍Thumbs up",
     "👎Thumbs down",
     "Add reaction",
@@ -491,10 +493,6 @@ test("a message's bar offers its reactions, Reply in thread, Copy link, which co
     "Copy",
     "Copy link",
   ]);
-
-  await act(async () => button(bar, "Mark as unread").click());
-  await settleQueries();
-  assert.deepEqual(marks.at(-1)?.unreadFrom, { messageId: "first", sentAt: 1_000 });
 
   const mine =
     container.querySelector('[data-message-id="mine"]') ?? assert.fail("the reader's message");
@@ -768,7 +766,7 @@ test("a thread whose message is gone from the chat, its start read, says so rath
   assert.match(thread.textContent ?? "", /This thread is no longer in the chat\./u);
 });
 
-test("an ended turn's work is offered as Show work in the menu of the Manager's first message of the turn, its ⋯'s and its right-click's alike, which opens it under the message and folds it again", async () => {
+test("an ended turn's work is offered as Show work on the bar of the Manager's first message of the turn, and in its right-click's menu, which opens it under the message and folds it again", async () => {
   const { container } = await drawChat(
     [
       row("ask", 1, "What first?", DEAN),
@@ -806,20 +804,23 @@ test("an ended turn's work is offered as Show work in the menu of the Manager's 
   assert.equal(first.querySelector('[data-call-id="list-1"]'), null, "closed until asked");
 
   pointerCross(document.body, then);
-  act(() => messageMore(then).click());
   assert.equal(
-    [...document.querySelectorAll("[role='menuitem']")].find(
-      (item) => item.textContent === "Show work",
-    ),
-    undefined,
+    then.querySelector('button[aria-label="Show work"]'),
+    null,
     "only the turn's first message offers its work",
   );
-  act(() => messageMore(then).click());
 
   pointerCross(then, first);
-  act(() => messageMore(first).click());
-  await act(async () => menuItem("Show work").click());
+  const showWork = button(first, "Show work");
+  showWork.focus();
+  await act(async () => showWork.click());
   await settleQueries();
+
+  assert.equal(
+    document.activeElement?.getAttribute("aria-label"),
+    "Hide work",
+    "the focus stays on the press, now Hide work",
+  );
 
   const bubble =
     [...first.querySelectorAll(".ui-channel-message-words")].find(
@@ -913,8 +914,10 @@ test("⌘F finds words in an ended turn's work while it stands closed, deep in a
 
   const told = container.querySelector('[data-message-id="told"]') ?? assert.fail("the message");
   pointerCross(document.body, told);
-  act(() => messageMore(told).click());
-  assert.ok(menuItem("Hide work"), "its menu now folds the work away, as once Show work opened it");
+  assert.ok(
+    button(told, "Hide work"),
+    "its bar now folds the work away, as once Show work opened it",
+  );
 });
 
 test("a 👍 pressed beside a message stands under it at once as the reader's, and goes once the service refuses it, saying so", async () => {
