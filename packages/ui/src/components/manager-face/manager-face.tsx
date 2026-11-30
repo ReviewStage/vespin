@@ -1,14 +1,13 @@
 import {
-  MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
-  type ManagerFaceCharacter,
   type ManagerFaceColor,
   type ManagerFace as ManagerFaceValue,
 } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import { type ReactNode, useId } from "react";
-import { Backpack, Cat, Ghost, type KawaiiProps, Mug, Planet, SpeechBubble } from "react-kawaii";
+import type { KawaiiProps } from "react-kawaii";
 import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
+import { MANAGER_FACE_CHARACTER_DRAWING as CHARACTER } from "./manager-face-characters.js";
 
 /**
  * manager-face.tsx -- the friendly face a Manager wears: a React Kawaii character, an emoji on a disc, or a Lucide glyph bare, in a soft color, with a typing bubble at its corner while it works.
@@ -58,19 +57,6 @@ const MOOD = {
   RESTING: "happy",
   WORKING: "excited",
 } as const satisfies Record<string, NonNullable<KawaiiProps["mood"]>>;
-
-/** Each character's drawing, and the square of Kawaii's 240 box its body fills in every mood. */
-const CHARACTER = {
-  [MANAGER_FACE_CHARACTER.GHOST]: { Drawing: Ghost, viewBox: "39 39 162 162" },
-  [MANAGER_FACE_CHARACTER.PLANET]: { Drawing: Planet, viewBox: "51 51 138 138" },
-  [MANAGER_FACE_CHARACTER.CAT]: { Drawing: Cat, viewBox: "32 32 176 176" },
-  [MANAGER_FACE_CHARACTER.BACKPACK]: { Drawing: Backpack, viewBox: "34 34 171 171" },
-  [MANAGER_FACE_CHARACTER.MUG]: { Drawing: Mug, viewBox: "33 48 145 145" },
-  [MANAGER_FACE_CHARACTER.SPEECH_BUBBLE]: { Drawing: SpeechBubble, viewBox: "38 48 164 164" },
-} as const satisfies Record<
-  ManagerFaceCharacter,
-  { Drawing: React.FunctionComponent<KawaiiProps>; viewBox: string }
->;
 
 /** Each color's fill, which the character's body and an emoji's disc read as `currentColor`. */
 const FILL_CLASS = {
