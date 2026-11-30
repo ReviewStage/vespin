@@ -1638,8 +1638,6 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  // The place at the log's end where an ask waiting on the reader stands, so its options scroll with the thread and the box alone stays docked.
-  const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
   const asks = useChatAsks();
 
@@ -1811,7 +1809,6 @@ export function ManagerThreadTab({
             return row === undefined ? null : drawRow(row);
           }}
         </ConversationRows>
-        <div ref={setAskAt} className="manager-thread-ask" />
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
@@ -1830,7 +1827,6 @@ export function ManagerThreadTab({
               agent={agent}
               replyScope={list}
               inThread={composer.sendWords}
-              askAt={logDrawn ? askAt : undefined}
               chatBox={chatBox.dock({
                 box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,

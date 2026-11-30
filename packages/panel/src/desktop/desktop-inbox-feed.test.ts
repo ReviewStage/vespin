@@ -34,7 +34,6 @@ import {
 import {
   AGENT,
   answeredBy,
-  answerSend,
   attachedNames,
   BILLING,
   checkedOptions,
@@ -622,120 +621,6 @@ test("a Manager thread card's box keeps the words typed in it as an ask lands on
   assert.equal(modelChip(card), undefined, "the ask's box offers no model");
   assert.equal(composerWords(card), "Half a thought");
 });
-
-test("a Manager thread opened beside the feed stands its ask's options in the thread's log, over the docked box, where Send with none picked takes the keyboard and the number keys pick", async () => {
-  world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
-  world.listedAgents = [
-    AGENT,
-    { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
-  ];
-
-  // The Manager asks on the thread's root, which waits on the reader.
-  const asked = {
-    ...item("b1c2d3e4-0000-4000-8000-000000000003", "Cut it now?", 6_000),
-    agentId: MANAGER_ID,
-    key: ROOT,
-  };
-
-  world.inboxes.set(MANAGER_ID, [asked]);
-  world.tasklessInboxes.set(MANAGER_ID, [asked]);
-  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
-  act(() =>
-    world.deliverParts({
-      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER_ID]: { rows: { messages: [...THREAD.replies, THREAD.root], sending: [] } },
-      },
-    }),
-  );
-  await settle();
-
-  const card =
-    cardsOf(page).find(
-      (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
-    ) ?? assert.fail("the Manager's thread's card");
-
-  press(card, CHAT_THREAD_WORDS.REPLY);
-  await settle();
-  const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
-  await vi.waitFor(() => assert.ok(openOptions(tab)[0], "the ask's options"));
-  const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
-  assert.ok(
-    openOptions(tab).every((option) => log.contains(option)),
-    "the options scroll with the thread",
-  );
-
-  // Send with nothing picked takes the keyboard to the first option, where it stands in the log.
-  act(() => answerSend(tab).click());
-  await settle();
-  assert.ok(document.activeElement === openOptions(tab)[0], "the first option takes the keyboard");
-
-  pressKey("2", document.activeElement ?? document.body);
-  await settle();
-  assert.deepEqual(checkedOptions(tab), ["Retry once"]);
-});
-
-test.each([
-  { left: false, held: "keeps it" },
-  { left: true, held: "never takes it again once left" },
-])(
-  "an option of a Manager thread's ask that held the keyboard while the thread is read beside the feed $held as the ask moves into the read thread's log",
-  async ({ left }) => {
-    world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);
-    world.listedAgents = [
-      AGENT,
-      { ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER },
-    ];
-
-    const asked = {
-      ...item("b1c2d3e4-0000-4000-8000-000000000004", "Cut it now?", 6_000),
-      agentId: MANAGER_ID,
-      key: ROOT,
-    };
-
-    world.inboxes.set(MANAGER_ID, [asked]);
-    world.tasklessInboxes.set(MANAGER_ID, [asked]);
-    const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
-    act(() =>
-      world.deliverParts({
-        [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
-      }),
-    );
-    await settle();
-
-    const card =
-      cardsOf(page).find(
-        (each) => each.querySelector(".ui-feed-card-place")?.textContent === "Release manager",
-      ) ?? assert.fail("the Manager's thread's card");
-
-    // While the chat is read, the ask stands in the tab's box, where the reader takes its second option.
-    press(card, CHAT_THREAD_WORDS.REPLY);
-    await settle();
-    const tab = page.querySelector<HTMLElement>(".side-panel-content") ?? assert.fail("the tab");
-    await vi.waitFor(() => assert.ok(openOptions(tab)[1], "the ask's options"));
-    act(() => openOptions(tab)[1]?.focus());
-
-    // Note that a reader's Escape out of a control blurs it to nothing, as leaving it this way does.
-    if (left) act(() => openOptions(tab)[1]?.blur());
-
-    act(() =>
-      world.deliverParts({
-        [LIVE_READ.MANAGER_CHAT]: {
-          [MANAGER_ID]: { rows: { messages: [...THREAD.replies, THREAD.root], sending: [] } },
-        },
-      }),
-    );
-    await settle();
-
-    const log = tab.querySelector('[role="log"]') ?? assert.fail("the thread's log");
-    const moved = openOptions(tab)[1] ?? assert.fail("the ask's second option");
-    assert.ok(log.contains(moved), "the ask moved into the log");
-    assert.ok(
-      (document.activeElement === moved) === !left,
-      "the option holds the keyboard as it did",
-    );
-  },
-);
 
 test("words that answer nothing, sent from a Manager thread card while its ask waits, go as the chat's own message in that thread, never over the box as a reply to the ask's item, the ask still waiting", async () => {
   world.inboxes = new Map([[BILLING.id, [THRESHOLD]]]);

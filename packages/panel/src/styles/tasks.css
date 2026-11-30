@@ -1672,14 +1672,6 @@ summary button[data-tool-agent-ref]:focus-visible {
   justify-content: flex-start;
 }
 
-/* The ask waiting on the reader in a Manager's thread's side pane
-   (`manager-chat-tab.tsx`), at the log's end over the docked box: a step
-   under the thread's last row, as the log's next row stands, and taking no
-   room while no ask stands there. */
-.manager-thread-ask:not(:empty) {
-  padding-block-start: var(--ui-block-gap);
-}
-
 /* The line a Manager's chat ends on while a turn runs
    (`chat-working-line.tsx`): its face in the messages' faces' column,
    centered under them on the line's own height, and its words and the work
