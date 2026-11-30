@@ -2400,6 +2400,16 @@ body,
   --ui-toolbar-start-at: var(--column-inset);
 }
 
+/* While a side panel stands, its toggle has its full-screen button beside it
+   on the title's row, so the row ends short of both, as the agents' row
+   did when the two stood there. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room][data-side-panel]
+  > .desktop-main
+  .task-topbar {
+  --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+}
+
 /* The foot's boxes: on the composer's edges, a block's gap apart and from
    the panel's foot. */
 :where(:root):not([data-ui-room="narrow"])
