@@ -553,7 +553,8 @@ function ChannelSaid({
   const thread = open === undefined ? undefined : item.thread;
   const repliedTo = open === undefined ? undefined : item.repliedTo;
   const wordless = item.words.trim() === "";
-  const reacting = reactionGroups(item, drawing);
+  // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
+  const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
 
   const threadAct: readonly HeldAct[] =
     thread === undefined || open === undefined
@@ -573,11 +574,12 @@ function ChannelSaid({
       opens={!item.joinsAbove}
       stamp={item.stamp}
       onOpenLink={drawing.onOpenLink}
+      reminded={drawing.messageReminded?.(item)}
     >
       {repliedTo === undefined || open === undefined ? null : (
         <RepliedTo excerpt={repliedTo.excerpt} onOpen={() => open(repliedTo.root)} />
       )}
-      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction, so a message of files alone opens its thread and takes a reaction too. */}
+      {/* Note that a message's pictures name who sent it and when in their viewer's bar, and each of them and its files leads its long press with Reply in thread, as Messages leads a photo's with Reply, and ends it with Add reaction and Remind me about this, so a message of files alone opens its thread, takes a reaction, and holds a reminder too. */}
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
           <PictureSet
@@ -1671,6 +1673,10 @@ interface RowDrawing {
   readonly messageLink?: ((messageId: string) => string | undefined) | undefined;
   /** What a sent line's long press or a finished turn's ⋯ offers past copying and sharing it, in the panel's order, such as Edit, Rewind conversation to here, and Fork to new agent; none where messages offer nothing more. */
   readonly messageMore?: ((item: MessageItem) => readonly HeldAct[]) | undefined;
+  /** The groups a sent line's long press holds after its acts, such as Remind me about this on a Manager's chat message; none where it holds none. */
+  readonly messageGroups?: ((item: MessageItem) => readonly LongPressGroup[]) | undefined;
+  /** Whether the reader's reminder on a Manager's chat thread came due on this message, which stands it on the attention tint with Reminder over it; none where no message is reminded. */
+  readonly messageReminded?: ((item: MessageItem) => boolean) | undefined;
   /** Opens an Inbox thread by its id, as a press on a call's thread chip asks; none where the app opens no thread from here. */
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   /** Goes on from the turn by the end line's press (`withEndLine`); none where the list offers no press there. */
@@ -2102,6 +2108,7 @@ function TranscriptRow({
               // Note that a line that reached a turn under way stands in the turn's message, so it is linked by its own row's id.
               link={drawing.messageLink?.(item.place.row)}
               more={drawing.messageMore?.(item)}
+              groups={drawing.messageGroups?.(item)}
               width={rowWidth(drawing.column)}
             >
               <View style={[styles.saidHeld, item.received ? styles.received : null]}>

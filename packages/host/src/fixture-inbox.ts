@@ -3773,6 +3773,69 @@ export function landedThreadsAppState(state: AppStateSnapshot, count: number): A
   };
 }
 
+/** A reminder a fixture run set on a Manager chat thread: when, null where it was cleared, and the message of the thread it stands on, none for the thread as a whole. */
+export interface ThreadReminder {
+  readonly until: number | null;
+  readonly messageId: string | undefined;
+}
+
+/** The reminders a fixture run set on Manager chat threads, by the thread's root. */
+export type ThreadReminders = ReadonlyMap<string, ThreadReminder>;
+
+/**
+ * The staged Manager thread's reminder come due on the account's question
+ * in it ("Which pull request is it?"), as `-dueReminder true` stages it, so a
+ * flow shoots the message a reminder came due on: due as the thread's last
+ * reply landed, which no later change ends.
+ */
+export function dueThreadReminders(): ThreadReminders {
+  const [thread] = MANAGER_THREADS.threads;
+
+  if (thread === undefined) return new Map();
+
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+}
+
+/**
+ * The document with the reminders a fixture run set on Manager chat
+ * threads laid over the threads read, as the host draws one the moment it
+ * is asked, each standing over the thread's last change as the service sets
+ * one. The very document where none was set.
+ */
+export function threadRemindersAppState(
+  state: AppStateSnapshot,
+  reminders: ThreadReminders,
+): AppStateSnapshot {
+  if (reminders.size === 0) return state;
+
+  const reminded = (thread: ManagerThreadsPageView["threads"][number]) => {
+    const reminder = reminders.get(thread.rootId);
+
+    if (reminder === undefined) return thread;
+    const { until, messageId } = reminder;
+
+    return {
+      ...thread,
+      remindAt: until,
+      remindThrough: until === null ? null : thread.lastActivityAt,
+      remindMessageId: until === null ? null : (messageId ?? null),
+    };
+  };
+
+  const held = state[LIVE_READ.MANAGER_THREADS];
+
+  const laid = Object.fromEntries(
+    Object.entries(held).map(([account, read]) => [
+      account,
+      read.rows === undefined
+        ? read
+        : { ...read, rows: { ...read.rows, threads: read.rows.threads.map(reminded) } },
+    ]),
+  );
+
+  return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
+}
+
 /**
  * The document with the reminders a fixture run set laid over the staged
  * feed's items, as the host draws one the moment it is asked, so a fixture
@@ -4596,6 +4659,8 @@ const ANSWERS: StagedAnswers = {
   },
   // Note that a mark is taken as the service takes one, the item's state echoed, though nothing here moves, so its dot stays as staged: the host draws a mark, and none stands behind a fixture run's act door.
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
+  // Note that a thread's reminder is taken as the service takes one, when it comes due echoed; the iOS run lays it over the document itself (`threadRemindersAppState`).
+  [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
   // Note that a reminder is taken as the service takes one, the item's read state echoed; the iOS run lays it over the document itself (`inboxRemindersAppState`).
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);

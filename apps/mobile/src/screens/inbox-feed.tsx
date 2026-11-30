@@ -10,6 +10,9 @@ import {
   type FeedTaskThread,
   type FeedThreadPlace,
   feedThreadPlace,
+  itemMessageReminder,
+  type MessageReminder,
+  threadMessageReminder,
 } from "@repo/features/inbox-feed-model";
 import {
   ANSWER_TONE,
@@ -260,12 +263,17 @@ function messageMenu(onPress: () => void, remind: RemindMenu | undefined): Threa
   return [remind === undefined ? [markUnread] : [markUnread, remind]];
 }
 
-/** Whether a Manager thread's reminder stands on its message `messageId`: one set there that no change of the thread since has ended, as the feed weighs it. */
-function threadHolds(thread: ManagerThreadView, messageId: string): boolean {
-  const { remindAt, remindThrough, remindMessageId, lastActivityAt } = thread;
-  const ended = remindThrough !== null && lastActivityAt > remindThrough;
+/** Whether a thread's reminder stands on one of its messages, and came due there. */
+interface MessageReminderOn {
+  readonly holds: boolean;
+  readonly reminded: boolean;
+}
 
-  return remindAt !== null && !ended && remindMessageId === messageId;
+/** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`). */
+function reminderOn(standing: MessageReminder | undefined, messageId: string): MessageReminderOn {
+  const holds = standing?.messageId === messageId;
+
+  return { holds, reminded: holds && standing?.due === true };
 }
 
 /**
@@ -294,9 +302,12 @@ function itemCardMessages(
       ? undefined
       : sentStamp(latest.answers, item.digest.answeredAsk);
 
+  const standing = itemMessageReminder(item, Date.now());
+
   return inboxThreadMessages({ ...item, thread: item.digest.tail }, agent.name, readerId).map(
     (message): ThreadMessage => {
       const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
+      const on = reminderOn(standing, message.id);
 
       return {
         ...message,
@@ -316,13 +327,10 @@ function itemCardMessages(
         menu: messageMenu(
           actions.markUnread,
           actions.reminds
-            ? remind.messageMenu({
-                item,
-                messageId: message.id,
-                holds: item.remindMessageId === message.id,
-              })
+            ? remind.messageMenu({ item, messageId: message.id, holds: on.holds })
             : undefined,
         ),
+        reminded: on.reminded,
       };
     },
   );
@@ -577,6 +585,8 @@ function ManagerThreadCard({
     ),
   );
 
+  const standing = threadMessageReminder(thread, Date.now());
+
   const reminder = {
     agentId,
     rootId,
@@ -600,13 +610,19 @@ function ManagerThreadCard({
               doors.remind.messageMenu({
                 thread: reminder,
                 messageId: line.message.id,
-                holds: threadHolds(thread, line.message.id),
+                holds: reminderOn(standing, line.message.id).holds,
               }),
             ),
           )
         : inboxMessages.get(line.message.id);
 
-    return drawn === undefined ? [] : [{ ...drawn, own: ownMessage(drawn, readerId) }];
+    // Note that a chat line wears the thread's reminder mark, and an Inbox line its item's, as the item's card marks it.
+    const reminded =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? reminderOn(standing, line.message.id).reminded
+        : drawn?.reminded === true;
+
+    return drawn === undefined ? [] : [{ ...drawn, own: ownMessage(drawn, readerId), reminded }];
   });
 
   // Note that the root stands first whatever was written before it, so a line laid ahead of it stands after it among the replies.

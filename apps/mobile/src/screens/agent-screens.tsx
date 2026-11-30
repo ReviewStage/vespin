@@ -185,6 +185,7 @@ import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
 import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
@@ -1420,6 +1421,8 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
+  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
+
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   // Note that a regular window's bar stands Pin and Archive as glyphs before ⋯, as Mail stands its acts, and ⋯ keeps the rest; a compact window keeps them all in ⋯.
   const barActs = regular && agent !== undefined;
@@ -1603,6 +1606,8 @@ const AgentConversation = memo(function AgentConversation({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
@@ -1638,6 +1643,7 @@ const AgentConversation = memo(function AgentConversation({
       {resetCredit.ask}
       <ConfirmAsk destructive {...talk.switching} />
       <ConfirmAsk destructive {...messageActs.reverting} />
+      {reminders.sheet}
       <ConfirmAsk
         title={actions.archiveAsk.question.title}
         message={actions.archiveAsk.question.message}

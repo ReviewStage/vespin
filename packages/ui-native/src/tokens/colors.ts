@@ -11,8 +11,9 @@ export { STATUS_TONE, type StatusTone };
 /**
  * One theme's colors, by the role each names, and the roles derived from
  * them: the selected row's fill (`SELECTED`), a grouped form's ground
- * (`GROUPED`) and the raised fill its rows stand in (`RAISED`), and the fill
- * of a card standing on the page's own ground (`CARD`).
+ * (`GROUPED`) and the raised fill its rows stand in (`RAISED`), the fill
+ * of a card standing on the page's own ground (`CARD`), and the attention
+ * ink's tint a post that needs the reader stands on (`ATTENTION_TINT`).
  */
 export type BrandColors = {
   readonly [Role in
@@ -20,8 +21,12 @@ export type BrandColors = {
     | "SELECTED"
     | "GROUPED"
     | "RAISED"
-    | "CARD"]: string;
+    | "CARD"
+    | "ATTENTION_TINT"]: string;
 };
+
+/** How much of the attention ink its tint holds, as the panel's `--ui-color-attention-tint` mixes it, written as a hex color's alpha. */
+const ATTENTION_TINT_ALPHA = "24";
 
 /** The role each tone inks with. */
 const TONE_ROLE = {
@@ -75,6 +80,7 @@ function theme(
     GROUPED: grouped,
     RAISED: colors.OVERLAY,
     CARD: card,
+    ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
   };
 }
 

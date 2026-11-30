@@ -50,6 +50,7 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueThreadReminders,
   FIXTURE_RECORDING_ID,
   fixtureResetPlan,
   type InboxReadMarks,
@@ -79,7 +80,9 @@ import {
   queuedAppState,
   type SavedMemoryWords,
   savedMemoriesAppState,
+  type ThreadReminders,
   type ThreadResolves,
+  threadRemindersAppState,
   threadResolveOf,
   viewChoicesAppState,
   viewChoicesKept,
@@ -164,6 +167,12 @@ const REMINDERS = new WeakMap<object, InboxReminders>();
 
 /** No reminder set yet. */
 const NO_REMINDERS: InboxReminders = new Map();
+
+/** The reminders each run set on the fixture's Manager chat threads, by the store the run stages, each map replaced whole as one is set; a run under `-dueReminder true` starts with the staged thread's come due (`dueThreadReminders`). */
+const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
+
+/** No thread's reminder set yet. */
+const NO_THREAD_REMINDERS: ThreadReminders = new Map();
 
 /** The Inbox read marks each fixture run made, by its store. */
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
@@ -495,7 +504,9 @@ function keepSend(
  * `resetCredits`, as `-resetCredits true` asks, the account holds the
  * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
  * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
- * feed experiment on (`maestro/inbox-feed.yaml`).
+ * feed experiment on (`maestro/inbox-feed.yaml`). Where `dueReminder`, as
+ * `-dueReminder true` asks, the staged Manager thread's reminder stands come
+ * due on the account's question in it (`maestro/message-reminder.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -505,7 +516,11 @@ export function stageFixture(
   inboxOff = false,
   resetCredits = false,
   inboxFeed = false,
+  dueReminder = false,
 ): void {
+  if (dueReminder && !THREAD_REMINDERS.has(state))
+    THREAD_REMINDERS.set(state, dueThreadReminders());
+
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
@@ -547,12 +562,15 @@ export function stageFixture(
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
 
-  const sendsKept = landedThreadsAppState(
-    chatSentAppState(
-      sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
-      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+  const sendsKept = threadRemindersAppState(
+    landedThreadsAppState(
+      chatSentAppState(
+        sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      ),
+      LANDED_THREADS.get(state) ?? 0,
     ),
-    LANDED_THREADS.get(state) ?? 0,
+    THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
   const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
@@ -731,6 +749,18 @@ function keepReminder(
   if (act.kind !== ACT_KIND.AGENTS_INBOX_REMIND) return;
   const { itemId, until } = act.payload;
   REMINDERS.set(state, new Map(REMINDERS.get(state) ?? NO_REMINDERS).set(itemId, until));
+  stageFixture(state);
+}
+
+/** Keeps a reminder the fixture took on a Manager chat thread, set on one of its messages or the whole thread, or cleared, and lays it over the threads read at once, as the host draws one; nothing for any other act. */
+function keepThreadReminder(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_REMIND_THREAD) return;
+  const { thread, until, messageId } = act.payload;
+  const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
+  THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
   stageFixture(state);
 }
 
@@ -1082,6 +1112,7 @@ export function fixtureActs(
         if (staged === undefined) return sent.call(target, payload, ...rest);
         keepMove(state, act);
         keepReminder(state, act);
+        keepThreadReminder(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);

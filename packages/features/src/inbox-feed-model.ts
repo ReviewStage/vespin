@@ -655,6 +655,49 @@ export function feedThreadPlace(
   };
 }
 
+/** Where the reader's reminder stands on one message of its thread: the message it was set on, and whether its time has come. */
+export interface MessageReminder {
+  readonly messageId: string;
+  /** Whether its time has come, which marks the message until the reminder is removed or set again, however the thread is read. */
+  readonly due: boolean;
+}
+
+/**
+ * The message of an Inbox item's thread the reader's reminder stands on, at
+ * `now`; none where it stands on the item as a whole, or none stands. Note
+ * that the service names the message only while the reminder stands, and
+ * that an item whose reminder came due may no longer carry its time
+ * (`inboxItemAtNow`), which reads as come due.
+ */
+export function itemMessageReminder(
+  item: Pick<InboxFields, "remindAt" | "remindMessageId">,
+  now: number,
+): MessageReminder | undefined {
+  const { remindAt, remindMessageId } = item;
+
+  if (remindMessageId === undefined) return undefined;
+
+  return { messageId: remindMessageId, due: remindAt === undefined || remindAt <= now };
+}
+
+/** The message of a Manager's chat thread the reader's reminder stands on, at `now`; none where it stands on the thread as a whole, none stands, or a change since it was set ended it, as the feed weighs the thread's reminder (`threadReminder`). */
+export function threadMessageReminder(
+  thread: Pick<
+    ManagerThreadView,
+    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt"
+  >,
+  now: number,
+): MessageReminder | undefined {
+  const { remindAt, remindThrough, remindMessageId, lastActivityAt } = thread;
+  const ended = remindThrough !== null && lastActivityAt > remindThrough;
+
+  if (remindAt === null || ended || remindMessageId === undefined || remindMessageId === null) {
+    return undefined;
+  }
+
+  return { messageId: remindMessageId, due: remindAt <= now };
+}
+
 /** The order a feed holds while its reader stays on it, by key: the entries, first to last, and those whose reminder had come due as they were placed. */
 export interface FeedOrder {
   readonly keys: readonly string[];
