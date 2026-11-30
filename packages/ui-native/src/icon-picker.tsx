@@ -13,7 +13,6 @@ import {
   NavigationStack,
   Picker,
   Rectangle,
-  ScrollView,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -56,6 +55,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { MANAGER_FACE_EDGE_WIDTH, MANAGER_FACE_EMOJI_SCALE } from "./manager-face-look.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
@@ -589,7 +589,8 @@ function IconPickerPage(props: IconPickerSheetProps) {
               <Divider />
             )}
             <ZStack alignment="top">
-              <ScrollView
+              <Scroll
+                bar={SCROLL_BAR.APART}
                 modifiers={[
                   scrollPosition(position, {
                     anchor: "top",
@@ -622,7 +623,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
                     </LazyVStack.ForEach>
                   )}
                 </LazyVStack>
-              </ScrollView>
+              </Scroll>
               {inView === undefined ? null : <NameBand name={inView.name} />}
             </ZStack>
           </VStack>
