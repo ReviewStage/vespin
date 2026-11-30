@@ -7,8 +7,7 @@ import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import type { TasksPictureKeepAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,7 +24,7 @@ import { AGENT_LEAD, AgentMessage } from "./agent-tab.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * add-to-description.test.ts -- a picture an agent showed, added to its description from

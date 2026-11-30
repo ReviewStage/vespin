@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
+import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import {
+  graduatedOnSince,
   setWorkspaceExperiment,
   workspaceExperimentOn,
   workspaceExperimentsOf,
@@ -47,13 +49,13 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         });
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.DESCRIPTIONS,
+          experiment: EXPERIMENT.MANAGERS,
           on: true,
           by: ada,
         });
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.DESCRIPTIONS,
+          experiment: EXPERIMENT.MANAGERS,
           on: false,
           by: bob,
         });
@@ -66,7 +68,7 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
 
         const read = {
           acmeReplyButtons: yield* workspaceExperimentOn(acme, EXPERIMENT.REPLY_BUTTONS),
-          acmeDescriptions: yield* workspaceExperimentOn(acme, EXPERIMENT.DESCRIPTIONS),
+          acmeManagers: yield* workspaceExperimentOn(acme, EXPERIMENT.MANAGERS),
           betaReplyButtons: yield* workspaceExperimentOn(beta, EXPERIMENT.REPLY_BUTTONS),
         };
 
@@ -77,7 +79,7 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         assert.equal(before, false);
         assert.deepEqual(read, {
           acmeReplyButtons: true,
-          acmeDescriptions: false,
+          acmeManagers: false,
           betaReplyButtons: false,
         });
         assert.deepEqual(betaStandings, []);
@@ -86,10 +88,45 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
             .map(({ experiment, on, changedBy }) => ({ experiment, on, changedBy }))
             .toSorted((a, b) => a.experiment.localeCompare(b.experiment)),
           [
-            { experiment: EXPERIMENT.DESCRIPTIONS, on: false, changedBy: undefined },
+            { experiment: EXPERIMENT.MANAGERS, on: false, changedBy: undefined },
             { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: ada },
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "answer when a graduated experiment was last turned on in its own workspace alone, and none where it stands off",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* openAccount;
+
+        const [acme, beta, gamma] = [
+          yield* openWorkspace(ada),
+          yield* openWorkspace(ada),
+          yield* openWorkspace(ada),
+        ];
+
+        const turnedOn = new Date("2026-11-10T12:00:00Z");
+        const experiment = GRADUATED_WORKSPACE_EXPERIMENT.DESCRIPTIONS;
+
+        // Note that no build writes a graduated key any more, so its rows are stored as an older build left them.
+        yield* Database.use((db) =>
+          db.insert(workspaceExperiment).values([
+            { organizationId: acme, experiment, on: true, changedBy: ada, changedAt: turnedOn },
+            { organizationId: beta, experiment, on: false, changedBy: ada, changedAt: turnedOn },
+          ]),
+        );
+
+        assert.deepEqual(
+          [
+            yield* graduatedOnSince(acme, experiment),
+            yield* graduatedOnSince(beta, experiment),
+            yield* graduatedOnSince(gamma, experiment),
+          ],
+          [Option.some(turnedOn), Option.none(), Option.none()],
+        );
+        assert.deepEqual(yield* workspaceExperimentsOf(acme), []);
       }),
   );
 });

@@ -2,8 +2,7 @@
 
 import assert from "node:assert/strict";
 import type { Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import type { Editor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
 import { act, createElement } from "react";
@@ -20,7 +19,7 @@ import { CommentFocusScope } from "./description-comments.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * description-slash-menu.test.ts -- the `/` menu in the description's open text: opened by

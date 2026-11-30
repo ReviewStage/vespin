@@ -497,10 +497,6 @@ const slackBotConnected = (agent: { readonly userId: string; readonly organizati
     });
   });
 
-/** Turns Task descriptions on for the workspace an agent's starter starts its tasks in, whose agents are offered the description's tools only then. */
-const descriptionsOn = (userId: string) =>
-  experimentInTestWorkspace(userId, EXPERIMENT.DESCRIPTIONS);
-
 /** The Slack tools, offered only where the agent's workspace connected the Slack bot. */
 const SLACK_TOOLS = [
   "list_slack_channels",
@@ -578,7 +574,7 @@ type DirectCall = (
 const commentTool =
   (name: CommentToolName): DirectCall =>
   (admitted, input) =>
-    runAgentComment(admitted, name, input, true);
+    runAgentComment(admitted, name, input);
 
 /**
  * Each tool's own door, called directly as the catalog calls it: the server's answer to
@@ -605,7 +601,7 @@ const DOOR_OF: Readonly<
     runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
   open_pull_request: (admitted, input) => runAgentOpenPullRequest(admitted, input),
   edit_description: (admitted, input) => runAgentEditDescription(admitted, input, 0, NO_SANDBOX),
-  look_at_picture: (admitted, input) => runAgentLookAtPicture(admitted, input, true, NO_SANDBOX),
+  look_at_picture: (admitted, input) => runAgentLookAtPicture(admitted, input, NO_SANDBOX),
   show_media: (admitted, input) => runAgentShowMedia(admitted, input, NO_SANDBOX),
   show_page: (admitted, input) => runAgentShowPage(admitted, input, NO_SANDBOX),
   read_comments: commentTool("read_comments"),
@@ -813,7 +809,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
         yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.REPLY_BUTTONS);
-        yield* descriptionsOn(agent.userId);
         yield* slackBotConnected(agent);
         const client = yield* connected(fetch, agent.bearer);
 
@@ -829,7 +824,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           agent: Option.none(),
           open: new Set<ToolGate>([TOOL_GATE.SLACK]),
           experiments: {
-            descriptionsOn: true,
             replyButtonsOn: true,
             computerUseOn: true,
             inboxOn: true,
@@ -847,7 +841,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list names no task description in any tool's words or input where the agent's workspace has every experiment off",
+    "tools/list names no suggestion in any tool's words or input where the agent's workspace has every experiment off",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -937,7 +931,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       withheld: ["show_page", "browser"],
     },
   ])(
-    "tools/list leaves out what the catalog's gates offer no agent $why, the description's, the reply buttons', and the computer tools where its starter has Task descriptions, Reply buttons, and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
+    "tools/list leaves out what the catalog's gates offer no agent $why, the reply buttons' and the computer tools where its starter has Reply buttons and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
     ({ agent: made, withheld }) =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -947,13 +941,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const listed = yield* Effect.promise(() => client.listTools());
         yield* Effect.promise(() => client.close());
 
-        const left = [
-          ...withheld,
-          "edit_description",
-          "add_suggestion",
-          "computer",
-          ...SLACK_TOOLS,
-        ];
+        const left = [...withheld, "add_suggestion", "computer", ...SLACK_TOOLS];
 
         assert.deepEqual(
           listed.tools.map((tool) => tool.name).sort(),
@@ -1258,7 +1246,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentInSandbox;
-        yield* descriptionsOn(agent.userId);
 
         const runTurn = Database.use((db) =>
           db.insert(turns).values({
@@ -1402,7 +1389,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
-        yield* descriptionsOn(agent.userId);
         const admitted = Option.getOrThrow(yield* admitRunnerBearer(agent.bearer));
         const seams = yield* workspaceMcpDoorSeams.pipe(Effect.provide(yield* doorServices));
         const client = yield* connected(fetch, agent.bearer);
@@ -1463,7 +1449,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
         const client = yield* connected(fetch, agent.bearer);
 
         const listed = yield* Effect.promise(() => client.listTools());
@@ -1515,7 +1500,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
         const kept = yield* keepDescriptionFileBytes(agent.userId, agent.taskId, PICTURE);
 
         if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT)
@@ -1548,7 +1532,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
 
         const video: Picture = {
           contentType: PICTURE_MEDIA_TYPE.WEBM,

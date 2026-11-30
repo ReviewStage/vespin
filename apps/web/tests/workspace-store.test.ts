@@ -272,7 +272,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         });
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.DESCRIPTIONS,
+          experiment: EXPERIMENT.MANAGERS,
           on: false,
           by: teammate,
         });
@@ -292,7 +292,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             changedBy: changedBy?.name,
           })),
           [
-            { experiment: EXPERIMENT.DESCRIPTIONS, on: false, changedBy: "Teammate" },
+            { experiment: EXPERIMENT.MANAGERS, on: false, changedBy: "Teammate" },
             { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Owner" },
           ],
         );

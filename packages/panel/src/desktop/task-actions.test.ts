@@ -16,14 +16,13 @@ import {
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { draftTab } from "@repo/ui/tab-strip-model";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { appCommandOffered, runAppCommand } from "../app-commands.js";
+import { runAppCommand } from "../app-commands.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { MAIN_TAB, SIDE_PANEL_TAB } from "../tasks/task-tab-model.js";
@@ -42,7 +41,6 @@ import {
   handHostReads,
   handMembers,
   readExperiments,
-  writeExperiments,
 } from "../testing/app-state.js";
 import { startQueriesAfresh, withQueryClient } from "../testing/copy-feedback.js";
 import { overEveryTask } from "../testing/history-rows.js";
@@ -59,7 +57,7 @@ import { DesktopTasks } from "./desktop-tasks.js";
 import { taskCardOf } from "./task-card.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 const TASK: Task = {
   id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
@@ -1180,20 +1178,6 @@ test("the open task's topbar and its sidebar row offer the one menu, Status, Pri
     ],
     "no chord but the focused row's letters acts on a task that is not open",
   );
-});
-
-test("while Descriptions is off the Plan tab's ⋯ offers no Copy description or Version history, and neither chord answers", () => {
-  const { tasks } = openTab({ [TASK.id]: "acme/app" });
-
-  writeExperiments({});
-  openTaskMenu(mountDescriptionTab(tasks));
-  const offered = menuItems().map(itemLabel);
-  assert.deepEqual(
-    ["Copy description", "Version history"].filter((item) => offered.includes(item)),
-    [],
-  );
-  assert.equal(appCommandOffered(APP_COMMAND.COPY_CONTENT), false);
-  assert.equal(appCommandOffered(APP_COMMAND.VERSION_HISTORY), false);
 });
 
 /** The open menu's name and its items' words, or nothing where none stands. */

@@ -190,7 +190,6 @@ import {
   START_AGENT_REFUSAL,
   START_AGENT_TOOL,
   STOP_AGENT_REFUSAL,
-  startAgentToolOf,
   UPDATE_AGENT_REFUSAL,
   UPDATE_TASK_REFUSAL,
 } from "../agent-tools.js";
@@ -221,7 +220,6 @@ import {
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { callTool, type ServedTool } from "../tool-catalog/catalog.js";
 import { AGENT_LIST_FILTER_REFUSAL, WORKSPACE_AGENTS_LIST_LIMIT } from "../workspace-agents.js";
-import { NO_EXPERIMENT_ON } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL } from "../workspace-member-tool.js";
 import type { AgentDoorSeams } from "./agent-doors.js";
 import {
@@ -1588,6 +1586,47 @@ test("start_agent leaves an unassigned backlog task's assignee and status as the
   assert.deepEqual([stored.task.status, stored.task.assignee], [TASK_STATUS.BACKLOG, undefined]);
 });
 
+test("start_agent naming no prompt on a task whose description was never written hands the agent the task's brief, and on one whose description was cleared hands no brief", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const brief = "Bill by seat, not by workspace.";
+
+  const filed = await database.run(
+    createTask(agents.caller.userId, {
+      organizationId: workspaceId,
+      name: "Metered billing",
+      repository: RELAY_FULL_NAME,
+      status: TASK_STATUS.TODO,
+      brief,
+    }),
+  );
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    { ...CHOSEN, taskId: filed.id, branch: DEFAULT_BRANCH, runsOn: IN_THE_CLOUD },
+    "call-start-briefed",
+  );
+
+  assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).startsWith(brief));
+
+  // An agent wrote the description and it was cleared since, so the brief it replaced is not brought back.
+  const written = [{ agentId: agents.caller.id, at: Date.now(), notes: [] }];
+  await database.run(
+    saveDescriptionText(agents.caller.userId, filed.id, "", { agentEdits: written }),
+  );
+
+  const restarted = await call(
+    AGENT_TOOL.START_AGENT,
+    { ...CHOSEN, taskId: filed.id, branch: DEFAULT_BRANCH, runsOn: IN_THE_CLOUD },
+    "call-start-cleared",
+  );
+
+  assert.equal(restarted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(restarted));
+  assert.ok(!sentWords(agentSessions.sent.at(-1)?.body).includes(brief));
+});
+
 test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -1937,7 +1976,6 @@ function forwardedPng(attachmentId: string, bytes: Uint8Array) {
 test("start_agent on the description with a note hands the agent the pictures images names, kept beside the caller's own conversation, as file parts of its first message", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const { caller } = agents;
-  await turnDescriptions(workspaceId, caller.userId, true);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
   const shown = pngOf(64, 1);
@@ -2001,13 +2039,8 @@ test("start_agent on the description with a note hands the agent the pictures im
 /** The JSON Schema goldens of this package, where a tool's input a model is shown is recorded. */
 const GOLDEN_ROOT = path.join(fileURLToPath(import.meta.url), "../../../../fixtures/json-schema");
 
-test("start_agent shows the model the recorded input, images among it, and one that names no description where the workspace has Task descriptions off", async () => {
+test("start_agent shows the model the recorded input, images among it", async () => {
   await settleJsonSchemaGolden(GOLDEN_ROOT, "start-agent-input", START_AGENT_TOOL.inputSchema);
-  await settleJsonSchemaGolden(
-    GOLDEN_ROOT,
-    "start-agent-input-off",
-    startAgentToolOf(NO_EXPERIMENT_ON).inputSchema,
-  );
 });
 
 test("run_on_mac and computer show the model the recorded input", async () => {
@@ -3225,7 +3258,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   // Bob's agent on Alice's task: the task it makes is Bob's, not the owner's of the task it works on.
   const bob = agents.teammates.userId;
-  await turnDescriptions(workspaceId, bob, true);
   const caller = await agentOn(bob, tasks.invitations);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
@@ -3437,33 +3469,6 @@ test("create_task makes a task in the caller's workspace for the member the agen
   );
   assert.deepEqual(await tasksNamed(bob, workspaceId, "Old way"), []);
   assert.equal(agentSessions.sent.length, 1, "a refused start starts nothing");
-
-  // With Task descriptions off a description given is not written, and a start names its prompt, since no description is handed.
-  await turnDescriptions(workspaceId, bob, false);
-
-  const planless = await call(
-    AGENT_TOOL.CREATE_TASK,
-    {
-      name: "Seat audit",
-      repository: null,
-      status: TASK_STATUS.TODO,
-      brief: "Audit seat counts.",
-      description: "## Goal\n\nCount seats.",
-    },
-    "call-planless",
-  );
-
-  assert.ok(isRecord(planless.task) && isWireString(planless.task.id), JSON.stringify(planless));
-  assert.equal(Option.getOrThrow(await database.run(readTask(bob, planless.task.id))).text, "");
-  assert.deepEqual(
-    await call(
-      AGENT_TOOL.START_AGENT,
-      { ...CHOSEN, runsOn: IN_THE_CLOUD, taskId: planless.task.id, branch: DEFAULT_BRANCH },
-      "call-planless-start",
-    ),
-    { status: ACTION_RESULT_STATUS.REJECTED, reason: START_AGENT_REFUSAL.PROMPT_NEEDED },
-  );
-  assert.equal(agentSessions.sent.length, 1, "a start with no prompt starts nothing");
 
   // An agent on no task has none to start beside, so a start naming no task is refused rather than made one.
   await database.run(
@@ -5355,10 +5360,9 @@ test("update_task names its task and the tasks it blocks by their keys, read in 
   );
 });
 
-test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, reads no description once the caller's workspace turned Task descriptions off, and reads no task of another workspace", async () => {
+test("read_task reads a teammate's task of the caller's workspace by its id or its key with its description as saved, cuts a long description on a line, and reads no task of another workspace", async () => {
   const { workspaceId, plans: taskIds, agents } = await openWorkspaces();
   const { caller, teammates } = agents;
-  await turnDescriptions(workspaceId, caller.userId, true);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), caller, agentSessions.services);
   const description = "# Billing\n\nCharge by seat.";
@@ -5404,12 +5408,6 @@ test("read_task reads a teammate's task of the caller's workspace by its id or i
   );
   assert.equal(cut.description.text, line.repeat(40).slice(0, -1));
   assert.equal(cut.description.leftOutChars, long.length - (line.length * 40 - 1));
-
-  // With Task descriptions off the task is read all the same, without its description.
-  await turnDescriptions(workspaceId, caller.userId, false);
-  const planless = await call(AGENT_TOOL.READ_TASK, { taskId: taskIds.billing });
-  assert.equal(planless.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(planless));
-  assert.deepEqual([isRecord(planless.task), "description" in planless], [true, false]);
 
   // A task started from a brief, its description still untouched, is read with the developer's words.
   const briefed = await database.run(
@@ -6212,7 +6210,7 @@ test("create_automation and update_automation take a Sentry trigger once the wor
   assert.deepEqual(automationOf(switched).trigger, toSentry.trigger);
 });
 
-/** Turns the experiment on or off for everyone in the workspace, as the admin named would; its agents read and write no description, or keep no memory, while it is off. */
+/** Turns the experiment on or off for everyone in the workspace, as the admin named would. */
 async function turnExperiment(
   organizationId: string,
   by: string,
@@ -6220,11 +6218,6 @@ async function turnExperiment(
   on: boolean,
 ): Promise<void> {
   await database.run(setWorkspaceExperiment({ organizationId, experiment, on, by }));
-}
-
-/** Turns Task descriptions on or off for everyone in the workspace. */
-async function turnDescriptions(organizationId: string, by: string, on: boolean): Promise<void> {
-  await turnExperiment(organizationId, by, EXPERIMENT.DESCRIPTIONS, on);
 }
 
 /** The words of the memories a recall answered. */

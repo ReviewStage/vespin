@@ -2846,15 +2846,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   /**
    * An agent whose session opened with every experiment of its workspace off
    * and took one step, its runner since ended, and whose workspace then
-   * turned Task descriptions on: the next message finds the session opened
-   * on experiments no longer standing; or, where it is asked, whose agent
-   * moved to another place since (`turn-context.ts`'s `moved`), or whose session opened while
-   * Done and follow-ups stood (`turnEnd`), its experiments left standing.
+   * turned Reply buttons on: the next message finds the session opened on
+   * experiments no longer standing; or, where it is asked, whose agent moved
+   * to another place since (`turn-context.ts`'s `moved`), or whose session
+   * opened while Done and follow-ups stood (`turnEnd`) or while Task
+   * descriptions was off in its workspace (`descriptionsOff`), its
+   * experiments left standing.
    */
   const flippedSession = (
     api: ReturnType<typeof runnerSandboxApi>,
     moved = false,
     turnEnd = false,
+    descriptionsOff = false,
   ) =>
     Effect.gen(function* () {
       const { userId, agent } = yield* openAgent;
@@ -2874,8 +2877,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       // The session opened with every experiment of its workspace off, and took one step.
       yield* recordNativeTurnHanded(target, {
         experiments: {
-          descriptionsOn: false,
+          replyButtonsOn: false,
           ...(turnEnd && { turnEndOn: true }),
+          ...(descriptionsOff && { descriptionsOn: false }),
         },
         ...(moved ? { moved: { from: { onMac: true }, to: { onMac: false } } } : undefined),
       });
@@ -2896,10 +2900,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       );
       api.idleStop();
 
-      if (!moved && !turnEnd) {
+      if (!moved && !turnEnd && !descriptionsOff) {
         yield* setWorkspaceExperiment({
           organizationId: agent.organizationId,
-          experiment: EXPERIMENT.DESCRIPTIONS,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: userId,
         });
@@ -2909,16 +2913,23 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     });
 
   it.effect.each([
-    ["whose workspace's experiments changed since its session opened", false, false],
-    ["moved to another place since its session opened", true, false],
-    ["whose session opened while Done and follow-ups stood", false, true],
+    ["whose workspace's experiments changed since its session opened", false, false, false],
+    ["moved to another place since its session opened", true, false, false],
+    ["whose session opened while Done and follow-ups stood", false, true, false],
+    ["whose session opened while its workspace had Task descriptions off", false, false, true],
   ] as const)(
     "a message to an agent %s opens a fresh session, its conversation so far replayed ahead of the turn's words",
-    ([, moved, turnEnd]) =>
+    ([, moved, turnEnd, descriptionsOff]) =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
-        const { userId, agent, sessions, opened } = yield* flippedSession(api, moved, turnEnd);
+
+        const { userId, agent, sessions, opened } = yield* flippedSession(
+          api,
+          moved,
+          turnEnd,
+          descriptionsOff,
+        );
 
         const sent = yield* sentAndDelivered(sessions, opened.sessionId, agent, "Now the emails.");
 
@@ -3027,10 +3038,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent, sessions, opened } = yield* flippedSession(api);
-        // The session opened on what the workspace now has: Task descriptions on alone.
+        // The session opened on what the workspace now has: Reply buttons on alone.
         yield* recordNativeTurnHanded(
           { userId, conversationId: agent.conversationId },
-          { experiments: { descriptionsOn: true } },
+          { experiments: { replyButtonsOn: true } },
         );
         const db = yield* Database;
         const line = yield* writtenLine(agent, "Now the emails.");

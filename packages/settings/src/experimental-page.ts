@@ -41,12 +41,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.DESCRIPTIONS]: {
-    on: (workspace: string) =>
-      `Shows each task's description, its comments and version history to everyone in ${workspace}, and has agents keep descriptions current as they work.`,
-    off: (workspace: string) =>
-      `Hides task descriptions, their comments and version history for everyone in ${workspace}, and stops agents from reading or writing them.`,
-  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

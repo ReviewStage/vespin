@@ -92,7 +92,8 @@ export const TurnHandedSchema = Schema.Struct({
   /** The workspace's experiments the session's instructions and tools were composed on as it opened, which a message arriving after they changed opens a fresh session for (`runner-sessions.ts`); none for a session opened before they were kept, which takes up the ones standing. */
   experiments: Schema.optionalKey(
     Schema.Struct({
-      descriptionsOn: Schema.Boolean,
+      /** False on a session opened while its workspace had Task descriptions off, which was offered no description and its tools, so a message to it opens a fresh session; true on any other, absent on none this build writes. */
+      descriptionsOn: Schema.optionalKey(Schema.Boolean),
       /** Whether the workspace had Memory on as the session opened: false only on one opened before Memory left Experimental, which is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories; true on any since, written for a service from before then, which requires it. */
       memoryOn: Schema.optionalKey(Schema.Boolean),
       /** True on a session opened with Done and follow-ups on, which told the agent to end every turn with the removed `end_turn`, so a message to it opens a fresh session; false or absent on any other. */
@@ -139,20 +140,13 @@ function contentKey(text: string): string {
  * thread's own fields, hands the task again no sooner. Note that the saved
  * document and the agents' notes are left out, because every save of the description
  * changes them, the agent's own among them; whether someone
- * else saved is read from the description's revisions (`savedByAnotherSince`). A key
- * handed with Descriptions off is its own, so Descriptions turned on hands the task, its
- * description among it, on the next turn.
+ * else saved is read from the description's revisions (`savedByAnotherSince`).
  */
-export function taskKey(
-  stored: StoredTask,
-  comments: readonly DescriptionCommentThread[],
-  descriptionsOn = true,
-): string {
+export function taskKey(stored: StoredTask, comments: readonly DescriptionCommentThread[]): string {
   const { name } = stored.task;
   const handed = [name, stored.brief ?? null, openThreadsText(comments)];
 
-  // Note that a key with Descriptions on reads as it did before Descriptions was gated, so no session hands its task again for it.
-  return contentKey(JSON.stringify(descriptionsOn ? handed : [...handed, { descriptionsOn }]));
+  return contentKey(JSON.stringify(handed));
 }
 
 /**

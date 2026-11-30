@@ -122,7 +122,6 @@ const FIXTURE_FIRST: Workspace = {
   personal: true,
   // Every workspace experiment the account turned on in its own workspace, so the captures draw each feature.
   experiments: [
-    chosen(EXPERIMENT.DESCRIPTIONS, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
     chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
     chosen(EXPERIMENT.MANAGERS, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
   ],
@@ -134,7 +133,7 @@ const FIXTURE_TEAM: Workspace = {
   slug: "acme",
   role: WORKSPACE_ROLE.ADMIN,
   github: { login: "acme", active: true },
-  experiments: [chosen(EXPERIMENT.DESCRIPTIONS, true, FIXTURE_PERSON.MAYA, "2026-09-01T09:00:00Z")],
+  experiments: [],
 };
 
 const FIXTURE_WORKSPACES: readonly Workspace[] = [FIXTURE_FIRST, FIXTURE_TEAM];

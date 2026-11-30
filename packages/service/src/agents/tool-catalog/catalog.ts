@@ -78,7 +78,6 @@ import type { SlackBot } from "../../slack/slack-bot.js";
 import { runSendSlackMessage, SEND_SLACK_MESSAGE_TOOL } from "../../slack/slack-message-tool.js";
 import {
   type CommentToolName,
-  commentToolOf,
   READ_COMMENTS_TOOL,
   REPLY_TO_COMMENT_TOOL,
   UPDATE_COMMENT_TOOL,
@@ -86,7 +85,6 @@ import {
 import { CODER_SHOW_PAGE_TOOL } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
-  lookAtPictureToolOf,
   lookNamedOnly,
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
@@ -116,11 +114,9 @@ import {
   runUpdateTask,
   START_AGENT_TOOL,
   STOP_AGENT_TOOL,
-  startAgentToolOf,
   UNARCHIVE_AGENT_TOOL,
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_TOOL,
-  updateTaskToolOf,
 } from "../agent-tools.js";
 import {
   CREATE_AUTOMATION_TOOL,
@@ -220,14 +216,7 @@ import {
   runCreateSection,
   runDeleteSection,
 } from "../task-section-tools.js";
-import {
-  CREATE_TASK_TOOL,
-  createTaskToolOf,
-  READ_TASK_TOOL,
-  readTaskToolOf,
-  runCreateTask,
-  runReadTask,
-} from "../task-tools.js";
+import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
@@ -360,7 +349,6 @@ function agentDoor(run: AgentToolRun): Door {
     }
 
     const agent = standing.agent.value;
-    const descriptionsOn = standing.open.has(TOOL_GATE.DESCRIPTIONS);
 
     return Effect.gen(function* () {
       const clientKey = yield* callKey;
@@ -368,7 +356,7 @@ function agentDoor(run: AgentToolRun): Door {
       const agentSessionsAs = yield* sessionsRouter;
 
       const call: AgentCall = {
-        caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn },
+        caller: { kind: AGENT_CALLER.AGENT, agent },
         agentSessions: agentSessionsAs(agent.userId),
         agentSessionsAs,
         writer: seams.writer(),
@@ -404,14 +392,9 @@ const postThreadDoor: Door = (admitted, input, context) =>
     ? managerPostDoor(admitted, input, context)
     : runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox: context.sandbox });
 
-/** A tool of the comment threads, run through the comment door, its words the page threads' alone where the agent's workspace has Task descriptions off (`commentToolOf`). */
+/** A tool of the comment threads, run through the comment door. */
 function commentTool<const Name extends CommentToolName>(spec: ToolSpec<Name>, options?: Served) {
-  return served(
-    spec,
-    (admitted, input, { standing }) =>
-      runAgentComment(admitted, spec.name, input, standing.open.has(TOOL_GATE.DESCRIPTIONS)),
-    { ...options, variant: (experiments) => commentToolOf(spec.name, experiments) },
-  );
+  return served(spec, (admitted, input) => runAgentComment(admitted, spec.name, input), options);
 }
 
 /** A look that answered a picture: its bytes as base64 and an image's type, never a video's, which no model is handed. */
@@ -632,16 +615,14 @@ const CATALOG = [
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    { gates: [TOOL_GATE.DESCRIPTIONS], alwaysLoad: true },
+    { alwaysLoad: true },
   ),
   // Note that a look stands on no gate, because it shows a thread's pictures as much as a description's, and every workspace has threads.
   served(
     LOOK_AT_PICTURE_TOOL,
-    (admitted, input, { standing, sandbox }) =>
-      runAgentLookAtPicture(admitted, input, standing.open.has(TOOL_GATE.DESCRIPTIONS), sandbox),
+    (admitted, input, { sandbox }) => runAgentLookAtPicture(admitted, input, sandbox),
     {
       alwaysLoad: true,
-      variant: lookAtPictureToolOf,
       content: lookedPictureContent,
       // Note that a look answers in its own shape, with the gate's words.
       refused: pictureNotLooked,
@@ -660,7 +641,7 @@ const CATALOG = [
   ),
   agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
   // The workspace's agents.
-  agentTool(START_AGENT_TOOL, runStartAgent, { ...LOADED, variant: startAgentToolOf }),
+  agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
@@ -681,9 +662,9 @@ const CATALOG = [
   ),
   // Tasks and sections.
   agentTool(LIST_TASKS_TOOL, runListTasks),
-  agentTool(READ_TASK_TOOL, runReadTask, { ...LOADED, variant: readTaskToolOf }),
-  agentTool(CREATE_TASK_TOOL, runCreateTask, { variant: createTaskToolOf }),
-  agentTool(UPDATE_TASK_TOOL, runUpdateTask, { ...LOADED, variant: updateTaskToolOf }),
+  agentTool(READ_TASK_TOOL, runReadTask, LOADED),
+  agentTool(CREATE_TASK_TOOL, runCreateTask),
+  agentTool(UPDATE_TASK_TOOL, runUpdateTask, LOADED),
   agentTool(CREATE_SECTION_TOOL, runCreateSection),
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   // The workspace's members, by the mention link a call names a person by.

@@ -1805,7 +1805,7 @@ function taskPinRows(
 /**
  * The plan on screen's own commands, as its ⋯ menu offers them
  * (`task-actions.tsx`'s `taskActionGroups`): Rename where its page offers
- * the door its ⋯ asks, Version history while Descriptions is on, New sub-task, Add task relation, which
+ * the door its ⋯ asks, Version history, New sub-task, Add task relation, which
  * opens the head's add menu as S opens the status menu, Remove parent on a
  * task with a parent, Cancel task on a task not already canceled, and
  * Change repository; each runs what its menu item runs, Version history
@@ -1821,7 +1821,6 @@ function taskCommandRows(
   reads: ReadMarks,
   rename: OpenTaskRename | undefined,
   choose: (run: () => void) => void,
-  historyOffered: boolean,
 ): readonly PaletteRow[] {
   const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
 
@@ -1830,9 +1829,7 @@ function taskCommandRows(
 
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
-    ...(historyOffered
-      ? [{ item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) }]
-      : []),
+    { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
     {
       item: PANEL_COMMAND.NEW_CHILD_TASK,
       run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
@@ -2470,12 +2467,6 @@ export function CommandPalette({
 
   const reads = useReadMarks();
 
-  // The watched task's history is its description's, which stands by its own workspace's choice.
-  const historyOffered = useWorkspaceExperiment(
-    reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched)?.workspaceId,
-    EXPERIMENT.DESCRIPTIONS,
-  );
-
   const renameOffer = useTaskRenameOffer();
   const relationWrites = useTaskRelationWrites();
   const pins = usePinWrites(tasks.typedNamesNow);
@@ -2718,16 +2709,7 @@ export function CommandPalette({
         ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
         ...readMarkRows(tasks, reads, choose),
         ...taskPinRows(tasks, rows, pins, reads, choose),
-        ...taskCommandRows(
-          tasks,
-          rows,
-          relationWrites,
-          standing,
-          reads,
-          renameOffer,
-          choose,
-          historyOffered,
-        ),
+        ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
         ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
         ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),

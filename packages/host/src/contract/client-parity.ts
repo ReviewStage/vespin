@@ -638,7 +638,6 @@ const EXPERIMENT_CLIENT_PARITY = {
     web: WEB.COMPUTER_USE,
     ios: YES,
   },
-  [EXPERIMENT.DESCRIPTIONS]: EVERYWHERE,
   [EXPERIMENT.SKILLS]: EVERYWHERE,
 } as const satisfies Record<Experiment, ClientParityRow>;
 

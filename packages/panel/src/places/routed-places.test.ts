@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { EXPERIMENT, NO_EXPERIMENTS } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -90,7 +90,6 @@ test.each([
 test.each([
   ["Admin, to an account that is no admin", "/acme/admin", { ...ACCESS, admin: false }],
   ["a Settings page an experiment off holds", "/acme/settings/skills", ACCESS],
-  ["a version history with Descriptions off", "/acme/task/7/versions", ACCESS],
   ["the Inbox under a workspace the reader is not in", "/left/inbox", ACCESS],
   ["an agent's page under a workspace the reader is not in", "/left/agent/agent-1", ACCESS],
   ["a workspace's address the reader is not in, not found", "/left", ACCESS],
@@ -137,19 +136,8 @@ test.each<readonly [string, string, Partial<PlaceThere>]>([
     { taskStep: { taskId: TASK_ID, column: agentTab("agent-1") }, columnStands: () => false },
   ],
 ])("Back passes over %s", (_skipped, address, gone) => {
-  // Task descriptions is the workspace's choice, which its version history stands on.
-  const descriptionsOn = {
-    ...ACCESS,
-    workspaces: ACCESS.workspaces.map((workspace) => ({
-      ...workspace,
-      experiments: [
-        { experiment: EXPERIMENT.DESCRIPTIONS, on: true, changedBy: null, changedAt: 1 },
-      ],
-    })),
-  };
-
-  assert.equal(stepStands(address, descriptionsOn, THERE), true, "it stands while there");
-  assert.equal(stepStands(address, descriptionsOn, { ...THERE, ...gone }), false);
+  assert.equal(stepStands(address, ACCESS, THERE), true, "it stands while there");
+  assert.equal(stepStands(address, ACCESS, { ...THERE, ...gone }), false);
 });
 
 test("each place over the plan names its step for itself, Admin's and the Automations' pages under their place", () => {

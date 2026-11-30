@@ -1651,13 +1651,13 @@ export const runnerSessions = <
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
+        // Note that memoryOn and descriptionsOn are still written true, because a service from before Memory and Task descriptions left Experimental requires them, so a rollback keeps reading what this one kept; a session kept keeps what it stored, so one opened with Task descriptions off still opens afresh on its next idle message.
+        const standing = { ...experiments, memoryOn: true, descriptionsOn: true };
+        const kept = fresh && Option.isNone(pending) ? standing : (handed.experiments ?? standing);
+
         const next: TurnHanded = {
           ...(read ? opened.handed : handed),
-          experiments:
-            fresh && Option.isNone(pending)
-              ? // Note that memoryOn is still written, because a service from before Memory left Experimental requires it, so a rollback keeps reading what this one kept.
-                { ...experiments, memoryOn: true }
-              : (handed.experiments ?? { ...experiments, memoryOn: true }),
+          experiments: kept,
         };
 
         return {
@@ -1727,7 +1727,8 @@ export const runnerSessions = <
         const standing = read.value;
 
         return (
-          opened.descriptionsOn !== standing.descriptionsOn ||
+          // Note that a session opened while Task descriptions was off in its workspace was offered no description, which every session now is.
+          opened.descriptionsOn === false ||
           // Note that a session opened while Done and follow-ups stood was told to end its turns with the removed `end_turn`.
           opened.turnEndOn === true ||
           (opened.replyButtonsOn ?? false) !== standing.replyButtonsOn ||

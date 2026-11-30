@@ -36,8 +36,7 @@ import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/ta
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import { EXPERIMENT, experimentOn } from "@repo/settings";
+import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -105,7 +104,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -629,9 +628,6 @@ const NO_PENDING_TASKS: readonly string[] = [];
 
 /** A task with no page, the same array every render, so the arrivals read no change in it. */
 const NO_PAGES: readonly PageLine[] = [];
-
-/** The account's workspaces before their first read lands, whose experiments are all off. */
-const NO_CHOOSING: readonly Workspace[] = [];
 
 /** What the Inbox's bare panel holds of the plan's panel kinds: nothing, the task's page drawing what they show. */
 const NO_HOLDS: TaskHolds = {};
@@ -1511,24 +1507,6 @@ export function useTasksTab(input: {
   useEffect(() => {
     if ((homeElsewhere || homeLost) && listedStep !== undefined) turnHome(listedStep);
   }, [homeElsewhere, homeLost, listedStep, turnHome]);
-  // Descriptions is each workspace's choice, so a task's description, its sections, comments, and history stand by its own
-  // workspace's: a task the window holds none of by the workspace its link names, else by the open task's, whose words
-  // mention it, else by the listed one. Its choices are read off main's document, as the description's own page reads
-  // them (`useWorkspaceExperiment`), so the two agree.
-  const choosing = useAppStateSlice(selectWorkspaces) ?? NO_CHOOSING;
-  const openWorkspace = region.kind === TASK_REGION.READY ? region.task.workspaceId : undefined;
-
-  const workspaceOfTask = (taskId: string, step?: string): string | undefined =>
-    listedRows.task(taskId)?.workspaceId ??
-    (step === undefined ? undefined : workspaceOfSlug(choosing, step)?.id) ??
-    openWorkspace ??
-    workspace.chosen?.id;
-
-  const descriptionsOnFor = (taskId: string, step?: string): boolean =>
-    experimentOn(
-      workspaceExperimentChoices(choosing, workspaceOfTask(taskId, step)),
-      EXPERIMENT.DESCRIPTIONS,
-    );
 
   // The version history is the router's (`version-history-route.ts`), of the task its address names by its number in the
   // workspace it names, or by its id, found among the tasks the window holds, else asked of the service as a link's is.
@@ -1596,11 +1574,9 @@ export function useTasksTab(input: {
     return () => setHistorySeek(undefined);
   }, [routedHistoryTask]);
 
-  // The history is the description's, which stands only while Descriptions is on (`versionHistoryRouteStands`).
   const historyOpen =
     routedHistoryTask !== undefined &&
     routedHistoryTask === boundFor &&
-    descriptionsOnFor(routedHistoryTask, historyRoute.workspace) &&
     region.kind !== TASK_REGION.MISSING;
 
   // A plan the service would not hand the reader has no history to show, so its step gives way to the task, whose Not found stands, as a version's link may ask for one.
@@ -2312,17 +2288,6 @@ export function useTasksTab(input: {
       readonly workspace?: string;
     },
   ) => {
-    // Note that with Descriptions off its task's own place stands first, out from whatever stands, and opens on its
-    // Overview once it lands, as a task's link does.
-    if (!descriptionsOnFor(taskId, opening.workspace)) {
-      linkArrive(
-        () => standLinkedTask(taskId),
-        () => showOverview({ kind: LINK_DESTINATION.TASK, taskId: taskId }),
-      );
-
-      return;
-    }
-
     const address = versionHistoryAddressOf(
       { task: listedRows.task, region, workspaces: viewed.workspaces, workspace: listedWorkspace },
       taskId,
@@ -2448,12 +2413,8 @@ export function useTasksTab(input: {
   };
 
   // Each ask is its own, so the same section asked twice scrolls twice.
-  // Note that a section is the description's, so while descriptions are off a mention of one opens its task's agents.
   const showMention = (mention: DescriptionMention) => {
-    const anchor =
-      mention.kind === MENTION_KIND.SECTION && descriptionsOnFor(mention.taskId)
-        ? mention.anchor
-        : undefined;
+    const anchor = mention.kind === MENTION_KIND.SECTION ? mention.anchor : undefined;
 
     if (anchor === undefined) {
       showTaskAgents(mention.taskId);
@@ -2967,12 +2928,6 @@ export function useTasksTab(input: {
         if (place.kind !== LINK_DESTINATION.COMMENT) return;
         const { taskId } = place;
 
-        if (!descriptionsOnFor(taskId, workspace)) {
-          linkOnTask({ taskId: taskId }, () => showTaskAgents(taskId));
-
-          return;
-        }
-
         linkOnTask({ taskId: taskId, column: MAIN_TAB.OVERVIEW }, () => {
           showOverview(place);
           commentAsks.current += 1;
@@ -2985,8 +2940,7 @@ export function useTasksTab(input: {
       case LINK_ROUTED_PLACE.SECTION: {
         if (place.kind !== LINK_DESTINATION.SECTION) return;
         const { taskId, anchor } = place;
-        const column = descriptionsOnFor(taskId) ? MAIN_TAB.OVERVIEW : undefined;
-        linkOnTask({ taskId: taskId, column }, () =>
+        linkOnTask({ taskId: taskId, column: MAIN_TAB.OVERVIEW }, () =>
           showMention({ kind: MENTION_KIND.SECTION, taskId: taskId, anchor }),
         );
 
@@ -3541,12 +3495,8 @@ export function useTasksTab(input: {
       onList: () =>
         backs.list(ROUTED_PLACE.VERSION_HISTORY, historyRoute.listAddress, history.onList),
     },
-    // The history takes the window from whatever stood, its move asking first while a page holds unsaved work; with
-    // descriptions off, its task's Overview stands in its place, as a tab of the task does.
-    onOpenHistory: (taskId: string, save?: number) => {
-      if (descriptionsOnFor(taskId)) openHistory(taskId, { save });
-      else arriveAt(taskId, () => openHistory(taskId, { save }));
-    },
+    // The history takes the window from whatever stood, its move asking first while a page holds unsaved work.
+    onOpenHistory: (taskId: string, save?: number) => openHistory(taskId, { save }),
     // Note that the pin's own task opened by its row is the task the
     // sidebar marks again rather than the pin; another task's lets the pin
     // go only once it opens. A task opened from a list lands in the

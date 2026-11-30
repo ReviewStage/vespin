@@ -146,7 +146,7 @@ function agentCall(agent: Agent): AgentCall {
   const { sessions } = recordingSessions();
 
   return {
-    caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false },
+    caller: { kind: AGENT_CALLER.AGENT, agent },
     agentSessions: sessions,
     agentSessionsAs: () => sessions,
     writer: Effect.die(new Error("a memory call writes no line")),
