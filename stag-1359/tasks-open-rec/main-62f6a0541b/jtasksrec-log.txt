@@ -1,0 +1,14 @@
+-- jtasksrec: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 62f6a0541b
+== bundle PJjtasksrec base 62f6a0541b0
+  built 62f6a0541b0 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+main-1x-1 (1x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 4425); touch -> settled Tasks list 2583 ms (frame 4580); touch frame 4425 of 5614 at 60 fps, 67 ms after the tap stamp; Maestro tap->paint 4675 ms
+main-3x-1 (3x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 3869); touch -> settled Tasks list 0 ms (frame 3869); touch frame 3869 of 4484 at 60 fps, 1672 ms after the tap stamp; Maestro tap->paint 3118 ms
+main-1x-2 (1x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 3092); touch -> settled Tasks list 2400 ms (frame 3236); touch frame 3092 of 3981 at 60 fps, 1315 ms after the tap stamp; Maestro tap->paint 5569 ms
+main-3x-2 (3x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 6925); touch -> settled Tasks list 2516 ms (frame 7076); touch frame 6925 of 8498 at 60 fps, 1539 ms after the tap stamp; Maestro tap->paint 5582 ms
+traced-main-1x (TRACED, 1x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 5902); touch -> settled Tasks list 2566 ms (frame 6056); touch frame 5902 of 6892 at 60 fps, 3626 ms after the tap stamp; Maestro tap->paint 10460 m | holds 55-80 s: JS thread: 1184 running samples from 55 to 80 s (after its first sample); holds over 50 ms: 3, total 368 ms, longest 166 ms | calltree: 
+traced-main-3x (TRACED, 3x, 62f6a0541b): tasksrec: touch -> first task row drawn 0 ms (frame 6158); touch -> settled Tasks list 3616 ms (frame 6375); touch frame 6158 of 6644 at 60 fps, 1731 ms after the tap stamp; Maestro tap->paint 10055 m | holds 55-80 s: JS thread: 2001 running samples from 55 to 80 s (after its first sample); holds over 50 ms: 8, total 906 ms, longest 224 ms | calltree: 

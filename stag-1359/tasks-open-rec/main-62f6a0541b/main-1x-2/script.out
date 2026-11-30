@@ -1,0 +1,13 @@
+seeding a busy account at 1x
+
+> @repo/busy-account@0.24.0 seed /Users/deanstratakos/vespin-ipad-agent/repo/tools/busy-account
+> tsx seed.ts --out /var/folders/02/3d6brh9d6ss5g3whvb48sq1w0000gn/T/tmp.8SRpvnQog1 --scale 1
+
+busy account at 1x: 3240 plans, 4831 agents, 639 Inbox threads (419 on old tasks read alone), 171 kept; local copy at /var/folders/02/3d6brh9d6ss5g3whvb48sq1w0000gn/T/tmp.8SRpvnQog1/accounts/stub-account/local.sqlite, answers at /var/folders/02/3d6brh9d6ss5g3whvb48sq1w0000gn/T/tmp.8SRpvnQog1/busy-account (Inbox whole 4.8 MB, what waits with its old tasks' rows 1.5 MB)
+signing the stub's account in
+answering as the busy account from http://127.0.0.1:53272
+launching cold as the busy account for 110s
+stub cpu 1205 ms
+app:ready {"launch_ms":3417.624916434288,"process_ms":9126.065834403038,"local_ms":1588.89704144001,"started_ms":1595.0959993600845,"screens_ms":2554.3147914409637,"inbox_ms":1679.1452914476395,"active_ms":821.0301244258881,"first_rows":"kept"}
+launch stages {"evaluated":1395.5622913837433,"account":1571.327374458313,"gateAccess":1576.1448744535446,"local":1588.89704144001,"started":1595.0959993600845,"inbox":1679.1452914476395,"kept":1720.5746663808823,"keptTold":2492.5602494478226,"screens":2554.3147914409637,"gateTasks":3001.5553324222565,"gateWorkspaces":3010.2066243886948,"gateAgents":3017.6407494544983,"gateOpen":3020.0502494573593,"keptRows":3531.4967913627625,"inboxSent":4476.481332421303,"inboxAnswered":10205.096457362175}
+warning: the launch wrote no launch:load; was it sent to the background, or begun there?

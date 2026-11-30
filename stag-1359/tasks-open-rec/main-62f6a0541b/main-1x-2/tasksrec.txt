@@ -1,0 +1,1 @@
+tasksrec: touch -> first task row drawn 0 ms (frame 3092); touch -> settled Tasks list 2400 ms (frame 3236); touch frame 3092 of 3981 at 60 fps, 1315 ms after the tap stamp; Maestro tap->paint 5569 ms
