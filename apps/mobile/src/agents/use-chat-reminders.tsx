@@ -64,9 +64,9 @@ function asksByRoot(
  * reminders of the thread's asks as the feed's card does (`threadMenu`), and
  * the message it stands on offers Change reminder and Remove reminder, and
  * wears the reminder's mark once it came due, read each minute, however the
- * thread is read. A thread the reader's threads read does not hold, as one
- * past its first page, offers the menu and wears no mark. A line still on its
- * way, or the greeting, offers none.
+ * thread is read. Only a thread the reader's threads read carries offers one,
+ * so a message no one replied to, one of a thread past the read's first page,
+ * a line still on its way, and the greeting offer none.
  */
 export function useChatReminders(input: {
   readonly agentId: string;
@@ -100,8 +100,11 @@ export function useChatReminders(input: {
 
       const rootId = rootOf(item, root);
       const thread = threads.get(rootId);
-      const standing = thread === undefined ? undefined : threadMessageReminder(thread, now);
-      const remindAt = thread?.remindAt ?? undefined;
+
+      // Note that a message of a thread the read does not carry offers none, since no read would show the reminder set there.
+      if (thread === undefined) return undefined;
+      const standing = threadMessageReminder(thread, now);
+      const remindAt = thread.remindAt ?? undefined;
 
       return {
         rootId,
