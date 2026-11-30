@@ -266,13 +266,13 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         yield* connectInstallation(acme.id, 901, GITHUB_INSTALLATION_STATUS.SUSPENDED, now);
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.MEMORY,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: owner,
         });
         yield* setWorkspaceExperiment({
           organizationId: acme.id,
-          experiment: EXPERIMENT.REPLY_BUTTONS,
+          experiment: EXPERIMENT.MANAGERS,
           on: false,
           by: teammate,
         });
@@ -292,8 +292,8 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             changedBy: changedBy?.name,
           })),
           [
-            { experiment: EXPERIMENT.MEMORY, on: true, changedBy: "Owner" },
-            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
+            { experiment: EXPERIMENT.MANAGERS, on: false, changedBy: "Teammate" },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Owner" },
           ],
         );
         assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));

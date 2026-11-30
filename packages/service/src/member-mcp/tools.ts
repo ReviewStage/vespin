@@ -184,12 +184,7 @@ import {
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
 import type { Sandbox } from "@repo/sandbox";
-import {
-  EXPERIMENT,
-  isExperiment,
-  isWorkspaceExperiment,
-  type WorkspaceExperiment,
-} from "@repo/settings";
+import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson, standardSchemaOf } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
@@ -343,7 +338,6 @@ import {
 } from "../agents/task-tools.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { WORKSPACE_AGENTS_LIST_LIMIT } from "../agents/workspace-agents.js";
-import { EXPERIMENT_OFF_REFUSAL, experimentOnIn } from "../agents/workspace-experiment-on.js";
 import {
   agentChaptersGenerate,
   agentChaptersRead,
@@ -4061,9 +4055,7 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
  * (`memberCommentAnswer`), so it hands its thread to the agents in it, and to
  * each one its words mention, as one typed in the window does. The
  * workspace's shared memory is searched, kept, and forgotten as the member,
- * in the workspace a slug names, only while that workspace
- * has Memory on (`experimentOnIn`), as Settings › Memory stands only then, and is
- * held to what the desktop holds the member to: the workspace's bound of
+ * in the workspace a slug names, and is held to what the desktop holds the member to: the workspace's bound of
  * memories, and a forget of another member's words only for one who owns or
  * administers the workspace.
  */
@@ -4317,7 +4309,7 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
 /** A memory call's input: the workspace whose memory it acts on. */
 const MEMORY_WORKSPACE_INPUT = workspaceInput("whose shared memory to act on");
 
-/** A memory call run as the member, in the workspace its slug names, while that workspace has Memory on; refused otherwise. */
+/** A memory call run as the member, in the workspace its slug names; refused where they belong to none it names. */
 const memoryAsMember = <R>(
   slug: string,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, StoreFailure, R>,
@@ -4327,10 +4319,6 @@ const memoryAsMember = <R>(
     const workspace = yield* listedWorkspace(member.userId, slug);
 
     if (Result.isFailure(workspace)) return agentToolRejected(workspace.failure);
-
-    if (!(yield* experimentOnIn(workspace.success, EXPERIMENT.MEMORY))) {
-      return agentToolRejected(EXPERIMENT_OFF_REFUSAL);
-    }
 
     return yield* run({ workspaceId: workspace.success, userId: member.userId });
   });
@@ -4352,11 +4340,10 @@ const MEMBER_SEARCH_MEMORY_TOOL = memberMcpTool({
     `contradict is corrected with ${MEMBER_MCP_TOOL.SAVE_MEMORY}'s replaces. ${WORKSPACE_WORDS} ` +
     "Answers `accepted` with the matching memories, best first, each with its id, its words, " +
     "and when it was last kept, and how many memories the workspace holds; or `rejected` and " +
-    "why, such as the member having Memory off.",
+    "why.",
   input: SearchMemoryInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace, ...asked }) => memoryAsMember(workspace, (memory) => runRecall(memory, asked)),
-  experiment: EXPERIMENT.MEMORY,
 });
 
 /** A memory kept names the workspace, its words, and, at most, the memory it corrects. */
@@ -4384,7 +4371,6 @@ const MEMBER_SAVE_MEMORY_TOOL = memberMcpTool({
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, ...asked }) =>
     memoryAsMember(workspace, (memory) => runRemember(memory, asked)),
-  experiment: EXPERIMENT.MEMORY,
 });
 
 const ListMemoriesInputSchema = Schema.Struct({ workspace: MEMORY_WORKSPACE_INPUT });
@@ -4397,12 +4383,10 @@ const MEMBER_LIST_MEMORIES_TOOL = memberMcpTool({
     "words, when it was last kept, who kept it, and whether the member may forget it. Use " +
     `${MEMBER_MCP_TOOL.SEARCH_MEMORY} to find the few about an area at hand; list them all ` +
     `only when the member asks to review what the workspace keeps. ${WORKSPACE_WORDS} ` +
-    "Answers `accepted` with the memories and how many there are, or `rejected` and why, such " +
-    "as the member having Memory off.",
+    "Answers `accepted` with the memories and how many there are, or `rejected` and why.",
   input: ListMemoriesInputSchema,
   annotations: READ_ONLY,
   run: ({ workspace }) => memoryAsMember(workspace, runListMemories),
-  experiment: EXPERIMENT.MEMORY,
 });
 
 const ForgetMemoryInputSchema = Schema.Struct({
@@ -4452,7 +4436,6 @@ const MEMBER_FORGET_MEMORY_TOOL = memberMcpTool({
   annotations: DESTRUCTIVE,
   run: ({ workspace, memoryId }) =>
     memoryAsMember(workspace, (memory) => memberForget(memory, memoryId)),
-  experiment: EXPERIMENT.MEMORY,
 });
 
 /*

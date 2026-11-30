@@ -2828,7 +2828,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   /**
    * An agent whose session opened with every experiment of its workspace off
    * and took one step, its runner since ended, and whose workspace then
-   * turned Memory on: the next message finds the session opened on
+   * turned Reply buttons on: the next message finds the session opened on
    * experiments no longer standing; or, where it is asked, whose agent moved
    * to another place since (`turn-context.ts`'s `moved`), or whose session
    * opened while Done and follow-ups stood (`turnEnd`) or while Task
@@ -2859,7 +2859,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       // The session opened with every experiment of its workspace off, and took one step.
       yield* recordNativeTurnHanded(target, {
         experiments: {
-          memoryOn: false,
+          replyButtonsOn: false,
           ...(turnEnd && { turnEndOn: true }),
           ...(descriptionsOff && { descriptionsOn: false }),
         },
@@ -2885,7 +2885,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       if (!moved && !turnEnd && !descriptionsOff) {
         yield* setWorkspaceExperiment({
           organizationId: agent.organizationId,
-          experiment: EXPERIMENT.MEMORY,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: userId,
         });
@@ -3020,10 +3020,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent, sessions, opened } = yield* flippedSession(api);
-        // The session opened on what the workspace now has: Memory on alone.
+        // The session opened on what the workspace now has: Reply buttons on alone.
         yield* recordNativeTurnHanded(
           { userId, conversationId: agent.conversationId },
-          { experiments: { memoryOn: true } },
+          { experiments: { replyButtonsOn: true } },
         );
         const db = yield* Database;
         const line = yield* writtenLine(agent, "Now the emails.");

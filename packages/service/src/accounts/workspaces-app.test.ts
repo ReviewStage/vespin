@@ -2421,21 +2421,27 @@ it.effect(
           { userId: alan, role: "member" },
         ]);
 
-        const byOwner = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.MEMORY, true);
+        const byOwner = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.REPLY_BUTTONS, true);
 
         const byAdmin = readAs(
-          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.REPLY_BUTTONS, true),
+          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.MANAGERS, true),
           workspaceAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         ).workspace;
 
-        const byMember = yield* settingExperiment(plugin, alan, acme, EXPERIMENT.MEMORY, false);
+        const byMember = yield* settingExperiment(
+          plugin,
+          alan,
+          acme,
+          EXPERIMENT.REPLY_BUTTONS,
+          false,
+        );
 
         const byOutsider = yield* settingExperiment(
           plugin,
           mallory,
           acme,
-          EXPERIMENT.MEMORY,
+          EXPERIMENT.REPLY_BUTTONS,
           false,
         );
 
@@ -2452,8 +2458,8 @@ it.effect(
           }));
 
         const expected = [
-          { experiment: EXPERIMENT.MEMORY, on: true, changedBy: "Ada Lovelace" },
-          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
+          { experiment: EXPERIMENT.MANAGERS, on: true, changedBy: "Grace Hopper" },
+          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Ada Lovelace" },
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);

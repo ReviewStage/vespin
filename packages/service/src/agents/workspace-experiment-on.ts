@@ -1,5 +1,5 @@
 /**
- * workspace-experiment-on.ts -- whether a workspace experiment is on in the workspace the work is in, which decides what of Memory and Reply buttons an agent or a member's call is offered, handed, and told, read beside whether Computer use is on for the member whose Mac an agent reaches, and the day a task's description is dated from.
+ * workspace-experiment-on.ts -- whether a workspace experiment is on in the workspace the work is in, which decides what of Reply buttons an agent or a member's call is offered, handed, and told, read beside whether Computer use is on for the member whose Mac an agent reaches, and the day a task's description is dated from.
  *
  * Every gate of a workspace experiment asks here, for the workspace the work
  * stands in: an agent's own (`agent.organizationId`), a task's
@@ -70,14 +70,13 @@ export function descriptionsDatedFrom(
 
 /**
  * The experiments an agent's tools, their words, and its instructions are
- * built by: its workspace's Memory and Reply buttons,
+ * built by: its workspace's Reply buttons,
  * and Computer use, which is no workspace's but the account's whose Mac
  * the agent reaches (`machineOwnerOf`), since that member alone is who it acts
  * for. An agent is told nothing of one that is off, so every word that names
  * one is chosen by this.
  */
 export interface ExperimentsOn {
-  readonly memoryOn: boolean;
   readonly replyButtonsOn: boolean;
   readonly computerUseOn: boolean;
   /** Whether the member its threads would land with keeps an Inbox (`@repo/settings`'s `inbox`): its task's assignee, else its starter (`inboxKeeperOf`), which offers it the threads it posts there; no experiment, but read and gated as the experiments are. */
@@ -86,7 +85,6 @@ export interface ExperimentsOn {
 
 /** Every experiment off. */
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
-  memoryOn: false,
   replyButtonsOn: false,
   computerUseOn: false,
   inboxOn: false,
@@ -153,7 +151,6 @@ export function experimentsReadIn(
         standings.some((standing) => standing.experiment === experiment && standing.on);
 
       return Option.some({
-        memoryOn: on(EXPERIMENT.MEMORY),
         replyButtonsOn: on(EXPERIMENT.REPLY_BUTTONS),
         computerUseOn,
         // Note that the keeper's own choice stands, an assignee who stored none reading as on, as the setting's default is, rather than as the starter's.

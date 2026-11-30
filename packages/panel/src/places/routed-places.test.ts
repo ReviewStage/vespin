@@ -89,7 +89,7 @@ test.each([
 
 test.each([
   ["Admin, to an account that is no admin", "/acme/admin", { ...ACCESS, admin: false }],
-  ["a Settings page an experiment off holds", "/acme/settings/memory", ACCESS],
+  ["a Settings page an experiment off holds", "/acme/settings/skills", ACCESS],
   ["the Inbox under a workspace the reader is not in", "/left/inbox", ACCESS],
   ["an agent's page under a workspace the reader is not in", "/left/agent/agent-1", ACCESS],
   ["a workspace's address the reader is not in, not found", "/left", ACCESS],

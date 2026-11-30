@@ -63,7 +63,7 @@ export const MEMORY_SAVE_FAILED = "The memory could not be saved. Try again.";
 
 /** What a save the service refused says, by why. */
 const MEMORY_SAVE_REFUSAL = {
-  [MEMORY_SAVE_FAILURE.MEMORY_OFF]: "Turn on Memory in Settings › Experimental to save a memory.",
+  [MEMORY_SAVE_FAILURE.MEMORY_OFF]: "Memory isn't available in this workspace.",
   [MEMORY_SAVE_FAILURE.NOT_FOUND]: MEMORY_EDITOR_WORDS.GONE,
   [MEMORY_SAVE_FAILURE.MEMORY_CREDENTIAL]:
     "That looks like it holds a credential, which a memory never keeps.",

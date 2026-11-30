@@ -1,6 +1,7 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import { descriptionMarkdown } from "@repo/features/description-markdown";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
 import {
@@ -355,6 +356,8 @@ export interface TasksControl {
   /** Reads `taskId`'s description once the pointer rests on its row, ahead of a press it says is coming, so the task opens on it drawn; none calls off a rest begun, as the pointer leaving the row does. */
   onPointTask: (taskId: string | undefined) => void;
   listFailed: boolean;
+  /** What failed beneath the list's read where it stands failed and the host said, which its failure is reported under. */
+  listFailure?: FailureFacts;
   /** Whether the list drawn is one the service answered, rather than the empty one before the first read lands. */
   listRead: boolean;
   region: TaskRegion;
@@ -3474,6 +3477,9 @@ export function useTasksTab(input: {
     boundFor,
     onPointTask: pointTask,
     listFailed: viewed.listStatus === TASKS_READ.FAILED,
+    ...(viewed.listStatus === TASKS_READ.FAILED && viewed.listFailure !== undefined
+      ? { listFailure: viewed.listFailure }
+      : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
     region,
     copy: { onPress: pressCopy },

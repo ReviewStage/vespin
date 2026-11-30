@@ -10,8 +10,6 @@ import { Option, Schema } from "effect";
  * behind fail to compile.
  */
 export const EXPERIMENT = {
-  /** A workspace's memory: its coding agents keep and recall facts with remember and recall, reviewed in Settings › Memory. */
-  MEMORY: "memory",
   /** Skills: the skills a member installs into the app for their agents, managed in Settings › Skills, and the `/` list of skills in a box written to an agent. */
   SKILLS: "skills",
   /** Computer use: agents see and use the apps a member allows on their own Mac, in the background, through the `computer` tool. */
@@ -206,15 +204,6 @@ export const EXPERIMENTS = [
     detail: "Install skills for your agents, and use one by typing / in a message.",
     owner: "Charles",
     since: "2026-10-30",
-  },
-  {
-    key: EXPERIMENT.MEMORY,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Memory",
-    detail: "Agents remember how your team works and use it in later tasks.",
-    owner: "Dean",
-    since: "2026-10-23",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

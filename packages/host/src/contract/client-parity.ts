@@ -636,7 +636,6 @@ const EXPERIMENT_CLIENT_PARITY = {
     ios: YES,
   },
   [EXPERIMENT.SKILLS]: EVERYWHERE,
-  [EXPERIMENT.MEMORY]: EVERYWHERE,
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 /** Why the iOS app does not offer an experiment's feature once it is on; none where it does. */

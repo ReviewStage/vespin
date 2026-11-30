@@ -678,12 +678,11 @@ const CATALOG = [
   // The workspace's shared memory.
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
     ...LOADED,
-    gates: [TOOL_GATE.MEMORY],
     variant: (_experiments, open) => saveMemoryToolOf(open.has(TOOL_GATE.MANAGER)),
   }),
-  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, { ...LOADED, gates: [TOOL_GATE.MEMORY] }),
-  agentTool(LIST_MEMORIES_TOOL, runAgentListMemories, { gates: [TOOL_GATE.MEMORY] }),
-  agentTool(FORGET_MEMORY_TOOL, runAgentForget, { gates: [TOOL_GATE.MEMORY] }),
+  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
+  agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
+  agentTool(FORGET_MEMORY_TOOL, runAgentForget),
   // The description's comments.
   commentTool(READ_COMMENTS_TOOL),
   commentTool(REPLY_TO_COMMENT_TOOL),

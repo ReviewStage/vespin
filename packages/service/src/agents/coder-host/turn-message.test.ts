@@ -15,18 +15,13 @@ import { type MemoryOutcome, rememberMemory } from "@repo/database/models/memory
 import { storeWriter } from "@repo/database/models/writer";
 import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import {
-  experimentInTestWorkspace,
-  getTestDB,
-  openWorkspace,
-  startTask,
-} from "@repo/database/testing";
+import { getTestDB, openWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { EXPERIMENT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
+import { GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -652,7 +647,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
   );
 
   it.effect(
-    "an agent's first turn, with Memory on, is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn, and nothing at all with Memory off",
+    "an agent's first turn is handed the memories of its own workspace its task and words find, never another workspace's, one that matches nothing, or any on a later turn",
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
@@ -692,11 +687,6 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             (message) => message.text ?? "",
           );
 
-        const off = yield* typedAt(firstTurn);
-        assert.ok(!off.includes("What the workspace remembers"), off);
-        assert.deepEqual(yield* recalls, [0, 0]);
-
-        yield* experimentInTestWorkspace(userId, EXPERIMENT.MEMORY);
         const first = yield* typedAt(firstTurn);
         assert.ok(first.includes("Invitation emails go out through the mail queue."), first);
         assert.ok(!first.includes("Eastern time"), first);

@@ -39,37 +39,37 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         const [ada, bob] = [yield* openAccount, yield* openAccount];
         const acme = yield* openWorkspace(ada);
         const beta = yield* openWorkspace(bob);
-        const before = yield* workspaceExperimentOn(acme, EXPERIMENT.MEMORY);
+        const before = yield* workspaceExperimentOn(acme, EXPERIMENT.REPLY_BUTTONS);
 
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.MEMORY,
-          on: true,
-          by: ada,
-        });
-        yield* setWorkspaceExperiment({
-          organizationId: acme,
           experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: ada,
         });
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.REPLY_BUTTONS,
+          experiment: EXPERIMENT.MANAGERS,
+          on: true,
+          by: ada,
+        });
+        yield* setWorkspaceExperiment({
+          organizationId: acme,
+          experiment: EXPERIMENT.MANAGERS,
           on: false,
           by: bob,
         });
         yield* setWorkspaceExperiment({
           organizationId: acme,
-          experiment: EXPERIMENT.MEMORY,
+          experiment: EXPERIMENT.REPLY_BUTTONS,
           on: true,
           by: bob,
         });
 
         const read = {
-          acmeMemory: yield* workspaceExperimentOn(acme, EXPERIMENT.MEMORY),
           acmeReplyButtons: yield* workspaceExperimentOn(acme, EXPERIMENT.REPLY_BUTTONS),
-          betaMemory: yield* workspaceExperimentOn(beta, EXPERIMENT.MEMORY),
+          acmeManagers: yield* workspaceExperimentOn(acme, EXPERIMENT.MANAGERS),
+          betaReplyButtons: yield* workspaceExperimentOn(beta, EXPERIMENT.REPLY_BUTTONS),
         };
 
         const betaStandings = yield* workspaceExperimentsOf(beta);
@@ -77,15 +77,19 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
         const standings = yield* workspaceExperimentsOf(acme);
 
         assert.equal(before, false);
-        assert.deepEqual(read, { acmeMemory: true, acmeReplyButtons: false, betaMemory: false });
+        assert.deepEqual(read, {
+          acmeReplyButtons: true,
+          acmeManagers: false,
+          betaReplyButtons: false,
+        });
         assert.deepEqual(betaStandings, []);
         assert.deepEqual(
           standings
             .map(({ experiment, on, changedBy }) => ({ experiment, on, changedBy }))
             .toSorted((a, b) => a.experiment.localeCompare(b.experiment)),
           [
-            { experiment: EXPERIMENT.MEMORY, on: true, changedBy: ada },
-            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: undefined },
+            { experiment: EXPERIMENT.MANAGERS, on: false, changedBy: undefined },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: ada },
           ],
         );
       }),

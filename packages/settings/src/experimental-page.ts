@@ -41,12 +41,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.MEMORY]: {
-    on: (workspace: string) =>
-      `Lets agents in ${workspace} keep settled facts about how your team works and recall them in later work, reviewed in Settings › Memory.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from keeping or recalling memories, and hides Settings › Memory for everyone.`,
-  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

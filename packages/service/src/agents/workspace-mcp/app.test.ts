@@ -805,7 +805,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
@@ -825,7 +824,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           agent: Option.none(),
           open: new Set<ToolGate>([TOOL_GATE.SLACK]),
           experiments: {
-            memoryOn: true,
             replyButtonsOn: true,
             computerUseOn: true,
             inboxOn: true,
@@ -843,7 +841,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list names no memory or suggestion in any tool's words or input where the agent's workspace has every experiment off",
+    "tools/list names no suggestion in any tool's words or input where the agent's workspace has every experiment off",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -933,7 +931,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       withheld: ["show_page", "browser"],
     },
   ])(
-    "tools/list leaves out what the catalog's gates offer no agent $why, the memory, the reply buttons', and the computer tools where its starter has Memory, Reply buttons, and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
+    "tools/list leaves out what the catalog's gates offer no agent $why, the reply buttons' and the computer tools where its starter has Reply buttons and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
     ({ agent: made, withheld }) =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -943,16 +941,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const listed = yield* Effect.promise(() => client.listTools());
         yield* Effect.promise(() => client.close());
 
-        const left = [
-          ...withheld,
-          "save_memory",
-          "search_memory",
-          "list_memories",
-          "forget_memory",
-          "add_suggestion",
-          "computer",
-          ...SLACK_TOOLS,
-        ];
+        const left = [...withheld, "add_suggestion", "computer", ...SLACK_TOOLS];
 
         assert.deepEqual(
           listed.tools.map((tool) => tool.name).sort(),
@@ -1397,7 +1386,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
         // Every gate stands open, so each call reaches its door.
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });

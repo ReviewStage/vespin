@@ -385,6 +385,7 @@ const SETTINGS_PAGES = [
   "Preferences",
   "Workspace",
   "Cloud environment",
+  "Memory",
   "Agents",
   "Machines",
   "Integrations",
@@ -401,29 +402,6 @@ test("the Settings filter lists every Settings page by its name, ahead of the se
   chooseFilter("Settings");
 
   assert.deepEqual(rows().slice(0, SETTINGS_PAGES.length), SETTINGS_PAGES);
-});
-
-test("the Settings filter lists Memory after Cloud environment only while the listed workspace has the Memory experiment on", async () => {
-  const acme = { id: "workspace-acme", name: "Acme", role: WORKSPACE_ROLE.OWNER, github: null };
-  handState(experimentsOn(EXPERIMENT.MEMORY));
-  await paletteUnderState(tasksControl({ workspaces: [acme], workspace: acme }));
-  chooseFilter("Settings");
-
-  assert.deepEqual(rows().slice(0, 5), [
-    "Account",
-    "Preferences",
-    "Workspace",
-    "Cloud environment",
-    "Memory",
-  ]);
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.innerHTML = "";
-
-  handState({});
-  await paletteUnderState(tasksControl({ workspaces: [acme], workspace: acme }));
-  chooseFilter("Settings");
-  assert.ok(!rows().includes("Memory"), "Memory off lists no Memory page");
 });
 
 test("on a platform without Mac commands, the Settings filter lists no This Mac page, and finds none of its rows", () => {

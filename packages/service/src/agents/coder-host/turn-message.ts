@@ -25,7 +25,6 @@ import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
@@ -36,7 +35,7 @@ import { recordMemoryRecalls } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
-import { descriptionsDatedFrom, experimentOnIn } from "../workspace-experiment-on.js";
+import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
 import {
   handedAfterCompaction,
   memoriesWithLead,
@@ -196,8 +195,8 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
 
 /**
  * The memories of the agent's workspace that the words given find
- * (`matchWorkspaceMemories`), as the turn's message hands them, where its
- * workspace has Memory on; nothing where it is off or none match. They are
+ * (`matchWorkspaceMemories`), as the turn's message hands them; nothing
+ * where none match. They are
  * found as the member who started the agent, so only a workspace they are a
  * member of is searched, and each is logged as recalled by the agent and its
  * turn's line (`recordMemoryRecalls`), as a search's are. A Manager is
@@ -208,8 +207,6 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
  */
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
-    if (!(yield* experimentOnIn(agent.organizationId, EXPERIMENT.MEMORY))) return undefined;
-
     const found = yield* matchWorkspaceMemories(
       agent.userId,
       agent.organizationId,
