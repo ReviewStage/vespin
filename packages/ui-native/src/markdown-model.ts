@@ -10,7 +10,13 @@ import {
   entityOfMention,
   entityWordHeard,
 } from "@repo/features/entity-kind";
-import { escapedMarkers, writtenMarkers } from "@repo/features/file-marker";
+import {
+  escapedMarkers,
+  fileMarker,
+  fileMarkers,
+  isPictureName,
+  writtenMarkers,
+} from "@repo/features/file-marker";
 import { githubAutolinks } from "@repo/features/github-autolinks";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
@@ -554,6 +560,30 @@ function wordsOrLinks(text: string, marks: WordMarks, reader: Reader): MarkdownR
   }
 
   return [...runs, ...wordsRun(text.slice(at), marks)];
+}
+
+/** Markdown's marks a file's name may hold, which would read as emphasis, code, or HTML where its marker stands. */
+const NAME_MARKS = /[\\`*_~<>&!]/gu;
+
+/**
+ * The words with each file's marker naming a picture the message carries
+ * kept whole through the parse, the Markdown marks its name holds escaped,
+ * so "[File: _preview_.png]" reads as its marker rather than emphasis, and
+ * stands as its chip. Note that a picture's own marker, "[Picture 1]",
+ * holds none.
+ */
+function picturesKept(words: string, pictures: Pick<ReadonlySet<string>, "has">): string {
+  let kept = "";
+  let at = 0;
+
+  for (const marker of fileMarkers(words)) {
+    if (isPictureName(marker.name) || !pictures.has(marker.name)) continue;
+    const name = marker.name.replace(NAME_MARKS, (mark) => `\\${mark}`);
+    kept += words.slice(at, marker.start) + fileMarker(name);
+    at = marker.end;
+  }
+
+  return kept + words.slice(at);
 }
 
 /** Every marker spelled outside code in the words, in order, each escaped where a backslash makes it words (`@repo/features/file-marker`). */
@@ -1449,8 +1479,12 @@ export function markdownShows(
 }
 
 /** Markdown as the blocks the app draws, read as the panel reads it; words nested too deep to parse safely are one block of plain text. */
-export function markdownBlocks(words: string, reading: MarkdownReading): readonly MarkdownBlock[] {
-  if (markdownTooDeep(words)) return [{ kind: MARKDOWN_BLOCK.CODE, text: words }];
+export function markdownBlocks(
+  written: string,
+  reading: MarkdownReading,
+): readonly MarkdownBlock[] {
+  if (markdownTooDeep(written)) return [{ kind: MARKDOWN_BLOCK.CODE, text: written }];
+  const words = reading.pictures === undefined ? written : picturesKept(written, reading.pictures);
   const tree = markdownTree(words);
 
   const spelled = reading.pictures === undefined ? undefined : spelledMarkers(words);
@@ -1464,6 +1498,6 @@ export function markdownBlocks(words: string, reading: MarkdownReading): readonl
     tree.children.every((node) => node.type === "definition" || node.type === "yaml");
 
   return unread
-    ? [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: wordsRun(words.trim(), PLAIN) }]
+    ? [{ kind: MARKDOWN_BLOCK.PARAGRAPH, runs: wordsRun(written.trim(), PLAIN) }]
     : blocks;
 }
