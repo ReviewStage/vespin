@@ -1,5 +1,5 @@
 import type { GatewayMethod, GatewayMethodHandler, GatewayMethodTable } from "@repo/gateway";
-import { Data, type Effect, Result, type Scope } from "effect";
+import { Data, type Effect, Result, type Scope, Struct } from "effect";
 import type { HOST_ACTS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 
@@ -63,8 +63,7 @@ function foldClaims<Key extends string, Handler, E>(
   const merged: Partial<Record<Key, Handler>> = {};
 
   for (const table of tables) {
-    // SAFETY: a handler table's keys are the names it was built from.
-    for (const key of Object.keys(table) as Key[]) {
+    for (const key of Struct.keys(table)) {
       const handler = table[key];
 
       if (handler === undefined) continue;

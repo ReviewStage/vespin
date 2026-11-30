@@ -8,6 +8,7 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import { ProductEventSender } from "@repo/features/analytics/sender";
+import { layerNamedOnService } from "@repo/features/client-identity";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, invalid } from "@repo/gateway";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import {
@@ -164,6 +165,12 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       linked((links) => Effect.succeed(links.credential)),
     );
 
+    // Note that the clients below name this build as every other call to the service does (`client-identity.ts`), since they are built before the host's own client.
+    const named = layerNamedOnService(
+      { platform: identity.platform, version: identity.appVersion },
+      kernel.hostedServiceBaseUrl,
+    );
+
     const productEvents = yield* ProductEventSender.make({
       serviceBaseUrl: kernel.hostedServiceBaseUrl,
       appVersion: identity.appVersion,
@@ -173,6 +180,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       // The kernel's clock, so a count is stamped on the same clock as every other timer here.
       now: kernel.now,
       credential,
+      httpClient: named,
       // Note that a batch first settles on the account the service names, because another tab may have signed in as someone else.
       confirmAccount: () => confirmAccount(),
       // The day each once-a-day count was last sent, kept in the settings
@@ -194,6 +202,7 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const accountPreferencesClient = new AccountPreferencesClient({
       serviceBaseUrl: kernel.hostedServiceBaseUrl,
       credential,
+      httpClient: named,
     });
 
     let accountPreferencesHydratedAccount: string | undefined;

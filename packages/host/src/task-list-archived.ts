@@ -15,10 +15,12 @@
  * What a plan's summary reads of its archived agents, the latest activity
  * and the latest start, is held per plan (`ArchivedActivity`) and moved only
  * for a plan whose archived agents moved, for the plan's summary to add
- * (`task-list-tasks.ts`). The archived agents and their pull requests are
- * lists built again only once one of them moved, which the list merges with
- * its live queries' own (`mergedByStart`), so a reader takes the lists it
- * took before.
+ * (`task-list-tasks.ts`). The archived agents are held in their order, each
+ * placed again only as it comes, moves, or goes (`held-order.ts`), since
+ * sorting thousands again for each that came held a phone's catch-up. The
+ * archived agents and their pull requests are lists built again only once
+ * one of them moved, which the list merges with its live queries' own
+ * (`mergedByStart`), so a reader takes the lists it took before.
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
@@ -31,6 +33,7 @@ import {
   listedAgentOf,
 } from "@repo/features/task-list-live";
 import type { ListedPullRequest } from "@repo/features/task-wire";
+import { heldOrder, mergedInOrder } from "./held-order.js";
 import type { AgentRow } from "./task-list-rows.js";
 
 /** One archived agent the list holds apart: its row, its pull request, and how the tabs draw it, built once the list first asks. */
@@ -79,47 +82,35 @@ function firstStarted(
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Two held agents as their rows stand first started first. */
+function heldFirstStarted(one: HeldAgent, other: HeldAgent): number {
+  return firstStarted(one.row, other.row);
+}
+
 /**
  * `live` and `apart`, each already first started first, as one list in that
- * order: what the list's agents query would answer had it held both.
+ * order: what the list's agents query would answer had it held both. Note
+ * that no agent stands in both lists, so none ties.
  */
 export function mergedByStart<Value extends { readonly id: string; readonly createdAt: number }>(
   live: readonly Value[],
   apart: readonly Value[],
 ): readonly Value[] {
-  if (apart.length === 0) return live;
-
-  const merged: Value[] = [];
-  let right = 0;
-
-  for (const value of live) {
-    // Note that no agent stands in both lists, so none ties, and of two started at one instant the lesser id goes first.
-    for (let next = apart[right]; next !== undefined && firstStarted(next, value) < 0; ) {
-      merged.push(next);
-      right += 1;
-      next = apart[right];
-    }
-
-    merged.push(value);
-  }
-
-  merged.push(...apart.slice(right));
-
-  return merged;
+  return mergedInOrder(live, apart, firstStarted);
 }
 
 /** The task list's archived agents, none held yet, the agents started from each read by `continuedOf`. */
 export function archivedAgents(
   continuedOf: (agentId: string) => ContinuedBy | undefined,
 ): ArchivedAgents {
-  const held = new Map<string, HeldAgent>();
+  /** The archived agents held apart, by id, first started first, each placed again only as it comes, moves, or goes. */
+  const held = heldOrder(heldFirstStarted);
   /** The archived agents held apart of each plan, by the plan's id. */
   const ofTask = new Map<string, Set<string>>();
   /** What each plan's archived agents add as last taken, kept the very object while their instants stand. */
   const activities = new Map<string, ArchivedActivity>();
   let activityMoved = 0;
-  /** The held agents' ids in their order, and the lists last built; none once one moved. */
-  let order: readonly string[] | undefined;
+  /** The lists last built; none once one of theirs moved. */
   let listed: readonly ListedAgent[] | undefined;
   let pullRequests: readonly ListedPullRequest[] | undefined;
 
@@ -173,12 +164,19 @@ export function archivedAgents(
       // Note that a plan's activity reads every archived agent's row, so one whose row moved within its plan writes it again too.
       if (row?.taskId != null) tasks.add(row.taskId);
 
-      if (row === undefined || row.createdAt !== was?.row.createdAt) order = undefined;
+      const now =
+        row === undefined
+          ? undefined
+          : { row, listed: undefined, pullRequest: agentPullRequestOf(row) };
 
-      if (row === undefined) held.delete(key);
-      else held.set(key, { row, listed: undefined, pullRequest: agentPullRequestOf(row) });
+      if (now === undefined) held.delete(key);
+      else held.set(key, now);
       listed = undefined;
-      pullRequests = undefined;
+
+      // Note that the pull requests are listed again only where this agent keeps one, or kept one.
+      if (was?.pullRequest !== undefined || now?.pullRequest !== undefined) {
+        pullRequests = undefined;
+      }
     }
 
     for (const taskId of tasks) activityDrawn(taskId);
@@ -194,37 +192,27 @@ export function archivedAgents(
     }
   };
 
-  const ordered = (): readonly string[] => {
-    order ??= [...held.values()]
-      .map((agent) => agent.row)
-      .toSorted(firstStarted)
-      .map((row) => row.id);
-
-    return order;
-  };
+  // Note that a status held apart waits on no grace, so it is drawn as past none.
+  const listedOf = (agent: HeldAgent): ListedAgent =>
+    (agent.listed ??= listedAgentOf(agent.row, false, continuedOf(agent.row.id)));
 
   const taskAgents = (): readonly ListedAgent[] => {
-    listed ??= ordered().flatMap((id) => {
-      const agent = held.get(id);
-
-      if (agent === undefined) return [];
-      // Note that a status held apart waits on no grace, so it is drawn as past none.
-      agent.listed ??= listedAgentOf(agent.row, false, continuedOf(id));
-
-      return [agent.listed];
-    });
+    listed ??= held.entries().map(listedOf);
 
     return listed;
   };
 
   const agentPullRequests = (): readonly ListedPullRequest[] => {
-    pullRequests ??= ordered().flatMap((id) => {
-      const pullRequest = held.get(id)?.pullRequest;
+    if (pullRequests !== undefined) return pullRequests;
+    const each: ListedPullRequest[] = [];
 
-      return pullRequest === undefined ? [] : [pullRequest];
-    });
+    for (const { pullRequest } of held.entries()) {
+      if (pullRequest !== undefined) each.push(pullRequest);
+    }
 
-    return pullRequests;
+    pullRequests = each;
+
+    return each;
   };
 
   return {

@@ -22,9 +22,10 @@
  * the transcript where it went, marked Not delivered, as the panel keeps it
  * rather than handing its words back to the field: Retry sends it again
  * under its key, Edit lays its words and pictures back in the field, ahead
- * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`); the
- * refusal is said over the field in the panel's words, and the phone buzzes
- * as a refusal does. A queued message or a suggestion's send refused still
+ * of anything typed since, and Delete lets it go (`AGENTS_UNSEND`), a
+ * letting go the host refuses logged and its words and pictures laid back in
+ * the field, a Delete's too; the refusal is said over the field in the
+ * panel's words, and the phone buzzes as a refusal does. A queued message or a suggestion's send refused still
  * hands its words back, since the host keeps no line of it. A paste long
  * enough to bury the message is attached as a text file beside the
  * pictures (`useAttachedPictures`' `pasteText`). The field draws each
@@ -75,6 +76,7 @@ import {
   queueEditChange,
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
@@ -234,10 +236,6 @@ export interface AgentComposer {
   readonly undelivered: UndeliveredActs;
   /** The field's own words and pictures as a swap with the Inbox's box carries them out and back in (`useThreadBoxCarry`); nothing moves while it holds a queued or sent line's words. */
   readonly carry: DraftEnd;
-  /** Whether a Manager thread's next reply goes to the chat's top too, and its change, which the box's Also send to chat ticks; none for any box but a thread's. */
-  readonly alsoSend:
-    | { readonly checked: boolean; readonly onChange: (checked: boolean) => void }
-    | undefined;
 }
 
 /** One of the member's sent lines opened to write again in its place: its id, its words, and what its send drops. */
@@ -319,8 +317,6 @@ export function useAgentComposer(
   const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
   // The suggestion whose words the box last laid in, so each is laid in once.
   const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
-  // Whether a thread's next reply goes to the chat's top too (`broadcast`), as Slack's Also send to channel; let go once a reply goes with it.
-  const [alsoSend, setAlsoSend] = useState(() => keptDraft(agentId, thread)?.alsoSend === true);
 
   // The queued message whose words the field holds, and the field's own words and pictures kept aside meanwhile; none while it holds its own.
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
@@ -332,18 +328,14 @@ export function useAgentComposer(
   // Note that the field's own words are kept while it holds a queued message's or a sent line's, so a page drawn anew opens on the member's draft, not the message.
   const ownWords = editing?.words ?? rewriting?.words ?? words;
 
-  // Note that the words, the suggestion laid in, and a thread's Also send to chat are kept beside the agent as they change, so a page drawn anew for it opens on them.
+  // Note that the words and the suggestion laid in are kept beside the agent as they change, so a page drawn anew for it opens on them.
   useEffect(() => {
-    const ticked = thread !== undefined && alsoSend;
-
     keepDraft(
       agentId,
       thread,
-      ownWords === "" && laidFor === undefined && !ticked
-        ? undefined
-        : { words: ownWords, laidFor, ...(ticked ? { alsoSend: true } : undefined) },
+      ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
     );
-  }, [agentId, thread, ownWords, laidFor, alsoSend]);
+  }, [agentId, thread, ownWords, laidFor]);
 
   if (suggested !== undefined && suggested.key !== laidFor) {
     setLaidFor(suggested.key);
@@ -582,9 +574,7 @@ export function useAgentComposer(
 
   /** A message to a Manager's chat, which the host draws on its way and keeps marked Not delivered where the service refused it, with the pictures it went with held for its Retry and Edit. */
   const sendChat = (sent: Sent, attachments: readonly AgentAttachment[] | undefined) => {
-    const broadcast = thread !== undefined && alsoSend;
     heldSends.set(sent.id, sent);
-    setAlsoSend(false);
     write(
       () =>
         acts[ACT_KIND.AGENTS_CHAT_SEND]({
@@ -593,7 +583,6 @@ export function useAgentComposer(
           clientKey: sent.id,
           ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
           ...(thread === undefined ? undefined : { threadRoot: thread }),
-          ...(broadcast ? { broadcast } : undefined),
         }),
       {
         went: BUZZ.SUCCESS,
@@ -702,6 +691,17 @@ export function useAgentComposer(
     return true;
   };
 
+  /**
+   * A refused line let go (`unsend`), its words and pictures laid back in the
+   * field at once where `edits`. Note that an unsend the host refuses still
+   * lays them back in the field, a Delete's too, and is logged, so a line
+   * whose letting go did not land never leaves its words with nowhere to stand.
+   */
+  const unsent = (unsend: Promise<unknown>, sent: Sent, edits: boolean) =>
+    letRefusedLineGo(unsend, edits, () => {
+      if (mounted.current) handBack(sent, undefined);
+    });
+
   /** The line of the member's under `lineId` the service refused; none for any other. */
   const refusedLine = (lineId: string): SendingMessage | undefined =>
     transcript?.sending?.find((line) => line.id === lineId && line.refused !== undefined);
@@ -724,7 +724,6 @@ export function useAgentComposer(
           clientKey,
           ...(line.attachments === undefined ? undefined : { attachments: line.attachments }),
           ...(line.threadRoot === undefined ? undefined : { threadRoot: line.threadRoot }),
-          ...(line.broadcast === undefined ? undefined : { broadcast: line.broadcast }),
           retry: true,
         }),
       {
@@ -747,22 +746,15 @@ export function useAgentComposer(
     if (line === undefined) return;
     const held = heldSends.get(clientKey);
     heldSends.delete(clientKey);
-    void acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }).catch(() => undefined);
 
     // Note that the host keeps every file the message went with, so one this phone no longer holds, as after a relaunch, comes back into the field from those, each picture drawn from its bytes.
-    if (edits) {
-      handBack(
-        {
-          id: clientKey,
-          words: held?.words ?? line.text,
-          pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
-        },
-        undefined,
-      );
+    const sent: Sent = {
+      id: clientKey,
+      words: held?.words ?? line.text,
+      pictures: held?.pictures ?? (line.attachments ?? []).map(heldPictureOf),
+    };
 
-      // Note that a reply sent to the chat too comes back with Also send to chat ticked, so sending it again sends it there again.
-      if (thread !== undefined) setAlsoSend(line.broadcast === true);
-    }
+    unsent(acts[ACT_KIND.AGENTS_CHAT_UNSEND]({ agentId, clientKey }), sent, edits);
   };
 
   // Note that a refused line goes again under its key, so one whose answer was lost reaches the agent once, taking the agent back first where it was a line written again; the host draws it on its way in the refusal's place, and a refusal again marks it again.
@@ -812,19 +804,25 @@ export function useAgentComposer(
     if (line === undefined) return;
     const held = heldSends.get(lineId);
     letGo(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
-    handBack(
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
       { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
-      undefined,
+      true,
     );
   };
 
   const dropLine = (lineId: string) => {
     if (chat) return unsendChat(lineId, false);
+    const line = refusedLine(lineId);
 
-    if (refusedLine(lineId) === undefined) return;
+    if (line === undefined) return;
+    const held = heldSends.get(lineId);
     letGo(lineId);
-    void acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }).catch(() => undefined);
+    unsent(
+      acts[ACT_KIND.AGENTS_UNSEND]({ agentId, lineId }),
+      { id: line.clientKey, words: held?.words ?? line.text, pictures: held?.pictures ?? [] },
+      false,
+    );
   };
 
   /** What the field holds of its own, kept aside while it holds another message's words: what an edit standing kept aside, or else what it holds now, its pictures taken off. */
@@ -1018,20 +1016,13 @@ export function useAgentComposer(
     take: () => {
       if (!own || !holdsOwn) return undefined;
       const held = pictures.take();
-      const ticked = thread !== undefined && alsoSend;
       setWords("");
-      setAlsoSend(false);
 
-      return {
-        words,
-        files: held.map((picture) => picture.file),
-        ...(ticked ? { alsoSend: true } : undefined),
-      };
+      return { words, files: held.map((picture) => picture.file) };
     },
     lay: (draft) => {
       setWords(draft.words);
       pictures.putBack(draft.files.map(heldPictureOf));
-      setAlsoSend(draft.alsoSend === true);
     },
   };
 
@@ -1116,7 +1107,5 @@ export function useAgentComposer(
     focusAsk,
     carry,
     undelivered: { retry: retryLine, edit: editLine, drop: dropLine },
-    // Note that only a thread's box offers to send its reply to the chat too, never the chat's own or an agent's.
-    alsoSend: thread === undefined ? undefined : { checked: alsoSend, onChange: setAlsoSend },
   };
 }

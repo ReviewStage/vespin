@@ -6,6 +6,7 @@ import {
 } from "@repo/credentials/snapshot";
 import { type AccountToken, type CallCredential, resolvedCredential } from "@repo/features";
 import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics";
+import { layerNamedOnService } from "@repo/features/client-identity";
 import {
   PICTURE_SOURCE_FAILURE,
   type PictureSourceParams,
@@ -28,7 +29,7 @@ import type { SettingsComposer } from "./compose-settings.js";
 import type { Composer } from "./composer.js";
 import type { ACCOUNT_ACTS } from "./contract/index.js";
 import { HostKernelTag, lateService } from "./effect/kernel.js";
-import { AccountSource, PlatformScreensInProcess } from "./effect/seams.js";
+import { AccountSource, AppIdentity, PlatformScreensInProcess } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 
@@ -105,10 +106,15 @@ interface AccountDependencies {
  */
 export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(function* (
   dependencies: AccountDependencies,
-): Effect.fn.Return<AccountComposer, never, HostKernelTag | AccountSource | Scope.Scope> {
+): Effect.fn.Return<
+  AccountComposer,
+  never,
+  HostKernelTag | AccountSource | AppIdentity | Scope.Scope
+> {
   const { settings } = dependencies;
   const kernel = yield* HostKernelTag;
   const source = yield* AccountSource;
+  const identity = yield* AppIdentity;
   const { runMode, report } = kernel;
   const late = yield* lateService<AccountLinks>();
   // Note that the account's header reaches a picture's source only where the screens run in this process, as the phone's do; a window apart from it is answered nothing.
@@ -147,6 +153,11 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
     serviceBaseUrl: kernel.hostedServiceBaseUrl,
     credential: session.credential,
     sessionCredential: session.sessionCredential,
+    // Note that it names this build as every other call to the service does (`client-identity.ts`), since it is built before the host's own client.
+    httpClient: layerNamedOnService(
+      { platform: identity.platform, version: identity.appVersion },
+      kernel.hostedServiceBaseUrl,
+    ),
   });
 
   const access = accountAccessHolder({

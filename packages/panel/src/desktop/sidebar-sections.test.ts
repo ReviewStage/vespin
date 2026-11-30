@@ -300,8 +300,8 @@ function sectionHeader(sidebar: HTMLElement, title: string): HTMLElement {
   return found ?? assert.fail(`no ${title} section`);
 }
 
-/** Opens the row named `name`'s menu, then the item listing the sections: a task's Move to, an agent's Move to section. */
-function openMoveToSection(sidebar: HTMLElement, name: string, label = "Move to"): void {
+/** Opens the row named `name`'s menu, then the item listing the sections: Move to, a task's and a Manager's alike. */
+function openMoveToSection(sidebar: HTMLElement, name: string): void {
   const rows = sidebar.querySelectorAll<HTMLElement>(
     '.sidebar-tasks > li > button, nav[aria-label="Managers"] .ui-list > li > button',
   );
@@ -312,7 +312,7 @@ function openMoveToSection(sidebar: HTMLElement, name: string, label = "Move to"
   act(() => {
     row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
   });
-  act(() => item(label).click());
+  act(() => item("Move to").click());
 }
 
 /** The dialog's button whose words are `label`, or else whose label is, failing where none is drawn; Lucide's Save glyph is no Save button. */
@@ -2062,7 +2062,7 @@ test("a Manager's Move to section puts it on top of the section chosen, and Remo
   const asked = noneAsked();
   const sidebar = await mountWithManager(SECTIONS, asked);
 
-  openMoveToSection(sidebar, "Launch Manager", "Move to section");
+  openMoveToSection(sidebar, "Launch Manager");
   await act(async () => item("Launch").click());
 
   assert.deepEqual(asked.writes, [
@@ -2071,7 +2071,7 @@ test("a Manager's Move to section puts it on top of the section chosen, and Remo
 
   const out = noneAsked();
   const kept = await mountWithManager(MANAGER_IN_LAUNCH, out);
-  openMoveToSection(kept, "Launch Manager", "Move to section");
+  openMoveToSection(kept, "Launch Manager");
   await act(async () => item("Remove from section").click());
 
   assert.deepEqual(out.writes, [

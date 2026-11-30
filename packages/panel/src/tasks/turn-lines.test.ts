@@ -3,10 +3,10 @@
  */
 
 import assert from "node:assert/strict";
+import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { test } from "vitest";
-import type { AgentTranscriptMessage } from "./agent-wire.js";
-import { turnLinesOf } from "./turn-files.js";
+import { turnLinesOf } from "./turn-lines.js";
 
 test("each reply names the developer's line that opened its turn, a line that arrived inside a turn opening none", () => {
   const line = (

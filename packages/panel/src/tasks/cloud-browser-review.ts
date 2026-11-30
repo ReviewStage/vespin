@@ -6,7 +6,7 @@
  * and name are its quote line, and its element's crop is its first file,
  * which the member may take off or add to as a comment's files. Each holds
  * the element picked and the page it stood on, which the message tells the
- * agent (`@repo/features/browser-notes`), and the count of the page's moves
+ * agent (`browser-notes.ts`), and the count of the page's moves
  * when it was picked, which its pin stands only while it still matches
  * (`cloud-browser-pane.tsx`). The notes are held for the account signed in,
  * in this window alone (`heldLines`), as a send not sent is: never in
@@ -20,6 +20,10 @@
  */
 
 import type { AgentAttachment } from "@repo/features/agent-wire";
+import { useAsyncAction } from "@repo/ui/use-async-action";
+import { useSelector } from "@tanstack/react-store";
+import { useMemo, useState } from "react";
+import { heldLines } from "../composer-drafts.js";
 import {
   type BrowserNote,
   type BrowserNoteElement,
@@ -28,11 +32,7 @@ import {
   browserNoteElement,
   browserNotesMessage,
   notesFit,
-} from "@repo/features/browser-notes";
-import { useAsyncAction } from "@repo/ui/use-async-action";
-import { useSelector } from "@tanstack/react-store";
-import { useMemo, useState } from "react";
-import { heldLines } from "../composer-drafts.js";
+} from "./browser-notes.js";
 import {
   editHeld,
   type PendingComment,

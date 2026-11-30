@@ -259,6 +259,8 @@ test("the Emoji tab offers Slack's categories in a bar beside the grid, and Ente
 });
 
 test("a category pressed in the Emoji tab's bar makes its first emoji the grid's tab stop, and ↓ from the bar enters it", async () => {
+  // Note that the bar reads the group in view off the grid's layout a frame after it is drawn, and jsdom lays nothing out, so that frame, landing after the press on a slow runner, would read the first group whatever was pressed and ↓ would enter "grinning face"; the frame never comes.
+  vi.stubGlobal("requestAnimationFrame", () => 0);
   mount({ character: "ghost", color: "blue" }, memoryRecent([]));
 
   const emojiTab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(

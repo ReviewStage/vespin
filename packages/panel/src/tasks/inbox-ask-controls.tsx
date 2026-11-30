@@ -36,6 +36,7 @@ import {
   type InboxChoice,
   type InboxField,
   type InboxForm,
+  type InboxItem,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -56,6 +57,7 @@ import {
   type FieldControl,
   FormField,
   GAP,
+  IconButton,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
@@ -66,13 +68,15 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
+  Tooltip,
   type WordsDrawer,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
+import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
 import { Fragment, useCallback } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
+import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
 import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
@@ -999,6 +1003,35 @@ export function DraftQuestion({
       </div>
       {close}
     </div>
+  );
+}
+
+/**
+ * The open question's ×, at its card's top end: Resolve, as the item's ⋯
+ * offers it, resolving at once with Undo (`inbox-close.tsx`), so Send only
+ * ever sends an answer. Note that it wears ×, not Resolve's circle-check,
+ * because on the card it turns down the very question it sits on, which
+ * reads clearest as ×, and it takes no room from the options; its name and
+ * tooltip say Resolve.
+ */
+export function QuestionResolve({
+  item,
+  resolver,
+}: {
+  item: InboxItem;
+  resolver: InboxResolver | undefined;
+}): React.JSX.Element | null {
+  const resolve = resolveAction([item], resolver);
+
+  return resolve === undefined ? null : (
+    <Tooltip label={resolve.label}>
+      <IconButton
+        icon={<GLYPH.CLOSE />}
+        label={resolve.label}
+        size={BUTTON_SIZE.COMPACT}
+        onClick={resolve.onSelect}
+      />
+    </Tooltip>
   );
 }
 

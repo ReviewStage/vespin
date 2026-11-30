@@ -80,6 +80,7 @@ import {
   ThisMacHost,
   type ThisMacHostSeam,
 } from "./effect/seams.js";
+import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -834,6 +835,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (local !== undefined) yield* local.forget;
     });
 
+    // Note that the device hears each step of the gate's opening end, so a launch that never stood can say which step it still waited on.
+    const watchGate = yield* GateWatch;
+    const passed = (step: GateStep) => Effect.sync(() => watchGate(step));
+
     /**
      * The account gate opening, which is what a sign-in runs and what a launch
      * behind an account already signed in runs: the preferences reconciled,
@@ -843,18 +848,23 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (account.signedIn()) {
         yield* settings.reconcileAccountPreferences();
         yield* account.refreshAccess;
+        yield* passed(GATE_STEP.ACCESS);
         yield* openLocal;
 
         // Note that where the platform keeps the Inbox on disk, as the iPhone does, its follow opens first, so its kept rows draw and its catch-up goes out behind no other concern, a step that never ends among them; a host keeping it whole opens it with the agents, after the tasks its kept holders are written from.
         if (local?.keepsCollections === true) yield* agents.openInbox;
 
         yield* tasks.open;
+        yield* passed(GATE_STEP.TASKS);
         yield* workspaces.open;
+        yield* passed(GATE_STEP.WORKSPACES);
         yield* agents.open;
+        yield* passed(GATE_STEP.AGENTS);
         yield* accountAsks.open;
         yield* automations.open;
         yield* integrations.open;
         yield* installedSkills.open;
+        yield* passed(GATE_STEP.OPEN);
       }
 
       yield* settings.emitSettings();

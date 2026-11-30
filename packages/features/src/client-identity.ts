@@ -8,7 +8,8 @@
  * The host daemon names itself apart, by `HOST_WIRE.VERSION_HEADER`.
  */
 
-import { Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { PRODUCT_PLATFORM } from "./analytics/product-events.js";
@@ -99,6 +100,26 @@ export function clientNamedOnService(
       ? HttpClientRequest.setHeaders(request, headers)
       : request,
   );
+}
+
+/**
+ * The client a layer builds, the fetch client unless another is given, as a
+ * layer naming itself on every request to the service's origin
+ * (`clientNamedOnService`), for a client that is handed a layer to call
+ * through rather than the host's own client, since it is built before that
+ * one.
+ */
+export function layerNamedOnService(
+  identity: ClientIdentity,
+  serviceBaseUrl: string,
+  http: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
+): Layer.Layer<HttpClient.HttpClient> {
+  return Layer.effect(
+    HttpClient.HttpClient,
+    Effect.gen(function* () {
+      return clientNamedOnService(yield* HttpClient.HttpClient, identity, serviceBaseUrl);
+    }),
+  ).pipe(Layer.provide(http));
 }
 
 /** A client as the service reads it off a request: its identity, and the API version it was built against. */

@@ -38,6 +38,7 @@ import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js"
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
+  launchDueReminder,
   launchFixtureProfile,
   launchInboxFeed,
   launchInboxOff,
@@ -301,6 +302,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
     fixtureInboxFeed: launchInboxFeed(),
+    fixtureDueReminder: launchDueReminder(),
     fixtureLandThreads: launchLandThreads(),
     fixtureLandManagerChat: launchLandManagerChat(),
     fixtureResetCredits: launchResetCredits(),

@@ -650,7 +650,7 @@ export function readManagerChatPage(
 
 /** Which of a chat's messages a filtered read takes, each where named: at the chat's top or in a thread, the Manager's or a named person's, holding every word, taken in by a turn, sent inside a window, and before or after a `seq`; newest first unless `oldestFirst`, at most `limit`. */
 export interface ManagerChatQuery {
-  /** The messages at the chat's top, a reply posted to the chat among them (true), or the thread replies alone (false). */
+  /** The messages at the chat's top (true), or the thread replies alone (false). */
   readonly top?: boolean;
   /** The Manager's own messages, or a person's whose name holds these words, whatever their case. */
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
@@ -688,10 +688,8 @@ const findQueried = SqlSchema.findAll({
     Database.use((db) => {
       const { userId, agentId } = query;
 
-      const atTop = or(
-        isNull(managerChatMessage.threadRoot),
-        eq(managerChatMessage.broadcast, true),
-      );
+      // Note that a reply an older build posted to the chat too stands in its thread alone, since Dean took that out (STAG-6962).
+      const atTop = isNull(managerChatMessage.threadRoot);
 
       return db
         .select(MESSAGE_COLUMNS)

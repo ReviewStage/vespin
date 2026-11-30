@@ -18,15 +18,15 @@
  * member's own words (`MessageComment`).
  */
 
-import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
   type MessageComment,
-} from "./agent-wire.js";
-import type { BrowserLivePickedElement } from "./browser-live-wire.js";
-import { cutReply, MESSAGE_BLOCK, messageText } from "./reply-quote.js";
+} from "@repo/features/agent-wire";
+import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire";
+import { cutReply, MESSAGE_BLOCK, messageText } from "@repo/features/reply-quote";
+import { COMMENT_LINE_BOUNDS } from "@repo/wire";
 
 /** The most characters of one note's words. */
 export const BROWSER_NOTE_MAX_CHARS = 1_000;

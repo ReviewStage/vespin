@@ -34,7 +34,13 @@ import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
-import { runModeFor, ServiceCallWatch, type WatchServiceCalls } from "@repo/host";
+import {
+  GateWatch,
+  runModeFor,
+  ServiceCallWatch,
+  type WatchGate,
+  type WatchServiceCalls,
+} from "@repo/host";
 import {
   ACT_PORT_CROSSING,
   type ActPortDependencies,
@@ -192,6 +198,8 @@ export interface MobileHostOptions {
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
   /** What watches each call the host makes to the service, above the live socket (`ServiceCallWatch`); nothing where none is given. */
   readonly watchServiceCalls?: WatchServiceCalls | undefined;
+  /** What hears each step of the account gate's opening end (`GateWatch`); nothing where none is given. */
+  readonly watchGate?: WatchGate | undefined;
   /** Forks an Effect nobody awaits, a surface event's count, on the app's one runtime. */
   readonly fork: (effect: Effect.Effect<void>) => void;
   /** The profile a fixture run stands on, which the launch argument names; none for a live run. */
@@ -206,6 +214,8 @@ export interface MobileHostOptions {
   readonly fixtureInboxOff?: boolean | undefined;
   /** Whether a fixture run's account stands with the Inbox feed experiment on, which `-inboxFeed true` asks; never in a live run. */
   readonly fixtureInboxFeed?: boolean | undefined;
+  /** Whether a fixture run's Manager thread stands with a reminder come due on one of its messages, which `-dueReminder true` asks; never in a live run. */
+  readonly fixtureDueReminder?: boolean | undefined;
   /** Whether a fixture run lands a thread on the account's feed every few seconds while it stands, which `-landThreads true` asks; never in a live run. */
   readonly fixtureLandThreads?: boolean | undefined;
   /** Whether a fixture run lands a message in each Manager's chat every few seconds while it stands, which `-landManagerChat true` asks; never in a live run. */
@@ -441,11 +451,21 @@ const stagedFixture = (
   inboxFeed: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
+  dueReminder: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
-      stageFixture(state, updateNeeded, machineAsk, setupOwed, inboxOff, resetCredits, inboxFeed);
+      stageFixture(
+        state,
+        updateNeeded,
+        machineAsk,
+        setupOwed,
+        inboxOff,
+        resetCredits,
+        inboxFeed,
+        dueReminder,
+      );
       yield* publishAppStateChanges(
         state,
         () => Effect.sync(() => stageFixture(state, updateNeeded)),
@@ -653,6 +673,7 @@ export function composeMobile(
               options.fixtureInboxFeed === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
+              options.fixtureDueReminder === true,
             );
 
       // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.
@@ -676,6 +697,9 @@ export function composeMobile(
       options.watchServiceCalls === undefined
         ? Layer.empty
         : Layer.succeed(ServiceCallWatch, options.watchServiceCalls),
+    ),
+    Layer.provideMerge(
+      options.watchGate === undefined ? Layer.empty : Layer.succeed(GateWatch, options.watchGate),
     ),
   );
 }

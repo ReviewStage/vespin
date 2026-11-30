@@ -136,7 +136,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Predicate } from "effect";
+import { Equal, Predicate, Struct } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   createContext,
@@ -645,9 +645,37 @@ function InboxRowView({
   );
 }
 
-// Note that a row's props keep their identity while its thread stands, because
-// a delivery to the Inbox otherwise draws every row again and holds the JS thread.
-const InboxRow = memo(InboxRowView);
+/** The props a row compares by what they hold rather than which object they are (`sameInboxRow`): its thread's item and the Manager's face, which a delivery can hand back anew unmoved. */
+const READ_FOR_WHAT_IT_HOLDS: ReadonlySet<string> = new Set(["item", "managerFace"]);
+
+/**
+ * Whether a row draws the same from `one` as from `other`: every prop the
+ * same object, but its thread's item and its Manager's face, each the same
+ * object or one that reads the same (`Equal.equals`, Effect's structural
+ * equality). Note that the item is read
+ * for what it holds rather than which object it is, because a delivery can
+ * hand back a thread that did not move as a new object, which drew every
+ * row again and parsed each preview anew on every delivery (vjprofb3's
+ * holds at 1×).
+ */
+function sameInboxRow(
+  one: InboxRowActs & InboxRowThread,
+  other: InboxRowActs & InboxRowThread,
+): boolean {
+  const keys = Struct.keys(one);
+
+  return (
+    keys.length === Struct.keys(other).length &&
+    keys.every(
+      (key) =>
+        one[key] === other[key] ||
+        (READ_FOR_WHAT_IT_HOLDS.has(key) && Equal.equals(one[key], other[key])),
+    )
+  );
+}
+
+// Note that a row draws again only as its thread or what it reads of the list moves, because a delivery to the Inbox otherwise draws every row again and holds the JS thread.
+const InboxRow = memo(InboxRowView, sameInboxRow);
 
 /**
  * What the list stands where it lists nothing: that the account's feed is
@@ -2167,10 +2195,10 @@ function feedView(
       entries={shown.entries}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
-      remind={held.remind}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
       unreadsOnly={held.unreadsOnly}
+      messageMenu={held.remind.messageMenu}
       empty={
         shown.entries.length === 0 ? (
           <FeedEmpty screen={screen} unreadsOnly={held.unreadsOnly} />

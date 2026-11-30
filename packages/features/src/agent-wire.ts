@@ -1058,7 +1058,7 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
-  /** Whether a reply in a thread also stands at the chat's top, as Slack's "Also send to channel"; ignored on a message of the chat itself. */
+  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
 

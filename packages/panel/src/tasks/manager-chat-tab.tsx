@@ -70,8 +70,6 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ChannelMessage,
-  type ChannelRepliedTo,
-  Checkbox,
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
@@ -88,7 +86,6 @@ import {
 } from "@repo/ui/conversation";
 import { ICON_SIZE } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -148,7 +145,7 @@ import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton
 import { useChatMessageActions } from "./chat-message-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { ChatMessageAsk, ChatThreadBox } from "./manager-chat-ask.js";
+import { ChatMessageAsk, ChatThreadBox, useMessageResolve } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks } from "./manager-chat-looks.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
@@ -237,15 +234,6 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
       />
     ),
   };
-}
-
-/** The thread a reply drawn at the chat's top answers, as its row says it over its words, which opens it; none for any other message, or where nothing beside the chat opens a thread. */
-function repliedToOf(line: ManagerChatLine, thread: RowThread): ChannelRepliedTo | undefined {
-  const { repliedTo } = line;
-
-  if (repliedTo === undefined || thread.onOpen === undefined) return undefined;
-
-  return { excerpt: repliedTo.excerpt, onOpen: thread.onOpen };
 }
 
 /** The place a message of the chat is linked by: under its Manager, by the chat's own id for it, as a transcript's message is (`message-links.tsx`), whether it stands in the chat or in a thread. */
@@ -378,6 +366,7 @@ function ManagerMessage({
   const link = chatMessagePlace(doors, message.id);
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
+  const resolve = useMessageResolve(message.id);
 
   const actions = useChatMessageActions({
     message,
@@ -386,6 +375,7 @@ function ManagerMessage({
     link,
     onMarkUnread,
     work: workToggle,
+    resolve,
   });
 
   // Note that while a find stands open the closed work is drawn hidden until found, so ⌘F reaches it and a match there opens it, as a closed fold's body is.
@@ -411,7 +401,6 @@ function ManagerMessage({
         contextMenu={actions.contextMenu}
         held={actions.held}
         actions={actions.bar}
-        repliedTo={repliedToOf(line, thread)}
         under={
           <>
             {shown.length === 0 && files.length === 0 ? null : (
@@ -554,7 +543,6 @@ function PersonMessageRow({
         held={actions.held}
         edited={message.editedAt !== null}
         actions={actions.bar}
-        repliedTo={repliedToOf(line, thread)}
         under={
           <>
             <ChatReactions message={message} react={doors.react} />
@@ -878,19 +866,13 @@ function useManagerChatBox({
 
   const read = useQuery(managerChatQuery(agent.id));
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
-  const { mutate: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
+  const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const chat = read.data;
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
   // Note that the chat is sent no file's id, so the window keeps which bytes each message's files are under itself, for its Retry.
   const sentFiles = useRef<SentFiles>(new Map());
-  // Note that a thread's box asks whether a reply stands at the chat's top too, cleared as each goes, as Slack's Also send to channel; a Retry sends it as it first went.
-  const [alsoSend, setAlsoSend] = useState(false);
-  const alsoSending = useRef(alsoSend);
-  alsoSending.current = alsoSend;
-  const going = useRef(chat?.sending);
-  going.current = chat?.sending;
   const queryClient = useQueryClient();
 
   /** Keeps a message's files by the ids this window holds their bytes under, as the host keeps a message to the agent's. */
@@ -917,34 +899,14 @@ function useManagerChatBox({
   const send: MessageSender = useApprovingSend((agentId, message) => {
     keepFiles(message.clientKey, message);
 
-    // Note that a send under a key the host already holds is a Retry, which goes to the chat too only as the reply first went, kept across a reload; any other reads the box and clears it.
-    const kept = going.current?.find((each) => each.clientKey === message.clientKey);
-
-    const broadcast =
-      thread !== undefined && (kept === undefined ? alsoSending.current : kept.broadcast === true);
-
-    if (kept === undefined) setAlsoSend(false);
-
-    // Note that a reply the host never heard comes back into the box, so its Also send to chat comes back with it.
-    const heardOf = <Answer,>(sent: Promise<Answer>): Promise<Answer> =>
-      kept === undefined && broadcast
-        ? sent.catch((cause: unknown) => {
-            setAlsoSend(true);
-            throw cause;
-          })
-        : sent;
-
-    return heardOf(
-      sendChat({
-        agentId,
-        text: message.text,
-        clientKey: message.clientKey,
-        ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
-        ...(message.retry === undefined ? undefined : { retry: message.retry }),
-        ...(thread === undefined ? undefined : { threadRoot: thread }),
-        ...(broadcast ? { broadcast: true } : undefined),
-      } satisfies AgentChatSendParams),
-    ).then((answer): AgentActAnswer => {
+    return sendChat({
+      agentId,
+      text: message.text,
+      clientKey: message.clientKey,
+      ...(message.attachments === undefined ? undefined : { attachments: message.attachments }),
+      ...(message.retry === undefined ? undefined : { retry: message.retry }),
+      ...(thread === undefined ? undefined : { threadRoot: thread }),
+    } satisfies AgentChatSendParams).then((answer): AgentActAnswer => {
       if ("failure" in answer) return answer;
       // Note that the box reads the answer as a message's: its agent, its transaction, and whether the service queued it, the id the chat holds it under being the host's to draw it by.
       const { agent: sent, txid, queued } = answer;
@@ -1099,15 +1061,7 @@ function useManagerChatBox({
     </>
   );
 
-  /** What stands after a thread's box's +: Also send to chat, which posts the reply at the chat's top too. */
-  const alsoSendTools = (): ReactNode => (
-    <Checkbox checked={alsoSend} onChange={setAlsoSend}>
-      <ReplayUnmask>{THREAD_WORDS.ALSO_SEND}</ReplayUnmask>
-    </Checkbox>
-  );
-
   return {
-    alsoSendTools,
     transcript,
     read,
     chat,
@@ -1619,7 +1573,7 @@ export function ManagerThreadTab({
               replyScope={list}
               inThread={composer.sendWords}
               chatBox={chatBox.dock({
-                box: threadReplyBox(box, chatBox.alsoSendTools),
+                box: threadReplyBox(box),
                 approvalsWaiting: chatBox.approvals.waiting,
                 transcript: THREAD_USAGE,
                 queue: undefined,
@@ -1653,6 +1607,7 @@ export function ManagerThreadBox({
   root,
   messages,
   replyScope,
+  landed,
 }: {
   agent: AgentSummary;
   control: AgentsControl;
@@ -1663,6 +1618,8 @@ export function ManagerThreadBox({
   messages: readonly string[];
   /** The card whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
+  /** The keys of the messages the card draws, whose lines on their way it draws as their rows alone. */
+  landed: ReadonlySet<string>;
 }): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -1677,14 +1634,19 @@ export function ManagerThreadBox({
     <AgentPicturesProvider value={chatBox.pictures}>
       <UndeliveredLines value={chatBox.marks}>
         {/* Note that the reader's replies on their way and refused stand over the box, a refused one with Retry and Delete, as the thread's tab stands them after its replies. */}
-        {chatBox.composer.sent.map((line) => (
-          <SendingLine
-            key={line.clientKey}
-            line={line}
-            place={CHAT_RUN_ALONE}
-            readerId={control.me}
-          />
-        ))}
+        {/* Note that a reply the card already draws as its row stands there alone, though the chat read has not let its line go yet. */}
+        {chatBox.composer.sent.flatMap((line) =>
+          landed.has(line.clientKey)
+            ? []
+            : [
+                <SendingLine
+                  key={line.clientKey}
+                  line={line}
+                  place={CHAT_RUN_ALONE}
+                  readerId={control.me}
+                />,
+              ],
+        )}
         <ChatThreadBox
           messages={messages}
           shown={false}
@@ -1692,7 +1654,7 @@ export function ManagerThreadBox({
           replyScope={replyScope}
           inThread={chatBox.composer.sendWords}
           chatBox={chatBox.dock({
-            box: threadReplyBox(chatBox.box, chatBox.alsoSendTools),
+            box: threadReplyBox(chatBox.box),
             approvalsWaiting: chatBox.approvals.waiting,
             transcript: THREAD_USAGE,
             queue: undefined,

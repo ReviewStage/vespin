@@ -50,6 +50,7 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueThreadReminders,
   FIXTURE_RECORDING_ID,
   fixtureResetPlan,
   type InboxReadMarks,
@@ -79,7 +80,9 @@ import {
   queuedAppState,
   type SavedMemoryWords,
   savedMemoriesAppState,
+  type ThreadReminders,
   type ThreadResolves,
+  threadRemindersAppState,
   threadResolveOf,
   viewChoicesAppState,
   viewChoicesKept,
@@ -87,7 +90,7 @@ import {
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 
 /** The one workspace a fixture run's account is in. */
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
@@ -104,8 +107,7 @@ type KeptReadMarks = ReadonlyMap<string, KeptReadMark>;
 /** A task with a kept read mark laid on it: the very task where it stands so already. */
 function markedTask<Task extends ReadMarked>(task: Task, kept: KeptReadMark): Task {
   const marked = markedAs(kept.mark, task, kept.at);
-  // SAFETY: the keys of a mark are the fields of `ReadMarked` it sets.
-  const keys = Object.keys(marked) as (keyof ReadMarked)[];
+  const keys = Struct.keys(marked);
 
   return keys.every((key) => task[key] === marked[key]) ? task : { ...task, ...marked };
 }
@@ -165,6 +167,12 @@ const REMINDERS = new WeakMap<object, InboxReminders>();
 
 /** No reminder set yet. */
 const NO_REMINDERS: InboxReminders = new Map();
+
+/** The reminders each run set on the fixture's Manager chat threads, by the store the run stages, each map replaced whole as one is set; a run under `-dueReminder true` starts with the staged thread's come due (`dueThreadReminders`). */
+const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
+
+/** No thread's reminder set yet. */
+const NO_THREAD_REMINDERS: ThreadReminders = new Map();
 
 /** The Inbox read marks each fixture run made, by its store. */
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
@@ -249,8 +257,7 @@ type StorePatch = Parameters<AppStateStore["update"]>[0];
 
 /** The slices of the document as staged that differ from the document as held, which is what the store is handed. */
 function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
-  // SAFETY: the keys of a snapshot are its slices beside the window's facts and the version, which are the store's own to keep and are left out here.
-  const names = Object.keys(staged) as (keyof AppStateSnapshot)[];
+  const names = Struct.keys(staged);
 
   // SAFETY: each entry carries a slice's own name with the staged value of that slice.
   return Object.fromEntries(
@@ -389,6 +396,14 @@ function keepChatSend(
   stageFixture(state);
 }
 
+/** Lays the document again once the run took a reaction to a Manager chat's message, which the fixture keeps for the run (`@repo/host/fixture-inbox`), so the chat stands with it as its next read would carry it; nothing for any other act. */
+function keepChatReaction(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
+}
+
 /** The document with each message the run sent a Manager's chat standing as the newest of its rows, as the chat's next read carries it. */
 function chatSentAppState(
   state: AppStateSnapshot,
@@ -489,7 +504,9 @@ function keepSend(
  * `resetCredits`, as `-resetCredits true` asks, the account holds the
  * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
  * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
- * feed experiment on (`maestro/inbox-feed.yaml`).
+ * feed experiment on (`maestro/inbox-feed.yaml`). Where `dueReminder`, as
+ * `-dueReminder true` asks, the staged Manager thread's reminder stands come
+ * due on the account's question in it (`maestro/message-reminder.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -499,7 +516,11 @@ export function stageFixture(
   inboxOff = false,
   resetCredits = false,
   inboxFeed = false,
+  dueReminder = false,
 ): void {
+  if (dueReminder && !THREAD_REMINDERS.has(state))
+    THREAD_REMINDERS.set(state, dueThreadReminders());
+
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
@@ -541,12 +562,15 @@ export function stageFixture(
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
 
-  const sendsKept = landedThreadsAppState(
-    chatSentAppState(
-      sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
-      KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+  const sendsKept = threadRemindersAppState(
+    landedThreadsAppState(
+      chatSentAppState(
+        sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      ),
+      LANDED_THREADS.get(state) ?? 0,
     ),
-    LANDED_THREADS.get(state) ?? 0,
+    THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
   const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
@@ -725,6 +749,18 @@ function keepReminder(
   if (act.kind !== ACT_KIND.AGENTS_INBOX_REMIND) return;
   const { itemId, until } = act.payload;
   REMINDERS.set(state, new Map(REMINDERS.get(state) ?? NO_REMINDERS).set(itemId, until));
+  stageFixture(state);
+}
+
+/** Keeps a reminder the fixture took on a Manager chat thread, set on one of its messages or the whole thread, or cleared, and lays it over the threads read at once, as the host draws one; nothing for any other act. */
+function keepThreadReminder(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_REMIND_THREAD) return;
+  const { thread, until, messageId } = act.payload;
+  const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
+  THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
   stageFixture(state);
 }
 
@@ -1076,6 +1112,7 @@ export function fixtureActs(
         if (staged === undefined) return sent.call(target, payload, ...rest);
         keepMove(state, act);
         keepReminder(state, act);
+        keepThreadReminder(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);
@@ -1089,6 +1126,7 @@ export function fixtureActs(
         keepSend(state, act, false);
         // Note that a message the run took for a Manager's chat lands as its row at once, a reply in its thread's, as the chat's next read carries it.
         keepChatSend(state, act);
+        keepChatReaction(state, act);
 
         return Promise.resolve(staged.answer);
       };

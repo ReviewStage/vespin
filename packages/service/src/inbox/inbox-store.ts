@@ -31,6 +31,7 @@ import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -147,6 +148,10 @@ import type { SyncMoved } from "../sync/live-query.js";
  * a post is the agent's message on it: its words, and the ask they end
  * with, held open by the item (`open_ask_message_id`), any ask held open
  * before replaced, only the standing keys of an ask's JSON ever rewritten.
+ * A Manager's ask on a message of its chat is an item keyed by that
+ * message, and a thread of the chat holds one open ask as an item does: an
+ * ask posted on one of its messages replaces the ask an item keyed by
+ * another of them holds open, that item closed as its agent closes one.
  * The row keeps the title, blocks, and response beside the thread as the
  * view of that ask a desktop before version 5 reads, as the wire's own JSON
  * under the version of the vocabulary that wrote them, decoded on every
@@ -1234,6 +1239,75 @@ const closeItem = SqlSchema.findOneOption({
         )
         .returning({ id: inboxItem.id }),
     ),
+});
+
+/** Why an item whose ask a later ask in its chat thread replaced was closed, in the words its reader and its agent read. */
+const REPLACED_IN_THREAD = "Asked again later in this thread.";
+
+/** A Manager's chat message, and another of the same chat beside it, each under a name of its own. */
+const CHAT_NAMED = alias(managerChatMessage, "chat_named_message");
+const CHAT_SIBLING = alias(managerChatMessage, "chat_sibling_message");
+
+/** The thread a chat message stands in: the root it replies in, or its own id where it is the root. */
+function chatThreadOf(message: {
+  readonly threadRoot: AnyPgColumn;
+  readonly id: AnyPgColumn;
+}): SQL {
+  return sql`coalesce(${message.threadRoot}, ${message.id})`;
+}
+
+/**
+ * The agent's items still asking whose key is another message of the chat
+ * thread the message named stands in, closed as the agent closes one, with
+ * why: what an ask posted on that message replaces. Note that both the
+ * items and the chat's messages are read under the agent alone, and the
+ * items under the account it was started by, so no other chat's or
+ * account's item is touched.
+ */
+const closeThreadAsks = SqlSchema.findAll({
+  Request: Schema.Struct({ ...AgentKeySchema.fields, messageId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String, key: Schema.String }),
+  execute: ({ userId, agentId, messageId, now }) =>
+    Database.use((db) => {
+      const siblings = db
+        .select({ id: CHAT_SIBLING.id })
+        .from(CHAT_SIBLING)
+        .innerJoin(
+          CHAT_NAMED,
+          and(
+            eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
+            sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
+          ),
+        )
+        .where(
+          and(
+            eq(CHAT_NAMED.agentId, agentId),
+            eq(CHAT_NAMED.id, messageId),
+            ne(CHAT_SIBLING.id, messageId),
+          ),
+        );
+
+      return db
+        .update(inboxItem)
+        .set({
+          status: INBOX_STATUS.CLOSED,
+          closedReason: REPLACED_IN_THREAD,
+          closedBy: null,
+          revision: sql`${inboxItem.revision} + 1`,
+          settledAt: now,
+          openAskMessageId: null,
+        })
+        .where(
+          and(
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+            inArray(inboxItem.key, siblings),
+            ASKING,
+            itemMovesTo(INBOX_STATUS.CLOSED),
+          ),
+        )
+        .returning({ id: inboxItem.id, key: inboxItem.key });
+    }),
 });
 
 /** The agent's item under the key, whatever it stands at; nothing where the agent has none under it. */
@@ -2955,6 +3029,52 @@ function pathFilesOf(
   );
 }
 
+/** An item whose open ask a later ask in its chat thread replaced: its id, and the key its agent names it by, the message it stands on. */
+interface ReplacedAsk {
+  readonly id: string;
+  readonly key: string;
+}
+
+/** A post as the store wrote it: the item as its agent's starter reads it, and the items whose open asks it replaced. */
+export interface InboxThreadPosted {
+  readonly item: InboxItem;
+  readonly replaced: readonly ReplacedAsk[];
+}
+
+/**
+ * Every item of the agent's keyed by another message of the chat thread
+ * the message named stands in, and still asking, closed with why, and the
+ * ask it held open replaced, as a later ask on one item replaces its
+ * earlier one: a thread holds one open ask. Nothing where the message is
+ * no message of the agent's chat. Note that it runs in its caller's
+ * transaction, under the lock on the agent.
+ */
+function replaceThreadAsksIn(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  messageId: string,
+  now: Date,
+): InboxStoreEffect<readonly ReplacedAsk[]> {
+  return Effect.gen(function* () {
+    const { userId, agentId } = agent;
+    const replaced = yield* closeThreadAsks({ userId, agentId, messageId, now });
+
+    yield* Effect.forEach(
+      replaced,
+      ({ id }) =>
+        settleOpenAsks({
+          itemId: id,
+          except: null,
+          status: INBOX_ASK_STATUS.REPLACED,
+          withdrawnReason: null,
+          withdrawnAt: null,
+        }),
+      { discard: true },
+    );
+
+    return replaced;
+  });
+}
+
 /**
  * The columns a post writes on the item, which it opens: an ask's, with
  * whether its agent waits on the answer; a notice's, which asks nothing and
@@ -2971,15 +3091,17 @@ function postColumns(view: PostView, ask: InboxAsk | undefined) {
  * key written for it, the agent's message with the
  * post's words and its ask written on the thread, every ask the thread held
  * open before replaced, the new one held open, and the message's pictures
- * kept as its files; the item as
- * its agent's starter then reads it.
+ * kept as its files, and where it asks, every ask the agent's items keyed by
+ * other messages of its chat thread held open replaced
+ * (`replaceThreadAsksIn`); the item as its agent's starter then reads it,
+ * and those it replaced.
  */
 function keepPost(
   agent: InboxAgent,
   workspace: LockedWorkspace,
   post: PostWrite,
   now: Date,
-): InboxStoreEffect<InboxItem> {
+): InboxStoreEffect<InboxThreadPosted> {
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
@@ -3015,6 +3137,7 @@ function keepPost(
     });
 
     if (ask !== null) yield* holdAsk({ itemId, messageId: message.id });
+    const replaced = ask === null ? [] : yield* replaceThreadAsksIn(agent, post.key, now);
     yield* writeMessageFiles(
       post.pictures.map((picture, position) => ({
         ...picture,
@@ -3028,7 +3151,7 @@ function keepPost(
       })),
     );
 
-    return yield* itemAsWritten(agent.userId, itemId);
+    return { item: yield* itemAsWritten(agent.userId, itemId), replaced };
   });
 }
 
@@ -3154,6 +3277,19 @@ export function postInboxThread(
   bodyPictures: readonly InboxBodyPicture[] = [],
   optionPictures: readonly PostPicture[] = [],
 ): InboxFileWriteEffect<Result.Result<InboxItem, InboxPostRefusal>> {
+  return Effect.map(
+    postInboxThreadWithReplaced(agent, post, bodyPictures, optionPictures),
+    Result.map((posted) => posted.item),
+  );
+}
+
+/** A post written as `postInboxThread` writes one, answered with the items whose open asks it replaced beside the item (`replaceThreadAsksIn`). */
+export function postInboxThreadWithReplaced(
+  agent: InboxAgent,
+  post: InboxThreadPost,
+  bodyPictures: readonly InboxBodyPicture[] = [],
+  optionPictures: readonly PostPicture[] = [],
+): InboxFileWriteEffect<Result.Result<InboxThreadPosted, InboxPostRefusal>> {
   return withAttachmentUploads(
     Effect.gen(function* () {
       const pictures = yield* pathFilesOf(bodyPictures);
@@ -3170,7 +3306,7 @@ function postThreadWrite(
   post: InboxThreadPost,
   pictures: readonly PathFile[],
   optionFiles: readonly MessageFile[],
-): InboxStoreEffect<Result.Result<InboxItem, InboxPostRefusal>> {
+): InboxStoreEffect<Result.Result<InboxThreadPosted, InboxPostRefusal>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -3186,7 +3322,9 @@ function postThreadWrite(
           const itemId = standing.value.id;
           yield* replaceItem(itemId, placed.success);
 
-          return Result.succeed(yield* followUp(agent, locked.value, itemId, post, pictures));
+          const item = yield* followUp(agent, locked.value, itemId, post, pictures);
+
+          return Result.succeed({ item, replaced: [] });
         }
 
         const title = post.title ?? Option.getOrUndefined(standing)?.title;

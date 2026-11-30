@@ -209,12 +209,18 @@ export function escapedLiteralMarkers(text: string, literal: (at: number) => boo
   return words + text.slice(at);
 }
 
-/** The words with the backslash taken off each marker escaped into words: what they read as in plain text, as a copy of them puts them on the clipboard. */
-export function unescapedMarkers(text: string): string {
+/**
+ * The words with the backslash taken off each marker escaped into words, or
+ * only off those naming one of `names` where they are given: what they read
+ * as in plain text, as a copy of them puts them on the clipboard, or the
+ * markers of the files named read as those files' again.
+ */
+export function unescapedMarkers(text: string, names?: ReadonlySet<string>): string {
   let words = "";
   let at = 0;
 
   for (const marker of escapedMarkers(text)) {
+    if (names !== undefined && !names.has(marker.name)) continue;
     words += text.slice(at, marker.start);
     at = marker.start + BACKSLASH.length;
   }

@@ -1,5 +1,5 @@
 /**
- * turn-files.ts -- the developer's line that opened each reply's turn, which a turn's changes are read by.
+ * turn-lines.ts -- the developer's line that opened each reply's turn, which a turn's changes are read by.
  *
  * What a turn changed is read off its row (`turn-files-wire.ts`), as its
  * runner diffed its checkout when it ended; a turn's Changes tab reads the
@@ -7,8 +7,8 @@
  * this names for each reply.
  */
 
+import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
-import type { AgentTranscriptMessage } from "./agent-wire.js";
 
 /**
  * The developer's line that opened each reply's turn, by the reply's id: the

@@ -15,23 +15,34 @@ import {
   lineLimit,
   onAppear,
   onDisappear,
+  onGeometryChange,
   padding,
   refreshable,
   scrollTargetLayout,
 } from "@expo/ui/swift-ui/modifiers";
+import { standsInView } from "@repo/features/feed-view-dwell";
 import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useWindowDimensions } from "react-native";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { GlyphImage, menuActContent } from "./glyph-label.js";
+import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { FailedMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, NewAboveTop, useNewAbove } from "./new-above.js";
 import { InsidePageScroll, SCROLL_BAR, Scroll } from "./scroll.js";
-import { type BarAction, type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import {
   MessageView,
@@ -61,7 +72,7 @@ const FOOT_RADIUS = 18;
 const FOOT_HEIGHT = 36;
 
 /** A card's acts at its head's end, each its glyph alone in the system's plain button, a little under the place's words. */
-const HEAD_ACT = [buttonStyle("borderless"), labelStyle("iconOnly")];
+const _HEAD_ACT = [buttonStyle("borderless"), labelStyle("iconOnly")];
 
 /** How tall a card is taken to stand before it is measured: a head, a root, a fold, two replies, and a foot. */
 const CARD_ESTIMATE = 280;
@@ -153,25 +164,19 @@ export function FeedList<Entry>({
   );
 }
 
-/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), as the panel's card says it; then its acts. */
+/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), as the panel's card says it, and no acts, as the panel's card stands its head. */
 function FeedHead({
   place,
   onOpenPlace,
   unread,
   need,
-  remind,
-  markRead,
 }: {
   readonly place: string;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
   /** Why the thread needs the reader ("Asked you", "Mentioned you", "Reminder"); none where it needs nothing. */
   readonly need?: string | undefined;
-  readonly remind?: BarMenu | undefined;
-  readonly markRead?: BarAction | undefined;
 }) {
-  const colors = useColors();
-
   return (
     <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
       <Chip
@@ -183,27 +188,6 @@ function FeedHead({
       />
       {need === undefined ? null : <MetaReasonText reason={{ words: need, needsReader: true }} />}
       <Spacer />
-      {remind === undefined ? null : (
-        <BarMenuButton
-          menu={remind}
-          modifiers={[
-            ...HEAD_ACT,
-            foregroundStyle(colors.TEXT_MUTED),
-            accessibilityLabel(remind.label),
-          ]}
-        />
-      )}
-      {markRead === undefined ? null : (
-        <Button
-          {...menuActContent(markRead.label, markRead.symbol, undefined)}
-          onPress={markRead.onPress}
-          modifiers={[
-            ...HEAD_ACT,
-            foregroundStyle(colors.TEXT_MUTED),
-            accessibilityLabel(markRead.label),
-          ]}
-        />
-      )}
     </HStack>
   );
 }
@@ -258,8 +242,7 @@ export type FeedCardThread = {
  * One thread of the Inbox feed: its place's name alone heading it, quiet,
  * semibold while something of it is new, which opens the place (the task,
  * or the Manager's chat), then why it needs the reader in copper ("Asked
- * you", "Mentioned you", "Reminder"), as the panel's card says it, with Remind me and, while it is unread, Mark as
- * read at the head's end; then its root under its writer, "N earlier
+ * you", "Mentioned you", "Reminder"), as the panel's card says it, and no acts at its head; then its root under its writer, "N earlier
  * replies" at the words' column, which opens the whole thread, New over the
  * first reply new to the reader, and its latest replies, each message drawn
  * as a thread's page draws it (`MessageView`), its writer and its time
@@ -274,11 +257,10 @@ export function FeedCard({
   onOpenPlace,
   unread,
   need,
-  remind,
-  markRead,
   thread,
   onOpenThread,
   foot,
+  onInView,
   drawing,
 }: {
   /** Where the thread stands: its task's name, or its Manager's. */
@@ -287,32 +269,24 @@ export function FeedCard({
   readonly unread: boolean;
   /** Why the thread needs the reader, which its head says after its place in copper; none where it needs nothing. */
   readonly need?: string | undefined;
-  /** Remind me's times on the thread. */
-  readonly remind?: BarMenu | undefined;
-  /** Mark as read, while something of the thread is new; none once it is read. */
-  readonly markRead?: BarAction | undefined;
   readonly thread: FeedCardThread;
   /** Opens the whole thread, as its fold of earlier replies does. */
   readonly onOpenThread: () => void;
   /** What the card ends in, drawn with whether it stands on screen, such as its reply press, or its thread's own box while on screen. */
   readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
+  /** Told whether the card stands in view, half of it at least (`standsInView`), each time that changes, which a feed reads it by as the reader views it; none where nothing reads it so. */
+  readonly onInView?: ((inView: boolean) => void) | undefined;
   /** What the messages' words and files are drawn with. */
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
+  const viewed = useInViewModifiers(onInView);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW}>
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={viewed}>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-      <FeedHead
-        place={place}
-        onOpenPlace={onOpenPlace}
-        unread={unread}
-        need={need}
-        remind={remind}
-        markRead={markRead}
-      />
+      <FeedHead place={place} onOpenPlace={onOpenPlace} unread={unread} need={need} />
       {root === undefined ? null : <MessageView message={root} head {...drawing} />}
       {earlier === 0 ? null : (
         <WordsLine>
@@ -343,6 +317,34 @@ export function FeedCard({
       ))}
       {foot === undefined ? null : <CardFoot foot={foot} />}
     </VStack>
+  );
+}
+
+/** The modifiers that tell `onInView` whether a card stands half in view of the window as it moves, and out of it as the list lets it go; none without one. */
+function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
+  const { height: viewport } = useWindowDimensions();
+  const [inView, setInView] = useState<boolean | undefined>(undefined);
+  const heard = useRef(onInView);
+  const watched = onInView !== undefined;
+
+  useLayoutEffect(() => {
+    heard.current = onInView;
+  });
+
+  // Note that the card is told only as whether it stands in view changes, since its geometry moves with every scroll.
+  useEffect(() => {
+    if (inView !== undefined) heard.current?.(inView);
+  }, [inView]);
+
+  return useMemo(
+    () =>
+      watched
+        ? [
+            onGeometryChange(({ y, height }) => setInView(standsInView(y, height, viewport))),
+            onDisappear(() => setInView(false)),
+          ]
+        : [],
+    [watched, viewport],
   );
 }
 
@@ -430,6 +432,7 @@ export function FeedNotice({
   at,
   now,
   onOpen,
+  onInView,
 }: {
   readonly place: string;
   readonly onOpenPlace: () => void;
@@ -438,12 +441,15 @@ export function FeedNotice({
   readonly at: number;
   readonly now?: number | undefined;
   readonly onOpen: () => void;
+  /** Told whether the notice stands in view, as a card's is (`FeedCard`'s `onInView`). */
+  readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
   const colors = useColors();
   const moment = now ?? Date.now();
+  const viewed = useInViewModifiers(onInView);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW}>
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={viewed}>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
       <FeedHead place={place} onOpenPlace={onOpenPlace} unread={false} />
       <Button

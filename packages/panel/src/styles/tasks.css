@@ -1895,7 +1895,11 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   max-height: min(var(--agent-composer-field-lines), var(--agent-composer-field-cap));
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Note that the field chains its overscroll, because a field that does not
+     run over is still a scroll container, and `contain` there kept the wheel
+     from the page under it: a feed of reply boxes stopped scrolling under the
+     pointer. A field that runs over scrolls itself, then hands off at its edge. */
+  overscroll-behavior: auto;
   padding: var(--ui-space-16) var(--ui-space-16) var(--ui-row-inset);
   background: transparent;
   color: var(--ui-color-text);

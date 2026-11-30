@@ -1,9 +1,9 @@
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  choiceAtModel,
   choiceOn,
   contextWindowsOf,
-  effortFor,
   effortLabel,
   effortsOf,
   FAST_WORD,
@@ -12,10 +12,15 @@ import {
   windowOf,
 } from "@repo/features/model-effort";
 import {
+  choiceModelId,
+  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  type ModelChoiceRead,
   modelSearchRows,
   offeredModels,
+  readModelChoice,
+  speedsOf,
 } from "@repo/features/model-search";
 import {
   type CatalogModel,
@@ -51,16 +56,11 @@ import {
 import {
   CONTEXT_WORD,
   type ConnectFailure,
-  choiceModelId,
   choiceWords,
-  fastRestingNote,
   longWindowNote,
   MODELS_READ_FAILED,
-  type ModelChoiceRead,
   modelConnectFailure,
   modelConnectWords,
-  readModelChoice,
-  speedsOf,
   unrunnableChoice,
   windowLabel,
 } from "./agent-model.js";
@@ -162,11 +162,8 @@ export function settledChoice(
   choice: ModelChoice | undefined,
 ): ModelChoice | undefined {
   if (models === undefined || choice === undefined) return undefined;
-  const effort = effortFor(effortsOf(models, choice.model), choice.effort);
 
-  return effort === undefined
-    ? undefined
-    : choiceOn(models, { model: choice.model, effort }, choice.contextWindow);
+  return choiceAtModel(models, choice.model, choice);
 }
 
 export function ModelMenu(props: {
@@ -226,15 +223,11 @@ export function ModelMenu(props: {
       ? contextWindowsOf(models, chosen.model)
       : undefined;
 
-  /** The choice at a model, at the effort chosen where the model lists it, else its first, on the window chosen where the model offers it. */
-  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined => {
-    if (models === undefined) return undefined;
-    const next = effortFor(effortsOf(models, modelId), wanted);
-
-    return next === undefined
+  /** The choice at a model, as every picker moves to one (`choiceAtModel`). */
+  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined =>
+    models === undefined
       ? undefined
-      : choiceOn(models, { model: modelId, effort: next }, chosen?.contextWindow);
-  };
+      : choiceAtModel(models, modelId, { effort: wanted, contextWindow: chosen?.contextWindow });
 
   /** The Effort row, where the model lists an effort of its own: one that lists none (`NO_EFFORT`) has nothing to choose. */
   const effortRow = (choice: ModelChoice): FootRow[] => {

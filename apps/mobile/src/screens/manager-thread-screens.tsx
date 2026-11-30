@@ -15,7 +15,6 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
-  ComposerCheck,
   ComposerInCard,
   EditingLine,
   GLYPH,
@@ -57,6 +56,8 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
+import { useChatReact } from "../agents/use-chat-react.js";
+import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces } from "../agents/use-managers.js";
@@ -165,16 +166,6 @@ function ThreadComposer({
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     head,
-    // Note that the box offers to send the reply to the chat's top too, as Slack's thread box offers Also send to channel, shut rather than gone while it holds a sent reply's words to save in place, because a foot that comes and goes draws the field anew and drops its keyboard.
-    foot:
-      composer.alsoSend === undefined ? undefined : (
-        <ComposerCheck
-          label={CHAT_THREAD_WORDS.ALSO_SEND}
-          checked={composer.alsoSend.checked}
-          onChange={composer.alsoSend.onChange}
-          shut={composer.cancelMessageEdit !== undefined}
-        />
-      ),
     focusAsk: composer.focusAsk,
     pills: composer.pills,
   };
@@ -291,6 +282,8 @@ export function ManagerThread({
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useManagerChatRetry(id);
+  // The reader's reactions to the thread's messages, each drawn at once over the messages it reads.
+  const reacting = useChatReact(id);
   const older = useOlderChatPages(id, chatPage?.before);
   const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
 
@@ -298,11 +291,11 @@ export function ManagerThread({
     () =>
       chatPage === undefined
         ? undefined
-        : managerChatView(chatPage.messages, messages ?? [], {
+        : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
           }),
-    [chatPage, messages, running],
+    [chatPage, reacting, messages, running],
   );
 
   // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
@@ -391,6 +384,13 @@ export function ManagerThread({
     resolveOf,
   });
 
+  const reminders = useChatReminders({
+    agentId: id,
+    chatMessages,
+    rows: chatPage?.messages,
+    root,
+  });
+
   // A reply of the reader's the service refused, marked Not delivered where it went, with Retry, Edit, and Delete, by the key it went under.
   const sending = chatPage?.sending;
 
@@ -457,7 +457,6 @@ export function ManagerThread({
             listed={ask.listed}
             readerId={ask.readerId}
             agentName={chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown))}
-            alsoSends
           />
         )
       }
@@ -489,10 +488,14 @@ export function ManagerThread({
           onOpenAddress={openInSafari}
           messageLink={messageLink}
           messageMore={messageActs.more}
+          messageGroups={reminders.groups}
+          messageReminded={reminders.reminded}
           channel={chatFaces?.faces}
+          onReact={reacting.react}
           undelivered={undelivered}
         />
       </PicturesProvider>
+      {reminders.sheet}
     </GlassDock>
   );
 }

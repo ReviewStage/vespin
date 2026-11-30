@@ -114,8 +114,6 @@ export {
   wordsHandedBack,
 } from "./composer.js";
 
-export { ComposerCheck } from "./composer-check.js";
-
 export {
   type AttachedPicture,
   AttachedPictures,
@@ -335,6 +333,9 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
+  SpeedRow,
+  type SpeedRowChoice,
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";

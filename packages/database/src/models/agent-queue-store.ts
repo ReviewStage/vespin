@@ -132,7 +132,6 @@ export interface QueuedLine {
     | {
         readonly id: string;
         readonly threadRoot: string | null;
-        readonly broadcast?: boolean;
         readonly text?: string | undefined;
         readonly inboxMessageId?: string | undefined;
       }
