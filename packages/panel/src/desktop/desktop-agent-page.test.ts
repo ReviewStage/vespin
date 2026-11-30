@@ -1138,9 +1138,9 @@ async function answerChatAsk(
 
   if (words === undefined) {
     const yes =
-      [...thread.querySelectorAll<HTMLElement>("button")].find(
+      [...box.querySelectorAll<HTMLElement>("button")].find(
         (button) => button.textContent === "Yes",
-      ) ?? assert.fail("the thread holds the ask's options");
+      ) ?? assert.fail("the box holds the ask's options");
 
     act(() => yes.click());
   } else {
@@ -1159,7 +1159,7 @@ async function answerChatAsk(
   return { thread, messaged };
 }
 
-test("a Manager's open ask keyed by the id of a reply in its chat stands at the end of that reply's thread, over its box, whose Send answers it through the Inbox with the option picked", async () => {
+test("a Manager's open ask keyed by the id of a reply in its chat stands in that reply's thread's box, whose Send answers it through the Inbox with the option picked", async () => {
   const { messaged } = await answerChatAsk(() => new Promise(() => undefined));
 
   assert.deepEqual(

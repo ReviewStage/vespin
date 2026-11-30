@@ -1638,7 +1638,7 @@ export function ManagerThreadTab({
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
-  // The place at the log's end where an ask waiting on the reader stands, so its options scroll with the thread and the box alone stays docked.
+  // The place at the log's end where the box holding an ask waiting on the reader stands whole, its options over its field, so it scrolls with the thread and nothing of it stays docked.
   const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
   const asks = useChatAsks();
@@ -1823,7 +1823,7 @@ export function ManagerThreadTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            {/* Note that the root's ask, while it waits on the reader, stands in the thread's box, as an Inbox thread's box holds it. */}
+            {/* Note that while an ask waits on the reader, its box, the Inbox's, stands after the thread's last message rather than here, once the log is drawn. */}
             <ChatThreadBox
               messages={threadIds}
               shown={shown}
