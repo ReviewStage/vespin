@@ -232,7 +232,9 @@ function useOwnedPullRequest(url: string): OwnedPullRequest | undefined {
 
   const subscribe = useCallback(
     (heard: () => void) => {
-      const subscription = taskPullRequests.subscribeChanges(heard);
+      const subscription = taskPullRequests.subscribeChanges(heard, {
+        includeInitialState: false,
+      });
 
       return () => subscription.unsubscribe();
     },
