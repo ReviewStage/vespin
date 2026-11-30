@@ -2087,4 +2087,17 @@ describe("chatCardPictures", () => {
       ["sketch.png", { url: "data:image/png;base64,AC==" }],
     ]);
   });
+
+  it("draws a member's GIF as the chat it opens draws it, among its files rather than as a picture", () => {
+    const { pictures, wordPictures } = chatCardPictures({
+      text: "See [File: demo.gif].",
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      attachments: [
+        { name: "demo.gif", mediaType: "image/gif", url: "data:image/gif;base64,AA==" },
+      ],
+    });
+
+    expect(pictures).toEqual([]);
+    expect(wordPictures).toBeUndefined();
+  });
 });

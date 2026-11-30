@@ -2531,13 +2531,15 @@ export function chatCardPictures(
   message: Pick<ManagerChatLiveMessage, "text" | "attachments" | "authorKind">,
 ): PlacedPictures<ChatCardPicture> & { readonly words: string } {
   // Note that a person's pictures are marked in their words, so each stands as its chip there, as their chat draws them (`personSaid`).
-  const { words, files } =
-    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON
-      ? markedPictures(message.text, message.attachments, CHAT_FILES)
-      : { words: message.text, files: message.attachments };
+  const person = message.authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+
+  const { words, files } = person
+    ? markedPictures(message.text, message.attachments, CHAT_FILES)
+    : { words: message.text, files: message.attachments };
 
   const stills = files.flatMap((file, index): ChatCardPicture[] => {
-    if (!chatStill(file)) return [];
+    // Note that a person's picture is one their chat draws as a picture (`CHAT_FILES`), so a card and the thread it opens draw a GIF alike.
+    if (person ? !CHAT_FILES.isPicture(file) : !chatStill(file)) return [];
 
     if (!keptChatFile(file)) {
       return [
