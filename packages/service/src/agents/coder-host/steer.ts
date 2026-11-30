@@ -37,7 +37,7 @@ import {
   turnWaitingLines,
 } from "@repo/database/models/writer";
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { runsGoal } from "@repo/features/agent-goal-model";
+import { goalLineRefused } from "@repo/features/agent-goal-model";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -46,7 +46,6 @@ import {
 } from "@repo/features/agent-wire";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
-import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
 import type { Task } from "@repo/features/task-wire";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
@@ -626,8 +625,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const runtime = yield* admittedRuntime(userId, agent, yield* Effect.fromResult(read.routing));
 
-  // Note that a harness that keeps no goal, as Cursor's, is refused a `/goal` line rather than handed it as words, so the member is told no goal runs.
-  if (!runsGoal(runtime) && leadingCommand(line.text)?.name === SLASH_COMMAND.GOAL) {
+  // Note that a `/goal` line the harness cannot take (any to Cursor's, which keeps no goal, and a pause or resume to Claude Code's, which has none) is refused rather than handed on, so the member is told why.
+  if (goalLineRefused(runtime, line.text)) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 

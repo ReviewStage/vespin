@@ -765,9 +765,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
       }),
   );
 
-  it.effect(
-    "a /goal line to an agent on Cursor, which keeps no goal, is refused, and nothing reaches its harness",
-    () =>
+  it.effect.each([
+    // Cursor keeps no goal.
+    { runtime: CONVERSATION_RUNTIME.CURSOR, text: "/goal every billing test passes" },
+    // Claude Code's documented /goal has no pause, and would set a goal of the word.
+    { runtime: CONVERSATION_RUNTIME.CLAUDE_CODE, text: "/goal pause" },
+  ])(
+    "a /goal line its agent's harness cannot take ($runtime: $text) is refused, and nothing reaches its harness",
+    ({ runtime, text }) =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
@@ -778,17 +783,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* Database.use((db) =>
           db
             .update(conversations)
-            .set({ runtime: CONVERSATION_RUNTIME.CURSOR })
+            .set({ runtime })
             .where(eq(conversations.id, target.conversationId)),
         );
         const sends = agentSessions.sent.length;
-
-        const refused = yield* ask(
-          messageAs(owner, agent.id, {
-            text: "/goal every billing test passes",
-            clientKey: randomUUID(),
-          }),
-        );
+        const refused = yield* ask(messageAs(owner, agent.id, { text, clientKey: randomUUID() }));
 
         assert.deepEqual(
           refused,
