@@ -728,7 +728,11 @@ function scopeLift(): number {
 
 /** RIG ONLY: the keyboard's height while it stands, none while it is down. */
 function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
+  // Note that the results mount after the keyboard is already up, as the first key typed mounts them, so the height starts from the keyboard standing now rather than waiting for its next move.
+  const [height, setHeight] = useState(() => {
+    const now = Keyboard.metrics();
+    return now == null ? 0 : Math.max(0, Dimensions.get("window").height - now.screenY);
+  });
 
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardWillChangeFrame", (event) =>
