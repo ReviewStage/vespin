@@ -7,6 +7,7 @@ import {
 } from "@repo/features/inbox-ask-words";
 import {
   answeredDraft,
+  askNumberedPick,
   doDecision,
   fieldValueOf,
   type InboxDraft,
@@ -37,6 +38,7 @@ import {
   type InboxField,
   type InboxForm,
   type InboxItem,
+  type InboxReadAsk,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -73,7 +75,7 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
-import { Fragment, useCallback } from "react";
+import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
@@ -594,7 +596,84 @@ function onResponseKey(
 }
 
 /** The keys 1 to 9, each the option of its number. */
-export const OPTION_NUMBER = /^[1-9]$/u;
+const OPTION_NUMBER = /^[1-9]$/u;
+
+/** Whether the number keys pick the options drawn in a place now, read as a key is pressed. */
+export type OptionKeys = () => boolean;
+
+/**
+ * The place that gives the number keys to the open asks drawn under it,
+ * which draws their options numbered: a feed card the keyboard stands on,
+ * or a thread's tab while it has the keyboard. None where no place gives
+ * them, whose options are drawn unnumbered, since no key would pick them.
+ */
+export const OptionKeysContext = createContext<OptionKeys | undefined>(undefined);
+
+/** The number keys given to whatever stands inside `place` while the keyboard is in it, as a thread's tab holds them. */
+export function useOptionKeysWithin(place: React.RefObject<HTMLElement | null>): OptionKeys {
+  return useCallback(() => {
+    const focused = document.activeElement;
+
+    return focused !== null && place.current?.contains(focused) === true;
+  }, [place]);
+}
+
+/**
+ * The number keys pick the options of `ask`, an open `decide`, 1 the
+ * first, as a press on the option would, and take the keyboard to it,
+ * while the place they stand in `hears` the key, but never from a field or
+ * an editor, whose keys are its own, and never under a dialog. Note that
+ * the keys are heard on the document, because a reader stepping a list with
+ * J and K holds the keyboard on its row rather than in `box`, which holds
+ * the options drawn: a number picks only an option drawn there.
+ */
+export function useOptionNumbers({
+  box,
+  ask,
+  draft,
+  onPicks,
+  hears,
+}: {
+  box: React.RefObject<HTMLElement | null>;
+  /** The open ask the keys pick from; none where nothing waits to be picked. */
+  ask: InboxReadAsk | undefined;
+  draft: InboxDraft;
+  onPicks: (draft: InboxDraft) => void;
+  hears: (event: KeyboardEvent) => boolean;
+}): void {
+  const latest = useRef({ ask, draft, onPicks, hears });
+  latest.current = { ask, draft, onPicks, hears };
+  const numbered = ask !== undefined;
+  useEffect(() => {
+    if (!numbered) return;
+
+    const onKey = (event: KeyboardEvent) => {
+      const { ask, draft, onPicks, hears } = latest.current;
+      const shown = box.current;
+
+      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
+
+      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+
+      if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
+
+      if (ask === undefined || !hears(event)) return;
+      const number = Number(event.key);
+      // Note that a number picks only an option drawn, never one stepped aside while the box starts a new thread.
+      const row = optionRows(shown)[number - 1];
+      const picked = askNumberedPick(ask, draft, number);
+
+      if (row === undefined || picked === undefined) return;
+      event.preventDefault();
+      onPicks(picked);
+      row.focus();
+    };
+
+    document.addEventListener("keydown", onKey);
+
+    return () => document.removeEventListener("keydown", onKey);
+  }, [numbered, box]);
+}
 
 /** What an open ask's presses send, and what they are drawn with. */
 interface AskDoors {
@@ -726,7 +805,7 @@ function AskWords({ children }: { children: React.ReactNode }): React.JSX.Elemen
 /**
  * An open ask's controls, each attaching its answer to the reply rather
  * than sending it, and each press taking it off again: a `decide`'s options
- * numbered for the keys, or its two small buttons where it is a yes or no
+ * numbered where the keys reach them, or its two small buttons where it is a yes or no
  * in other words; a `do`'s steps as
  * checkboxes, then Mark done, which ticks every one, and Couldn't do it;
  * an `answer`'s fields, whose values attach to the reply as they are
@@ -738,6 +817,8 @@ export function AskControls(props: {
   /** The item's title, which stands as the one step of a to-do that names none; none where nothing names that step. */
   title: string | undefined;
   doors: AskDoors;
+  /** Whether a `decide`'s options wear the numbers that pick them, only where the number keys reach them. */
+  numbered: boolean;
 }): React.JSX.Element {
   return (
     <AskWords>
@@ -751,10 +832,12 @@ function OpenControls({
   ask,
   title,
   doors,
+  numbered,
 }: {
   ask: InboxAsk;
   title: string | undefined;
   doors: AskDoors;
+  numbered: boolean;
 }): React.JSX.Element | null {
   const { draft, disabled, onDraft } = doors;
 
@@ -784,7 +867,7 @@ function OpenControls({
             choice={ask}
             draft={draft}
             disabled={disabled}
-            numbered
+            numbered={numbered}
             onDraft={onDraft}
           />
         </div>

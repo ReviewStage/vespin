@@ -36,6 +36,7 @@ import {
   answeredBy,
   attachedNames,
   BILLING,
+  checkedOptions,
   EXPIRY,
   FEED_LIST_KEY,
   gatedAnswers,
@@ -44,6 +45,7 @@ import {
   mount,
   noticeOf,
   openOptions,
+  pressKey,
   pushAgain,
   READER,
   repliedOn,
@@ -1598,6 +1600,31 @@ test("J and K step between the cards, and E resolves the card stood on, closing 
     [first],
   );
   assert.equal(stoodOn(page), second, "E stands on the next card");
+});
+
+test("a number picks that option of the open ask on the card the keyboard stands on, and on no other card", async () => {
+  world.inboxes = new Map([
+    [BILLING.id, [THRESHOLD]],
+    [INVITES.id, [EXPIRY]],
+  ]);
+  const { page } = mount({ drawnWhileOpen: true });
+  await settle();
+  const [first, second] = cardsOf(page);
+  assert.ok(first !== undefined && second !== undefined, "two cards");
+  await vi.waitFor(() => assert.equal(openOptions(second).length, 2, "the second card's options"));
+
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  act(() => runAppCommand(APP_COMMAND.NEXT_INBOX_ITEM));
+  assert.equal(stoodOn(page), second.dataset.placeKey);
+  assert.deepEqual(
+    openOptions(first).map((option) => option.getAttribute("aria-keyshortcuts")),
+    [null, null],
+    "a card the keyboard is not on wears no numbers",
+  );
+
+  pressKey("2");
+  assert.deepEqual(checkedOptions(second), ["Retry once"]);
+  assert.deepEqual(checkedOptions(first), [], "the other card's ask is left as it stands");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {

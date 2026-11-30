@@ -237,7 +237,7 @@ import {
   useReaderAuthor,
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
-import { HeldControls } from "./inbox-ask-controls.js";
+import { HeldControls, OptionKeysContext, useOptionKeysWithin } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
@@ -1198,26 +1198,28 @@ function TaskThreadCard({
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
     >
-      <TaskThread
-        holder={holder}
-        row={entry.item}
-        unread={isUnread(entry.item)}
-        dueAt={entry.dueAt}
-        whole={whole}
-        tasks={tasks}
-        agents={agents}
-        marks={acts.marks}
-        allReplies={false}
-        onView={viewThread}
-        onRemoveDue={removeDueOf(entry, acts, now)}
-        boxed={near}
-        frame={(messages, box) => (
-          <>
-            {messages}
-            {box}
-          </>
-        )}
-      />
+      <CardOptionKeys current={current}>
+        <TaskThread
+          holder={holder}
+          row={entry.item}
+          unread={isUnread(entry.item)}
+          dueAt={entry.dueAt}
+          whole={whole}
+          tasks={tasks}
+          agents={agents}
+          marks={acts.marks}
+          allReplies={false}
+          onView={viewThread}
+          onRemoveDue={removeDueOf(entry, acts, now)}
+          boxed={near}
+          frame={(messages, box) => (
+            <>
+              {messages}
+              {box}
+            </>
+          )}
+        />
+      </CardOptionKeys>
     </FeedCard>
   );
 }
@@ -1265,36 +1267,42 @@ export function InboxThreadTab({
     marks,
   });
 
+  // Note that the tab holds the number keys while it has the keyboard, so a feed card beside it keeps its own.
+  const tab = useRef<HTMLElement>(null);
+  const optionKeys = useOptionKeysWithin(tab);
+
   return (
-    <AgentTabFrame label={TAB_WORDS.THREAD}>
+    <AgentTabFrame label={TAB_WORDS.THREAD} ref={tab}>
       {found === undefined ? (
         <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
           {THREAD_WORDS.GONE}
         </EmptyState>
       ) : (
-        <TaskThread
-          holder={found.holder}
-          row={found.row}
-          unread={shownUnread}
-          whole={whole.get(itemId)}
-          tasks={tasks}
-          agents={agents}
-          marks={marks}
-          allReplies
-          onView={undefined}
-          boxed
-          frame={(messages, box, keys) => (
-            <>
-              <Conversation keys={keys}>
-                <ConversationContent>
-                  <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
-                </ConversationContent>
-                <ConversationScrollButton />
-              </Conversation>
-              <AgentTabFoot>{box}</AgentTabFoot>
-            </>
-          )}
-        />
+        <OptionKeysContext.Provider value={optionKeys}>
+          <TaskThread
+            holder={found.holder}
+            row={found.row}
+            unread={shownUnread}
+            whole={whole.get(itemId)}
+            tasks={tasks}
+            agents={agents}
+            marks={marks}
+            allReplies
+            onView={undefined}
+            boxed
+            frame={(messages, box, keys) => (
+              <>
+                <Conversation keys={keys}>
+                  <ConversationContent>
+                    <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
+                  </ConversationContent>
+                  <ConversationScrollButton />
+                </Conversation>
+                <AgentTabFoot>{box}</AgentTabFoot>
+              </>
+            )}
+          />
+        </OptionKeysContext.Provider>
       )}
     </AgentTabFrame>
   );
@@ -1698,11 +1706,13 @@ function ManagerThreadCard({
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDueOf(entry, acts, now))}
     >
-      {manager === undefined ? (
-        body
-      ) : (
-        <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
-      )}
+      <CardOptionKeys current={current}>
+        {manager === undefined ? (
+          body
+        ) : (
+          <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
+        )}
+      </CardOptionKeys>
     </FeedCard>
   );
 }
@@ -1937,9 +1947,15 @@ const STOOD_ON_INSET = 12;
 interface CurrentCard {
   readonly key: () => string | undefined;
   readonly subscribe: (heard: () => void) => () => void;
+  /** Whether the feed's keys answer now: the feed drawn, and the keyboard its own (`feedHoldsKeys`). */
+  readonly holds: () => boolean;
 }
 
-const NO_CURRENT_CARD: CurrentCard = { key: () => undefined, subscribe: () => () => undefined };
+const NO_CURRENT_CARD: CurrentCard = {
+  key: () => undefined,
+  subscribe: () => () => undefined,
+  holds: () => false,
+};
 
 const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
 
@@ -1950,11 +1966,36 @@ function useCurrentCard(key: string): boolean {
   return useSyncExternalStore(current.subscribe, () => current.key() === key);
 }
 
-/** A card the keyboard stands on, kept where each card can hear it move. */
-function useCurrentCardStore(currentKey: string | undefined): CurrentCard {
+/**
+ * The number keys given to the open ask of the card the keyboard stands on,
+ * while the feed holds the keys, and to no other card's, whose options are
+ * drawn unnumbered.
+ */
+function CardOptionKeys({
+  current,
+  children,
+}: {
+  current: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  const { holds } = useContext(CurrentCardContext);
+
+  return (
+    <OptionKeysContext.Provider value={current ? holds : undefined}>
+      {children}
+    </OptionKeysContext.Provider>
+  );
+}
+
+/** A card the keyboard stands on in the feed drawn in `frame`, kept where each card can hear it move. */
+function useCurrentCardStore(
+  currentKey: string | undefined,
+  frame: React.RefObject<HTMLDivElement | null>,
+): CurrentCard {
   const held = useRef(currentKey);
   const heard = useRef(new Set<() => void>());
 
+  // Note that a feed hidden under a thread filling the window (`hidden` on its page) answers nothing.
   const store = useMemo<CurrentCard>(
     () => ({
       key: () => held.current,
@@ -1963,8 +2004,12 @@ function useCurrentCardStore(currentKey: string | undefined): CurrentCard {
 
         return () => heard.current.delete(listener);
       },
+      holds: () =>
+        frame.current !== null &&
+        frame.current.closest("[hidden]") === null &&
+        feedHoldsKeys(frame.current),
     }),
-    [],
+    [frame],
   );
 
   useLayoutEffect(() => {
@@ -2078,7 +2123,7 @@ function useFeedTriage({
 }): FeedTriage {
   const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
-  const current = useCurrentCardStore(currentKey);
+  const current = useCurrentCardStore(currentKey, frame);
   const resolve = useInboxResolver();
   const at = currentKey === undefined ? -1 : cards.findIndex((entry) => entry.key === currentKey);
   const stoodOn = cards[at];
@@ -2135,7 +2180,7 @@ function useFeedTriage({
 
   // Note that a feed hidden under a thread filling the window (`hidden` on its page) answers nothing, and a key answers only while the keyboard is the feed's, since an offer that claims nothing still runs where no other stands.
   const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
-  const holds = () => visible() && feedHoldsKeys(frame.current);
+  const { holds } = current;
   const keys = shown && cards.length > 0;
 
   const held = (run: () => void) => () => {
