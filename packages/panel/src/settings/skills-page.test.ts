@@ -170,6 +170,9 @@ let unreachedDrafts = 0;
 /** The files beside the read skill's SKILL.md. */
 let readFiles: { path: string; bytes: number }[] = [];
 
+/** The read skill's instructions, which a save writes over. */
+let readInstructions = "# PR style";
+
 const roots: Root[] = [];
 
 beforeEach(() => {
@@ -201,6 +204,7 @@ beforeEach(() => {
   refuseWrite = false;
   unreachedDrafts = 0;
   readFiles = [{ path: "examples/good.md", bytes: 2_048 }];
+  readInstructions = "# PR style";
   fakeActPort({
     [ACT_KIND.INSTALLED_SKILLS_FOLLOW]: (payload) => {
       sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_FOLLOW, payload });
@@ -215,8 +219,7 @@ beforeEach(() => {
 
       return Promise.resolve({
         id: payload.skillId,
-        skillFile:
-          "---\nname: pr-style\ndescription: pr-style described\ndisable-model-invocation: true\n---\n# PR style",
+        skillFile: `---\nname: pr-style\ndescription: pr-style described\ndisable-model-invocation: true\n---\n${readInstructions}`,
         files: [{ path: "SKILL.md", bytes: 48 }, ...readFiles],
       });
     },
@@ -260,6 +263,7 @@ beforeEach(() => {
     },
     [ACT_KIND.INSTALLED_SKILLS_UPDATE]: (payload) => {
       sent.push({ kind: ACT_KIND.INSTALLED_SKILLS_UPDATE, payload });
+      readInstructions = payload.form.instructions;
 
       return Promise.resolve({ skill: { ...PR_STYLE, name: payload.form.name } });
     },
@@ -669,6 +673,21 @@ test("Edit fills the form from the skill, says what saving drops, and Save sends
       },
     },
   ]);
+});
+
+test("Edit opened again after a save reads the skill afresh, never the words from before it", async () => {
+  await mountPage();
+
+  await choose("pr-style", "Edit");
+  await vi.waitFor(() => assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "# PR style"));
+  typeInto(fieldOf(SKILLS_LINE.INSTRUCTIONS), "# PR style\n\nLead with the change.");
+  act(() => primary().click());
+  await vi.waitFor(() => assert.equal(document.querySelectorAll('[role="dialog"]').length, 0));
+
+  await choose("pr-style", "Edit");
+  await vi.waitFor(() =>
+    assert.equal(fieldOf(SKILLS_LINE.INSTRUCTIONS).value, "# PR style\n\nLead with the change."),
+  );
 });
 
 test("a refused create says which skill and why in words, and keeps the form", async () => {

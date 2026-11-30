@@ -291,13 +291,17 @@ export function SkillFormDialog({
   const scopes = installScopes(workspace);
 
   // An installed skill is read as Edit opens, and fills the form once, as React's guide adjusts state to a prop that changed.
+  // Note that the skill is read afresh each time Edit opens, and the form waits for that read, since one held from before a save would write the old words back.
   const content = useQuery({
     ...installedSkillQueryOptions(editing?.id ?? ""),
     enabled: editing !== undefined,
+    refetchOnMount: "always",
   });
 
   const read =
-    content.data !== undefined && !("failure" in content.data) ? content.data : undefined;
+    content.data !== undefined && !("failure" in content.data) && !content.isFetching
+      ? content.data
+      : undefined;
 
   const [filledFor, setFilledFor] = useState<string | undefined>(undefined);
 
