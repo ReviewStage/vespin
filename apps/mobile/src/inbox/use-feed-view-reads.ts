@@ -1,11 +1,11 @@
-// use-feed-view-reads.ts -- the iOS Inbox feed's cards read as the reader views them, as the panel's feed reads them: a card half on screen for a second, while the app is in front, reads what of it is unread.
+// use-feed-view-reads.ts -- the iOS Inbox feed's cards read as the reader views them, as the panel's feed reads them: a card half on screen for a second, while the app is in front, reads what of it is unread and lets its reminder come due go.
 
 import { feedViewDwell } from "@repo/features/feed-view-dwell";
-import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
+import { feedEntryRead } from "@repo/features/inbox-feed-model";
 import { isUnread } from "@repo/features/inbox-list-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
 import type { PhoneFeedEntry } from "./use-inbox-feed.js";
@@ -18,20 +18,27 @@ function markRefused(cause: unknown): void {
   console.error("A read mark did not go.", cause);
 }
 
+/** The feed's doors for its cards' reads (`useFeedViewReads`). */
+export interface FeedViewReads {
+  /** Each card's door telling the feed whether it stands in view, by the card's key. */
+  readonly inView: (key: string) => (inView: boolean) => void;
+  /** Tells the feed the card of `key` was opened, which lets go of its reminders come due. */
+  readonly opened: (key: string) => void;
+}
+
 /**
  * Each card's door telling the feed whether it stands in view, by the
  * card's key (`FeedCard`'s `onInView`). One dwell and one ticker stand for
  * the whole feed (`@repo/features/feed-view-dwell`); time counts only while
  * the app is in front, its coming back starting each card's second over. A
  * card viewed is read as opening its thread reads it: its unread item, its
- * Manager thread and the asks folded into it, or its failed agent, never
- * acknowledging a notice, settling an ask, or letting a reminder come due
- * go. A card marked unread while it stands on screen stays unread until it
+ * Manager thread and the asks folded into it, or its failed agent, and each
+ * reminder of it come due let go, as Slack's Threads settles a reminder
+ * seen; never acknowledging a notice, settling an ask, or letting a
+ * reminder still ahead go. A card marked unread while it stands on screen stays unread until it
  * leaves the screen and comes back, or something new happens on it.
  */
-export function useFeedViewReads(
-  entries: readonly PhoneFeedEntry[],
-): (key: string) => (inView: boolean) => void {
+export function useFeedViewReads(entries: readonly PhoneFeedEntry[]): FeedViewReads {
   const acts = useHostActs();
   const dwell = useRef(feedViewDwell());
   const ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -42,40 +49,39 @@ export function useFeedViewReads(
     byKey.current = new Map(entries.map((entry) => [entry.key, entry]));
   }, [entries]);
 
-  const read = useCallback(
-    (entry: PhoneFeedEntry) => {
-      const readItem = (itemId: string) =>
-        acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread: false }).catch(markRefused);
-
-      if (entry.kind === FEED_ENTRY.TASK_THREAD) {
-        readItem(entry.item.id);
-
-        return;
+  const letGo = useCallback(
+    (dueItems: readonly { readonly id: string }[]) => {
+      for (const item of dueItems) {
+        acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId: item.id, until: null }).catch(markRefused);
       }
-
-      if (entry.kind === FEED_ENTRY.AGENT_FAILED) {
-        acts[ACT_KIND.AGENTS_MARK_READ]({
-          agentId: entry.agent.id,
-          readMark: READ_MARK.READ,
-        }).catch(markRefused);
-
-        return;
-      }
-
-      const { agentId, rootId } = entry.thread;
-
-      // Note that a thread's own reminder stands due until its mark is read past it, so a thread whose reminder came due keeps its mark, and its reminder, until the reader lets it go; an ask's reminder is the ask's own, which the mark leaves.
-      if (!entry.threadDue) {
-        acts[ACT_KIND.AGENTS_MARK_READ]({
-          agentId,
-          readMark: READ_MARK.READ,
-          thread: rootId,
-        }).catch(markRefused);
-      }
-
-      for (const { item } of entry.asks) if (isUnread(item)) readItem(item.id);
     },
     [acts],
+  );
+
+  // Note that what a view reads is the feed model's (`feedEntryRead`), as the panel's feed reads it.
+  const read = useCallback(
+    (entry: PhoneFeedEntry) => {
+      const { mark, items, dueItems } = feedEntryRead(entry);
+
+      if (mark !== undefined) {
+        acts[ACT_KIND.AGENTS_MARK_READ](
+          mark.thread === undefined
+            ? { agentId: mark.agentId, readMark: READ_MARK.READ }
+            : { agentId: mark.agentId, readMark: READ_MARK.READ, thread: mark.thread },
+        ).catch(markRefused);
+      }
+
+      for (const item of items) {
+        if (isUnread(item)) {
+          acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId: item.id, unread: false }).catch(
+            markRefused,
+          );
+        }
+      }
+
+      letGo(dueItems);
+    },
+    [acts, letGo],
   );
 
   const tick = useCallback(() => {
@@ -119,11 +125,23 @@ export function useFeedViewReads(
     };
   }, []);
 
-  return useCallback(
+  const inView = useCallback(
     (key: string) => (inView: boolean) => {
       dwell.current.seen(key, inView, Date.now());
       follow();
     },
     [follow],
   );
+
+  // Note that the thread screen reads what it opens, so opening lets go of the card's reminders come due alone, which the item it reads no longer carries.
+  const opened = useCallback(
+    (key: string) => {
+      const entry = byKey.current.get(key);
+
+      if (entry !== undefined) letGo(feedEntryRead(entry).dueItems);
+    },
+    [letGo],
+  );
+
+  return useMemo(() => ({ inView, opened }), [inView, opened]);
 }

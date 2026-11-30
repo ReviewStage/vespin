@@ -10,6 +10,7 @@ import {
   FEED_LIST,
   FEED_NEED,
   type FeedAgent,
+  feedEntryRead,
   feedListed,
   feedNeedsYouCount,
   feedOrder,
@@ -168,7 +169,6 @@ describe("inboxFeedEntries", () => {
       remindAt: NOW + 9_000,
       due: true,
       dueAsks: ["due"],
-      threadDue: false,
     });
   });
 
@@ -204,6 +204,27 @@ describe("inboxFeedEntries", () => {
 
     expect(entryOf(due)).toMatchObject({ activityAt: 9_000, unread: true, due: true });
     expect(entryOf(read)).toMatchObject({ unread: false, due: false });
+  });
+});
+
+describe("feedEntryRead", () => {
+  it("reads a card past its reminders come due, the thread's own and an ask's, and leaves one still ahead standing", () => {
+    const due = item("due", { agentId: MANAGER, key: ROOT, remindAt: NOW - 1_000 });
+    const later = item("later", { agentId: MANAGER, key: "1a2b3c4d", remindAt: NOW + 9_000 });
+
+    const [entry] = inboxFeedEntries({
+      groups: [{ holder: { agent: { ...HOLDER.agent, id: MANAGER } }, items: [due, later] }],
+      threads: [thread({ remindAt: 9_000, remindThrough: 5_000 })],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    if (entry === undefined) throw new Error("The thread lists no entry.");
+    const read = feedEntryRead(entry);
+
+    expect(read.mark).toEqual({ agentId: MANAGER, thread: ROOT });
+    expect(read.dueItems.map(({ id }) => id)).toEqual(["due"]);
   });
 });
 

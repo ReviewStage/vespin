@@ -32,12 +32,13 @@
  * (`agents.markRead` with `thread`), a task thread's marking its whole item
  * unread. A card is read as the reader views it, half of it on screen for a
  * second in a focused window (`useFeedViewReads`), as Slack's Threads reads
- * one: what of it is unread alone, never its open ask, nor a reminder come
- * due. A card marked unread while it stands on screen stays so until it
- * leaves the screen and is viewed again. Opening a place and Mark all as
- * read read it too, and let a due reminder go, since an item keeps no mark
- * it could be read past; a reply or an answer leaves it read, as the
- * service keeps the reader's own words read for them.
+ * one: what of it is unread, and its reminder come due, let go
+ * (`feedEntryRead`), never its open ask nor a reminder still ahead. A card
+ * marked unread while it stands on screen stays so until it leaves the
+ * screen and is viewed again. Opening a place and Mark all as read read it
+ * too, and acknowledge a notice of the reader's; a reply or an answer
+ * leaves it read, as the service keeps the reader's own words read for
+ * them.
  *
  * The order holds while the feed stands: a card read or written on in place
  * keeps its place until the Inbox is opened again, and a card new to the
@@ -78,6 +79,7 @@ import {
   type FeedManagerThread,
   type FeedOrder,
   type FeedTaskThread,
+  feedEntryRead,
   feedListed,
   feedNeedsYouCount,
   feedOrder,
@@ -397,10 +399,12 @@ function readItems(
 }
 
 /**
- * Reads what of an entry is unread: its item, its thread and the asks
- * folded into it, or its agent. Note that it settles nothing else: an open
- * ask stands until it is answered, and a reminder come due until it is let
- * go; and read by view, a notice stands until it is acknowledged.
+ * Reads an entry as `by` reads it, as the feed model says reading it moves
+ * (`feedEntryRead`): its mark, its items, and each item's reminder come
+ * due, let go as Slack's Threads settles a reminder seen, since an item
+ * keeps no mark to read it past. Note that it settles nothing else: an
+ * open ask stands until it is answered, a reminder still ahead stands, and
+ * read by view, a notice stands until it is acknowledged.
  */
 function readSeen(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
@@ -408,60 +412,28 @@ function readSeen(
   acts: FeedActs,
   drafted: ItemDrafted,
 ): void {
-  switch (entry.kind) {
-    case FEED_ENTRY.TASK_THREAD:
-      readItems([entry.item], by, acts, drafted);
+  const { mark, items, dueItems } = feedEntryRead(entry);
 
-      return;
-    case FEED_ENTRY.MANAGER_THREAD: {
-      const { thread } = entry;
-
-      // Note that a thread's own reminder stands due until its mark is read past it, so viewing a thread whose reminder came due leaves its mark, and its reminder, standing; an ask's reminder is the ask's own, which the mark leaves.
-      if (by === READ_BY.HAND || !entry.threadDue) {
-        acts.markAgent({
-          agentId: thread.agentId,
-          readMark: READ_MARK.READ,
-          thread: thread.rootId,
-        });
-      }
-
-      readItems(
-        entry.asks.map(({ item }) => item),
-        by,
-        acts,
-        drafted,
-      );
-
-      return;
-    }
-
-    case FEED_ENTRY.AGENT_FAILED:
-      acts.markAgent({ agentId: entry.agent.id, readMark: READ_MARK.READ });
-
-      return;
-    default:
-      absurd(entry);
+  if (mark !== undefined) {
+    acts.markAgent(
+      mark.thread === undefined
+        ? { agentId: mark.agentId, readMark: READ_MARK.READ }
+        : { agentId: mark.agentId, readMark: READ_MARK.READ, thread: mark.thread },
+    );
   }
+
+  readItems(items, by, acts, drafted);
+
+  for (const item of dueItems) void acts.marks.onRemind(item, null, { quiet: true });
 }
 
-/** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`), and lets a reminder come due go, since an item keeps no mark to read it past. */
+/** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`). */
 function readEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   acts: FeedActs,
   drafted?: ItemDrafted,
 ): void {
   readSeen(entry, READ_BY.HAND, acts, drafted);
-
-  if (entry.kind === FEED_ENTRY.TASK_THREAD && entry.due) {
-    void acts.marks.onRemind(entry.item, null, { quiet: true });
-  }
-
-  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
-
-  // Note that only an ask whose reminder came due is let go of, so one still ahead stands.
-  for (const { item } of entry.asks) {
-    if (entry.dueAsks.includes(item.id)) void acts.marks.onRemind(item, null, { quiet: true });
-  }
 }
 
 /** The fold over a thread's earlier replies, lined up with the messages' words. */
@@ -2318,7 +2290,7 @@ function OpenedFeed({
 
   const stream = useRef<HTMLDivElement>(null);
 
-  // Note that a card is read once the reader has viewed it (`useFeedViewReads`), what of it is unread alone, never its open ask or a reminder come due.
+  // Note that a card is read once the reader has viewed it (`useFeedViewReads`), what of it is unread and its reminder come due, never its open ask or a reminder still ahead.
   const byKey = useMemo(
     () => new Map(ordered.entries.map((entry) => [entry.key, entry] as const)),
     [ordered.entries],
