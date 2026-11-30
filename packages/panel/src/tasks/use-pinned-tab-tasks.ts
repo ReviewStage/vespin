@@ -40,11 +40,14 @@ export function usePinnedTabTasks(
 
   // Note that a pinned task the list lets go, as the live set leaves an old one out, is asked again, so its pin stands.
   useEffect(() => {
-    const subscription = tasks.subscribeChanges((changes) => {
-      for (const change of changes) {
-        if (change.type === "delete" && pinned.current.has(change.key)) load(change.key);
-      }
-    });
+    const subscription = tasks.subscribeChanges(
+      (changes) => {
+        for (const change of changes) {
+          if (change.type === "delete" && pinned.current.has(change.key)) load(change.key);
+        }
+      },
+      { includeInitialState: false },
+    );
 
     return () => subscription.unsubscribe();
   }, [tasks]);

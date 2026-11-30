@@ -639,7 +639,10 @@ interface MarkChange<Row> {
 function useMarkMoves<Row extends object>(
   collections: readonly (
     | {
-        readonly subscribeChanges: (heard: (changes: readonly MarkChange<Row>[]) => void) => {
+        readonly subscribeChanges: (
+          heard: (changes: readonly MarkChange<Row>[]) => void,
+          options: { readonly includeInitialState: boolean },
+        ) => {
           readonly unsubscribe: () => void;
         };
       }
@@ -654,9 +657,12 @@ function useMarkMoves<Row extends object>(
       collection === undefined
         ? []
         : [
-            collection.subscribeChanges((changes) => {
-              if (changes.some(moved)) move();
-            }),
+            collection.subscribeChanges(
+              (changes) => {
+                if (changes.some(moved)) move();
+              },
+              { includeInitialState: false },
+            ),
           ],
     );
 

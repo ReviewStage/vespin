@@ -199,7 +199,7 @@ export function useTaskListHoldsAny<Row extends object>(
 ): boolean {
   const subscribe = useCallback(
     (heard: () => void) => {
-      const subscription = collection.subscribeChanges(heard);
+      const subscription = collection.subscribeChanges(heard, { includeInitialState: false });
 
       return () => subscription.unsubscribe();
     },
