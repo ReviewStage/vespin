@@ -217,7 +217,10 @@ export type AccountPreferencesParts = { preferences: AccountPreferences } & {
   [Field in OwnPartField]?: NonNullable<AccountPreferences[Field]>;
 };
 
-/** The own parts' choices a record holds, by field, leaving out those it holds none for. */
+/**
+ * The own parts' choices a record holds, by field, leaving out those it holds none for.
+ * Note that it checks nothing: a value that came off a wire must already have passed its field's guard.
+ */
 function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): AccountPreferences {
   const chosen: Record<string, UnparsedWireValue> = {};
 
