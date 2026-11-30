@@ -2,14 +2,16 @@
 #
 # Note that the row is matched as "Settings" in its own case, because Maestro
 # matches a text whatever its case, and Manage's gear glyph, which iOS hears
-# as "settings", would match first. `below: "Manage"` alone does not exclude
-# the gear, since Maestro's below compares top edges and the gear's sits
-# under its row's; it picks, of every "Settings" the whole tree holds
-# (`config.yaml`'s modal views unhonored, so the screen behind the menu
-# among it), the one nearest under Manage. The row carries no id: a system
-# menu's rows drop SwiftUI's accessibility identifier.
+# as "settings", would match first; `below: "Manage"` cannot exclude the
+# gear, since Maestro's below compares top edges and the gear's sits under
+# its row's. Note too that the row is told by its place, the highest below
+# Manage (`index: 0`), since Maestro reads the screen behind the menu too
+# (`config.yaml`) and takes the first match in the tree's order, which a
+# relation never reorders. The row carries no id: a system menu's rows drop
+# SwiftUI's accessibility identifier.
 appId: dev.vespin.ios
 ---
 - tapOn:
     text: "(?-i:Settings)"
     below: "Manage"
+    index: 0
