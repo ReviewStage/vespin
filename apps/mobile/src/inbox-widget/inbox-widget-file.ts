@@ -65,7 +65,7 @@ function keepWaiting(): void {
 }
 
 /** Keeps `snapshot` for the widget and has it drawn at once, unless the file holds it already. */
-export function keepInboxWidget(snapshot: InboxWidgetSnapshot): void {
+function keepInboxWidget(snapshot: InboxWidgetSnapshot): void {
   keepJson(inboxWidgetSnapshotJson(snapshot));
 }
 
