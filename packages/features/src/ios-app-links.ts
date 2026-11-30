@@ -338,7 +338,7 @@ export function iosPullRequestCommentRoute(pullRequest: {
 }
 
 /** The query a pull request's file's route names the file by. */
-export const IOS_PULL_REQUEST_FILE_PARAM = "path";
+const IOS_PULL_REQUEST_FILE_PARAM = "path";
 
 /** The app's route for one file a pull request changes, its diff, by the pull request's workspace, repository, and number, and the file's path. */
 export function iosPullRequestFileRoute(
