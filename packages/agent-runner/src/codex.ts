@@ -166,6 +166,7 @@ import {
   GOAL_OBJECTIVE_MAX,
   type GoalSeen,
   goalCleared,
+  goalClearedUnnamed,
   goalMoves,
   goalRuns,
   newerGoal,
@@ -1826,6 +1827,8 @@ const goalAsked = Effect.fn("agent-runner/codex/goalAsked")(function* (
     }
 
     case GOAL_ASK.CLEAR:
+      // Note that a clear where the launch knows no goal still drops the one the transcript shows, whatever app-server answers.
+      if (standing === undefined) yield* launch.context.sink.emit(goalClearedUnnamed());
       yield* server.request(METHOD.THREAD_GOAL_CLEAR, { threadId, origin: "user" });
 
       return { goal: null };

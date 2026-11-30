@@ -78,13 +78,12 @@ export const SETTINGS_PAGE_TITLE = {
 
 /**
  * The experiment a page stands on, for each page that is one experiment's:
- * while it is off, the account's own or, for Memory, the workspace's
- * Settings shows, the page is not listed, found, or drawn, on the desktop,
- * the web, and the iOS app alike.
+ * while it is off, the account's own or the workspace's Settings shows, the
+ * page is not listed, found, or drawn, on the desktop, the web, and the iOS
+ * app alike.
  */
 const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {
   [SETTINGS_VIEW.SKILLS]: EXPERIMENT.SKILLS,
-  [SETTINGS_VIEW.MEMORY]: EXPERIMENT.MEMORY,
 };
 
 /** Whether a page stands for the experiments on where Settings shows: every page but one an experiment that is off holds. */

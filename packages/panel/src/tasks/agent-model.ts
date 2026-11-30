@@ -988,9 +988,11 @@ export function messageFailureNote(
   if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
     const refusal = refused.localAgentRefusal ?? LOCAL_AGENT_REFUSAL.MAC_AWAY;
 
-    return refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
-      ? { reason: FAILURE_REASON.CONTINUE_IN_CLOUD, text: deviceAwayWords(refused.refusedDevice) }
-      : callFailure(localAgentRefusalWords(refusal, refused.refusedDevice));
+    return callFailure(
+      refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
+        ? deviceAwayWords(refused.refusedDevice)
+        : localAgentRefusalWords(refusal, refused.refusedDevice),
+    );
   }
 
   const theirs = starter === undefined ? undefined : starterKeyWords(refused.failure, starter);

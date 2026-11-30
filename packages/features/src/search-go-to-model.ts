@@ -3,15 +3,11 @@
  *
  * The places are those a phone reaches only through a bar's button or
  * Settings today, so the finder offers them by name; the phone holds which
- * of them the account reaches, such as the Merge queue while its experiment
- * is on, and hands that set in.
+ * of them the account reaches and hands that set in.
  */
-
-import { MERGE_QUEUE_PAGE_WORDS } from "./merge-queue-model.js";
 
 /** A place Search goes to by name. */
 export const GO_TO = {
-  MERGE_QUEUE: "merge_queue",
   AUTOMATIONS: "automations",
   SETTINGS: "settings",
 } as const;
@@ -20,7 +16,6 @@ export type GoTo = (typeof GO_TO)[keyof typeof GO_TO];
 
 /** Each place's name, as its own page heads it. */
 export const GO_TO_TITLE = {
-  [GO_TO.MERGE_QUEUE]: MERGE_QUEUE_PAGE_WORDS.TITLE,
   [GO_TO.AUTOMATIONS]: "Automations",
   [GO_TO.SETTINGS]: "Settings",
 } as const satisfies Record<GoTo, string>;

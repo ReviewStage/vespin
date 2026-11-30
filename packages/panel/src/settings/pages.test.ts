@@ -29,7 +29,7 @@ test("a link to the This Mac page shows it where the platform runs commands on t
   );
 });
 
-test.each([{ name: "Memory", view: SETTINGS_VIEW.MEMORY, experiment: EXPERIMENT.MEMORY }])(
+test.each([{ name: "Skills", view: SETTINGS_VIEW.SKILLS, experiment: EXPERIMENT.SKILLS }])(
   "a link to the $name page shows it only while the account has its experiment on, and Profile otherwise",
   ({ view, experiment }) => {
     assert.equal(

@@ -8,6 +8,7 @@ import {
   TURN_ORIGIN,
   TURN_STATUS,
 } from "@repo/wire";
+import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
@@ -51,15 +52,40 @@ const openAgent = (userId: string) =>
     return Option.getOrThrow(started).agent;
   });
 
-/** The rows the count reads: a carry-on line, a line of the developer's, and the agent's own answer, which a turn of its own writes. */
+const WORDS = [{ type: "text", text: "Words." }] as const;
+
+/**
+ * The rows the count reads: a carry-on line, a line of the developer's, the
+ * agent's own answer, which a turn of its own writes, and a turn's row that
+ * holds only the notice of a usage limit, as a harness out of its plan writes
+ * before the model is ever called.
+ */
 const LINE = {
   CARRY_ON: {
     role: MESSAGE_ROLE.USER,
     metadata: { channel: MESSAGE_CHANNEL.CARRY_ON, reason: CARRY_ON_REASON.RUNNER_LOST },
+    parts: WORDS,
     answer: false,
   },
-  TYPED: { role: MESSAGE_ROLE.USER, metadata: { channel: MESSAGE_CHANNEL.TYPED }, answer: false },
-  ANSWER: { role: MESSAGE_ROLE.ASSISTANT, metadata: null, answer: true },
+  TYPED: {
+    role: MESSAGE_ROLE.USER,
+    metadata: { channel: MESSAGE_CHANNEL.TYPED },
+    parts: WORDS,
+    answer: false,
+  },
+  ANSWER: { role: MESSAGE_ROLE.ASSISTANT, metadata: null, parts: WORDS, answer: true },
+  USAGE_LIMIT: {
+    role: MESSAGE_ROLE.ASSISTANT,
+    metadata: null,
+    parts: [
+      {
+        type: USAGE_LIMIT_PART,
+        id: "1",
+        data: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt: NOW.getTime() + 3_600_000 },
+      },
+    ],
+    answer: true,
+  },
 } as const;
 
 /** One row of the agent's conversation at the place given. */
@@ -90,7 +116,7 @@ const written = (
       turnId,
       clientId: randomUUID(),
       role: line.role,
-      parts: [{ type: "text", text: "Words." }],
+      parts: [...line.parts],
       metadata: line.metadata,
       placedAt: NOW,
     });
@@ -125,5 +151,23 @@ it.layer(getTestDB())("a coding agent's carry-ons", (it) => {
           "another account reads none of the agent's lines",
         );
       }),
+  );
+
+  it.effect("a turn that wrote only a usage-limit notice answers no carry-on", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const agent = yield* openAgent(owner);
+      const target = { userId: owner, conversationId: agent.conversationId };
+
+      // Each carry-on opens a turn the harness ends on its usage limit at once.
+      yield* written(agent, 1, LINE.ANSWER);
+      yield* written(agent, 2, LINE.CARRY_ON);
+      yield* written(agent, 3, LINE.USAGE_LIMIT);
+      yield* written(agent, 4, LINE.CARRY_ON);
+      yield* written(agent, 5, LINE.USAGE_LIMIT);
+      yield* written(agent, 6, LINE.CARRY_ON);
+      yield* written(agent, 7, LINE.USAGE_LIMIT);
+      assert.equal(yield* carryOnsUnanswered(target), 3);
+    }),
   );
 });

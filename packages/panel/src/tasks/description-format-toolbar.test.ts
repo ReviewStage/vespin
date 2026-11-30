@@ -6,9 +6,8 @@ import {
   type DescriptionCommentStartRequest,
 } from "@repo/features/description-comment-wire";
 import type { Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import {
   type DescriptionCommentsControl,
   DescriptionCommentsProvider,
@@ -35,7 +34,7 @@ import { CommentFocusScope } from "./description-comments.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 /**
  * description-format-toolbar.test.ts -- the format toolbar over words selected in

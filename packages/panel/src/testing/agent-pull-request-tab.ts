@@ -417,10 +417,10 @@ export function controlAnswering(
 }
 
 /** How the service answers each control's changes, which a test drawing several controls in turn answers as it draws each. */
-export const changesOf = new WeakMap<AgentsControl, ReadChanges>();
+const changesOf = new WeakMap<AgentsControl, ReadChanges>();
 
 /** How the host answers each control's parts, which a test drawing several controls in turn answers as it draws each. */
-export const partsOf = new WeakMap<AgentsControl, RepositoryPullRequestPartAnswers>();
+const partsOf = new WeakMap<AgentsControl, RepositoryPullRequestPartAnswers>();
 
 /** A part the control drawn last does not answer, held unanswered. */
 const unanswering = () => new Promise<never>(() => undefined);

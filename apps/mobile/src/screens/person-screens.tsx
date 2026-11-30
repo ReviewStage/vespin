@@ -322,7 +322,7 @@ function PersonPage({
     agentLine(each.agent, waitingByAgent, pullRequests);
 
   // A task's row acts as on the Tasks tab: Done or Canceled asks first where it stops agents, and a delete always asks.
-  const doors = useTaskRowDoors(workspaceId);
+  const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(read, doors);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectListStatus });
   const listRead = listStatus === TASKS_READ.READY;

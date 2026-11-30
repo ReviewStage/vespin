@@ -63,6 +63,12 @@ let sent: { kind: PortActKind; payload: unknown }[] = [];
 /** Why the service keeps nothing of the next save, where it refuses one. */
 let refuseSave: GitHubTokenRejection | undefined;
 
+/** Where set, the next save is held unanswered until this is called with the service's answer. */
+let answerSave: ((refusal: GitHubTokenRejection) => void) | undefined;
+
+/** Whether the next save is held unanswered until `answerSave` is called. */
+let holdSave = false;
+
 /** How many of the next reads go unanswered. */
 let unansweredReads = 0;
 
@@ -82,6 +88,8 @@ beforeEach(() => {
   stored = null;
   sent = [];
   refuseSave = undefined;
+  holdSave = false;
+  answerSave = undefined;
   unansweredReads = 0;
   cleared = false;
   opened = [];
@@ -99,6 +107,12 @@ beforeEach(() => {
     ...fakeActPortCalls(),
     [ACT_KIND.GITHUB_TOKEN_SAVE]: (payload) => {
       sent.push({ kind: ACT_KIND.GITHUB_TOKEN_SAVE, payload });
+
+      if (holdSave) {
+        return new Promise((resolve) => {
+          answerSave = (rejected) => resolve({ token: stored, rejected });
+        });
+      }
 
       if (refuseSave !== undefined) return Promise.resolve({ token: stored, rejected: refuseSave });
       stored = KEPT;
@@ -283,6 +297,9 @@ test("each refused save says why and what to do next, and keeps the field", asyn
         undefined,
     );
     assert.ok(tokenField(), "the field stands as pasted");
+    // Note that the dialog's way out keeps nothing, so it never reads as Done.
+    assert.equal(drawn("Done"), false, "no Done stands while nothing is saved");
+    assert.ok(button("Cancel", dialog()), "Cancel stands at the dialog's foot");
   }
 
   assert.deepEqual(Object.fromEntries(said), {
@@ -292,6 +309,27 @@ test("each refused save says why and what to do next, and keeps the field", asyn
     unreachable: "GitHub could not be reached. Try again.",
     too_many_tries: "Too many tokens tried in the last hour. Try again later.",
   });
+});
+
+test("while a pasted token is checked, Cancel and Escape keep the dialog, which may yet keep the token, until GitHub answers", async () => {
+  await mountAndOpen();
+  holdSave = true;
+  await paste(PASTED);
+
+  assert.equal(
+    button("Cancel", dialog()).disabled,
+    true,
+    "Cancel is stilled while the save is out",
+  );
+  act(() => {
+    dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settle();
+  assert.ok(document.querySelector('[role="dialog"]'), "Escape leaves the dialog standing");
+
+  await act(async () => answerSave?.(GITHUB_TOKEN_REJECTION.INVALID));
+  await settle();
+  assert.equal(button("Cancel", dialog()).disabled, false, "Cancel is back once GitHub answered");
 });
 
 test("a paste too short to be a token says GitHub's invalid words, and is sent nowhere", async () => {
@@ -386,22 +424,22 @@ test("the row draws no other account's token when Profile is drawn for another a
   assert.ok(!(container.textContent ?? "").includes("octo-member"), "Ada's token is gone");
 });
 
-/** The token dialog opened from the row's Add, which held focus as it was pressed, and then put away by its Done. */
-async function openedThenDone(): Promise<HTMLButtonElement> {
+/** The token dialog opened from the row's Add, which held focus as it was pressed, and then put away by its Cancel. */
+async function openedThenCanceled(): Promise<HTMLButtonElement> {
   await mountAndOpen(false);
   const opener = button("Add");
   opener.focus();
   act(() => opener.click());
   await settle();
-  act(() => button("Done").click());
+  act(() => button("Cancel").click());
 
   return opener;
 }
 
-test("Done fades the token dialog out, still drawn and in its ending state, then takes it away with focus back on its button", async () => {
+test("Cancel fades the token dialog out, still drawn and in its ending state, then takes it away with focus back on its button", async () => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   const exits = holdExits();
-  const opener = await openedThenDone();
+  const opener = await openedThenCanceled();
   const fading = document.querySelector('[role="dialog"]');
   act(() => vi.advanceTimersToNextFrame());
   const stillDrawn = document.querySelector('[role="dialog"]') !== null;
@@ -413,10 +451,10 @@ test("Done fades the token dialog out, still drawn and in its ending state, then
   assert.equal(document.activeElement, opener, "focus is back on the button that opened it");
 });
 
-test("Done takes the token dialog away at once where motion is held", async () => {
+test("Cancel takes the token dialog away at once where motion is held", async () => {
   holdExits();
   holdMotion();
-  const opener = await openedThenDone();
+  const opener = await openedThenCanceled();
 
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.equal(document.activeElement, opener);

@@ -2,17 +2,14 @@
 //
 // Note that it is drawn of React Native views, the face alone SwiftUI's in a host of its own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a conversation's row.
 
-import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { useScaledSize } from "./accessibility.js";
-import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
@@ -44,7 +41,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACE.TIGHT,
     borderRadius: RADIUS.BLOCK,
   },
-  reminder: { flexDirection: "row", alignItems: "center", gap: GLYPH_GAP.COMPACT },
+  reminder: { paddingStart: MESSAGE_SEAT },
   seat: { width: MESSAGE_SEAT },
   body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
   head: { flexDirection: "row", alignItems: "baseline", gap: GLYPH_GAP.ROW },
@@ -153,20 +150,11 @@ export function SenderPress({
   );
 }
 
-/** The quiet line over a message the reader's reminder came due on: the clock and Reminder, in the muted ink, past the seat where the words start. */
-function ReminderLine() {
-  const colors = useColors();
-  const size = useScaledSize(ROLE_SIZE.TIME);
-
+/** The quiet line over a message the reader's reminder came due on: the clock, Reminder, and when it was for, in the muted ink, past the seat where the words start. */
+function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
-    <View style={[styles.reminder, { paddingStart: MESSAGE_SEAT }]}>
-      <SymbolView
-        name={glyphSymbol(GLYPH.TIME)}
-        size={size}
-        tintColor={colors.TEXT_MUTED}
-        accessibilityElementsHidden
-      />
-      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{REMIND_WORDS.DUE}</Text>
+    <View style={styles.reminder}>
+      <NativeReminderMark at={reminded.at} onRemove={reminded.onRemove} />
     </View>
   );
 }
@@ -190,7 +178,7 @@ export function MessageRow({
   address,
   stamp,
   onOpenLink,
-  reminded = false,
+  reminded,
   children,
 }: {
   /** Who wrote it, as its head names them. */
@@ -205,8 +193,8 @@ export function MessageRow({
   readonly onOpenLink?: ((address: string) => void) | undefined;
   /** When it was sent, as its head says it; none where it is not known. */
   readonly stamp?: string | undefined;
-  /** Whether the reader's reminder on it stands and came due. */
-  readonly reminded?: boolean | undefined;
+  /** The reader's reminder on it, where it stands on it and came due; none otherwise. */
+  readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
@@ -245,13 +233,13 @@ export function MessageRow({
 
   return (
     <View style={{ paddingTop: opens ? SPACE.MESSAGE : SPACE.TIGHT }}>
-      {reminded ? (
+      {reminded === undefined ? (
+        seated
+      ) : (
         <View style={[styles.reminded, { backgroundColor: colors.ATTENTION_TINT }]}>
-          <ReminderLine />
+          <ReminderLine reminded={reminded} />
           {seated}
         </View>
-      ) : (
-        seated
       )}
     </View>
   );

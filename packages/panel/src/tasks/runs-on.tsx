@@ -86,7 +86,7 @@ import { MODELS_READ, type ModelsRead } from "./use-agents.js";
  */
 
 /** The id the Cloud row is picked by, which no device's id is. */
-export const CLOUD_ROW = "cloud";
+const CLOUD_ROW = "cloud";
 
 /** The cloud, as a request names it. */
 const RUNS_ON_CLOUD: TaskRunsOnRequest = { machine: AGENT_MACHINE.VERCEL };
@@ -167,7 +167,7 @@ export function DeviceStandingGlyph({
 type DeviceMarkResult = { readonly icon: React.JSX.Element; readonly unready: string | undefined };
 
 /** A device as a list of places draws it: its platform's glyph wearing one dot, its words on hover and to a reader, and why it takes no agent now, none where it does. */
-export function deviceMark(device: MacOffer, book: PresenceBook): DeviceMarkResult {
+function deviceMark(device: MacOffer, book: PresenceBook): DeviceMarkResult {
   const icon = <DeviceStandingGlyph device={device} standing={offerStanding(device, book)} />;
 
   return { icon, unready: offerUnready(device, book) };
@@ -184,7 +184,7 @@ function offerMarks(
 }
 
 /** Cloud, then each device by what the list calls it, its platform's glyph wearing its standing's dot, one that takes no agent muted and unpicked; an agent's place chip lists the same (`agent-place.tsx`). */
-export function runsOnRows(
+function runsOnRows(
   devices: readonly MacOffer[],
   book: PresenceBook,
   thisMac: ThisMac,
@@ -349,7 +349,7 @@ function placeRow(agent: Pick<AgentSummary, "machine" | "mac">): string | undefi
 }
 
 /** A Start's place by its Runs on row's id: the cloud, or the device it names. */
-export function rowRequest(row: string): AgentRunsOnRequest {
+function rowRequest(row: string): AgentRunsOnRequest {
   return row === CLOUD_ROW ? RUNS_ON_CLOUD : { machine: AGENT_MACHINE.DEVICE, deviceId: row };
 }
 

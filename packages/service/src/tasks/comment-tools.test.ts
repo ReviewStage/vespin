@@ -17,7 +17,6 @@ import {
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire } from "@repo/wire";
 import { Effect, Option } from "effect";
-import { EXPERIMENT_OFF_REFUSAL } from "../agents/workspace-experiment-on.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import {
   COMMENT_TOOL_REFUSAL,
@@ -76,11 +75,10 @@ const openThreadedTask = Effect.gen(function* () {
   return { owner, workspace, taskId, thread: started.answer.thread };
 });
 
-/** A call made as the owner, with Plans on unless said. */
-const asOwner = (owner: string, taskId: string, descriptionsOn = true) => ({
+/** A call made as the owner. */
+const asOwner = (owner: string, taskId: string) => ({
   taskId,
   writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: owner } as const,
-  descriptionsOn,
 });
 
 it.layer(getTestDB())("the comment tools", (it) => {
@@ -157,7 +155,7 @@ it.layer(getTestDB())("the comment tools", (it) => {
   );
 
   it.effect(
-    "a page's threads are read by naming the page, each with its version and element, and a resolved one takes no reply; with Plans off the page's alone are reached",
+    "a page's threads are read by naming the page, each with its version and element, and a resolved one takes no reply",
     () =>
       Effect.gen(function* () {
         const { owner, workspace, taskId, thread } = yield* openThreadedTask;
@@ -207,55 +205,15 @@ it.layer(getTestDB())("the comment tools", (it) => {
           [thread.id],
         );
 
-        const descriptionsOff = asOwner(owner, taskId, false);
-
-        const offRefused = {
-          status: ACTION_RESULT_STATUS.REJECTED,
-          reason: EXPERIMENT_OFF_REFUSAL,
-        };
-
-        assert.deepEqual(
-          yield* runCommentTool(
-            AGENT_TOOL.READ_COMMENTS,
-            descriptionsOff,
-            unparsedWire({ taskId, status: DESCRIPTION_COMMENT_STATUS.OPEN }),
-          ),
-          offRefused,
-        );
-        assert.deepEqual(
-          yield* runCommentTool(
-            AGENT_TOOL.REPLY_TO_COMMENT,
-            descriptionsOff,
-            unparsedWire({ taskId, thread: thread.id, words: "Not in v1." }),
-          ),
-          offRefused,
-        );
-        assert.deepEqual(
-          yield* runCommentTool(
-            AGENT_TOOL.UPDATE_COMMENT,
-            descriptionsOff,
-            unparsedWire({ taskId, thread: thread.id, resolved: true }),
-          ),
-          offRefused,
-        );
-        assert.deepEqual(
-          yield* runCommentTool(
-            AGENT_TOOL.READ_COMMENTS,
-            descriptionsOff,
-            unparsedWire({ taskId, page: page.id, status: DESCRIPTION_COMMENT_STATUS.OPEN }),
-          ),
-          onPage,
-        );
-
         const onThread = { taskId, thread: started.answer.thread.id };
 
-        const resolvedOff = yield* runCommentTool(
+        const resolved = yield* runCommentTool(
           AGENT_TOOL.UPDATE_COMMENT,
-          descriptionsOff,
+          writer,
           unparsedWire({ ...onThread, resolved: true }),
         );
 
-        assert.equal(resolvedOff.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(resolved.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.deepEqual(
           yield* runCommentTool(
             AGENT_TOOL.REPLY_TO_COMMENT,

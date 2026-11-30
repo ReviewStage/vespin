@@ -438,12 +438,18 @@ describe("transcriptItems", () => {
     );
 
     expect(
-      items.map((item) => [
-        item.kind,
-        standsUnderWriter(item),
-        item.opensTurn !== undefined,
-        item.opensTurn?.stamp,
-      ]),
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.CALL_MARK
+          ? []
+          : [
+              [
+                item.kind,
+                standsUnderWriter(item),
+                item.opensTurn !== undefined,
+                item.opensTurn?.stamp,
+              ],
+            ],
+      ),
     ).toEqual([
       [TRANSCRIPT_ITEM.SAID, false, false, undefined],
       [TRANSCRIPT_ITEM.WORDS, true, true, expect.any(String)],
@@ -451,6 +457,7 @@ describe("transcriptItems", () => {
       [TRANSCRIPT_ITEM.WORDS, true, true, undefined],
       [TRANSCRIPT_ITEM.FOOT, true, false, undefined],
       [TRANSCRIPT_ITEM.WORDS, false, false, undefined],
+      [TRANSCRIPT_ITEM.FOOT, false, false, undefined],
     ]);
   });
 
@@ -1033,6 +1040,105 @@ describe("transcriptItems", () => {
 
     expect(turn(false)).toEqual([TRANSCRIPT_ITEM.WORDS]);
     expect(turn(true)).toEqual(["Written reply", TRANSCRIPT_ITEM.FOOT]);
+  });
+  it("marks where a teammate's call began and ended around its lines, ends the voice's line on when it was said, and marks the reader's own call from the moment it opens", () => {
+    const minute = 60_000;
+
+    const spoken = (author: string, fromMs: number, toMs: number) => ({
+      author,
+      channel: MESSAGE_CHANNEL.VOICE,
+      voice_session_id: "call-1",
+      from_ms: fromMs,
+      to_ms: toMs,
+    });
+
+    const items = transcriptItems(
+      [
+        {
+          id: "said",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Is the build green?" }],
+          metadata: spoken(MESSAGE_AUTHOR.DEVELOPER, 0, 2_000),
+          sentBy: { kind: AGENT_SENDER.MEMBER, userId: "grace", name: "Grace" },
+          sentAt: minute,
+        },
+        {
+          id: "voice",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [{ type: "text", text: "It is, all checks passed." }],
+          metadata: spoken(MESSAGE_AUTHOR.VOICE_MODEL, 3_000, 65_000),
+          sentAt: minute + 3_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: "reader",
+        toggles: NO_TOGGLES,
+        now: 10 * minute,
+        pullRequests: [],
+        calls: [{ callId: "call-2", callerId: "reader", startedAt: 9 * minute }],
+      },
+    );
+
+    const drawn = items.map((item) => {
+      switch (item.kind) {
+        case TRANSCRIPT_ITEM.CALL_MARK:
+          return [item.end, item.caller?.name, item.words, item.at === undefined && item.detail];
+        case TRANSCRIPT_ITEM.SAID:
+          return [item.kind, item.sender, item.stamp !== undefined];
+        case TRANSCRIPT_ITEM.FOOT:
+          return [item.kind, item.spoken, item.copy, item.words !== ""];
+        default:
+          return [item.kind];
+      }
+    });
+
+    expect(drawn).toEqual([
+      // Grace's call starts before her first line, which says its time beside her name, as every run's first line does.
+      ["start", "Grace", "started a call", false],
+      [TRANSCRIPT_ITEM.SAID, "Grace", true],
+      [TRANSCRIPT_ITEM.WORDS],
+      [TRANSCRIPT_ITEM.FOOT, true, "It is, all checks passed.", true],
+      // It ran to the end of the voice's last line on the call's clock: 65 seconds.
+      ["end", "Grace", "ended a call", "1m 5s"],
+      // The reader's own call stands with no line yet, so its start is drawn after every row, unnamed.
+      ["start", undefined, "Call started", false],
+    ]);
+  });
+  it("keeps a standing call's start in its place as its first line lands, and marks nothing on a transcript with no row yet", () => {
+    const reading = {
+      writing: false,
+      readerId: "reader",
+      toggles: NO_TOGGLES,
+      now: 120_000,
+      pullRequests: [],
+      calls: [{ callId: "call-1", callerId: "reader", startedAt: 60_000 }],
+    };
+
+    const asked = {
+      id: "asked",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Look at the login flow." }],
+      sentAt: 0,
+    };
+
+    const said = {
+      id: "said",
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "And the signup one." }],
+      metadata: { channel: MESSAGE_CHANNEL.VOICE, voice_session_id: "call-1" },
+      sentAt: 61_000,
+    };
+
+    const markOf = (items: readonly TranscriptItem[]) =>
+      items.find((item) => item.kind === TRANSCRIPT_ITEM.CALL_MARK)?.place;
+
+    // A blank agent's transcript holds no row while its call listens, so its empty state stands alone.
+    expect(transcriptItems([], reading)).toEqual([]);
+
+    const standing = markOf(transcriptItems([asked], reading));
+    expect(standing).toBeDefined();
+    expect(markOf(transcriptItems([asked, said], reading))).toEqual(standing);
   });
   it.each([
     {
@@ -1975,6 +2081,22 @@ describe("managerChatItems", () => {
       ["Thanks!", "Ada", undefined, undefined],
     ]);
     expect(managerThreadItems(view, "gone", [], reading)).toBeUndefined();
+
+    // Note that New stands over the reply the page holds it over, which heads a run of its own.
+    expect(
+      managerThreadItems(view, "q1", [], { ...reading, newLine: "r2" })?.map((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? item.words
+          : [item.kind, item.kind === TRANSCRIPT_ITEM.RULE && item.words],
+      ),
+    ).toEqual([
+      "Shipped.",
+      [TRANSCRIPT_ITEM.RULE, "2 replies"],
+      "Which branch?",
+      [TRANSCRIPT_ITEM.RULE, "New"],
+      "Done.",
+      "Thanks!",
+    ]);
   });
 
   it("lays a member's answer on an ask's Inbox thread among a thread's own replies by when it was written, as their own line counted among the replies, the Manager's reply after it opening a run of its own", () => {

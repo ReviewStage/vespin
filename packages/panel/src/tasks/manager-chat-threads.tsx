@@ -23,6 +23,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
+import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { createContext, type ReactNode, use } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
@@ -146,4 +147,14 @@ export const ThreadDoorsProvider = ThreadDoorsContext.Provider;
 /** Where the chat opens its threads; none where nothing beside it shows one, and its messages offer no thread. */
 export function useThreadDoors(): ThreadDoors | undefined {
   return use(ThreadDoorsContext);
+}
+
+const ChatPlaceContext = createContext<ConversationPlace | undefined>(undefined);
+
+/** Hands a Manager's chat where its page keeps it scrolled across visits (`manager-page-held.ts`). */
+export const ChatPlaceProvider = ChatPlaceContext.Provider;
+
+/** Where the chat's page keeps it scrolled; none where nothing does, and the chat opens at its end each time. */
+export function useChatPlace(): ConversationPlace | undefined {
+  return use(ChatPlaceContext);
 }
