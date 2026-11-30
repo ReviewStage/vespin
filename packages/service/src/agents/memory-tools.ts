@@ -13,7 +13,6 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { dateTimeSchema } from "@repo/features/date-mention";
 import { MEMORY_BOUNDS, type MemorySummary, memoryIdSchema } from "@repo/features/memory-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
@@ -30,20 +29,13 @@ import {
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import {
-  type AgentCall,
-  callerAgent,
-  callerUserId,
-  callerWorkspace,
-  callerWorkspaceId,
-} from "./agent-tools.js";
+import { type AgentCall, callerAgent, callerUserId, callerWorkspace } from "./agent-tools.js";
 import {
   forgetProvenance,
   type MemoryProvenance,
   recallSource,
   rememberProvenance,
 } from "./memory-provenance.js";
-import { EXPERIMENT_OFF_REFUSAL, experimentOnIn } from "./workspace-experiment-on.js";
 
 /**
  * memory-tools.ts -- a coding agent's `save_memory` and `search_memory`: the workspace's shared memory of settled facts, kept and searched as the agent works.
@@ -526,9 +518,7 @@ function runForget(
  * tool reads them (`callerWorkspace`), then the call itself. An agent whose
  * workspace cannot be read for its starter now keeps and recalls nothing.
  * The member the call acts as is its starter unless `member` reads another,
- * as a Manager's keep reads its asker (`keeperOf`). Note that one whose workspace has Memory off (`EXPERIMENT.MEMORY`) never
- * reaches here, because the catalog refuses its call at the `MEMORY` gate
- * (`tool-catalog/catalog.ts`'s `callTool`).
+ * as a Manager's keep reads its asker (`keeperOf`).
  */
 function agentMemory(
   call: AgentCall,
@@ -540,10 +530,6 @@ function agentMemory(
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return orUnavailable(
     Effect.gen(function* () {
-      if (!(yield* experimentOnIn(callerWorkspaceId(call.caller), EXPERIMENT.MEMORY))) {
-        return rejected(EXPERIMENT_OFF_REFUSAL);
-      }
-
       const userId = yield* member(call.caller);
       // Provenance reads the calling agent's turn; a member's call is their own words, and has none.
       const agent = callerAgent(call.caller);

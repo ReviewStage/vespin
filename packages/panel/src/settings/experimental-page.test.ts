@@ -25,7 +25,7 @@ import { ExperimentalPage } from "./experimental-page.js";
  * note while signed out.
  */
 
-/** The workspace Settings shows: Task descriptions turned on by Dean, Memory never chosen. */
+/** The workspace Settings shows: Task descriptions turned on by Dean, Suggestions never chosen. */
 const ACME: Workspace = {
   id: "workspace-acme",
   name: "Acme",
@@ -139,7 +139,6 @@ test("the workspace's experiments and the account's own stand in two groups, eac
     [...page.querySelectorAll('[role="switch"]')].map((each) => each.getAttribute("aria-label")),
     [
       "Managers",
-      "Memory",
       "Suggestions",
       "Task descriptions",
       "Computer use",
@@ -182,13 +181,13 @@ test("a workspace switch says who last turned it on and when, and an admin's fli
 
 test("a member who is no admin sees the workspace's switches locked, saying only an admin can change them, and a press asks nothing", async () => {
   const page = draw({ workspace: { ...ACME, role: WORKSPACE_ROLE.MEMBER } });
-  const memory = switchNamed(page, "Memory");
+  const suggestions = switchNamed(page, "Suggestions");
 
-  await act(async () => memory.click());
+  await act(async () => suggestions.click());
 
-  assert.equal(memory.getAttribute("aria-readonly"), "true");
+  assert.equal(suggestions.getAttribute("aria-readonly"), "true");
 
-  const described = (memory.getAttribute("aria-describedby") ?? "")
+  const described = (suggestions.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent)
     .join(" ");
@@ -225,7 +224,6 @@ test("an experiment's Send feedback opens the dialog about that experiment", () 
   });
   assert.deepEqual(feedbackAbout, [
     EXPERIMENT.MANAGERS,
-    EXPERIMENT.MEMORY,
     EXPERIMENT.REPLY_BUTTONS,
     EXPERIMENT.DESCRIPTIONS,
     EXPERIMENT.COMPUTER_USE,

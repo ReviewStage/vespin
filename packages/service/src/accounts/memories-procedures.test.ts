@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -18,7 +17,6 @@ import {
   memorySaveAnswerSchema,
   memorySearchAnswerSchema,
 } from "@repo/features/memory-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { HTTP_METHOD, unparsedWire, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
@@ -93,14 +91,7 @@ const openTeam = Effect.gen(function* () {
 
   const workspaceId = yield* openWorkspace(owner);
   yield* joinWorkspace(workspaceId, teammate);
-  const elsewhere = yield* openWorkspace(outsider);
-
-  for (const [organizationId, by] of [
-    [workspaceId, owner],
-    [elsewhere, outsider],
-  ] as const) {
-    yield* setWorkspaceExperiment({ organizationId, experiment: EXPERIMENT.MEMORY, on: true, by });
-  }
+  yield* openWorkspace(outsider);
 
   const bearers = new Map([owner, teammate, outsider].map((id) => [`Bearer ${id}`, id]));
 
@@ -475,7 +466,7 @@ it.layer(getTestDB())("the memories procedures", (it) => {
   );
 
   it.effect(
-    "words that look like a credential are never kept, a correction of a memory gone keeps nothing, and a member of a workspace with Memory off neither keeps nor searches",
+    "words that look like a credential are never kept, and a correction of a memory gone keeps nothing",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId, ask } = yield* openTeam;
@@ -491,21 +482,11 @@ it.layer(getTestDB())("the memories procedures", (it) => {
           save(owner, { workspaceId, text: DEPLOYS, replaces: randomUUID() }),
         );
 
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.MEMORY,
-          on: false,
-          by: owner,
-        });
-        const off = refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.MEMORY_OFF);
-
         assert.deepEqual(
           credential,
           refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.MEMORY_CREDENTIAL),
         );
         assert.deepEqual(gone, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
-        assert.deepEqual(yield* ask(save(owner, { workspaceId, text: DEPLOYS })), off);
-        assert.deepEqual(yield* ask(search(owner, workspaceId)), off);
         assert.deepEqual(wordsOf(yield* ask(readMemories(owner, workspaceId))), []);
       }),
   );

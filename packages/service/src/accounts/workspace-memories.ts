@@ -18,8 +18,6 @@
  * are never kept, and a search ranks the memories by how many of its words
  * each holds (`rankMemories`); a coding agent's first turn is handed the
  * ones its task and words find by the same ranking (`matchWorkspaceMemories`).
- * Whether the member has Memory on is the
- * caller's to check, as each tool and procedure does before it calls here.
  *
  * Each memory is answered with where its words came from, the agent and its
  * task, only where the reader may open that task (`readMemorySources`), and
