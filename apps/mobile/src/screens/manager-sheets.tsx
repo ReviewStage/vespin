@@ -48,7 +48,7 @@ const WORDS = {
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
   REPOSITORIES: "Repositories",
-  REPOSITORIES_HINT: "The first picked is its checkout.",
+  REPOSITORIES_HINT: "The first picked is its checkout. Pick none for a Manager in no repository.",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -193,12 +193,12 @@ function FaceRow({
 
 /**
  * New Manager, as a sheet over the tabs, as the desktop's card makes one:
- * its name, kept as typed; the repositories it works in, one or more, the
+ * its name, kept as typed; the repositories it works in, none or more, the
  * first picked its checkout, starting on New task's own repository until a
- * pick; where it runs, the cloud until a device is picked; its model and
+ * pick, all let go for a Manager in none, as a task may start in none; where it runs, the cloud until a device is picked; its model and
  * effort, on the account's default until a pick; and its face, none until a
  * pick, so the service picks one no other Manager of the workspace wears,
- * as the desktop's card leaves it. Create, lit once a name and a repository stand,
+ * as the desktop's card leaves it. Create, lit once a name stands and the repositories are read,
  * makes it in the workspace the phone works in (`useCreateManager`) and,
  * once made, closes the sheet and opens the Manager's chat; a refusal says
  * why under the name and keeps the sheet, with what was picked kept for
@@ -222,10 +222,12 @@ export function NewManagerScreen() {
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
-  const [first, ...rest] = chosen;
   const choice = model.shown;
   const trimmed = name.trim();
-  const ready = trimmed !== "" && first !== undefined && choice !== undefined;
+
+  // Note that Create waits on the repositories' read, so a Create before it never makes a Manager in none by accident.
+  const ready =
+    trimmed !== "" && (picks !== undefined || repositories.read) && choice !== undefined;
 
   // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();
@@ -240,19 +242,17 @@ export function NewManagerScreen() {
   };
 
   const make = () => {
-    if (first === undefined || choice === undefined || trimmed === "") return;
+    if (!ready || choice === undefined) return;
 
     void making.run(() =>
-      create({ name: trimmed, repositories: [first, ...rest], runsOn, choice, face }).then(
-        (made) => {
-          if ("refused" in made) return made.refused;
+      create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
+        if ("refused" in made) return made.refused;
 
-          // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
-          leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
+        // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
+        leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
 
-          return undefined;
-        },
-      ),
+        return undefined;
+      }),
     );
   };
 

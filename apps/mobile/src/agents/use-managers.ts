@@ -427,10 +427,10 @@ export function useManagerThreadLooks(
   }, [acts, agentId, root, newestAt]);
 }
 
-/** What New Manager makes: its name, its repositories, the first its checkout, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
+/** What New Manager makes: its name, its repositories, the first its checkout, or none, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
 export interface ManagerAsk {
   readonly name: string;
-  readonly repositories: readonly [string, ...string[]];
+  readonly repositories: readonly string[];
   readonly runsOn: string;
   readonly choice: ModelChoice;
   readonly face?: ManagerFace | undefined;

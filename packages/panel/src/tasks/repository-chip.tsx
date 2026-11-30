@@ -707,6 +707,10 @@ export function RepositoriesChip(
     onToggle: (repository: string) => void;
     /** Hears the repositories each successful read lists, `owner/name`. */
     onListed?: ((repositories: readonly string[]) => void) | undefined;
+    /** Lets every pick go, offered as No repository pinned under the list, where the opener may stand on none; none picked then reads No repository. */
+    onClear?: (() => void) | undefined;
+    /** Whether none picked is a default still waiting on the read rather than No repository picked. */
+    pending?: boolean | undefined;
   },
 ): React.JSX.Element {
   const { values } = props;
@@ -718,6 +722,8 @@ export function RepositoriesChip(
       chooser: props.chooser,
       onChoose: props.onToggle,
       onListed: props.onListed,
+      onClear: props.onClear,
+      pending: props.pending,
     },
     (pick) => pick(),
   );
