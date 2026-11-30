@@ -897,7 +897,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           false,
         );
 
-        const caller = { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+        const caller = { kind: AGENT_CALLER.AGENT, agent } as const;
         const noSandbox = () => Promise.reject(new Error("the sandbox was opened"));
 
         const sent = yield* runSendSlackMessage(

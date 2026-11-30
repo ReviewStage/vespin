@@ -179,7 +179,7 @@ const openAgent = (connected: boolean) =>
       }),
     ).agent;
 
-    return { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+    return { kind: AGENT_CALLER.AGENT, agent } as const;
   });
 
 /** The address this deployment answers at, which a Manager's face's picture is served from. */
@@ -219,7 +219,7 @@ const openManagerDeanAsked = Effect.gen(function* () {
     { member: dean },
   ]);
 
-  return { dean, caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const };
+  return { dean, caller: { kind: AGENT_CALLER.AGENT, agent } as const };
 });
 
 it.layer(getTestDB())("an agent's Slack tools as the bot", (it) => {

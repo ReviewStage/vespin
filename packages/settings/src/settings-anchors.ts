@@ -89,7 +89,6 @@ export const SETTINGS_SEARCH_ROW = {
 export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.MEMORY]: "experiment-memory",
   [EXPERIMENT.SKILLS]: "experiment-skills",
-  [EXPERIMENT.DESCRIPTIONS]: "experiment-descriptions",
   [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
   [EXPERIMENT.MERGE_QUEUE]: "experiment-merge-queue",
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",

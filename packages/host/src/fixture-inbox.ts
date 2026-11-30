@@ -1788,7 +1788,7 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Task descriptions and Managers on. */
+/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -1799,12 +1799,6 @@ const FIXTURE_WORKSPACE: Workspace = {
   memberCount: 1,
   pictureUrl: PICTURE.ADA,
   experiments: [
-    {
-      experiment: EXPERIMENT.DESCRIPTIONS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
     {
       experiment: EXPERIMENT.MANAGERS,
       on: true,

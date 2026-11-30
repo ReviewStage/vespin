@@ -194,14 +194,6 @@ export function settingsSubRouteStands(page: string, sub: string): boolean {
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
 }
 
-/** Whether a task's version history stands: it is the description's, so only while the workspace its address names has Descriptions on, which waits on the reader's workspaces while they are unread. */
-export function versionHistoryRouteStands(access: RouteAccess, workspace: string): boolean {
-  return (
-    access.workspaces.length === 0 ||
-    experimentOn(experimentsAt(workspace, access), EXPERIMENT.DESCRIPTIONS)
-  );
-}
-
 /** Whether the Merge queue page stands: under one of the reader's workspaces, while the account's Merge queue experiment is on, which waits on its settings while they are unread. */
 export function mergeQueueRouteStands(workspace: string, access: RouteAccess): boolean {
   if (!workspaceRouteStands(workspace, access)) return false;

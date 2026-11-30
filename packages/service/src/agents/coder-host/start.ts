@@ -115,7 +115,6 @@ import {
   SESSION_SEND_OUTCOME,
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import {
   type AccountKeyRows,
@@ -616,7 +615,7 @@ const tasklessLandingOf = Effect.fnUntraced(function* (
   };
 });
 
-/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, its brief or name in place of its document where its workspace has Task descriptions off, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
+/** The task read as the account, refused as naming nothing where it reaches none, or the workspace a Start on no task names (`tasklessLandingOf`). The agent is handed the task's document or the prompt, with the replay of the agent it takes over from after either where there is one, whose brief stands for the prompt, or nothing for a blank Start on a task. */
 const landingOf = Effect.fnUntraced(function* (
   userId: string,
   place: StartPlace,
@@ -649,13 +648,7 @@ const landingOf = Effect.fnUntraced(function* (
     };
   }
 
-  // A workspace with Task descriptions off hands no description: the task's brief in its place, or else its name.
-  const words =
-    brief === undefined && !(yield* experimentOnIn(task.workspaceId, EXPERIMENT.DESCRIPTIONS))
-      ? (read.value.brief ?? task.name)
-      : brief;
-
-  const handed = yield* handedOf(words ?? descriptionMarkdown(task), place, fitter, noteFiles);
+  const handed = yield* handedOf(brief ?? descriptionMarkdown(task), place, fitter, noteFiles);
 
   return {
     startedFrom: handed.startedFrom,
@@ -665,7 +658,7 @@ const landingOf = Effect.fnUntraced(function* (
     task,
     mover,
     place:
-      words === undefined
+      brief === undefined
         ? { taskId: place.taskId, descriptionSnapshot: handed.text, prompt: null }
         : { taskId: place.taskId, descriptionSnapshot: null, prompt: handed.text },
   };

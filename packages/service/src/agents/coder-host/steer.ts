@@ -691,13 +691,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const mentioned =
     experiments === undefined
       ? undefined
-      : mentionedContext(
-          pointed,
-          task,
-          reads,
-          experiments.descriptionsOn,
-          experiments.computerUseOn,
-        );
+      : mentionedContext(pointed, task, reads, experiments.computerUseOn);
 
   const running = yield* Effect.fromResult(read.running);
   const label = yield* Effect.fromResult(read.label);

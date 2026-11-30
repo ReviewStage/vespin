@@ -19,7 +19,7 @@ import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/task
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { readingWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import { EXPERIMENT, INTRO } from "@repo/settings";
+import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -123,7 +123,6 @@ import type { TaskLooks } from "../tasks/use-task-looks.js";
 import { useTaskRelationWrites } from "../tasks/use-task-relation-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
 import { AGENTS_SECTION } from "./agent-entries.js";
@@ -420,19 +419,8 @@ function AgentColumn({ children }: { children: React.ReactNode }): React.JSX.Ele
  * A focused agent's pane or tab offers its transcript's copy over it
  * (`main-tabs.tsx`, `side-panel.tsx`).
  */
-function CopyChord({
-  copy,
-  workspaceId,
-}: {
-  copy: TasksControl["copy"];
-  /** The workspace of the task drawn. */
-  workspaceId: string;
-}): null {
-  // While the task's workspace has Descriptions off there is no description to copy, so the chord is an agent's alone.
-  useAppCommand(
-    APP_COMMAND.COPY_CONTENT,
-    useWorkspaceExperiment(workspaceId, EXPERIMENT.DESCRIPTIONS) ? copy.onPress : undefined,
-  );
+function CopyChord({ copy }: { copy: TasksControl["copy"] }): null {
+  useAppCommand(APP_COMMAND.COPY_CONTENT, copy.onPress);
 
   return null;
 }
@@ -568,18 +556,11 @@ function DescriptionDocument({
     agents: tasks.agents,
   });
 
-  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them; none are read while its workspace, the listed one while it is read, has Descriptions off.
+  // The task's comments are held from its open while it is shown, for its description's margin and list, so its first ready frame marks them.
   // The open task as the list holds it, read by its id, its name as it is being typed.
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
-  const shownWorkspaceId =
-    region.kind === TASK_REGION.READY
-      ? region.task.workspaceId
-      : (listedActive?.workspaceId ?? tasks.workspace?.id);
-
-  const descriptionsOn = useWorkspaceExperiment(shownWorkspaceId, EXPERIMENT.DESCRIPTIONS);
-
-  const commentsTaskId = tasks.shown && descriptionsOn ? tasks.activeTaskId : undefined;
+  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
@@ -1691,7 +1672,7 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
-                          <CopyChord copy={tasks.copy} workspaceId={task.workspaceId} />
+                          <CopyChord copy={tasks.copy} />
                           {terminalDoors.terminals ? (
                             <TerminalCommands
                               here={terminalHere}

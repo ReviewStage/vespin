@@ -36,7 +36,7 @@ import { recordMemoryRecalls } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
-import { experimentOnIn, experimentOnSinceIn } from "../workspace-experiment-on.js";
+import { descriptionsDatedFrom, experimentOnIn } from "../workspace-experiment-on.js";
 import {
   handedAfterCompaction,
   memoriesWithLead,
@@ -102,9 +102,7 @@ const previousTurnStart = (target: ConversationTarget, turnId: string | undefine
  * so a save made while that turn ran, which none of its steps may have
  * read, is handed too; or where the rest of it is not what the session
  * last handed; never on a first turn, whose first message the description, or the
- * prompt beside it, already is. Where the agent's workspace has Task descriptions off, no
- * save of the description hands it, and it is handed without the description
- * (`standingContext`). Beside it, whether this is the agent's first turn,
+ * prompt beside it, already is. Beside it, whether this is the agent's first turn,
  * and the words its memories are found by (`memoriesOf`): the task's name,
  * the line's words, the brief, and the description where it is handed. A read
  * that fails is logged and hands nothing. An agent on no task is handed no
@@ -138,21 +136,12 @@ const taskOf = (
     if (agent.taskId === null) return yield* tasklessOf(admitted, turn);
     const taskId = agent.taskId;
 
-    const descriptionsSince = yield* experimentOnSinceIn(
-      agent.organizationId,
-      EXPERIMENT.DESCRIPTIONS,
-    );
-
-    const descriptionsOn = Option.isSome(descriptionsSince);
-
-    const [stored, comments, since] = yield* Effect.all(
+    const [stored, comments, since, datedFrom] = yield* Effect.all(
       [
         readTask(admitted.caller, taskId),
-        // Note that the description's threads are neither read nor handed where its workspace has Task descriptions off.
-        descriptionsOn
-          ? readDescriptionCommentThreads(admitted.caller, taskId)
-          : Effect.succeedNone,
+        readDescriptionCommentThreads(admitted.caller, taskId),
         previousTurnStart(admitted.target, turn.turnId),
+        descriptionsDatedFrom(agent.organizationId),
       ],
       { concurrency: "unbounded" },
     );
@@ -165,14 +154,13 @@ const taskOf = (
       stored.value.task.name,
       turn.words ?? "",
       stored.value.brief ?? "",
-      descriptionsOn ? stored.value.text : "",
+      stored.value.text,
     ].join("\n");
 
     const threads = Option.getOrElse(comments, () => []);
-    const key = taskKey(stored.value, threads, descriptionsOn);
+    const key = taskKey(stored.value, threads);
 
     const saved =
-      descriptionsOn &&
       since !== undefined &&
       savedByAnotherSince(
         (yield* listRevisions(admitted.caller, taskId)).revisions,
@@ -180,25 +168,13 @@ const taskOf = (
         agent.id,
       );
 
-    // Note that Descriptions gone off leaves the words handed as they were but the description, so it hands nothing again, and keeps the key Descriptions going back on is told apart by.
-    const unchanged =
-      key === handed.task || (!descriptionsOn && taskKey(stored.value, threads) === handed.task);
-
-    if (!saved && (opening || unchanged)) {
+    if (!saved && (opening || key === handed.task)) {
       return { key: opening ? handed.task : key, text: undefined, opening, words };
     }
 
     const clock = { now, timeZone: admitted.timeZone };
 
-    const text = taskWithLead(
-      standingContext(
-        stored.value,
-        clock,
-        threads,
-        descriptionsOn,
-        Option.getOrUndefined(descriptionsSince),
-      ),
-    );
+    const text = taskWithLead(standingContext(stored.value, clock, threads, datedFrom));
 
     return { key, text, opening, words };
   }).pipe(

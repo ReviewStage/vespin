@@ -641,11 +641,11 @@ export interface TasksListing {
 
 /**
  * The doors a task row's long press opens past the list, as the panel's row
- * menu offers them: Version history where the workspace's descriptions stand
- * on, and Move to workspace where the reader may move the task.
+ * menu offers them: Version history, and Move to workspace where the reader
+ * may move the task.
  */
 export interface TaskRowDoors {
-  readonly history: ((task: TaskSummary) => void) | undefined;
+  readonly history: (task: TaskSummary) => void;
   readonly moveDoor: (task: TaskSummary) => (() => void) | undefined;
 }
 

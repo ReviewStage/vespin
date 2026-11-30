@@ -72,7 +72,6 @@ import {
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
   useRouteAccess,
-  versionHistoryRouteStands,
   workspaceRouteStands,
 } from "./route-gates.js";
 
@@ -563,10 +562,7 @@ const settingsSubPageRoute = createRoute({
  * `/<workspace>/task/<id>/versions`, which a narrow room stands as the list
  * alone, a version chosen at `/version/<revision>`, its sections listed at
  * `/version/<revision>/sections`, and one of them at
- * `/version/<revision>/section/<heading>`. It is the description's, so it
- * stands only while the workspace it names has Descriptions on
- * (`versionHistoryRouteStands`), and gives way to the task otherwise. One
- * layout draws every page of it, so moving between them draws no new
+ * `/version/<revision>/section/<heading>`. One layout draws every page of it, so moving between them draws no new
  * history; its chunk is its own, opened seldom, whose frame stands while it
  * loads.
  */
@@ -584,24 +580,11 @@ const versionHistoryRoute = createRoute({
 const taskVersionsRoute = createRoute({
   getParentRoute: () => versionHistoryRoute,
   path: "/$workspace/task/$taskId/versions",
-  // A version history gives way to the task it is of while its workspace has Descriptions off.
-  beforeLoad: ({ context, params }) => {
-    if (versionHistoryRouteStands(context.access, params.workspace)) return;
-    throw redirect({ to: "/$workspace/task/$taskId", params, replace: true });
-  },
 });
 
 const taskVersionRoute = createRoute({
   getParentRoute: () => versionHistoryRoute,
   path: "/$workspace/task/$taskId/version/$revision",
-  beforeLoad: ({ context, params }) => {
-    if (versionHistoryRouteStands(context.access, params.workspace)) return;
-    throw redirect({
-      to: "/$workspace/task/$taskId",
-      params: { workspace: params.workspace, taskId: params.taskId },
-      replace: true,
-    });
-  },
 });
 
 const taskVersionIndexRoute = createRoute({ getParentRoute: () => taskVersionRoute, path: "/" });

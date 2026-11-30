@@ -934,14 +934,12 @@ function typedName(element: HTMLElement): string {
  * again. Its words are the name's own but while they are typed, so a
  * refused rename puts the saved name back here and everywhere, unless words
  * were typed since it was asked for, which are the newest and are kept for
- * the next pause to ask for again. Over no text, as while Descriptions is off, Return and ↓ save it and select it as Esc
- * does, since there is no text to go into.
+ * the next pause to ask for again.
  */
 export function EditableTitle({
   name,
   entry,
   editing,
-  alone = false,
   actions,
   onRename,
   onDraft,
@@ -950,8 +948,6 @@ export function EditableTitle({
   /** Whether this block is where Tab enters the document. */
   entry: boolean;
   editing: DescriptionEditing;
-  /** Whether no text stands under the title to go into. */
-  alone?: boolean;
   /** The title's ⋯, at the end of its line. */
   actions?: ReactNode;
   /** Renames the task, answering whether the name was taken. */
@@ -1101,7 +1097,7 @@ export function EditableTitle({
               onLeave={(way, heading) => {
                 save(heading);
 
-                if (way === EDITABLE_HEADING_LEAVE.BACK || alone) block.current?.focus();
+                if (way === EDITABLE_HEADING_LEAVE.BACK) block.current?.focus();
                 else editing.open();
               }}
             />

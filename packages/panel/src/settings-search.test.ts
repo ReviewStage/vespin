@@ -215,7 +215,6 @@ test("an experiment is found by its name, what it brings, and what other apps ca
     "Suggestions",
     "Rewind restores files",
     "Computer use",
-    "Task descriptions",
     "Skills",
     "Memory",
   ];

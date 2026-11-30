@@ -1639,10 +1639,13 @@ export const runnerSessions = <
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
+        const kept =
+          fresh && Option.isNone(pending) ? experiments : (handed.experiments ?? experiments);
+
         const next: TurnHanded = {
           ...(read ? opened.handed : handed),
-          experiments:
-            fresh && Option.isNone(pending) ? experiments : (handed.experiments ?? experiments),
+          // Note that the service a deploy replaces still reads `descriptionsOn` as required, so a session's record keeps it true until no such instance serves.
+          experiments: { ...kept, descriptionsOn: true },
         };
 
         return {
@@ -1712,7 +1715,8 @@ export const runnerSessions = <
         const standing = read.value;
 
         return (
-          opened.descriptionsOn !== standing.descriptionsOn ||
+          // Note that a session opened while Task descriptions was off in its workspace was offered no description, which every session now is.
+          opened.descriptionsOn === false ||
           opened.memoryOn !== standing.memoryOn ||
           // Note that a session opened while Done and follow-ups stood was told to end its turns with the removed `end_turn`.
           opened.turnEndOn === true ||

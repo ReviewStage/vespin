@@ -14,8 +14,6 @@ export const EXPERIMENT = {
   MEMORY: "memory",
   /** Skills: the skills a member installs into the app for their agents, managed in Settings › Skills, and the `/` list of skills in a box written to an agent. */
   SKILLS: "skills",
-  /** Descriptions: a task's description its coding agents keep current as they work, its comments and version history, and the tools and instructions they write it and answer its comments with. */
-  DESCRIPTIONS: "descriptions",
   /** Computer use: agents see and use the apps a member allows on their own Mac, in the background, through the `computer` tool. */
   COMPUTER_USE: "computer-use",
   /** Rewind restores files: a rewind or an edit of a message may put the agent's files back as they stood before it, from the checkout its runner records before each turn. */
@@ -39,6 +37,26 @@ export const EXPERIMENT = {
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
+
+/**
+ * A graduated workspace experiment whose stored choice a reader still asks
+ * after, by the key it was stored under. No gate reads one: Task
+ * descriptions' turn-on day alone still dates a description edited before
+ * it as stale.
+ */
+export const GRADUATED_WORKSPACE_EXPERIMENT = {
+  DESCRIPTIONS: "descriptions",
+} as const;
+
+export type GraduatedWorkspaceExperiment =
+  (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
+
+/**
+ * The day Task descriptions left Experimental and stood in every workspace,
+ * in epoch milliseconds: what a workspace that never turned it on dates its
+ * descriptions from, so one last edited before it is said to be stale.
+ */
+export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
 
 /**
  * Whose choice an experiment is, which every entry of `EXPERIMENTS` names.
@@ -202,15 +220,6 @@ export const EXPERIMENTS = [
       "Let agents see and use the apps you allow on your Mac, in the background, while you keep working.",
     owner: "Dean",
     since: "2026-11-09",
-  },
-  {
-    key: EXPERIMENT.DESCRIPTIONS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Task descriptions",
-    detail: "Tasks get a description their agents keep up to date, with comments and history.",
-    owner: "Dean",
-    since: "2026-11-05",
   },
   {
     key: EXPERIMENT.SKILLS,

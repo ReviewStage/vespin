@@ -2424,7 +2424,7 @@ it.effect(
         const byOwner = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.MEMORY, true);
 
         const byAdmin = readAs(
-          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.DESCRIPTIONS, true),
+          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.REPLY_BUTTONS, true),
           workspaceAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         ).workspace;
@@ -2452,8 +2452,8 @@ it.effect(
           }));
 
         const expected = [
-          { experiment: EXPERIMENT.DESCRIPTIONS, on: true, changedBy: "Grace Hopper" },
           { experiment: EXPERIMENT.MEMORY, on: true, changedBy: "Ada Lovelace" },
+          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);

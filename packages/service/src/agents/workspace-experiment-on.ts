@@ -1,5 +1,5 @@
 /**
- * workspace-experiment-on.ts -- whether a workspace experiment is on in the workspace the work is in, which decides what of Task descriptions and Memory an agent or a member's call is offered, handed, and told, read beside whether Computer use is on for the member whose Mac an agent reaches.
+ * workspace-experiment-on.ts -- whether a workspace experiment is on in the workspace the work is in, which decides what of Memory and Reply buttons an agent or a member's call is offered, handed, and told, read beside whether Computer use is on for the member whose Mac an agent reaches, and the day a task's description is dated from.
  *
  * Every gate of a workspace experiment asks here, for the workspace the work
  * stands in: an agent's own (`agent.organizationId`), a task's
@@ -17,11 +17,17 @@ import { accountExperimentOn, readAccountPreferences } from "@repo/database/mode
 import { machineOwnerOf } from "@repo/database/models/machine-command-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import {
+  graduatedOnSince,
   workspaceExperimentOn,
   workspaceExperimentsOf,
 } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
-import { EXPERIMENT, type WorkspaceExperiment } from "@repo/settings";
+import {
+  DESCRIPTIONS_GRADUATED_AT,
+  EXPERIMENT,
+  GRADUATED_WORKSPACE_EXPERIMENT,
+  type WorkspaceExperiment,
+} from "@repo/settings";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 
@@ -40,35 +46,37 @@ export function experimentOnIn(
 }
 
 /**
- * When the workspace last turned the experiment on, in epoch milliseconds,
- * where it stands on; none where it is off. Where it cannot be read, it is
- * off, logged for the operator.
+ * The instant a workspace's descriptions are dated from, in epoch
+ * milliseconds: when it last turned Task descriptions on while that was an
+ * experiment, where its stored choice still stands on, else the day it
+ * graduated. A description last edited before it was written while no agent
+ * kept it current. Where it cannot be read, the graduation, logged for the
+ * operator.
  */
-export function experimentOnSinceIn(
+export function descriptionsDatedFrom(
   workspaceId: string,
-  experiment: WorkspaceExperiment,
-): Effect.Effect<Option.Option<number>, never, DatabaseServices> {
-  return workspaceExperimentsOf(workspaceId).pipe(
-    Effect.map((standings) =>
-      Option.fromUndefinedOr(
-        standings.find((standing) => standing.experiment === experiment && standing.on),
-      ).pipe(Option.map((standing) => standing.changedAt.getTime())),
+): Effect.Effect<number, never, DatabaseServices> {
+  return graduatedOnSince(workspaceId, GRADUATED_WORKSPACE_EXPERIMENT.DESCRIPTIONS).pipe(
+    Effect.map(
+      Option.match({
+        onNone: () => DESCRIPTIONS_GRADUATED_AT,
+        onSome: (since) => since.getTime(),
+      }),
     ),
     Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => Option.none()),
+    Effect.orElseSucceed(() => DESCRIPTIONS_GRADUATED_AT),
   );
 }
 
 /**
  * The experiments an agent's tools, their words, and its instructions are
- * built by: its workspace's Task descriptions, Memory, and Reply buttons,
+ * built by: its workspace's Memory and Reply buttons,
  * and Computer use, which is no workspace's but the account's whose Mac
  * the agent reaches (`machineOwnerOf`), since that member alone is who it acts
  * for. An agent is told nothing of one that is off, so every word that names
  * one is chosen by this.
  */
 export interface ExperimentsOn {
-  readonly descriptionsOn: boolean;
   readonly memoryOn: boolean;
   readonly replyButtonsOn: boolean;
   readonly computerUseOn: boolean;
@@ -76,18 +84,8 @@ export interface ExperimentsOn {
   readonly inboxOn: boolean;
 }
 
-/** Every experiment on: the words a tool is declared in where nothing narrows it, as the goldens hold them. */
-export const EVERY_EXPERIMENT_ON: ExperimentsOn = {
-  descriptionsOn: true,
-  memoryOn: true,
-  replyButtonsOn: true,
-  computerUseOn: true,
-  inboxOn: true,
-};
-
 /** Every experiment off. */
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
-  descriptionsOn: false,
   memoryOn: false,
   replyButtonsOn: false,
   computerUseOn: false,
@@ -155,7 +153,6 @@ export function experimentsReadIn(
         standings.some((standing) => standing.experiment === experiment && standing.on);
 
       return Option.some({
-        descriptionsOn: on(EXPERIMENT.DESCRIPTIONS),
         memoryOn: on(EXPERIMENT.MEMORY),
         replyButtonsOn: on(EXPERIMENT.REPLY_BUTTONS),
         computerUseOn,

@@ -38,7 +38,7 @@ import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppHostRead, AppInboxItems } from "@repo/host/app-state";
-import { EXPERIMENT, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import { EXPERIMENT, HOST_CAPABILITY, type HostCapability, NO_EXPERIMENTS } from "@repo/settings";
 import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import { APP_COMMAND, type AppCommand } from "@repo/settings/shortcuts";
 import { experimentsOn, settingsView } from "@repo/settings/testing";
@@ -237,7 +237,7 @@ function paletteOverTask(): (
 ) => void {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const tasks = tasksControl({
     region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
@@ -1205,7 +1205,7 @@ test("an agent's card in ⌘K names the automation that started it, the listed w
     act(() =>
       root.render(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           windowRouter().provide(
             overEveryTask(tasks, createElement(ListedAutomations, { tasks, children: palette })),
           ),
@@ -1445,8 +1445,8 @@ async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | und
     ),
   });
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     tasks,
     () =>
@@ -2122,8 +2122,8 @@ test("a task's command wears the same chord in ⌘K as in the open task's Plan t
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   roots.push(root);
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
+  writeExperiments(NO_EXPERIMENTS);
   act(() =>
     root.render(
       withQueryClient(
@@ -2173,7 +2173,7 @@ test("an agent tab's right-click words and keys Close and Show terminal as ⌘K 
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         windowRouter().provide(createElement(DesktopTasks, { looks: NO_LOOKS, tasks })),
       ),
     ),
@@ -2411,7 +2411,7 @@ test("People lists the listed workspace's members as every people menu does, the
 
   membersAnswer(members);
   const opened: string[] = [];
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const sent = openPalette(
     tasksControl({
@@ -2490,7 +2490,7 @@ test("under All, a query nothing else matches says the repository's files are st
   handState({}, { [LIVE_READ.AUTOMATIONS]: { [ACME.id]: { rows: [] } } });
   fakeActPort({});
   handMembers(() => ({ rows: { members: [] } }));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     { ...tasks, workspace: ACME },
     () =>
@@ -2554,7 +2554,7 @@ test("Files says a failed read with a Retry that reads the repository's files ag
   handState({}, { [LIVE_READ.AUTOMATIONS]: { [ACME.id]: { rows: [] } } });
   fakeActPort({});
   handMembers(() => ({ rows: { members: [] } }));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     { ...tasks, workspace: ACME },
     () =>
@@ -2612,7 +2612,7 @@ test("People says the members are being read until they answer, and a refused re
       return Promise.resolve();
     },
   });
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(tasksControl({ me: "user-dean", workspace: ACME }), undefined, undefined, undefined);
   chooseFilter("People");
   await settle();
@@ -2753,11 +2753,7 @@ test("with a task open, ⌘K offers Pin task, which pins it under Pinned and tur
   });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
-  act(() =>
-    root.render(
-      withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), createElement(PinnableTask)),
-    ),
-  );
+  act(() => root.render(withExperiments(NO_EXPERIMENTS, createElement(PinnableTask))));
 
   assert.deepEqual(pinRows(), ["Pin task"]);
   press("Pin task");
@@ -2784,7 +2780,7 @@ async function paletteUnderState(
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         router.provide(
           createElement(
             Fragment,
@@ -2928,13 +2924,13 @@ test("with a task on screen, ⌘K offers its Version history, Cancel task, and C
     onChangeRepository: (taskId) => ran.push(`repository:${taskId}`),
   });
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(
           Fragment,
           null,
@@ -3002,7 +2998,7 @@ function paletteBesideTask(room: ShellRoom): HTMLElement {
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(
           ShellRoomContext.Provider,
           { value: room },
@@ -3092,7 +3088,7 @@ test("⌘K's \"This task\" offers the task's Inbox while an item waits on it and
   });
 
   await paletteUnderState(tasks);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  writeExperiments(NO_EXPERIMENTS, {
     inbox: {
       ...stateWith({}, {}).inbox,
       waiting: [{ taskId: DOCUMENT_TASK.id, items: [waiting("first"), waiting("second")] }],
@@ -3501,7 +3497,7 @@ test("a key pressed in the search field is timed under ⌘K's own keystroke span
 
 test("with a task open and nothing typed, ⌘K lists the task's commands first, then Go to, then the window's own", async () => {
   // The bridge is handed first, since each tree's subscription reads the bridge standing as it mounts.
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const places = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(places);
   act(() => places.render(withQueryClient(createElement(OffersPlaces))));

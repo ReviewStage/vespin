@@ -224,7 +224,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
         const slack = recordingSlack();
         const bot = slackBotOver(slack.api);
         const { agent } = yield* openDeliveringRun();
-        const caller = { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+        const caller = { kind: AGENT_CALLER.AGENT, agent } as const;
 
         const send = (text: string) =>
           runSendSlackMessage({ caller }, { text }, noSandbox).pipe(
