@@ -111,6 +111,7 @@ import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
   type ManagerThreadView,
+  withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -168,7 +169,7 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { absurd } from "effect";
 import {
   createContext,
@@ -188,6 +189,7 @@ import { MessageAction } from "../ai-elements/message.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
+import { managerChatQuery } from "../live-reads.js";
 import { centerWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -1521,8 +1523,16 @@ function ManagerThreadCard({
   near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, now, onViewThread } = doors;
-  const { thread } = entry;
   const readerId = tasks.me;
+  // Note that the chat is read only while the card stands near the screen, the follow its box holds then anyway.
+  const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
+
+  // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
+  const thread = useMemo(
+    () => withChatReplies(entry.thread, chat?.messages, readerId),
+    [entry.thread, chat?.messages, readerId],
+  );
+
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
