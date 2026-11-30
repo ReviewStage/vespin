@@ -218,8 +218,8 @@ function CreatorDetail({
  * pull request's card says who opened it and the agent it came through
  * (`pull-request-card.tsx`'s `OpenedFoot`): the member first, their face and
  * "Created for Dean Stratakos · 3d ago", then a row under it naming the
- * maker by its tile, "by Invite emails · from Teammate invitations", so the
- * member's name is never cut short for the agent's. Every face is the PR
+ * maker by its tile, "by Invite emails", so the member's name is never cut
+ * short for the agent's; the task the agent works on is its card's to say. Every face is the PR
  * card's one size (`ACTOR_SIZE.INLINE`), and each name hangs its card and
  * opens what it names: the member their page, an agent its tab.
  */
@@ -231,7 +231,7 @@ function MadeForDetail({
 }: {
   task: TaskSummary;
   creator: Actor;
-  maker: TaskMadeBy;
+  maker: Pick<TaskMadeBy, "actor">;
   now: number | undefined;
 }): React.JSX.Element {
   const { actor } = maker;
@@ -266,7 +266,6 @@ function MadeForDetail({
           <>
             {"by "}
             {makerRef}
-            {maker.fromTask === undefined ? null : ` · from ${maker.fromTask}`}
           </>
         }
       />
