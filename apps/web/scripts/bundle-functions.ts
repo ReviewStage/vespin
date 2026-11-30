@@ -139,6 +139,7 @@ const metafiles: Metafile[] = [];
 // Note that we build the batches one after another, because building them at once would hold every bundle in memory again.
 for (let start = 0; start < task.options.entryPoints.length; start += BUNDLES_PER_BUILD) {
   const entryPoints = task.options.entryPoints.slice(start, start + BUNDLES_PER_BUILD);
+
   const batch = await build({
     ...withSentrySourceMaps({ ...task.options, entryPoints }),
     metafile: true,
