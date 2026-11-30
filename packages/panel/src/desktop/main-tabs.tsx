@@ -28,6 +28,7 @@ import {
   type ToolbarPlace,
   Tooltip,
   useMenu,
+  WORKING_MARK_MOTION,
 } from "@repo/ui";
 import {
   agentTab,
@@ -480,7 +481,13 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
     agent === undefined || label === undefined
       ? undefined
       : {
-          ...tabLook({ kind: TAB_KIND.AGENT, name: label, agent }),
+          // The shown page's chosen tab asks for the window's one lap, as the page's head; every other mark stands still.
+          ...tabLook({
+            kind: TAB_KIND.AGENT,
+            name: label,
+            agent,
+            motion: chosen && shown ? WORKING_MARK_MOTION.LAP : WORKING_MARK_MOTION.STILL,
+          }),
           // A count of threads waiting on the developer leads, as the task's Inbox row counts them.
           endMark:
             (waits === 0 ? undefined : <WaitingCount count={waits} />) ??
