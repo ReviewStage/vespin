@@ -12,18 +12,27 @@
  * (`useMessageActions`), each where the message takes it.
  */
 
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { knownAsk } from "@repo/features/inbox-list-model";
+import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, GlyphSlot, TIME_LOOK, Time } from "@repo/ui";
-import { ICON_SIZE } from "@repo/ui/icons";
+import { ChannelMessage, LineClamp, TIME_LOOK, Time } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
-import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
+import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import type { ChatMessageActions } from "./chat-message-actions.js";
+import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { ChatMessageBody } from "./chat-message-body.js";
+import { filesByName } from "./file-chips.js";
+import { AnsweredCard } from "./inbox-ask-controls.js";
+import { MessageWords, useMessageFiles } from "./inbox-message.js";
+import { InboxPictures } from "./inbox-pictures.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
+import type { InboxImageReads } from "./use-task-inbox.js";
 
 /** Who wrote a feed card's message. */
 export const FEED_WRITER = {
@@ -57,15 +66,30 @@ interface WriterParts {
   readonly name: ReactNode;
 }
 
-/** The agent's face on its message: its Manager's, else its glyph. */
-function AgentFace({ face }: { face: ManagerFaceValue | undefined }): React.JSX.Element {
-  return face === undefined ? (
-    <GlyphSlot size={ICON_SIZE.LARGE}>
-      <EntityGlyph kind={ENTITY_KIND.AGENT} />
-    </GlyphSlot>
-  ) : (
-    <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
-  );
+/**
+ * The agent's face on its message, as every place naming an agent draws it
+ * (`ActorMark`): its Manager's face where it is one, else its harness's mark
+ * on its square, the worker's hard hat until the harness is known.
+ */
+function AgentFace({
+  face,
+  subject,
+  name,
+}: {
+  face: ManagerFaceValue | undefined;
+  subject: AgentSubject | undefined;
+  name: string;
+}): React.JSX.Element {
+  if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />;
+
+  const actor: Actor = subject?.tile ?? {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+  };
+
+  return <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
 }
 
 /** A member's face and name, read against the workspace's members, each hanging their card and opening their page. */
@@ -88,7 +112,7 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   const { subject, models, onOpen } = writer;
 
   return {
-    avatar: <AgentFace face={writer.face} />,
+    avatar: <AgentFace face={writer.face} subject={subject} name={writer.name} />,
     name:
       subject === undefined ? (
         writer.name
@@ -141,5 +165,191 @@ export function FeedMessage({
       </ChannelMessage>
       {actions.menu}
     </>
+  );
+}
+
+/**
+ * The card at the head of the reply that answered an ask, as the Inbox's
+ * thread draws it (`inbox-pane.tsx`): the ask it answered, found on the
+ * item's thread, its picks checked; none for a reply that answers nothing,
+ * or answers an ask the read no longer carries or this build does not know.
+ */
+function AnswerHead({
+  item,
+  message,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+}): React.JSX.Element | null {
+  const { answers } = message;
+
+  if (answers === undefined) return null;
+  const asked = item.thread?.find((each) => each.id === answers.ask)?.ask;
+
+  if (asked === undefined || !knownAsk(asked)) return null;
+
+  return <AnsweredCard ask={asked} title={item.title} answers={answers} />;
+}
+
+/**
+ * A member's answer on the Inbox thread of an ask a Manager's thread
+ * carries, as a thread laying it among its messages where it was written
+ * (`chatThreadLines`) draws it, a feed card's and a thread's tab alike: the
+ * member's own message under their face and name, the ask's controls as
+ * the answer left them at its head (`AnswerHead`) and its note and files
+ * after, as the Inbox's own thread draws the reply that answered. Its
+ * actions are its item's message's, copying the item's link.
+ */
+export function AskAnswerMessage({
+  item,
+  message,
+  images,
+  clamp,
+  onView,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  images: InboxImageReads;
+  /** Whether its words stop at six lines with Show more, as a feed card's messages do. */
+  clamp: boolean;
+  /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
+  onView: (() => void) | undefined;
+}): React.JSX.Element {
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the note names.
+  const { chips } = useMessageFiles(item.id, message, images);
+
+  const actions = useMessageActions({
+    words: message.text,
+    files: filesByName(chips),
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+  });
+
+  const words = <MessageWords itemId={item.id} message={message} images={images} />;
+
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <FeedMessage
+        messageId={message.id}
+        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
+        at={message.createdAt}
+        actions={actions}
+      >
+        <AnswerHead item={item} message={message} />
+        <Clamped clamp={clamp}>{words}</Clamped>
+      </FeedMessage>
+    </InboxPictures>
+  );
+}
+
+/** A message's words, stopped at six lines with Show more where `clamp` asks, as Slack's Threads stops a long message. */
+function Clamped({ clamp, children }: { clamp: boolean; children: ReactNode }): ReactNode {
+  return clamp ? <LineClamp>{children}</LineClamp> : children;
+}
+
+/** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
+export interface ItemWriter {
+  readonly subject: AgentSubject | undefined;
+  readonly name: string;
+  /** A Manager's face, for a Manager's own item on no task. */
+  readonly face: ManagerFaceValue | undefined;
+  readonly models: readonly CatalogModel[] | undefined;
+  readonly onOpen: () => void;
+}
+
+/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, and Mark as unread, which marks the whole item. */
+export function HeldItemMessage({
+  item,
+  message,
+  agent,
+  clamp,
+  images,
+  under,
+  onView,
+  onMarkUnread,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  agent: ItemWriter;
+  clamp: boolean;
+  images: InboxImageReads;
+  under?: ReactNode;
+  onView: (() => void) | undefined;
+  onMarkUnread: () => void;
+}): React.JSX.Element {
+  const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
+
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
+  const { chips } = useMessageFiles(item.id, message, images);
+
+  // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
+  const actions = useMessageActions({
+    words: message.text,
+    files: filesByName(chips),
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    onMarkUnread,
+  });
+
+  const writer: FeedWriter = byAgent
+    ? { kind: FEED_WRITER.AGENT, ...agent }
+    : { kind: FEED_WRITER.PERSON, who: message.member };
+
+  return (
+    <FeedMessage
+      messageId={message.id}
+      writer={writer}
+      at={message.createdAt}
+      actions={actions}
+      under={under}
+    >
+      <AnswerHead item={item} message={message} />
+      <Clamped clamp={clamp}>
+        <MessageWords itemId={item.id} message={message} images={images} />
+      </Clamped>
+    </FeedMessage>
+  );
+}
+
+/**
+ * One message of a Manager's chat thread in a feed card: its writer, and
+ * its files and words as the chat draws them (`ChatMessageBody`), so a
+ * picture a member's words name stands where its marker does; its words
+ * stopped at six lines with Show more, and quoted into the card's box by
+ * Reply over them, as the thread's tab offers.
+ */
+export function ChatThreadMessage({
+  message,
+  writer,
+  actions,
+  under,
+}: {
+  message: ManagerChatLiveMessage;
+  writer: FeedWriter;
+  actions: ChatMessageActions;
+  under: ReactNode;
+}): React.JSX.Element {
+  return (
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <FeedMessage
+          messageId={message.id}
+          writer={writer}
+          at={message.createdAt}
+          edited={message.editedAt !== null}
+          actions={actions}
+          under={under}
+        >
+          {body.files}
+          {body.words === null ? null : (
+            <LineClamp>
+              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                {body.words}
+              </div>
+            </LineClamp>
+          )}
+        </FeedMessage>
+      )}
+    </ChatMessageBody>
   );
 }

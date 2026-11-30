@@ -42,6 +42,7 @@ import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
 import { AttachmentViewer, type ViewerAction } from "./attachment-viewer.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
+import { PictureRow } from "./picture-row.js";
 
 /**
  * agent-pictures.tsx -- the pictures in an agent's transcript: a set it showed with `show_media`, the pictures an integration's call answered, under the call's row, and an image a line handed it, over the line.
@@ -387,16 +388,58 @@ export function ShownPictures({
 }
 
 /**
- * Pictures kept with their size drawn as a shown set, as a `show_media`
- * call draws what it showed (`ShownPictures`), from the pictures themselves
- * rather than a call: a Manager's set as its chat's row names it.
+ * Pictures kept with their size, as a message of a thread draws its files
+ * over its words, the Inbox's thread's alike (`inbox-message.tsx`): each
+ * video played as its own block, and the pictures side by side in one row
+ * sharing the column's width (`PictureRow`), one viewer walking them all; a
+ * Manager's as its chat's row names them.
  */
-export function KeptShownSet({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
+export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
 
   if (door === undefined || shown.length === 0) return null;
 
-  return <ShownSet door={door} shown={shown} />;
+  return <KeptRow door={door} shown={shown} />;
+}
+
+/** The pictures and videos of `KeptPictureRow`, read through the door, one viewer over them all. */
+function KeptRow({
+  door,
+  shown,
+}: {
+  door: AgentPictureDoor;
+  shown: readonly ShownPicture[];
+}): ReactNode {
+  const { open, viewer } = useViewer(door);
+  const videos = shown.filter(isShownPlayed);
+
+  const stills = shown.flatMap((each) =>
+    each.picture === undefined || isShownPlayed(each) ? [] : [{ ...each, picture: each.picture }],
+  );
+
+  const kept = [...videos, ...stills].map((each) => ({
+    picture: each.picture,
+    words: each.caption === "" ? each.name : each.caption,
+  }));
+
+  const openAt = (id: string) => open(kept, id);
+
+  // Note that a picture's place among the message's is its identity: a message never reorders its files.
+  return (
+    <>
+      {videos.map((each, index) => (
+        <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+      ))}
+      {stills.length === 0 ? null : (
+        <PictureRow>
+          {stills.map((each, index) => (
+            <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+          ))}
+        </PictureRow>
+      )}
+      {viewer}
+    </>
+  );
 }
 
 /** Whether a shown file was kept as a video or a sound clip, played where it stands rather than drawn in a set. */

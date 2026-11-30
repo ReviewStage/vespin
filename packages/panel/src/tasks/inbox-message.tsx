@@ -35,6 +35,7 @@ import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
 import { InboxPicture, InboxPictures } from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
+import { PictureRow } from "./picture-row.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { usePlainLinkNames, WordsWorkspace } from "./use-link-standing.js";
@@ -153,10 +154,7 @@ function CommentFiles({
   return (
     <>
       {pictures.length === 0 ? null : (
-        <div
-          className="transcript-pictures grid grid-cols-picture-row items-start gap-block-gap"
-          data-inbox-file-pictures=""
-        >
+        <PictureRow>
           {pictures.map((file) => (
             <InboxPicture
               key={file.attachmentId}
@@ -166,7 +164,7 @@ function CommentFiles({
               name={file.name}
             />
           ))}
-        </div>
+        </PictureRow>
       )}
       {others.length === 0 ? null : (
         <AttachedFileChips files={inboxFileChips(others, readUrls(reads))} />

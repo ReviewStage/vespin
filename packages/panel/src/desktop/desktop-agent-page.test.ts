@@ -22,6 +22,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
@@ -631,6 +632,174 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
     ["1 reply", null],
     ["1 reply", "·Asked you"],
   ]);
+});
+
+test("a Manager's chat sums an answer given in the Inbox among its thread's replies, as the thread lays it", async () => {
+  const reader = { userId: "user-reader", name: "Dana Reyes" };
+  const opened = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d06", "Ship it?", 1_500);
+  const [asked] = opened.thread ?? [];
+
+  // The Manager asked on the thread's root, and the reader answered in the Inbox.
+  const answered: InboxItem = {
+    ...opened,
+    key: "a1b2c3d4",
+    status: INBOX_STATUS.ANSWERED,
+    thread: [
+      {
+        ...(asked ?? assert.fail("the ask")),
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Yes" }, { label: "No" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+      },
+      {
+        id: "answer-1",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: reader,
+        text: "",
+        answers: { ask: asked?.id ?? "", reply: INBOX_REPLY.CHOSE, choices: ["Yes"] },
+        createdAt: 2_500,
+      },
+    ],
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [
+              said("e5f6a7b8", 2, "The web app's.", "a1b2c3d4"),
+              said("a1b2c3d4", 1, "On it.", null),
+            ],
+            sending: [],
+          },
+        },
+      },
+    },
+  );
+
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [answered] } } });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    me: reader.userId,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  assert.deepEqual(
+    [...container.querySelectorAll(".ui-thread-replies")].map((summary) => summary.textContent),
+    ["2 replies"],
+  );
+});
+
+test("a reader's reply on its way, under an answer given in the Inbox that their own reply stood before, stands under their own name", async () => {
+  const reader = { userId: "user-reader", name: "Dana Reyes" };
+  const teammate = { userId: "user-teammate", name: "Charles Pan" };
+  const opened = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d07", "Ship it?", 1_500);
+  const [asked] = opened.thread ?? [];
+
+  // The Manager asked on the thread's root; the reader replied, then a teammate answered in the Inbox.
+  const answered: InboxItem = {
+    ...opened,
+    key: "a1b2c3d4",
+    status: INBOX_STATUS.ANSWERED,
+    thread: [
+      {
+        ...(asked ?? assert.fail("the ask")),
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Yes" }, { label: "No" }],
+          status: INBOX_ASK_STATUS.ANSWERED,
+        },
+      },
+      {
+        id: "answer-2",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: teammate,
+        text: "",
+        answers: { ask: asked?.id ?? "", reply: INBOX_REPLY.CHOSE, choices: ["Yes"] },
+        createdAt: 2_500,
+      },
+    ],
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
+
+  const own: ManagerChatLiveMessage = {
+    ...said("c3d4e5f6", 2, "Which repo?", "a1b2c3d4"),
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: reader.userId,
+    authorName: reader.name,
+  };
+
+  handState(
+    {},
+    {
+      tasks: IDLE_TASKS_VIEW,
+      [LIVE_READ.MANAGER_CHAT]: {
+        [manager.id]: {
+          rows: {
+            messages: [own, said("a1b2c3d4", 1, "On it.", null)],
+            sending: [
+              {
+                clientKey: "c4d1e7a2-5b3f-4e9a-8c60-1f2e3d4c5b6b",
+                text: "And the nightly?",
+                attachments: [],
+                sentAt: 2_800,
+                sentBy: reader.userId,
+                threadRoot: "a1b2c3d4",
+              },
+            ],
+          },
+        },
+      },
+    },
+  );
+
+  handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [answered] } } });
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [manager],
+    me: reader.userId,
+  });
+
+  const container = await mountAgentPage(history, tasks);
+
+  const summary =
+    [...container.querySelectorAll<HTMLElement>("button")].find((button) =>
+      /2 replies/u.test(button.textContent ?? ""),
+    ) ?? assert.fail("the message sums its thread");
+
+  act(() => summary.click());
+  await settleQueries();
+
+  const thread = threadShown(container) ?? assert.fail("the thread stands in the page");
+  const rows = [...thread.querySelectorAll<HTMLElement>(".ui-channel-message")];
+  const going = rows.at(-1) ?? assert.fail("the reply on its way");
+
+  assert.match(going.textContent ?? "", /And the nightly\?/u);
+  assert.equal(going.hasAttribute("data-continues"), false, "it opens a run of its own");
 });
 
 /** Opens the thread of the message under `container` that sums it, from that summary. */
