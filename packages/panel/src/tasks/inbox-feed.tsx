@@ -1976,21 +1976,18 @@ function useFeedTriage({
     standOn(cards[next]?.key);
   };
 
-  // Note that a close reads what it closes, so E reads only what it closes nothing of, never acknowledging a notice it closes, whose second Undo could not take back the close.
+  // Note that a close reads what it closes, so E reads the rest of the card, its thread and the asks it closes none of, as reading it does, and never acknowledges a notice it closes, whose second Undo could not take back the close.
   const resolveStoodOn = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
     const open = resolvedItems(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
+    const closing = new Set(open.map((item) => item.id));
 
-    if (open.length === 0) readEntry(entry, acts);
-    else resolve(open);
-
-    if (open.length > 0 && entry.kind === FEED_ENTRY.MANAGER_THREAD) {
-      acts.markAgent({
-        agentId: entry.thread.agentId,
-        readMark: READ_MARK.READ,
-        thread: entry.thread.rootId,
-      });
+    if (entry.kind === FEED_ENTRY.MANAGER_THREAD) {
+      readEntry({ ...entry, asks: entry.asks.filter(({ item }) => !closing.has(item.id)) }, acts);
+    } else if (open.length === 0) {
+      readEntry(entry, acts);
     }
 
+    if (open.length > 0) resolve(open);
     standOn((cards[at + 1] ?? cards[at - 1])?.key);
   };
 
