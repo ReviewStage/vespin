@@ -21,6 +21,7 @@ import {
 import { ShieldUserIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useOpenSettings } from "../open-settings.js";
 import { appStateQuery, selectAdminAccess } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
@@ -29,7 +30,12 @@ import { useOpenNewWorkspace } from "./new-workspace.js";
 import { useWorkspacesWaiting } from "./places-waiting.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import { useWorkspaceChords } from "./workspace-keys.js";
-import { WORKSPACE_REF_SIZE, WorkspaceCard, WorkspaceRef } from "./workspace-ref.js";
+import {
+  WORKSPACE_REF_SIZE,
+  WorkspaceCard,
+  WorkspaceRef,
+  WorkspaceRefSkeleton,
+} from "./workspace-ref.js";
 import { WorkspaceTile } from "./workspace-tile.js";
 
 /**
@@ -64,8 +70,12 @@ import { WorkspaceTile } from "./workspace-tile.js";
  * switcher keeping the rest of it, so its fill stops short of the glyph and
  * a long name fades out before it (`new-task-button.tsx`). The head stands
  * whenever an account is signed in and its workspaces are read, its first
- * workspace alone included, because its menu is where a workspace is made;
- * before then the sidebar's head is the app's.
+ * workspace alone included, because its menu is where a workspace is made.
+ * While a signed-in account's workspaces are still out, or their read did
+ * not land, the head stands as its own skeleton, the tile and a bone for the
+ * name with New task beside them, rather than naming the app as though it
+ * were the workspace; the failure itself is said once, under My tasks, whose
+ * one refresh reads both again. Signed out, the sidebar's head is the app's.
  */
 
 /** What Admin's item opens, and reads ahead of a press as the pointer comes onto it. */
@@ -172,6 +182,11 @@ export interface WorkspaceRowNewTask {
   readonly onOpen: () => void;
 }
 
+/** The sidebar head's row: the switcher, then New task at its end. */
+function HeadRow({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="sidebar-workspace flex flex-none items-center">{children}</div>;
+}
+
 /** The sidebar's head while an account is signed in and its workspaces are read. */
 export function WorkspaceSwitcher({
   tasks,
@@ -200,7 +215,7 @@ export function WorkspaceSwitcher({
   );
 
   return (
-    <div className="sidebar-workspace flex flex-none items-center">
+    <HeadRow>
       <NavItem
         // The name a reader hears says who shares it too, since the label stands for the button's text.
         aria-label={[
@@ -229,6 +244,28 @@ export function WorkspaceSwitcher({
           onClose={menu.close}
         />
       )}
-    </div>
+    </HeadRow>
+  );
+}
+
+/**
+ * The sidebar's head while a signed-in account's workspaces are not read,
+ * still out or failed: the switcher's row with its tile and name as blocks,
+ * pressing nothing, and New task at its end as the loaded head has it.
+ */
+export function WorkspaceSwitcherSkeleton({
+  tasks,
+  newTask,
+}: {
+  tasks: SidebarTasksControl;
+  newTask: WorkspaceRowNewTask;
+}): React.JSX.Element {
+  return (
+    <HeadRow>
+      <NavItem disabled aria-label={WORKSPACE_SWITCHER_WORDS.UNREAD}>
+        <WorkspaceRefSkeleton />
+      </NavItem>
+      <NewTaskButton tasks={tasks} home={newTask.home} onNewTask={newTask.onOpen} />
+    </HeadRow>
   );
 }

@@ -54,7 +54,7 @@ import { ServiceReachedByWindow } from "./connection.js";
 import { CommandPalette } from "./desktop/command-palette.js";
 import { DesktopShell } from "./desktop/desktop-shell.js";
 import { ListedAutomations } from "./desktop/listed-automations.js";
-import { useSidebarCollapse } from "./desktop/sidebar-collapse.js";
+import { SidebarPinnedContext, useSidebarCollapse } from "./desktop/sidebar-collapse.js";
 import { TabSwitcher } from "./desktop/tab-switcher.js";
 import { useWorkspaceKeys } from "./desktop/workspace-keys.js";
 import { useExpiredServerToasts } from "./expired-server-toasts.js";
@@ -1029,17 +1029,19 @@ function AppWindow(): React.JSX.Element {
                                         onShowAgent={tasks.onShowAgent}
                                         onOpenOwnAgent={tasks.agentView.onOpen}
                                       >
-                                        <SettingsShell
-                                          gates={gates}
-                                          tab={tab}
-                                          onTabChange={changeTab}
-                                          tasks={tasks}
-                                          history={history}
-                                          sidebar={sidebar}
-                                          room={room}
-                                          settingsStep={settingsStep}
-                                          doors={settingsDoors}
-                                        />
+                                        <SidebarPinnedContext value={!sidebar.collapsed}>
+                                          <SettingsShell
+                                            gates={gates}
+                                            tab={tab}
+                                            onTabChange={changeTab}
+                                            tasks={tasks}
+                                            history={history}
+                                            sidebar={sidebar}
+                                            room={room}
+                                            settingsStep={settingsStep}
+                                            doors={settingsDoors}
+                                          />
+                                        </SidebarPinnedContext>
                                       </StandingCallProvider>
                                     </ThreadRevealProvider>
                                   </MessageRevealProvider>

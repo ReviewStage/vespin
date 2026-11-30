@@ -843,7 +843,7 @@ test("New task, by its chord or the sidebar's glyph, which stands at the app's h
   });
   act(() =>
     page
-      .querySelector<HTMLButtonElement>('.sidebar-identity button[aria-label="New task"]')
+      .querySelector<HTMLButtonElement>('.sidebar-workspace button[aria-label="New task"]')
       ?.click(),
   );
   const byRow = card() !== null;
