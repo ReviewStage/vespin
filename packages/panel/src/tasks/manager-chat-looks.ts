@@ -19,8 +19,8 @@
  * they marked it unread, or over the message Mark unread was pressed on.
  *
  * A thread opened in a tab of its own moves the reader's mark of that thread
- * alone the same way (`useManagerThreadLooks`): read as it is shown, seen as
- * a reply lands in it and as it closes, so the Inbox reads a thread read once
+ * alone (`useManagerThreadLooks`): read as it is shown, and seen as a reply
+ * lands in it while it stands shown, so the Inbox reads a thread read once
  * the reader has read it in the Manager's chat.
  */
 
@@ -162,14 +162,17 @@ export function useManagerChatLooks(
 
 /**
  * Moves the reader's own mark of one thread of a Manager's chat, the one
- * rooted at `root`, while its tab stands shown, as a Manager's page moves
- * the whole chat's (`useManagerChatLooks`): read through as the thread is
- * shown, which takes back a mark of it as unread; seen each time a message
- * of it lands while it stands shown (`newestAt` moving); and seen as it
- * stops being shown or closes. Each look goes quietly, since no person
- * pressed for it. Note that a thread's own mark, once it holds one, is what
- * the Inbox reads it by over the whole chat's (`thread_read`), so only a look
- * at the thread itself reads it, as Slack's thread reads its replies.
+ * rooted at `root`, while its tab stands shown: read through as the thread
+ * is shown, which takes back a mark of it as unread, and seen each time a
+ * message of it lands while it stands shown (`newestAt` moving), so what it
+ * showed the reader, and nothing after, is read. Note that it sends nothing
+ * as it stops being shown or closes, unlike the whole chat's
+ * (`useManagerChatLooks`), because a look reads through the service's own
+ * clock, past a reply on its way that the reader never saw. Each look goes
+ * quietly, since no person pressed for it. Note too that a thread's own
+ * mark, once it holds one, is what the Inbox reads it by over the whole
+ * chat's (`thread_read`), so only a look at the thread itself reads it, as
+ * Slack's thread reads its replies.
  */
 export function useManagerThreadLooks(
   agentId: string,
@@ -180,10 +183,7 @@ export function useManagerThreadLooks(
   const { mutate: markThread } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
 
   useEffect(() => {
-    if (!shown) return undefined;
-    markThread({ agentId, readMark: READ_MARK.READ, thread: root });
-
-    return () => markThread({ agentId, readMark: READ_MARK.SEEN, thread: root });
+    if (shown) markThread({ agentId, readMark: READ_MARK.READ, thread: root });
   }, [agentId, root, shown, markThread]);
 
   // Note that what the thread held as it was shown, its messages landing after the look too, is read by the look showing it, so only a message landing while it stands is a look of its own.

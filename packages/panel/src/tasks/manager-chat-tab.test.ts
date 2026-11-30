@@ -649,7 +649,7 @@ test("a Mark as unread the service refuses lets New go back to where it stood: t
   );
 });
 
-test("a thread opened beside the chat moves the reader's own mark of it: read as it opens, seen as a reply lands in it, and seen as it closes", async () => {
+test("a thread opened beside the chat moves the reader's own mark of it: read as it opens, seen as a reply lands in it, and left as it closes, so nothing it never showed is read", async () => {
   const rows = [
     row("first", 1, "On it."),
     { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
@@ -688,7 +688,6 @@ test("a thread opened beside the chat moves the reader's own mark of it: read as
 
   assert.deepEqual(threadMarks(), [
     [READ_MARK.READ, "first"],
-    [READ_MARK.SEEN, "first"],
     [READ_MARK.SEEN, "first"],
   ]);
 });
