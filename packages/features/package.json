@@ -193,6 +193,7 @@
     "./inbox-undelivered": "./src/inbox-undelivered.js",
     "./inbox-feed-model": "./src/inbox-feed-model.js",
     "./new-above-model": "./src/new-above-model.js",
+    "./feed-view-dwell": "./src/feed-view-dwell.js",
     "./inbox-list-model": "./src/inbox-list-model.js",
     "./inbox-digest": "./src/inbox-digest.js",
     "./inbox-widget-model": "./src/inbox-widget-model.js",

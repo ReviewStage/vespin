@@ -2166,7 +2166,6 @@ function feedView(
       entries={shown.entries}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
-      remind={held.remind}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
       unreadsOnly={held.unreadsOnly}

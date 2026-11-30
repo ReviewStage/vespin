@@ -148,7 +148,7 @@ describe("inboxFeedEntries", () => {
     },
   );
 
-  it("says the earliest reminder still ahead among a Manager's thread and the asks folded into it, and which asks' reminders came due", () => {
+  it("says the earliest reminder still ahead among a Manager's thread and the asks folded into it, which asks' reminders came due, and that the thread's own did not", () => {
     const ask = item("ask", { agentId: MANAGER, key: ROOT, remindAt: NOW + 9_000 });
     const due = item("due", { agentId: MANAGER, key: "1a2b3c4d", remindAt: NOW - 1_000 });
 
@@ -160,7 +160,12 @@ describe("inboxFeedEntries", () => {
       now: NOW,
     });
 
-    expect(entry).toMatchObject({ remindAt: NOW + 9_000, due: true, dueAsks: ["due"] });
+    expect(entry).toMatchObject({
+      remindAt: NOW + 9_000,
+      due: true,
+      dueAsks: ["due"],
+      threadDue: false,
+    });
   });
 
   it("lists an agent the reader started that failed, unread past their read mark, and none a teammate started", () => {

@@ -40,7 +40,6 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
-  type BarAction,
   type ChatCardPicture,
   chatCardPictures,
   FEED_FOOT,
@@ -65,6 +64,7 @@ import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
@@ -76,7 +76,6 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
-import type { useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -237,12 +236,13 @@ function ownMessage(message: ThreadMessage, readerId: string | undefined): boole
 interface FeedDoors {
   readonly readerId: string | undefined;
   readonly pictureOf: PictureOf;
-  readonly remind: ReturnType<typeof useRemind>;
   /** Opens one Inbox thread by its id: pushed in a compact window, picked beside the list in a regular one. */
   readonly onOpenItem: (id: string) => void;
   readonly drawing: ThreadDrawing;
   /** The press on a message's writer, which opens their page (`useWriterOpen`). */
   readonly writerOpen: ReturnType<typeof useWriterOpen>;
+  /** Each card's door telling the feed whether it stands in view, by its key, which reads it as the reader views it (`useFeedViewReads`). */
+  readonly inView: (key: string) => (inView: boolean) => void;
 }
 
 /** A message's long press menu offering Mark as unread from it alone, which `onPress` marks. */
@@ -370,18 +370,6 @@ function TaskThreadCard({
 
   const open = () => doors.onOpenItem(item.id);
 
-  // Note that reading a thread whose reminder came due clears it too (`clearDue`).
-  const markRead: BarAction | undefined = entry.unread
-    ? {
-        label: INBOX_READ_MARK.READ,
-        symbol: GLYPH.MARK_READ,
-        onPress: () => {
-          inboxActs.mark(item, false);
-          clearDue(dueItemIds(entry), inboxActs.remindMany);
-        },
-      }
-    : undefined;
-
   const openPlace = () =>
     router.push(
       onOwnTab(
@@ -397,8 +385,7 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      remind={doors.remind.itemMenu(item)}
-      markRead={markRead}
+      onInView={doors.inView(entry.key)}
       thread={body}
       onOpenThread={open}
       foot={(onScreen) => (
@@ -602,19 +589,6 @@ function ManagerThreadCard({
       params: { id: agentId, root: rootId },
     });
 
-  // Note that reading the thread reads its asks too, and clears the reminders of theirs the model says came due (`dueAsks`), those still ahead kept, as the panel's feed does.
-  const markRead: BarAction | undefined = entry.unread
-    ? {
-        label: INBOX_READ_MARK.READ,
-        symbol: GLYPH.MARK_READ,
-        onPress: () => {
-          mark(READ_MARK.READ);
-          inboxActs.markAll(asks.map(({ item }) => item));
-          clearDue(dueItemIds(entry), inboxActs.remindMany);
-        },
-      }
-    : undefined;
-
   // The newest of the thread's asks that waits on the reader, which its box holds.
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined)?.item;
   const ask = asking === undefined ? undefined : rowAsk(asking, readerId);
@@ -632,13 +606,7 @@ function ManagerThreadCard({
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-        remind={doors.remind.threadMenu({
-          agentId,
-          rootId,
-          remindAt: entry.remindAt,
-          asks: asks.map(({ item }) => item),
-        })}
-        markRead={markRead}
+        onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
         foot={(onScreen) => (
@@ -695,6 +663,7 @@ function AgentFailedCard({
       at={entry.failedAt}
       now={doors.drawing.now}
       onOpen={openAgent}
+      onInView={doors.inView(entry.key)}
     />
   );
 }
@@ -724,7 +693,6 @@ export function InboxFeedList({
   entries,
   readerId,
   workspaceId,
-  remind,
   onOpenItem,
   onRefresh,
   empty,
@@ -735,7 +703,6 @@ export function InboxFeedList({
   readonly unreadsOnly: boolean;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
-  readonly remind: ReturnType<typeof useRemind>;
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
@@ -744,16 +711,18 @@ export function InboxFeedList({
   const writerOpen = useWriterOpen();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
+  // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
+  const inView = useFeedViewReads(entries);
 
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
         key={entry.key}
         entry={entry}
-        doors={{ readerId, pictureOf, remind, onOpenItem, drawing, writerOpen }}
+        doors={{ readerId, pictureOf, onOpenItem, drawing, writerOpen, inView }}
       />
     ),
-    [readerId, pictureOf, remind, onOpenItem, drawing, writerOpen],
+    [readerId, pictureOf, onOpenItem, drawing, writerOpen, inView],
   );
 
   return (
