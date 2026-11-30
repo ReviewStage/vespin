@@ -44,7 +44,7 @@ const SHEET_WORDS = {
 } as const;
 
 /** One key the sheet lists: what it does, and its chord. */
-export interface SheetKey {
+interface SheetKey {
   readonly label: string;
   readonly chord: ShortcutChord;
 }
