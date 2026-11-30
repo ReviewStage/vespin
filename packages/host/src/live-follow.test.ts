@@ -539,3 +539,46 @@ it.effect(
       yield* Fiber.interrupt(following);
     }),
 );
+
+it.effect(
+  "a held poll that fails once its hold has run is asked again past its sync id rather than whole",
+  () =>
+    Effect.gen(function* () {
+      const foreground = yield* testForegroundClock;
+      const asked: (string | undefined)[] = [];
+      const cut = yield* Deferred.make<void>();
+
+      const read = (next: string): SealedRead<Part> => ({
+        url: LIVE_POLL_URL,
+        queries: {
+          left: { ...sealed("left"), rows: [], sync: { next } },
+          right: { ...sealed("right"), rows: [], sync: { next } },
+        },
+      });
+
+      const poll = (_after: string | undefined, _cursor?: string, sync?: string) =>
+        Effect.gen(function* () {
+          asked.push(sync);
+
+          // Note that the first poll is held past its deadline and fails, as one the service's instance went away under does; the rest are held.
+          if (asked.length > 1) return yield* Effect.never;
+          yield* Deferred.await(cut);
+
+          return { failure: "unavailable" };
+        });
+
+      const following = yield* Effect.forkChild(
+        followTakingRows<Part, unknown>({ poll }, read("10"), Schema.Unknown, () => Effect.void),
+      ).pipe(Effect.provideService(ForegroundClock, foreground));
+
+      yield* settled;
+      yield* TestClock.adjust(Duration.seconds(35));
+      yield* Deferred.succeed(cut, undefined);
+      yield* settled;
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* settled;
+
+      assert.deepEqual(asked.slice(0, 2), ["10", "10"]);
+      yield* Fiber.interrupt(following);
+    }),
+);

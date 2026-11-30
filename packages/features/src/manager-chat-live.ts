@@ -27,6 +27,7 @@
  * kind but 👍 and 👎.
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
@@ -42,6 +43,7 @@ import {
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
+import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
 import { trimmedText } from "./text-schema.js";
 
 /** Who wrote a message of a Manager's chat: a person, or the Manager itself. */
@@ -96,8 +98,6 @@ export type ManagerChatReactRequest = typeof managerChatReactRequestSchema.Type;
 export const managerChatReactAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
-
-export type ManagerChatReactAnswer = typeof managerChatReactAnswerSchema.Type;
 
 /**
  * A member's edit of their own message of a Manager's chat
@@ -161,6 +161,29 @@ export function withReaction(
   return [...reactions, next].sort((a, b) => reactionRank(a.kind) - reactionRank(b.kind));
 }
 
+/**
+ * The reaction an emoji Slack names is given and kept as: its kind, Slack's
+ * first name for it, or the name an offered reaction shipped with where it
+ * is one (👍 is `thumbsup`, never `+1`), so one emoji given by any of its
+ * names is one reaction; none where Slack names no such emoji.
+ */
+function reactionOf(index: SlackEmojiIndex, found: SlackEmoji | undefined): SlackEmoji | undefined {
+  if (found === undefined) return undefined;
+  const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.emoji === found.emoji);
+
+  return { emoji: found.emoji, name: offered ?? found.name };
+}
+
+/** The reaction a name Slack gives an emoji is kept as (`reactionOf`): `+1` as `thumbsup`, `tada` as itself. */
+export function reactionOfName(index: SlackEmojiIndex, name: string): SlackEmoji | undefined {
+  return reactionOf(index, index.byName(name));
+}
+
+/** The reaction an emoji is kept as (`reactionOf`), however its variation selector is spelled. */
+export function reactionOfEmoji(index: SlackEmojiIndex, emoji: string): SlackEmoji | undefined {
+  return reactionOf(index, index.byEmoji(emoji));
+}
+
 /** How many messages one page of a Manager's chat holds. */
 export const MANAGER_CHAT_PAGE = 50;
 
@@ -201,27 +224,40 @@ export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
  * message go in the draw its row lands in, whether or not the send has
  * answered.
  */
+export const managerChatMessageRowFields = {
+  id: EffectSchema.String,
+  seq: countedNumber,
+  clientKey: EffectSchema.String,
+  /** Who wrote it; an author this build does not know reads as a person, drawn under the name the row carries and never as the Manager's own words. */
+  authorKind: literalsReadingUnknown(
+    Object.values(MANAGER_CHAT_AUTHOR),
+    MANAGER_CHAT_AUTHOR.PERSON,
+  ),
+  authorUserId: EffectSchema.NullOr(EffectSchema.String),
+  authorName: EffectSchema.String,
+  text: EffectSchema.String,
+  attachments: EffectSchema.Array(managerChatAttachmentSchema),
+  threadRoot: EffectSchema.NullOr(EffectSchema.String),
+  broadcast: EffectSchema.Boolean,
+  turnId: EffectSchema.NullOr(EffectSchema.String),
+  lineId: EffectSchema.NullOr(EffectSchema.String),
+  /**
+   * The Inbox message whose words it carries: a person's reply on the thread
+   * of an ask that stands on a message of the chat, written to the chat too,
+   * so a reader drawing that Inbox thread beside the chat skips its copy.
+   * Null on every other message, and absent from a service before it.
+   */
+  inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  createdAt: countedNumber,
+  editedAt: EffectSchema.NullOr(countedNumber),
+  reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
+  reactionCounts: EffectSchema.optionalKey(EffectSchema.Array(countedNumber)),
+  reactionsReacted: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.Boolean)),
+  reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+};
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct({
-    id: EffectSchema.String,
-    seq: countedNumber,
-    clientKey: EffectSchema.String,
-    authorKind: EffectSchema.Literals(Object.values(MANAGER_CHAT_AUTHOR)),
-    authorUserId: EffectSchema.NullOr(EffectSchema.String),
-    authorName: EffectSchema.String,
-    text: EffectSchema.String,
-    attachments: EffectSchema.Array(managerChatAttachmentSchema),
-    threadRoot: EffectSchema.NullOr(EffectSchema.String),
-    broadcast: EffectSchema.Boolean,
-    turnId: EffectSchema.NullOr(EffectSchema.String),
-    lineId: EffectSchema.NullOr(EffectSchema.String),
-    createdAt: countedNumber,
-    editedAt: EffectSchema.NullOr(countedNumber),
-    reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
-    reactionCounts: EffectSchema.optionalKey(EffectSchema.Array(countedNumber)),
-    reactionsReacted: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.Boolean)),
-    reactionEmoji: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  }),
+  row: EffectSchema.Struct(managerChatMessageRowFields),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
@@ -239,6 +275,7 @@ export const MANAGER_CHAT_READ = liveRead({
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+    reactions: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: { messages: MESSAGES },
@@ -260,8 +297,13 @@ export interface ManagerChatPageView {
   readonly before?: number;
 }
 
-/** A message from its row: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, and one with no emoji beside it drawn by its name alone. */
-function messageOf(row: ManagerChatLiveRow): ManagerChatLiveMessage {
+/** The lists a message's row carries its reactions in, which a reader zips into one (`managerChatMessageOf`). */
+type ReactionLists = "reactionKinds" | "reactionCounts" | "reactionsReacted" | "reactionEmoji";
+
+/** A message from its row, any read's row that carries a message's fields: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, and one with no emoji beside it drawn by its name alone. */
+export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
+  row: Row,
+): Omit<Row, ReactionLists> & { readonly reactions?: readonly ManagerChatReactionCount[] } {
   const { reactionKinds, reactionCounts, reactionsReacted, reactionEmoji, ...message } = row;
 
   if (reactionKinds === undefined) return message;
@@ -327,7 +369,7 @@ export function withEditPress<Message extends ManagerChatLiveMessage>(
 /** A page of the chat from its rows: at most a page of them, newest first, and where the next older page stands before, where the statement read past the page. */
 export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(messageOf);
+  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(managerChatMessageOf);
   const oldest = messages.at(-1);
 
   return ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined

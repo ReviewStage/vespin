@@ -1,3 +1,9 @@
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+} from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -10,7 +16,7 @@ import {
   ORDER,
 } from "./live-read.js";
 import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
-import { chapterSchema } from "./pull-request-chapters.js";
+import { chapterReadSchema } from "./pull-request-chapters.js";
 import {
   PULL_REQUEST_CHAPTERS_CALL_FAILURE,
   type PullRequestChaptersAnswerView,
@@ -49,18 +55,25 @@ const commitSchema = EffectSchema.NonEmptyString;
  * refuses rather than the decode, as the read does.
  */
 const chaptersLiveRowSchema = EffectSchema.Struct({
-  status: EffectSchema.Literals([
-    PULL_REQUEST_CHAPTERS_STATE.GENERATING,
-    PULL_REQUEST_CHAPTERS_STATE.FAILED,
-    PULL_REQUEST_CHAPTERS_STATE.READY,
-  ]),
+  /** Where its generation stands; a state this build does not know is what the row is (`itemKind`), so the row is left out and the chapters read as none, as the read's do. */
+  status: itemKind(
+    EffectSchema.Literals([
+      PULL_REQUEST_CHAPTERS_STATE.GENERATING,
+      PULL_REQUEST_CHAPTERS_STATE.FAILED,
+      PULL_REQUEST_CHAPTERS_STATE.READY,
+    ]),
+  ),
   headSha: commitSchema,
   baseSha: commitSchema,
+  /** A failure this build does not know reads as unexpected, as the read's does. */
   failureKind: EffectSchema.NullOr(
-    EffectSchema.Literals(Object.values(PULL_REQUEST_CHAPTERS_FAILURE_KIND)),
+    literalsReadingUnknown(
+      Object.values(PULL_REQUEST_CHAPTERS_FAILURE_KIND),
+      PULL_REQUEST_CHAPTERS_FAILURE_KIND.UNEXPECTED,
+    ),
   ),
   model: EffectSchema.NullOr(EffectSchema.String),
-  chapters: EffectSchema.NullOr(EffectSchema.Array(chapterSchema)),
+  chapters: EffectSchema.NullOr(EffectSchema.Array(chapterReadSchema)),
   startedAt: countedNumber,
 });
 
@@ -73,11 +86,11 @@ const chaptersParts = {
   }),
 };
 
-/** Whether the reader can generate chapters on a key of their own, and on which model and whose key, absent from a service older than it. */
+/** Whether the reader can generate chapters on a key of their own, and on which model and whose key, absent from a service older than it; each on a provider this build does not know read as the read's are. */
 const chaptersBeside = {
   generatable: EffectSchema.Boolean,
-  runsOn: EffectSchema.optionalKey(chaptersRunsOnSchema),
-  runsOnChoices: EffectSchema.optionalKey(EffectSchema.Array(chaptersRunsOnSchema)),
+  runsOn: optionalReadingUnknown(chaptersRunsOnSchema),
+  runsOnChoices: EffectSchema.optionalKey(arrayReadingKnown(chaptersRunsOnSchema)),
 };
 
 /**

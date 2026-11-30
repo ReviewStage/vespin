@@ -273,6 +273,17 @@ describe("an Undo of tasks moved together", () => {
   });
 });
 
+describe("an Undo of a section's delete", () => {
+  it("puts every row back though it is pressed before the delete is read, as a delete said at once offers it", () => {
+    const state = launchWithThree();
+    const launch = state.sections.find((section) => section.id === LAUNCH) ?? assert.fail();
+    const undo = undeleteWrites(state, state, launch, 40);
+    const deleted = applyAll(state, [{ kind: TASK_SECTION_WRITE.DELETE, id: LAUNCH }], 30);
+
+    assert.deepEqual(tasksIn(applyAll(deleted, undo, 40), LAUNCH), [TASK(1), TASK(2), TASK(3)]);
+  });
+});
+
 describe("a Manager in a section", () => {
   const MANAGER = "0a1b2c3d-0000-4000-8000-200000000001";
 

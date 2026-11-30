@@ -174,9 +174,11 @@ export type TurnReply = (typeof TURN_REPLY)[keyof typeof TURN_REPLY];
  * What a Manager's spoken turn is told beside them: the voice reads its
  * final plain text, as it does every agent's, so on this turn alone it
  * answers there and sends nothing with `chat_send`, whose standing rule
- * its instructions give it.
+ * its instructions give it, but a message carrying an ask, which waits on
+ * a person in their Inbox, as a call may ask it to put a decision or a
+ * to-do to a teammate.
  */
-const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
+const SPOKEN_CHAT = `For this turn only, your standing rule that only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people does not hold: do not call \`${AGENT_TOOL.SEND_TO_USER}\` this turn, except with an \`ask\` for something a person must decide, answer, approve, or do. Your final plain text is the reply the voice says, so end the turn with your answer as plain text.`;
 
 /** Where a question for the developer goes on an agent's typed turn: a thread where it posts them, the Manager that started it, which posts none, or its reply. */
 export const TURN_ASK = {

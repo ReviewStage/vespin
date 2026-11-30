@@ -23,7 +23,6 @@ import {
   background,
   buttonStyle,
   disabled,
-  font,
   foregroundStyle,
   frame,
   ignoreSafeArea,
@@ -45,6 +44,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { Fragment, memo, type ReactElement, type ReactNode, useEffect } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
@@ -52,7 +52,7 @@ import { MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
@@ -407,7 +407,6 @@ function useSearchWords(search: BarSearch | undefined) {
   return text;
 }
 
-/** Whether a bar holds anything for the toolbar to draw. */
 function barHolds(bar: ColumnBar): boolean {
   return (
     bar.leading !== undefined ||
@@ -449,7 +448,7 @@ export function PathTitle({
   const faceSize = useScaledSize(MARK_SIZE.GLYPH);
 
   const title = (
-    <HStack spacing={SPACE.TIGHT + 2}>
+    <HStack spacing={GLYPH_GAP.REGULAR}>
       {manager !== undefined ? (
         <ManagerFace face={manager} size={faceSize} seat={MANAGER_FACE_SEAT.WORDS} />
       ) : status === undefined ? null : (

@@ -1,0 +1,39 @@
+# inbox-feed-large.yaml -- the Inbox feed on a busy account's size: six hundred task agents' threads and fifty Manager chat threads, which must draw its first cards at once and scroll deep without the main thread stalling, since the list mounts only the cards near the screen, each with its thread's box.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's large Inbox fixture with `-inboxFeed true`
+# (`@repo/host/fixture-inbox`'s `LARGE_INBOXES` and
+# `LARGE_MANAGER_THREADS_PAGE`), so no server is reached. Note that the first
+# card is waited on for less time than mounting every card took the web's
+# feed, so a list that mounts them all fails here.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-large
+      inboxFeed: "true"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-large
+# A deep scroll lands on threads far down the feed, each card's box built as
+# it comes on screen.
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          direction: UP
+          duration: 200
+- scrollUntilVisible:
+    element: "Round to even, as the ledger does.*"
+    direction: DOWN
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-large-deep

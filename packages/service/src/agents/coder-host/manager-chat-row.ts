@@ -15,20 +15,24 @@ import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-s
 import {
   MANAGER_CHAT_OUTCOME,
   managerChatIdsOf,
+  queryManagerChat,
+  readManagerChatMessage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { latestTurnsOf } from "@repo/database/models/message-reads";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Option } from "effect";
+import { logStoreFailure } from "../../http/store-failure.js";
 
-/** What the Manager says in one message: its words, the files it shows, and the message whose thread it replies in, posted to the chat too where `broadcast`. */
+/** What the Manager says in one message: its words, the files it shows, and the message whose thread it replies in. */
 export interface ManagerChatSaid {
   readonly clientKey: string;
   readonly text: string;
   readonly attachments: readonly ManagerChatAttachment[];
   readonly inReplyTo?: string | undefined;
-  readonly broadcast?: boolean | undefined;
 }
 
 /** What writing the Manager's message came to: kept, under its id, in its thread's root's thread where it is a reply; refused, naming no message of the chat to reply to; or not kept, no id of its key free, or no chat its starter reaches. */
@@ -46,6 +50,9 @@ export type ManagerSaid =
     }
   | { readonly kind: typeof MANAGER_SAID.NO_THREAD }
   | { readonly kind: typeof MANAGER_SAID.UNKEPT };
+
+/** The most of a turn's messages read to learn the thread it answers: far more than a person sends one turn. */
+const TURN_MESSAGES = 100;
 
 /** The turn the Manager's conversation runs now, which its message stands with; none where none runs. */
 const runningTurnOf = (manager: Agent) =>
@@ -81,7 +88,7 @@ export function writeManagerSaid(
         text: said.text,
         attachments: said.attachments,
         inReplyTo: said.inReplyTo ?? null,
-        broadcast: said.inReplyTo !== undefined && said.broadcast === true,
+        broadcast: false,
         turnId,
         lineId: null,
         now,
@@ -102,4 +109,60 @@ export function writeManagerSaid(
 
     return { kind: MANAGER_SAID.UNKEPT } as const;
   });
+}
+
+/**
+ * The thread the Manager's running turn answers: the one thread every
+ * person's message the turn took in stands in, by its root's id, read off
+ * the lines the turn took rather than the turn a message awaited when sent,
+ * since a message sent mid-turn may wait on the next run. None where no
+ * turn runs, the turn took no person's message, or it took one at the
+ * chat's top or messages of two threads, since then no one thread is the
+ * turn's.
+ */
+export function turnThreadOf(
+  manager: Agent,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const turnId = yield* runningTurnOf(manager);
+
+    if (turnId === null) return undefined;
+
+    const taken = yield* queryManagerChat(manager.userId, manager.id, {
+      takenBy: turnId,
+      limit: TURN_MESSAGES,
+    });
+
+    const places = new Set(taken.map((message) => message.threadRoot));
+
+    const [place] = places;
+
+    return places.size === 1 && place !== null && place !== undefined ? place : undefined;
+  });
+}
+
+/**
+ * What a Manager is told after a member's words on the thread of an ask it
+ * made on a message of its chat (`chat_send`'s `ask`), whose key is that
+ * message's id: to reply in that message's thread, since it posts on no
+ * Inbox thread. Nothing for a coding agent's thread, or a Manager's older
+ * one under a key of its own, which names no message of its chat; nor where
+ * the chat cannot be read, logged, since the member's words reach the
+ * Manager all the same.
+ */
+export function chatThreadNote(
+  agent: Agent,
+  key: string,
+): Effect.Effect<string, never, DatabaseServices> {
+  if (agent.kind !== AGENT_KIND.MANAGER) return Effect.succeed("");
+
+  return readManagerChatMessage(agent.userId, agent.id, key).pipe(
+    Effect.map((message) =>
+      Option.isSome(message)
+        ? `\n\nThis ask stands on your chat message ${key}: reply with ${AGENT_TOOL.SEND_TO_USER} in thread_ts ${key}.`
+        : "",
+    ),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ""),
+  );
 }

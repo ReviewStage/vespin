@@ -188,6 +188,10 @@ export interface SteerLine {
 export interface SteerChat {
   readonly id: string;
   readonly threadRoot: string | null;
+  /** The message's words where they are not the line's: a reply on an ask's Inbox thread keeps the member's words, without the lead that names the ask to the agent. */
+  readonly text?: string | undefined;
+  /** The Inbox message whose words it carries, which a reader drawing that thread beside the chat skips. */
+  readonly inboxMessageId?: string | undefined;
 }
 
 /** Another coding agent as the row of a line it sends keeps it: by its name, id, and model. */
@@ -709,6 +713,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           agentId: agent.id,
           userId: author.userId,
           authorName: author.name,
+          text: line.chat.text,
+          inboxMessageId: line.chat.inboxMessageId,
         };
 
   const heading = headingOf(

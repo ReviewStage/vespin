@@ -8,6 +8,7 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationListGroup,
   type AutomationRunReason,
   type AutomationRunSummary,
   type AutomationScope,
@@ -208,6 +209,26 @@ export const AUTOMATION_RUN_STANDING = {
 export type AutomationRunStanding =
   (typeof AUTOMATION_RUN_STANDING)[keyof typeof AUTOMATION_RUN_STANDING];
 
+/** The Automations page's two tabs, which the bar at its top moves between: the automations, and every run of them. */
+export const AUTOMATIONS_TAB = {
+  LIST: "list",
+  RUNS: "runs",
+} as const;
+
+export type AutomationsTab = (typeof AUTOMATIONS_TAB)[keyof typeof AUTOMATIONS_TAB];
+
+/** What each tab is called, in the bar's order. */
+export const AUTOMATIONS_TAB_WORDS = {
+  [AUTOMATIONS_TAB.LIST]: "Automations",
+  [AUTOMATIONS_TAB.RUNS]: "Runs",
+} as const satisfies Record<AutomationsTab, string>;
+
+/** What the tabs' bar, and the narrowing of the runs beside it, are heard as. */
+export const AUTOMATIONS_TABS_HEARD = {
+  TABS: "Show",
+  RUNS_SHOWN: "Runs shown",
+} as const;
+
 /** Which of a workspace's runs its Runs list shows: all of them, the ones whose agent still works, or the ones that failed. */
 export const RUNS_SHOWN = {
   ALL: "all",
@@ -270,6 +291,22 @@ export type AutomationNext =
   | { readonly kind: typeof AUTOMATION_NEXT.UNSCHEDULED }
   | { readonly kind: typeof AUTOMATION_NEXT.RAN }
   | { readonly kind: typeof AUTOMATION_NEXT.AT; readonly at: number };
+
+/**
+ * The list's folded groups with `group` folded or opened as asked, each
+ * group named once and every other group as it stood, so a fold asked for
+ * before the account's folds were read is laid over them as asked, never as
+ * a toggle that the folds read could undo.
+ */
+export function automationFoldsWith(
+  folds: readonly AutomationListGroup[],
+  group: AutomationListGroup,
+  folded: boolean,
+): readonly AutomationListGroup[] {
+  const others = folds.filter((each) => each !== group);
+
+  return folded ? [...others, group] : others;
+}
 
 /** One owner's automations, in the order the list was asked for. */
 export interface AutomationGroup {
@@ -483,12 +520,18 @@ export function automationGroups(
   });
 }
 
-/** The one-time automations that ran and stand paused for it, in `order`, which the list folds away under Finished. */
+/**
+ * The one-time automations that ran and stand paused for it, which the list
+ * folds away under Finished as their history: the one that ran last first,
+ * whatever order the list was asked for, since what they did is the one thing
+ * left to read of them, and a tie to the newest made.
+ */
 export function finishedAutomations(
   automations: readonly AutomationSummary[],
-  order: AutomationsOrder = DEFAULT_AUTOMATIONS_ORDER,
 ): readonly AutomationSummary[] {
-  return automations.filter(automationFinished).toSorted(byOrder(order));
+  return automations
+    .filter(automationFinished)
+    .toSorted((a, b) => byInstant(a.lastRun?.firedAt, b.lastRun?.firedAt, true) || byNewest(a, b));
 }
 
 /**
@@ -661,6 +704,19 @@ export function automationRunTitle(run: AutomationRunSummary): string {
   if (title !== null && !titlesNothing(title)) return title;
 
   return automationFiringTitle(run.firing);
+}
+
+/**
+ * What a finished one-time automation's run did, as its row in Finished says
+ * it, so the list keeps what each was used for: the agent it started, by its
+ * title, or that it started one with none yet; and why it did not start,
+ * where it did not.
+ */
+export function automationRanLine(run: AutomationRunSummary): string {
+  if (run.agent === null) return automationRunLine(run);
+  const title = run.agent.title;
+
+  return title === null || titlesNothing(title) ? "Started an agent" : `Started “${title}”`;
 }
 
 /** Where one agent's run stands among its automation's runs that started an agent: that run, its place counted from the oldest, and the agents of the runs either side. */

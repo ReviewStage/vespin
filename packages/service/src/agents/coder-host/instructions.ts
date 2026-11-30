@@ -19,7 +19,7 @@ import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
 import { offers } from "../tool-catalog/catalog.js";
-import type { AgentStanding } from "../tool-catalog/gates.js";
+import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
 import { writtenMention } from "../written-mentions.js";
 import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
@@ -65,12 +65,16 @@ const UNCLEAR_LINE =
  * unclear request's lines: its page is a chat, whose every message from it
  * is a `chat_send` call, so its plain text and its other calls are never
  * shown, and it writes there as a coworker on Slack, in several short
- * messages, replying in the thread of the message it answers; and, where it
- * posts Inbox threads, that its chat is for answers and reports and every
- * ask goes to the Inbox.
+ * messages, replying in the thread of the message it answers; and, where
+ * its asks reach an Inbox, that every ask is an `ask` on its message.
  */
-function chatLine(posts: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. ${posts ? `Use chat to answer and report. Don't ask people things in chat. If you need someone to decide, answer, approve, or do something, post it to the Inbox with \`${INBOX_TOOLS.POST.name}\`, even if it's a small question, and mention in chat that it's there.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
+function chatLine(asks: boolean): string {
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
+}
+
+/** Whether a Manager's asks reach an Inbox: the member they would wait on keeps one, which words `chat_send`'s `ask`. */
+function asksInChat(standing: AgentStanding): boolean {
+  return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
 }
 
 export const CODER_HARNESS = {
@@ -375,6 +379,8 @@ export function coderInstructions(
   const publishes = repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
+  // Note that a Manager posts no thread of its own, its asks standing on its chat's messages as Inbox threads all the same.
+  const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
   const shell = harness === CODER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
   const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
@@ -399,7 +405,7 @@ export function coderInstructions(
         ]
       : []),
     chats
-      ? chatLine(posts)
+      ? chatLine(asks)
       : "The developer reads your last message before you stop as your reply, so put everything essential in it.",
     ...(posts && !chats
       ? [
@@ -425,7 +431,7 @@ export function coderInstructions(
           closed: !memberToken && wakesOff.includes(GITHUB_WAKE.CLOSED),
           dequeued: !memberToken && wakesOff.includes(GITHUB_WAKE.DEQUEUED),
         })),
-    ...namingLines(repository, ownTask, workspace, posts),
+    ...namingLines(repository, ownTask, workspace, posts || asks),
   ];
 
   return lines.join("\n");
@@ -449,14 +455,14 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 /**
  * What a Manager is told beyond the coder's lines: its role, the greeting its
  * conversation opens on,
- * how it starts and briefs work, and when it reaches a person, its threads
- * named only where it posts them (`inbox_post`, behind its Inbox). Note that
+ * how it starts and briefs work, and when it reaches a person, its asks
+ * named only where they reach an Inbox (`chat_send`'s `ask`). Note that
  * this is short on purpose, as its starter asked: each tool's description
  * carries how to call it, so these lines say only what a Manager does that a
  * coder does not. The agents it starts get no prompt of their own; the
  * brief it writes carries their context.
  */
-export function managerInstructions(place: ManagerPlace, posts: boolean): string {
+export function managerInstructions(place: ManagerPlace, asks: boolean): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
@@ -465,11 +471,11 @@ export function managerInstructions(place: ManagerPlace, posts: boolean): string
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
-    `Relay what people tell you, in your chat${posts ? " or on a thread" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
-    ...(posts
+    `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
+    ...(asks
       ? [
-          "If one of your agents says something is for a person to decide, post it to the Inbox instead of deciding it yourself.",
-          `A thread you post carries everything its reader needs to answer: the pictures, the facts, and the choice, never a pointer to another task, agent, or description. To show an agent's pictures, ask it for the ids \`${AGENT_TOOL.SHOW_MEDIA}\` answered and draw each in the body as \`![alt](<id> "caption")\`, and a description's picture by the address \`${AGENT_TOOL.READ_TASK}\` writes it at.`,
+          `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,
+          `An ask you send carries everything its reader needs to answer: the pictures, the facts, and the choice, never a pointer to another task, agent, or description. To show an agent's pictures, ask it for the ids \`${AGENT_TOOL.SHOW_MEDIA}\` answered and draw each in the text as \`![alt](<id> "caption")\`, and a description's picture by the address \`${AGENT_TOOL.READ_TASK}\` writes it at.`,
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
@@ -576,7 +582,5 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  const posts = offers(context.standing, INBOX_TOOLS.POST.name);
-
-  return `${coder}\n${managerInstructions({ name: agent.title, repositories }, posts)}`;
+  return `${coder}\n${managerInstructions({ name: agent.title, repositories }, asksInChat(context.standing))}`;
 }

@@ -18,6 +18,7 @@ import {
   listSessionEntrySubkeys,
   loadSessionEntries,
   loadSessionEntryPage,
+  markSessionBroken,
   markSessionsForResume,
   type SessionEntryPage,
 } from "../claude-session-entries.js";
@@ -214,7 +215,8 @@ it.layer(getTestDB())("an agent's stored CLI transcript", (it) => {
           { type: "agent", agent: { agentId: "agent-cursor" } },
         ]);
         assert.equal(yield* holdsSession(tail.userId, tail.conversationId, "agent-cursor"), true);
-        yield* copySessionEntries(source, started.conversationId);
+        // Note that the copy takes one row a batch, so its rows land across batches in their order.
+        yield* copySessionEntries(source, started.conversationId, undefined, { rowsPerBatch: 1 });
         assert.equal(yield* holdsSession(started.userId, started.conversationId, SESSION), true);
         assert.deepEqual(yield* loaded(started.userId, started.conversationId, MAIN), [
           root("a"),
@@ -368,5 +370,38 @@ it.layer(getTestDB())("an agent's stored CLI transcript", (it) => {
       assert.deepEqual(yield* loaded(userId, conversationId, MAIN), []);
       assert.deepEqual(yield* loaded(kept.userId, kept.conversationId, MAIN), [entry("k")]);
     }),
+  );
+
+  it.effect(
+    "a Start's copy cut off between its batches holds no session, and copying again leaves one whole copy, held where its source's is and broken where its source's is",
+    () =>
+      Effect.gen(function* () {
+        const source = yield* openAgent;
+        const started = yield* openAgent;
+        const gapped = { ...MAIN, sessionId: "7a2d3b5f-1e4c-4d66-8b9f-3a8e2c0d1f22" };
+        const whole = [root("a"), entry("b"), entry("c")];
+        yield* appendSessionEntries(source.userId, source.conversationId, MAIN, whole);
+        yield* appendSessionEntries(source.userId, source.conversationId, gapped, [root("g")]);
+        yield* markSessionBroken(source.userId, source.conversationId, gapped.sessionId);
+
+        // Note that a copy cut off after its first batch, by a failure or its instance going away, leaves that batch's rows and its guard on each session it copies.
+        yield* appendSessionEntries(started.userId, started.conversationId, MAIN, [root("a")]);
+        yield* markSessionBroken(started.userId, started.conversationId, MAIN.sessionId);
+        assert.equal(
+          yield* holdsSession(started.userId, started.conversationId, SESSION),
+          false,
+          "a copy cut off holds no session a launch would resume from",
+        );
+
+        yield* copySessionEntries(source, started.conversationId, undefined, { rowsPerBatch: 2 });
+
+        assert.deepEqual(yield* loaded(started.userId, started.conversationId, MAIN), whole);
+        assert.equal(yield* holdsSession(started.userId, started.conversationId, SESSION), true);
+        assert.equal(
+          yield* holdsSession(started.userId, started.conversationId, gapped.sessionId),
+          false,
+          "a session broken in the source stays broken in the copy",
+        );
+      }),
   );
 });

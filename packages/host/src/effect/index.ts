@@ -53,7 +53,14 @@ export { type ConnectWebSocket, openTerminalSocketOver } from "../web-socket-ter
 
 export { layersInOrder } from "./composer.js";
 
-export { HostAssemblyTag, HostTag, hostStandingLayer } from "./host.js";
+export {
+  HostAssemblyTag,
+  type HostOpening,
+  HostOpeningTag,
+  HostTag,
+  hostStandingBesideOpeningLayer,
+  hostStandingLayer,
+} from "./host.js";
 
 export { hostKernelLayer } from "./kernel.js";
 
@@ -62,7 +69,6 @@ export {
   AppIdentity,
   ComputerUseHelper,
   Environment,
-  type FileDownloadSeam,
   type HostReporter,
   IdSource,
   type LocalAgentCommand,
@@ -73,7 +79,6 @@ export {
   type LoopStallsSeam,
   MirrorPlatform,
   type MirrorPlatformSeam,
-  PlatformFileDownload,
   PlatformLoopStalls,
   PlatformRenewalWindow,
   PlatformScreensInProcess,

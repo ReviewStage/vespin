@@ -283,51 +283,72 @@ function peekOf(
   return drawnFrom(state?.data, state?.status === "error");
 }
 
+/** One owner's pictures a page reads: its id, and the pictures among them on screen and about to scroll in. */
+export interface OwnedPictures {
+  readonly ownerId: string;
+  readonly ids: readonly string[];
+}
+
 /**
- * A page's pictures among `ids`, those on screen and those about to scroll
- * in: each read ahead through the query it is drawn by (`fetchQuery`) and by
- * the loader (`Image.prefetch`), neither of which the page listens to, so no
- * picture landing draws the page again; and each handed to its row by its id
- * (`refOf`), which it reads where it is drawn under `PicturesProvider`.
+ * A page's pictures of several owners of one kind, such as a Manager's feed
+ * card's asks' Inbox items, each owner's among its `ids`: each read ahead
+ * through the query it is drawn by (`fetchQuery`) and by the loader
+ * (`Image.prefetch`), neither of which the page listens to, so no picture
+ * landing draws the page again; and each handed to its row by its owner and
+ * its id (`refOf`), which it reads where it is drawn under that owner's
+ * `PicturesProvider`. Note that the function it answers stands while the
+ * account does, so a page holds it as a dependency.
  */
+export function useOwnersPictures(
+  owner: PictureOwner,
+  owned: readonly OwnedPictures[],
+): (ownerId: string) => Pictures {
+  const acts = useHostActs();
+  const client = useQueryClient();
+  const accountId = useAccountId();
+
+  useEffect(() => {
+    if (accountId === undefined) return;
+
+    for (const { ownerId, ids } of owned) {
+      for (const pictureId of ids) {
+        void client
+          .fetchQuery(sourceQuery(acts, accountId, { owner, ownerId }, pictureId))
+          .then(readAhead, () => undefined);
+      }
+    }
+  }, [acts, accountId, client, owned, owner]);
+
+  return useCallback(
+    (ownerId: string): Pictures => {
+      const scope: PictureScope = { owner, ownerId };
+
+      return {
+        refOf: (pictureId) => ({
+          pictureId,
+          peek: () => peekOf(client, sourceQuery(acts, accountId, scope, pictureId).queryKey),
+        }),
+        retry: (pictureId) => {
+          void client.resetQueries({
+            queryKey: sourceQuery(acts, accountId, scope, pictureId).queryKey,
+          });
+        },
+      };
+    },
+    [acts, accountId, client, owner],
+  );
+}
+
+/** A page's pictures among `ids` of one owner, as `useOwnersPictures` reads several owners'. */
 export function usePictures(
   owner: PictureOwner,
   ownerId: string,
   ids: readonly string[],
 ): Pictures {
-  const acts = useHostActs();
-  const client = useQueryClient();
-  const accountId = useAccountId();
-  const scope = useMemo<PictureScope>(() => ({ owner, ownerId }), [owner, ownerId]);
+  const owned = useMemo(() => [{ ownerId, ids }], [ownerId, ids]);
+  const picturesOf = useOwnersPictures(owner, owned);
 
-  useEffect(() => {
-    if (accountId === undefined) return;
-
-    for (const pictureId of ids) {
-      void client
-        .fetchQuery(sourceQuery(acts, accountId, scope, pictureId))
-        .then(readAhead, () => undefined);
-    }
-  }, [acts, accountId, client, ids, scope]);
-
-  const refOf = useCallback(
-    (pictureId: string): PictureById => ({
-      pictureId,
-      peek: () => peekOf(client, sourceQuery(acts, accountId, scope, pictureId).queryKey),
-    }),
-    [acts, accountId, client, scope],
-  );
-
-  const retry = useCallback(
-    (pictureId: string) => {
-      void client.resetQueries({
-        queryKey: sourceQuery(acts, accountId, scope, pictureId).queryKey,
-      });
-    },
-    [acts, accountId, client, scope],
-  );
-
-  return { refOf, retry };
+  return useMemo(() => picturesOf(ownerId), [picturesOf, ownerId]);
 }
 
 /** The key a picture's file is held under, by the account, the agent, and the picture. */

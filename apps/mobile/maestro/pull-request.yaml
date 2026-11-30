@@ -1,4 +1,4 @@
-# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
+# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -198,7 +198,10 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- tapOn: "Teammate invitations"
+- runFlow:
+    file: subflows/open-foot-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Agents"
 # A tap on the agent's row, one element with its pull request's number in
 # its line, opens the agent, never the pull request.
@@ -237,7 +240,10 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- tapOn: "Teammate invitations"
+- runFlow:
+    file: subflows/open-foot-row.yaml
+    env:
+      ROW: "Teammate invitations"
 # Note that iOS never hears a chip as an element of its own, since it stands
 # in its line as a view, so the line is found by what it is heard as
 # (`heardLine`), "Pull request: pull request #128", the chip named by its
@@ -288,6 +294,52 @@ env:
 - assertVisible: ".*1 unresolved conversation"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-failing
+# Its review stands in the bottom bar's Review menu, as the panel's Review
+# press: Request changes… asks its words in a sheet from the foot, laid
+# from its top, whose press waits on them; Cancel lets it go.
+- tapOn: "Review"
+- assertVisible: "Request changes…"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-review-menu
+- tapOn: "Request changes…"
+- extendedWaitUntil:
+    visible: "Summarize the requested changes"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-review-sheet
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+# It stands second in a stack of two, as the panel's Stack chip says it,
+# whose menu lists the stack tip first, this one checked, and opens the
+# other on the tab's stack; Back returns to this one.
+- tapOn: "Stack 2/2"
+- assertVisible: "#128 Invite a teammate by email"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-stack
+- tapOn: "#128 Invite a teammate by email"
+- extendedWaitUntil:
+    visible: "Stack 1/2"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Changes were requested.*"
+    timeout: 10000
+# Its "+ Reviewer" offers the repository's people and its team, who is asked
+# now checked and its author left out, and its "+ Label" the repository's
+# labels, as the panel's pickers do.
+- tapOn: "Reviewer"
+- assertVisible: "web-team"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-reviewer-picker
+- runFlow:
+    file: subflows/dismiss.yaml
+- tapOn: "Label"
+- assertVisible: "bug"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-label-picker
+- runFlow:
+    file: subflows/dismiss.yaml
 # Its Checks row counts them as the panel's tab does, the failed one by a
 # red cross, and pushes their list,
 # each check where it stands and how long it ran; Back returns to the page.

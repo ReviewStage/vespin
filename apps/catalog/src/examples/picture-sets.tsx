@@ -8,16 +8,20 @@ import {
   Text,
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
+import { Predicate } from "effect";
 import { useState } from "react";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+import { useStandIn } from "./video-player";
 
 /**
  * picture-sets.tsx -- several pictures shown together: a few in one row at
  * their own shapes, captioned and stretched to the column; many as
  * thumbnails that wrap, six drawn, the last veiled with how many more; a
- * call's few as thumbnails, one still read and one not kept; and what
+ * call's few as thumbnails, one still read and one not kept; a message's
+ * pictures and recording as thumbnails, the recording its first frame under
+ * a play glyph; and what
  * stands in a picture's place alone, read or gone. A press only counts,
  * since opening a picture over the window is the app's.
  */
@@ -56,6 +60,12 @@ function OpenedLine({ opened }: { opened: number }): React.JSX.Element {
 function PictureSets(): React.JSX.Element {
   const [opened, setOpened] = useState(0);
   const open = () => setOpened((was) => was + 1);
+  const standIn = useStandIn();
+
+  // Note that the recording stands as a tile once this browser has made it, and as a screenshot until then.
+  const recording: PictureState = Predicate.isString(standIn)
+    ? screenshot(1280, 800, "#7af4b3", "#3dc87e")
+    : { kind: PICTURE_STATE.READY, url: standIn.url };
 
   return (
     <>
@@ -131,6 +141,24 @@ function PictureSets(): React.JSX.Element {
               onOpen={open}
             />
           </PictureSet>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="picture-sets-message"
+        title="A message's, as thumbnails: a screenshot and a recording"
+      >
+        <div className="catalog-column">
+          <PictureSet label="Pictures attached" count={2} thumbnails>
+            <PictureSetTile
+              state={screenshot(1280, 800, "#7aa7f4", "#3d5ac8")}
+              width={1280}
+              height={800}
+              words="Members page"
+              onOpen={open}
+            />
+            <PictureSetTile state={recording} words="The invite flow" onOpen={open} />
+          </PictureSet>
+          <OpenedLine opened={opened} />
         </div>
       </CatalogSection>
       <CatalogSection

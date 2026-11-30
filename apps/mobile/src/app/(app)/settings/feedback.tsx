@@ -1,4 +1,4 @@
-// feedback.tsx -- Settings' Send feedback, the panel's feedback form drawn natively: Feedback or Prompt, the words, up to the panel's number of screenshots from the photo picker, and whether to sign it, sent through the host as the panel sends a note.
+// feedback.tsx -- Settings' Send feedback, the panel's feedback form drawn natively: Feedback or Prompt, the words, up to the panel's number of screenshots from the photo picker, and whether to sign it, sent through the host as the panel sends a note; opened from an experiment's row (`?experiment=` its key), feedback on that experiment alone.
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
@@ -18,6 +18,8 @@ import {
 import { lengthCountShown, lengthCountWords } from "@repo/features/length-count";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { isExperiment } from "@repo/settings";
+import { feedbackTitle } from "@repo/settings/experimental-page";
 import {
   AttachRow,
   BUZZ,
@@ -37,7 +39,7 @@ import {
   WordsField,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -106,6 +108,9 @@ function screenshotsOf(pictures: AttachedPictures): readonly FeedbackImage[] {
  */
 export default function FeedbackScreen() {
   const colors = useColors();
+  // The experiment a note is about, where that experiment's row in Experimental opened the page; a key this build doesn't know is about none.
+  const { experiment } = useLocalSearchParams<{ experiment?: string }>();
+  const about = isExperiment(experiment) ? experiment : undefined;
   const acts = useHostActs();
   const write = useWrite();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -195,7 +200,10 @@ export default function FeedbackScreen() {
 
     // Note that a send refused says why under the words rather than in the notice, as the panel's dialog says it under its box.
     void write(
-      () => acts[ACT_KIND.FEEDBACK_SEND]({ submission: draftSubmission(kind, draft, signature) }),
+      () =>
+        acts[ACT_KIND.FEEDBACK_SEND]({
+          submission: draftSubmission(kind, draft, signature, about),
+        }),
       {
         refused: (result) =>
           result.delivered ? undefined : (result.reason ?? FEEDBACK_WORDS.SEND_REFUSAL),
@@ -235,8 +243,54 @@ export default function FeedbackScreen() {
     },
   }));
 
+  const form = (
+    <SettingsForm>
+      {/* Note that the field's count stands under it once its words near the bound, as the panel's counter does, and a refusal stands there instead in the danger's ink. */}
+      <ListSection
+        footer={note ?? (thanked === kind ? FEEDBACK_WORDS.SENT : counted(message))}
+        footerTone={note === undefined ? FOOTER_TONE.NOTE : FOOTER_TONE.FAILURE}
+      >
+        {/* Note that each kind's field stands apart, so a change of kind shows that kind's own words, and is drawn afresh once its words were sent. */}
+        <Fragment key={sends}>
+          <WordsField
+            key={kind}
+            placeholder={FEEDBACK_COPY[kind].placeholder}
+            label={FEEDBACK_COPY[kind].field}
+            initialWords={message}
+            onWords={(typed) => {
+              // Note that the words typed are kept at once, so a send answering before this render commits sees them as edited rather than clearing them.
+              held.current = {
+                ...held.current,
+                words: { ...held.current.words, [kind]: typed },
+              };
+              setWords((current) => ({ ...current, [kind]: typed }));
+              // Note that writing again takes away what stood under the field, so a refusal that no longer holds never hides the count.
+              setNote(undefined);
+              setThanked(undefined);
+            }}
+            autoFocus
+            testId={TEST_IDS.WORDS}
+          />
+        </Fragment>
+        <AttachRow
+          pictures={pictures.attached}
+          onAdd={pictures.attach}
+          onDetach={pictures.detach}
+          onDropPictures={pictures.drop}
+          testId={TEST_IDS.ATTACH}
+        />
+      </ListSection>
+      {signature === undefined ? null : (
+        <ListSection footer={signatureLine(signature, signed)}>
+          <ToggleRow label={FEEDBACK_WORDS.SIGN} on={signed} onChange={setSigned} />
+        </ListSection>
+      )}
+    </SettingsForm>
+  );
+
   return (
     <>
+      {about === undefined ? null : <Stack.Screen options={{ title: feedbackTitle(about) }} />}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.SEND)}
@@ -262,50 +316,14 @@ export default function FeedbackScreen() {
         onDismiss={kept.stay}
       />
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <ScopePicker label={FEEDBACK_WORDS.KIND} scopes={scopes}>
-          <SettingsForm>
-            {/* Note that the field's count stands under it once its words near the bound, as the panel's counter does, and a refusal stands there instead in the danger's ink. */}
-            <ListSection
-              footer={note ?? (thanked === kind ? FEEDBACK_WORDS.SENT : counted(message))}
-              footerTone={note === undefined ? FOOTER_TONE.NOTE : FOOTER_TONE.FAILURE}
-            >
-              {/* Note that each kind's field stands apart, so a change of kind shows that kind's own words, and is drawn afresh once its words were sent. */}
-              <Fragment key={sends}>
-                <WordsField
-                  key={kind}
-                  placeholder={FEEDBACK_COPY[kind].placeholder}
-                  label={FEEDBACK_COPY[kind].field}
-                  initialWords={message}
-                  onWords={(typed) => {
-                    // Note that the words typed are kept at once, so a send answering before this render commits sees them as edited rather than clearing them.
-                    held.current = {
-                      ...held.current,
-                      words: { ...held.current.words, [kind]: typed },
-                    };
-                    setWords((current) => ({ ...current, [kind]: typed }));
-                    // Note that writing again takes away what stood under the field, so a refusal that no longer holds never hides the count.
-                    setNote(undefined);
-                    setThanked(undefined);
-                  }}
-                  autoFocus
-                  testId={TEST_IDS.WORDS}
-                />
-              </Fragment>
-              <AttachRow
-                pictures={pictures.attached}
-                onAdd={pictures.attach}
-                onDetach={pictures.detach}
-                onDropPictures={pictures.drop}
-                testId={TEST_IDS.ATTACH}
-              />
-            </ListSection>
-            {signature === undefined ? null : (
-              <ListSection footer={signatureLine(signature, signed)}>
-                <ToggleRow label={FEEDBACK_WORDS.SIGN} on={signed} onChange={setSigned} />
-              </ListSection>
-            )}
-          </SettingsForm>
-        </ScopePicker>
+        {/* Note that a note about an experiment is feedback alone, so no choice of kind stands over it, as the panel's dialog stands none. */}
+        {about === undefined ? (
+          <ScopePicker label={FEEDBACK_WORDS.KIND} scopes={scopes}>
+            {form}
+          </ScopePicker>
+        ) : (
+          form
+        )}
       </Screen>
     </>
   );

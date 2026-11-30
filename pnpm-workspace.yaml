@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.183
+  ai: 7.0.185
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -41,7 +41,7 @@ catalog:
   "@expo/ui": 58.0.27
   "@fontsource-variable/bricolage-grotesque": 5.3.0
   "@fontsource-variable/geist": 5.3.0
-  "@fontsource-variable/jetbrains-mono": 5.3.0
+  "@fontsource-variable/geist-mono": 5.3.0
   "@sentry/esbuild-plugin": 5.4.0
   "@sentry/node": 11.7.0
   "@sentry/profiling-node": 11.7.0
@@ -75,7 +75,7 @@ catalog:
   expo-image: 58.0.18
   expo-symbols: 58.0.4
   expo-video: 58.0.13
-  jsdom: ^30.0.1
+  jsdom: ^30.1.3
   lucide-react: 1.53.0
   mermaid: 11.17.2
   pg: 8.23.1
@@ -219,9 +219,17 @@ patchedDependencies:
 # 80 ms of every launch with V8's JIT off, on the path to the first frame.
 # The patch unpacks each zone as it is first read, the data an object of
 # enumerable getters, so a lookup by name and `Object.keys` read it as
-# before. It patches the three builds that carry `unpack` (`index.js`,
-# `polyfill.js`, `polyfill-force.js`). Delete it when a release unpacks
-# zones lazily.
+# before. Its first formatter then looked up every skeleton's interval
+# format (what `formatRange` draws with) and built every range pattern from
+# it, though its own `lazyRanges` meant to defer them: the lookup was an
+# argument evaluated up front, and the matcher's spread and the formatter's
+# slots read the ranges at once. That was most of the polyfill's share of
+# an iOS launch, since `@repo/features/time-format.ts` makes its formatters
+# at module load, and the patch builds each format's ranges, and a
+# formatter's, as `formatRange` first reads them, its output the same. It
+# patches the three builds that carry this code (`index.js`, `polyfill.js`,
+# `polyfill-force.js`). Delete each part when a release does the same; an
+# upgrade regenerates the patch with `pnpm patch` against the new version.
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
 #
 # `expo-notifications` 58.1.8's `getPermissionsAsync` runs on Expo's one shared
@@ -265,8 +273,13 @@ patchedDependencies:
 # or a menu item's icon is read as an SF Symbol alone (`systemImageNamed:`),
 # so the Lucide glyphs `@repo/ui-native` draws stood blank in a bar; the patch
 # falls back to the app's asset catalog (`imageNamed:`), as its own tab icons
-# already do. Delete the first when a react-native-screens release carries
-# #4851, and the second when one reads a bar item's symbol from the catalog.
+# already do. And iOS 26's integrated search closes from its own X, which
+# dismisses the search controller without the search bar's cancel, so the
+# field went back behind its button while the list kept the words typed; the
+# patch hears the controller's dismissal (`didDismissSearchController:`) and
+# clears the words, saying so as a cancel does. Delete the first when a
+# react-native-screens release carries #4851, the second when one reads a bar
+# item's symbol from the catalog, and the third when one says a dismissal.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
@@ -296,13 +309,17 @@ patchedDependencies:
 # `ToolbarItem` a `spacerBefore`, which stands the item after a `Spacer` in
 # one `ToolbarItemGroup`, since iOS 26 centers a keyboard bar's lone item,
 # such as a number pad's Done, which neither a `Spacer` inside the item nor
-# a `ToolbarSpacer` moves to the trailing edge. It patches `build/`, which
+# a `ToolbarSpacer` moves to the trailing edge. And it sets a custom
+# family's weight a step heavier under Bold Text (`font` reading SwiftUI's
+# `legibilityWeight`, in a modifier and in a joined Text alike), since Bold
+# Text thickens the system's faces on its own but never an embedded one, such
+# as the app's Geist. It patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.
 # 58.0.29 changes none of the files it patches. Delete it when an `@expo/ui`
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
-# binding, and a toolbar spacer.
+# binding, a toolbar spacer, and a custom face that answers Bold Text.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change
@@ -321,8 +338,18 @@ patchedDependencies:
 # still at its estimate. It patches `dist/`, which Metro reads, never `src/`.
 # Upstream tracks the missing estimate for an unmeasured row as
 # Shopify/flash-list#2526 (fix PR #2531, open), and rows misplaced as they
-# are measured during a fast scroll as #2175. Delete the patch when a release
-# finds the held row outside its drawn rows.
+# are measured during a fast scroll as #2175. It also drops the autoscroll to
+# the end a list had pending once its `autoscrollToBottomThreshold` is taken
+# away: bounds stop being checked then, so the pending scroll was never
+# cleared, and the transcript, which takes the threshold away as the reader
+# opens a row, scrolled the row they opened off the screen under what it
+# opened below it. And it leaves a scroll that reaches a list before its
+# first layout out of viewability: recording it read a layout manager not yet
+# made and threw, a fatal error on an iOS transcript as the keyboard rose
+# (Shopify/flash-list#2551, fix PRs #2552 and #2556, open).
+# Delete the patch when a release finds the held row outside its drawn rows,
+# clears a pending autoscroll as its threshold goes, and skips viewability
+# before the first layout.
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
 #
 # `@tiptap/extension-list` 3.33.1 strips an ordered list item's continuation

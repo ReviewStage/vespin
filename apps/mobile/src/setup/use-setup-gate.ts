@@ -14,8 +14,9 @@ import { SETUP_GATE, type SetupGate, setupGate, setupPlaceFrom } from "@repo/set
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListHoldsAny } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useTaskListHoldsAnyTask } from "../tasks/task-windows.js";
 
 /** Whether the task list's read landed. */
 const selectListRead = (state: AppStateSnapshot) => state.tasks.listStatus === TASKS_READ.READY;
@@ -43,7 +44,6 @@ const selectWorkspacesFailed = (state: AppStateSnapshot) =>
  */
 export function useSetupGate(signedIn: boolean): SetupGate {
   const acts = useHostActs();
-  const { tasks } = useTaskListCollections();
   const [startedHere, setStartedHere] = useState<string>();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = signedIn ? signedInAccountId(account) : undefined;
@@ -59,7 +59,7 @@ export function useSetupGate(signedIn: boolean): SetupGate {
 
   const { data: models } = useQuery({ ...appStateQuery, select: selectModels });
   // Note that the list is asked only whether it holds a task, with no query over its rows, since this stands at the root as the launch draws.
-  const listed = useTaskListHoldsAny(tasks);
+  const listed = useTaskListHoldsAnyTask();
 
   const finished = settings?.setupFinished === true;
 

@@ -22,9 +22,12 @@ interface NativeContextMenuProps {
 /** The name the native module registers under, which its Swift names too. */
 const MODULE = "NativeInteractions";
 
+/** The view's name in the module, which holds more than one (`ScrollCancelsPressesView` beside it). */
+const VIEW = "ContextMenuView";
+
 /** The native view, the app's own local module, autolinked into every build of the app (`ContextMenuView.swift`). */
 const NativeContextMenu: ComponentType<NativeContextMenuProps> =
-  requireNativeView<NativeContextMenuProps>(MODULE);
+  requireNativeView<NativeContextMenuProps>(MODULE, VIEW);
 
 /**
  * React Native views a long press opens the system's menu on, built

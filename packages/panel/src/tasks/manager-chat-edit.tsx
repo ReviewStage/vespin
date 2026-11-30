@@ -26,12 +26,10 @@ import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { pressMutation } from "../act-mutations.js";
-import { MessageAction } from "../ai-elements/message.js";
 import {
   DRAFT_PLACE,
   type EditPlace,
@@ -139,15 +137,6 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
       onSave,
     }),
     [editing, box, onSave],
-  );
-}
-
-/** A message's Edit among its actions, which opens its words for writing again where it stands. */
-export function EditChatMessageAction({ onEdit }: { onEdit: () => void }): ReactNode {
-  return (
-    <MessageAction label={REWIND_WORDS.EDIT} tooltip={REWIND_WORDS.EDIT} onClick={onEdit}>
-      <GLYPH.RENAME />
-    </MessageAction>
   );
 }
 

@@ -22,6 +22,7 @@ import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { subTaskCount, subTasksOf } from "@repo/features/task-list-model";
 import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_SECTION_WRITE, type TaskSection } from "@repo/features/task-section-wire";
@@ -50,7 +51,7 @@ import { GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
-import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppDescriptionComments } from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
@@ -945,6 +946,54 @@ it.effect(
         [`task-rows:${INVITES}`, `task-rows:${gone}`].toSorted(),
         "each task outside the list is read once, one the service answers gone never again, and the one in it never",
       );
+    }),
+);
+
+it.effect(
+  "the tasks the Inbox names outside the list that its read carried are drawn from those rows, each with its agents, and only the rest are read",
+  () =>
+    Effect.gen(function* () {
+      const done = (id: string, name: string, number: number) => ({
+        ...task(id, name, `# ${name}`, number),
+        status: TASK_STATUS.DONE,
+      });
+
+      const billing = task(BILLING, "Billing export", "# Billing export", 20);
+      const invites = done(INVITES, "Teammate invitations", 10);
+      const ledger = "2f6e8a1c-5b3d-4e7f-9a2c-6d8b0e4f1a37";
+      const service = fakeService([billing, invites, done(ledger, "Ledger rounding", 30)]);
+      const { tasks, call, last, settled } = yield* subject(service);
+      const taskRowReads = () => service.reads.filter((read) => read.startsWith("task-rows"));
+
+      // What waits carried the invitations' rows, its one agent among them, and not the ledger's.
+      const carried = Schema.decodeUnknownSync(TASK_LIST_READ.rows)({
+        tasks: [rowOfTask(invites)],
+        agents: [agentListRow(INVITES, 1_000)],
+      });
+
+      yield* call("TASKS_REFRESH", undefined);
+      yield* tasks.inboxNamed([INVITES, ledger], carried);
+      yield* listAnswers(service, { tasks: [rowOfTask(billing)], agents: [], issues: [] });
+      yield* settled;
+
+      assert.deepEqual(
+        last()
+          ?.tasks.map((each) => [each.id, each.agents?.total ?? 0])
+          .toSorted(),
+        [
+          [BILLING, 0],
+          [INVITES, 1],
+          [ledger, 0],
+        ].toSorted(),
+        "the carried task is drawn with its agent, beside the one read",
+      );
+      assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`], "only the one not carried is read");
+
+      // Every answer after hands on the same rows, which read nothing more.
+      yield* tasks.inboxNamed([INVITES, ledger], carried);
+      yield* settled;
+      assert.deepEqual(taskRowReads(), [`task-rows:${ledger}`]);
+      assert.equal(last()?.coldReads?.count, 1, "and the read alone counts as one");
     }),
 );
 

@@ -15,8 +15,10 @@ import {
   agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
+  type MessageComment,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
+import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion, SuggestionSendResult } from "@repo/features/suggestion-model";
 import { STATUS_TONE } from "@repo/ui";
@@ -71,7 +73,9 @@ import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from ".
  * mark meanwhile (`failed-lines.ts`). Its line offers Retry, which sends it
  * again under the same key, so a send whose answer was lost reaches the
  * agent once, as the newest line; Edit, which takes its words and files back
- * into the box ahead of what the box holds; and Delete. A refusal that
+ * into the box ahead of what the box holds; and Delete, whose letting go the
+ * host refuses is logged and lays its words and files back in the box, as
+ * the iOS app's does (`@repo/features/refused-line-unsend`). A refusal that
  * something elsewhere mends, a token to update or the task to move to the
  * workspace that reaches its repository, is also said under the box with that
  * remedy and Retry (`repository-remedy.tsx`). A refusal for good, the agent's
@@ -110,10 +114,16 @@ export type MessageRewinder = (
 ) => Promise<AgentActAnswer>;
 
 /** How a refused message is let go, by the id its line is drawn under. */
-export type MessageUnsender = (agentId: string, lineId: string) => void;
+export type MessageUnsender = (agentId: string, lineId: string) => Promise<void>;
 
 /** Why a message did not go, with the answer that said so, which the shown failure reports in its place. */
 export type ComposerNote = Failure & { readonly cause?: unknown };
+
+/** The words and files of a line the host never heard, handed back to the box they came from. */
+export interface UnheardWords {
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+}
 
 /** The words and files a composer holds, as `AgentComposerControl.held` hands them. */
 export interface ComposerHeld {
@@ -261,6 +271,7 @@ function lineOf(
     state,
     ...(message.rewinds === undefined ? undefined : { rewinds: message.rewinds }),
     ...(message.restoresFiles === true ? { restoresFiles: true } : undefined),
+    ...(message.comment === undefined ? undefined : { comment: message.comment }),
     ...(message.refused !== undefined && "rewound" in message.refused
       ? { rewound: true }
       : undefined),
@@ -286,6 +297,17 @@ const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 const NOT_DELIVERED_TOAST = "Message not delivered";
 const OPEN_WORD = "Open";
 
+/** Where an agent's box keeps its draft: the agent's own, or one of its Manager's threads' (`thread`, by the message it stands on). */
+export function agentDraftPlace(
+  taskId: string | null,
+  agentId: string,
+  thread: string | undefined,
+): DraftPlace {
+  return thread === undefined
+    ? { kind: DRAFT_PLACE.AGENT, taskId, agentId }
+    : { kind: DRAFT_PLACE.AGENT, taskId, agentId, thread };
+}
+
 /**
  * The composer as an agent's tab holds it: what it draws, its words as their
  * source, the words and files Continue carries, and the presses a refused
@@ -310,8 +332,18 @@ export interface HeldComposer extends AgentComposerControl {
   readonly takeBackLine: (id: string) => void;
   /** Why each refused line did not go, by its id. */
   readonly failedNotes: ReadonlyMap<string, ComposerNote>;
-  /** Sends the words given as a new line of the developer's own, under a fresh key, leaving the box as it is; nothing on a closed agent. */
-  readonly sendWords: (text: string) => void;
+  /**
+   * Sends the words and files given as a new line of the developer's own,
+   * under a fresh key, leaving the box as it is; nothing where both are
+   * empty, or on a closed agent. One the host never heard comes back to
+   * `unheard` where it is given, the box its words came from, else into
+   * this box.
+   */
+  readonly sendWords: (
+    text: string,
+    attachments?: readonly AgentAttachment[],
+    unheard?: (went: UnheardWords) => void,
+  ) => void;
   /** The developer's line open for writing again where it stands, by its message id; none while none is. */
   readonly editing: string | undefined;
   /** Opens one of the developer's lines for writing again where it stands. */
@@ -386,10 +418,7 @@ export function useAgentComposer(input: {
   const { agentId, messages, sending } = input;
   const { thread } = input;
 
-  const place: DraftPlace =
-    thread === undefined
-      ? { kind: DRAFT_PLACE.AGENT, taskId: input.taskId, agentId }
-      : { kind: DRAFT_PLACE.AGENT, taskId: input.taskId, agentId, thread };
+  const place = agentDraftPlace(input.taskId, agentId, thread);
 
   const kept = useDraftBeside(place);
 
@@ -497,6 +526,9 @@ export function useAgentComposer(input: {
     readonly attachments: readonly AgentAttachment[];
     readonly steers: boolean;
     readonly rewinds?: { readonly messageId: string; readonly restoreFiles: boolean } | undefined;
+    readonly comment?: MessageComment | undefined;
+    /** Where the words of a send the host never heard go back to; none for this box. */
+    readonly unheard?: ((went: UnheardWords) => void) | undefined;
   }) => {
     const pictures = line.attachments.map((file) => {
       const id = crypto.randomUUID();
@@ -516,6 +548,7 @@ export function useAgentComposer(input: {
           ? undefined
           : { attachments: line.attachments, pictures }),
         steers: line.steers,
+        ...(line.comment === undefined ? undefined : { comment: line.comment }),
         ...(taskId === null ? undefined : { taskId }),
         ...(line.rewinds === undefined
           ? undefined
@@ -528,13 +561,16 @@ export function useAgentComposer(input: {
       })
       .then(
         (answer) => answered(answer),
-        // A send the host never heard drew nothing, so its words come back into the box.
+        // A send the host never heard drew nothing, so its words come back into the box they came from.
         () => {
-          putBackRefused({
-            went: { text: line.text, attachments: line.attachments },
-            most: AGENT_BOUNDS.MAX_MESSAGE_CHARS,
-            update: updateHeld,
-          });
+          const went = { text: line.text, attachments: line.attachments };
+
+          if (line.unheard === undefined) {
+            putBackRefused({ went, most: AGENT_BOUNDS.MAX_MESSAGE_CHARS, update: updateHeld });
+          } else {
+            line.unheard(went);
+          }
+
           answered(UNANSWERED);
         },
       );
@@ -746,15 +782,30 @@ export function useAgentComposer(input: {
       text: line.text,
       attachments: line.attachments,
       steers: line.rewinds === undefined && input.running === true,
+      comment: line.comment,
       ...(line.rewinds === undefined || line.rewound === true
         ? undefined
         : { rewinds: { messageId: line.rewinds, restoreFiles: line.restoresFiles === true } }),
     });
   };
 
+  /** Lays a refused line's words and files back in the box, ahead of what the box holds, which is newer. */
+  const handBack = (line: SentLine) =>
+    kept.update((draft) => ({
+      ...draft,
+      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
+      attachments: [...line.attachments, ...draft.attachments],
+    }));
+
+  /** Lets a refused line go, its words and files laid back in the box should the host refuse to (`letRefusedLineGo`). */
   const dropLine = (id: string) => {
-    if (refusedLine(id) === undefined) return;
-    latest.current.unsend(agentId, id);
+    const line = refusedLine(id);
+
+    if (line === undefined) return;
+    // Note that a Delete the host refused goes back within the box's bound, kept on a toast where it would not fit, since the box may have filled since.
+    letRefusedLineGo(latest.current.unsend(agentId, id), false, () =>
+      putBackRefused({ went: line, most: AGENT_BOUNDS.MAX_MESSAGE_CHARS, update: updateHeld }),
+    );
   };
 
   /** Takes a refused line back into the box to be written again, ahead of what the box holds, which is newer. */
@@ -762,12 +813,7 @@ export function useAgentComposer(input: {
     const line = wholeLine(id);
 
     if (line === undefined) return;
-    latest.current.unsend(agentId, id);
-    kept.update((draft) => ({
-      ...draft,
-      text: [line.text, draft.text].filter((text) => text !== "").join("\n\n"),
-      attachments: [...line.attachments, ...draft.attachments],
-    }));
+    letRefusedLineGo(latest.current.unsend(agentId, id), true, () => handBack(line));
   };
 
   /** What Continue carries now: what the box holds, after every line refused where the box closed. */
@@ -827,13 +873,14 @@ export function useAgentComposer(input: {
       dropLine,
       takeBackLine,
       failedNotes,
-      sendWords: (text) => {
-        if (text.trim() === "" || closed !== undefined) return;
+      sendWords: (text, attachments = NO_FILES, unheard = undefined) => {
+        if ((text.trim() === "" && attachments.length === 0) || closed !== undefined) return;
         deliver({
           clientKey: crypto.randomUUID(),
           text: text.trim(),
-          attachments: [],
+          attachments,
           steers: input.running === true,
+          unheard,
         });
       },
       sent,

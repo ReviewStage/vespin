@@ -4,10 +4,12 @@ The client-to-service wire boundary, for the desktop and the web app: the
 hosted service paths, one wire module per domain, and the clients that speak
 them.
 
-The view models a surface is drawn from (`turn-rows.ts`,
-`integration-health.ts`, `failure-remedy.ts`, the `*-model.ts` files) sit beside
-the wire and `*-view.ts` modules they shape, each at a subpath of its own. They
-import no React and no DOM, so another app could draw the same surface.
+A view model a surface is drawn from (`turn-rows.ts`,
+`integration-health.ts`, `failure-remedy.ts`, the `*-model.ts` files) sits here,
+beside the wire and `*-view.ts` modules it shapes at a subpath of its own, only
+while a client beyond the panel mounts it, such as the iOS app. They import no
+React and no DOM. A view model only the panel mounts lives in `packages/panel`,
+as the root `AGENTS.md`'s Layout says.
 
 ## The dependency direction is the point
 

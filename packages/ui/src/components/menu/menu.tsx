@@ -214,6 +214,8 @@ export interface MenuAction {
   danger?: boolean;
   /** Printed muted at the item's end: the shortcut that takes the same action, as the app draws it. */
   hint?: React.ReactNode;
+  /** What a mark drawn on its glyph says, such as a workspace tile's attention dot, which the glyph hides from a reader: heard in these words after its label and detail. */
+  markWords?: string | undefined;
   /** A wait the item stands for, such as a process it started still running: the ring a wait is drawn with at its end, after any hint, heard in these words after its label and detail. */
   busy?: string | undefined;
   /** Whether a key press is the shortcut its hint prints, which chooses it while the menu stands. */
@@ -829,13 +831,15 @@ function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
 
 /**
  * What a reader hears an item as, where its label alone does not say it all:
- * its label, then its tag's words, its detail, and the wait it stands for,
- * each after a pause, because the spans would otherwise run together.
+ * its label, then its tag's words, its detail, its glyph's mark, and the
+ * wait it stands for, each after a pause, because the spans would otherwise
+ * run together.
  */
 function heardOf(action: MenuAction): string | undefined {
-  if (action.detail === undefined && action.busy === undefined) return undefined;
+  if (action.detail === undefined && action.markWords === undefined && action.busy === undefined)
+    return undefined;
 
-  const after = [action.tagWords, action.detail, action.busy].filter(
+  const after = [action.tagWords, action.detail, action.markWords, action.busy].filter(
     (words) => words !== undefined,
   );
 
@@ -2529,18 +2533,28 @@ function MenuSheet({
  * phone's layout, risen as a sheet from the window's foot (`MenuSheet`).
  * Note that the room is read once as the menu is hung, so a menu standing
  * open never turns into the other as the window is resized.
+ *
+ * Note that the whole menu is portaled to the body, not its popup alone,
+ * because Base UI draws a non-modal popup's focus guards and its
+ * `aria-owns` mark where the menu stands in its owner's tree; drawn among
+ * the owner's elements, they made the owner's last element no longer its
+ * last, and a rule set by that place, as a log row's step under all but
+ * its last, pushed the layout as the menu opened. A Tab in the menu closes
+ * it and hands focus back to its opener (`FloatingMenu`), so the guards
+ * have no order of the owner's to keep.
  */
-export function Menu(props: MenuProps): React.JSX.Element {
+export function Menu(props: MenuProps): React.ReactPortal {
   const { placement } = props.menu;
   const sheet = useMemo(() => inNarrowRoom(), [placement]);
 
-  return (
+  return createPortal(
     <MenuReplayUnmasked value={props.replayUnmasked === true}>
       {sheet ? (
         <MenuSheet {...props} />
       ) : (
         <FloatingMenu {...props} groups={inlinePages(props.groups)} />
       )}
-    </MenuReplayUnmasked>
+    </MenuReplayUnmasked>,
+    document.body,
   );
 }

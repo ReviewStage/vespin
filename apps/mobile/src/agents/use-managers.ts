@@ -1,11 +1,12 @@
 /**
- * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat while its page stands open.
+ * use-managers.ts -- the chosen workspace's Managers as the Tasks tab and Search list them, and the reader's looks at a Manager's chat and at each of its threads while its page stands open.
  *
  * A Manager is an agent on no task that its workspace shares, which the
  * task list's live read carries beside the tasks' agents, so the list is
  * the host's listed agents narrowed to the workspace's unarchived Managers,
- * newest started first (`@repo/features/workspace-managers-model`), as the
- * desktop's sidebar lists them. It stands only where the workspace has the
+ * in the account's sort for the workspace, newest started first until one is
+ * chosen (`@repo/features/workspace-managers-model`, `manager-sort.ts`), as
+ * the desktop's sidebar lists them. It stands only where the workspace has the
  * Managers experiment on, as the sidebar's does, and moves as the live read
  * hears a Manager made, renamed, archived, or at work. New Manager makes one
  * (`useCreateManager`), as the desktop's card does. Its chat heads each
@@ -15,26 +16,40 @@
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
-import type { ManagerFace } from "@repo/features/manager-face";
+import { type ManagerFace, sameManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice } from "@repo/features/models-wire";
+import type { PinPlace } from "@repo/features/pin-order";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
-import { workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  NO_TASK_SECTIONS,
+  sectionEntries,
+  sectionedTasks,
+} from "@repo/features/task-sections-model";
+import {
+  type PlacedManager,
+  pinnedManagersOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { windowRows } from "@repo/host/read-window";
+import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
-import { and, eq, isNull, isUndefined } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useMemberFaces } from "../member-pictures.js";
+import { useDrawnSections } from "../tasks/sidebar-drawn.js";
+import { useAgentWindow } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { useDrawnAgentPins } from "./agent-pins-drawn.js";
+import { useManagerSort } from "./manager-sort.js";
 
 /** No Manager, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
@@ -55,7 +70,8 @@ export function useManagersListed(workspaceId: string | undefined): boolean {
 }
 
 /**
- * The unarchived Managers of `workspaceId`, newest started first; none while
+ * The unarchived Managers of `workspaceId`, in the account's sort for it
+ * (`manager-sort.ts`), newest started first until one is chosen; none while
  * it has the Managers experiment off. Note that the live query holds the
  * workspace's unarchived Managers alone, as the panel's sidebar reads them,
  * so a step of any other agent's turn tells it nothing, and nothing is read
@@ -63,28 +79,19 @@ export function useManagersListed(workspaceId: string | undefined): boolean {
  */
 export function useWorkspaceManagers(workspaceId: string | undefined): readonly ListedAgent[] {
   const listed = useManagersListed(workspaceId);
-  const { agents } = useTaskListCollections();
 
-  const held = windowRows(
-    useWindow((q) =>
-      !listed || workspaceId === undefined
-        ? undefined
-        : q
-            .from({ agent: agents })
-            .where(({ agent }) =>
-              and(
-                eq(agent.kind, AGENT_KIND.MANAGER),
-                isNull(agent.taskId),
-                eq(agent.workspaceId, workspaceId),
-                isUndefined(agent.archivedAt),
-              ),
-            ),
-    ),
+  const held = useAgentWindow(
+    !listed || workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
   );
 
+  const { sort } = useManagerSort(listed ? workspaceId : undefined);
+
   return useMemo(
-    () => (workspaceId === undefined ? NO_MANAGERS : workspaceManagersOf(held, workspaceId)),
-    [held, workspaceId],
+    () =>
+      workspaceId === undefined
+        ? NO_MANAGERS
+        : sortedManagers(workspaceManagersOf(held, workspaceId), sort),
+    [held, workspaceId, sort],
   );
 }
 
@@ -120,6 +127,70 @@ function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined)
     newAfter: marked || said ? mark?.readThrough : undefined,
     newOverOwn: marked,
   };
+}
+
+/** Where a section's entry stands among its rows, as the sidebar places it. */
+function entryPlace(entry: {
+  readonly position?: string | undefined;
+  readonly addedAt: number;
+}): PinPlace {
+  return { position: entry.position, at: entry.addedAt };
+}
+
+/** Where the reader placed a workspace's Managers: those pinned, those kept in each of their sections, and the rest. */
+export interface PlacedManagers {
+  /** The pinned ones, each where its pin stands, in the order Pinned stands its pins. */
+  readonly pinned: readonly PlacedManager<ListedAgent>[];
+  /** Each section's, by the section's id, each where its entry stands, in the section's order. */
+  readonly bySection: ReadonlyMap<string, readonly PlacedManager<ListedAgent>[]>;
+  /** Where each task stands in its section, by the task's id, which places a section's Managers among its tasks. */
+  readonly sectionPlaces: ReadonlyMap<string, PinPlace>;
+  /** Those neither pinned nor in a section, which the Managers group lists. */
+  readonly rest: readonly ListedAgent[];
+}
+
+/**
+ * The workspace's Managers split by where the reader placed them, as the
+ * panel's sidebar places them (`sidebar-managers.tsx`): one pinned stands
+ * under Pinned alone (`pinnedManagersOf`); one put in a section, and not
+ * pinned, stands in that section alone (`sectionedTasks`); the rest stand
+ * in the Managers group.
+ */
+export function usePlacedManagers(
+  managers: readonly ListedAgent[],
+  workspaceId: string | undefined,
+): PlacedManagers {
+  // Note that a Manager pinned or unpinned here moves in the press's own frame (`agent-pins-drawn.ts`).
+  const pins = useDrawnAgentPins();
+
+  const { data: readSections = NO_TASK_SECTIONS } = useQuery({
+    ...appStateQuery,
+    select: (snapshot) => snapshot.tasks.taskSections ?? NO_TASK_SECTIONS,
+  });
+
+  // Note that a Manager moved into a section stands there in the press's own frame (`sidebar-drawn.ts`).
+  const sections = useDrawnSections(readSections);
+
+  return useMemo(() => {
+    const pinned = pinnedManagersOf(managers, pins);
+    const pinnedIds = new Set(pinned.map(({ agent }) => agent.id));
+    const unpinned = managers.filter(({ id }) => !pinnedIds.has(id));
+    const sectioned = sectionedTasks(sections, workspaceId, [], unpinned);
+
+    return {
+      pinned,
+      bySection: new Map(
+        sectioned.sections.map((drawn) => [
+          drawn.section.id,
+          drawn.managers.map(({ agent, entry }) => ({ agent, place: entryPlace(entry) })),
+        ]),
+      ),
+      sectionPlaces: new Map(
+        [...sectionEntries(sections)].map(([taskId, entry]) => [taskId, entryPlace(entry)]),
+      ),
+      rest: unpinned.filter(({ id }) => !sectioned.agentIds.has(id)),
+    };
+  }, [managers, pins, sections, workspaceId]);
 }
 
 /**
@@ -219,6 +290,66 @@ export function useManagerChatLooks(
   };
 }
 
+/**
+ * Moves the reader's own mark of one thread of a Manager's chat, the one
+ * rooted at `root`, while its page stands in front, as the panel's thread
+ * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
+ * which takes back a mark of it as unread, and seen each time a message of
+ * it lands while it stands there (`newestAt` moving), so what it showed the
+ * reader, and nothing after, is read. Nothing while `agentId` names none,
+ * as before the thread's root is read. Note that a page pushed over the
+ * thread leaves its effects running beneath (`tab-stack.tsx`), so the front
+ * is heard through its focus, and a reply landing while it is covered is
+ * read only once the reader comes back to it; on an iPad's inspector, which
+ * stands under no page of its own, its chat closes the thread as it leaves
+ * the front (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
+ * one, is what the Inbox reads it by over the whole chat's, so only a look
+ * at the thread itself reads it, and that each look goes quietly, since no
+ * person pressed for it.
+ */
+export function useManagerThreadLooks(
+  agentId: string | undefined,
+  root: string,
+  newestAt: number | undefined,
+): void {
+  const acts = useHostActs();
+  // Note that focus is kept in a ref, heard through `useFocusEffect`, rather than read with `useIsFocused`, because a read of focus draws the whole thread again as a page is pushed over it.
+  const focused = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === undefined) return undefined;
+
+      focused.current = true;
+      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
+        lookRefused,
+      );
+
+      // Note that leaving sends no look, because a look reads through the service's own clock, past a reply on its way that the reader never saw; each message that landed while it stood in front was seen as it landed.
+      return () => {
+        focused.current = false;
+      };
+    }, [acts, agentId, root]),
+  );
+
+  // Note that what the thread held as it came to the front, its messages landing after the look too, is read by that look, so only a message landing while it stands there is a look of its own.
+  const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
+
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
+
+    if (!focused.current || agentId === undefined || was === undefined) return;
+
+    if (was.agentId !== agentId || was.root !== root) return;
+
+    if (was.newestAt === undefined || was.newestAt === newestAt) return;
+    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
+      lookRefused,
+    );
+  }, [acts, agentId, root, newestAt]);
+}
+
 /** What New Manager makes: its name, its repositories, the first its checkout, where it runs (`CLOUD` or a device's id), its model and effort, and its face, the service's pick where none is named. */
 export interface ManagerAsk {
   readonly name: string;
@@ -238,8 +369,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
     one.runsOn === other.runsOn &&
     one.choice.model === other.choice.model &&
     one.choice.effort === other.choice.effort &&
-    one.face?.character === other.face?.character &&
-    one.face?.color === other.face?.color &&
+    sameManagerFace(one.face, other.face) &&
     one.repositories.length === other.repositories.length &&
     one.repositories.every((repository, at) => repository === other.repositories[at])
   );

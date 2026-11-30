@@ -36,17 +36,22 @@ class StandInResizeObserver implements ResizeObserver {
     watching.delete(this);
   }
 
-  report(): void {
+  report(changed: readonly Element[] | undefined): void {
+    const targets = [...this.#targets].filter(
+      (target) => changed === undefined || changed.includes(target),
+    );
+
+    if (targets.length === 0) return;
     // SAFETY: jsdom lays nothing out, so an entry has no box to carry but its
     // target, and the observers under test read nothing from an entry.
-    const entries = [...this.#targets].map((target) => ({ target }) as ResizeObserverEntry);
+    const entries = targets.map((target) => ({ target }) as ResizeObserverEntry);
     this.#callback(entries, this);
   }
 }
 
-/** Reports a resize to every observer watching, as the window does once a layout has changed. */
-export function relayout(): void {
-  for (const observer of [...watching]) observer.report();
+/** Reports a resize to every observer watching, as the window does once a layout has changed; where `changed` names the boxes whose size changed, only to the observers watching one of them. */
+export function relayout(changed?: readonly Element[]): void {
+  for (const observer of [...watching]) observer.report(changed);
 }
 
 globalThis.ResizeObserver ??= StandInResizeObserver;

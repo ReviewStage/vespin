@@ -1,3 +1,4 @@
+import { itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -9,7 +10,6 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentFile,
   type DescriptionCommentThread,
-  descriptionCommentActorSchema,
 } from "./description-comment-wire.js";
 import {
   LIVE_MODE,
@@ -44,7 +44,11 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 const THREADS = liveRows({
   row: EffectSchema.Struct({
     id: EffectSchema.String,
-    scope: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_SCOPE)),
+    /** A scope this build does not know reads as a block, as a thread's own does. */
+    scope: literalsReadingUnknown(
+      Object.values(DESCRIPTION_COMMENT_SCOPE),
+      DESCRIPTION_COMMENT_SCOPE.BLOCK,
+    ),
     quote: EffectSchema.String,
     anchorFrom: EffectSchema.NullOr(countedNumber),
     anchorTo: EffectSchema.NullOr(countedNumber),
@@ -52,7 +56,11 @@ const THREADS = liveRows({
     pageId: EffectSchema.NullOr(EffectSchema.String),
     pageVersion: EffectSchema.NullOr(pageVersionNumberSchema),
     pageElement: EffectSchema.NullOr(EffectSchema.String),
-    status: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_STATUS)),
+    /** A status this build does not know reads as open, as a thread's own does. */
+    status: literalsReadingUnknown(
+      Object.values(DESCRIPTION_COMMENT_STATUS),
+      DESCRIPTION_COMMENT_STATUS.OPEN,
+    ),
     revision: countedNumber,
     createdAt: countedNumber,
     updatedAt: countedNumber,
@@ -70,13 +78,24 @@ const ENTRIES = liveRows({
     id: EffectSchema.String,
     threadId: EffectSchema.String,
     seq: countedNumber,
-    kind: EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_ENTRY)),
-    actor: descriptionCommentActorSchema,
+    /** What the entry is; a kind this build does not know is what the row is (`itemKind`), so the row is left out, as a thread leaves out an entry of one. */
+    kind: itemKind(EffectSchema.Literals(Object.values(DESCRIPTION_COMMENT_ENTRY))),
+    /** A writer this build does not know reads as a member, as an entry's own does. */
+    actor: literalsReadingUnknown(
+      Object.values(DESCRIPTION_COMMENT_ACTOR),
+      DESCRIPTION_COMMENT_ACTOR.MEMBER,
+    ),
     userId: EffectSchema.NullOr(EffectSchema.String),
     userName: EffectSchema.NullOr(EffectSchema.String),
     agentId: EffectSchema.NullOr(EffectSchema.String),
     words: EffectSchema.NullOr(EffectSchema.String),
-    askedActor: EffectSchema.NullOr(descriptionCommentActorSchema),
+    /** Whom an ask sent the thread to; one this build does not know reads as a member, which names no agent asked, as an entry's own `asked` reads absent. */
+    askedActor: EffectSchema.NullOr(
+      literalsReadingUnknown(
+        Object.values(DESCRIPTION_COMMENT_ACTOR),
+        DESCRIPTION_COMMENT_ACTOR.MEMBER,
+      ),
+    ),
     askedAgentId: EffectSchema.NullOr(EffectSchema.String),
     createdAt: countedNumber,
     editedAt: EffectSchema.NullOr(countedNumber),

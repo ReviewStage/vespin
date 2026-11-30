@@ -4,8 +4,8 @@
  * The panel's read (`@repo/panel`'s `useWorkspaceMachines`, the `@` list's
  * machines) on the phone: the host reads the machines of the workspace's
  * members (`ACT_KIND.WORKSPACE_MACHINES_READ`) once per workspace, and again
- * once the read is older than `FRESH_FOR` and a place still asks, as the
- * panel reads them every half minute while a place draws them. Nothing is
+ * every `FRESH_FOR` while a place still draws them, as the panel reads them
+ * every half minute while a place draws them. Nothing is
  * read where no workspace is named.
  */
 
@@ -32,6 +32,8 @@ export function useMemberMachines(
     enabled: workspaceId !== undefined,
     queryFn: () => acts[ACT_KIND.WORKSPACE_MACHINES_READ]({ workspaceId: workspaceId ?? "" }),
     staleTime: Duration.toMillis(FRESH_FOR),
+    // Note that the read is taken again every `FRESH_FOR` while a place still draws it, as the panel's is, so a machine chip's dot follows the machine going on and off line.
+    refetchInterval: Duration.toMillis(FRESH_FOR),
     retry: false,
   });
 

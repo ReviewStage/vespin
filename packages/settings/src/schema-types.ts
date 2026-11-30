@@ -120,12 +120,11 @@ export interface SettingGuardResult<Value> {
  * settings themselves, and the few facts about the surface around them that
  * decide whether a row stands at all. One record, read by the panel to decide
  * what to draw and by the settings search to decide what to offer, so a result
- * can no longer lead to a page without its row.
+ * never leads to a page without its row.
  */
 export interface SettingsVisibility {
   /** The experiments the account has on, which a gated feature's row stands on, and when a sound plays, which the sound's own row stands on; none stored reads as its default. */
   settings: { experiments: ExperimentChoices; soundWhen?: SoundWhen | undefined };
-  /** Whether the Account section stands. */
   accountDrawn: boolean;
   /** What the platform offers, which a platform feature's row stands on. */
   capabilities: readonly HostCapability[];
@@ -146,9 +145,9 @@ export interface SettingOption {
 /**
  * What a choice row's control offers, for a choice its own values cannot
  * stand in for: options observed rather than fixed by the build, or a
- * token for no choice at all that no stored value could collide with. The three
- * halves are one declaration because they are one statement about one row — a
- * token the options offered is a token the parse has to answer for.
+ * token for no choice at all that no stored value could collide with. Its
+ * parts are one declaration because a token the options offer is a token
+ * `stored` has to answer for.
  */
 export interface SettingControl<Value> {
   /** The token the control draws for the value stored now. */
@@ -181,9 +180,9 @@ export interface AppSettingSchemaEntry<
   readonly page: SettingsPage;
   readonly section: SettingSection;
   /**
-   * Where in its section it stands, ascending. An explicit number because the
-   * order rows are drawn in was the order of an object literal, which a
-   * formatter, a merge, or an alphabetizing lint rule can silently change.
+   * Where in its section it stands, ascending. An explicit number because an
+   * object literal's order is one a formatter, a merge, or an alphabetizing
+   * lint rule can silently change.
    */
   readonly order: number;
   readonly resetScope?: SettingsResetScope | undefined;

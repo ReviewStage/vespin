@@ -1,7 +1,14 @@
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubPullRequestNumberSchema } from "./github-repositories-wire.js";
 import { modelApiProviderSchema } from "./provider-key-wire.js";
-import { chapterSchema } from "./pull-request-chapters.js";
+import { chapterReadSchema } from "./pull-request-chapters.js";
 import { countedNumber } from "./service-wire.js";
 
 /**
@@ -62,7 +69,11 @@ const pullRequestChaptersStateSchema = EffectSchema.Union([
   EffectSchema.Struct({
     status: EffectSchema.Literal(PULL_REQUEST_CHAPTERS_STATE.FAILED),
     ...generationCommits,
-    failureKind: EffectSchema.Literals(Object.values(PULL_REQUEST_CHAPTERS_FAILURE_KIND)),
+    /** A failure this build does not know reads as unexpected, which says nothing more. */
+    failureKind: literalsReadingUnknown(
+      Object.values(PULL_REQUEST_CHAPTERS_FAILURE_KIND),
+      PULL_REQUEST_CHAPTERS_FAILURE_KIND.UNEXPECTED,
+    ),
   }),
   EffectSchema.Struct({
     status: EffectSchema.Literal(PULL_REQUEST_CHAPTERS_STATE.READY),
@@ -70,7 +81,7 @@ const pullRequestChaptersStateSchema = EffectSchema.Union([
     /** The model that told them, by its provider's id. */
     model: EffectSchema.NonEmptyString,
     /** In reading order, "Other changes" last where it holds anything. */
-    chapters: EffectSchema.Array(chapterSchema),
+    chapters: EffectSchema.Array(chapterReadSchema),
   }),
 ]);
 
@@ -81,7 +92,7 @@ export type PullRequestChaptersState = typeof pullRequestChaptersStateSchema.Typ
  * id, and the provider whose API key, the member's own, it runs on.
  */
 export const chaptersRunsOnSchema = EffectSchema.Struct({
-  provider: modelApiProviderSchema,
+  provider: itemKind(modelApiProviderSchema),
   model: EffectSchema.NonEmptyString,
 });
 
@@ -110,16 +121,20 @@ export const pullRequestChaptersAnswerSchema = EffectSchema.Struct({
     EffectSchema.Struct({
       number: githubPullRequestNumberSchema,
       generatable: EffectSchema.Boolean,
-      /** What the asker's Generate would run on; absent where they can generate none, and from a service older than it. */
-      runsOn: EffectSchema.optionalKey(chaptersRunsOnSchema),
+      /** What the asker's Generate would run on; absent where they can generate none, from a service older than it, and on a provider this build does not know. */
+      runsOn: optionalReadingUnknown(chaptersRunsOnSchema),
       /**
        * Every model the asker's Generate may run on, one for each provider
        * whose API key of theirs opens, in the providers' own order, which
        * the Chapters tab offers to choose from; absent where they hold
-       * fewer than two, and from a service older than it.
+       * fewer than two, and from a service older than it. A choice on a
+       * provider this build does not know is left out.
        */
-      runsOnChoices: EffectSchema.optionalKey(EffectSchema.Array(chaptersRunsOnSchema)),
-      chapters: pullRequestChaptersStateSchema,
+      runsOnChoices: EffectSchema.optionalKey(arrayReadingKnown(chaptersRunsOnSchema)),
+      /** A state this build does not know reads as none asked for, which offers Generate. */
+      chapters: readingUnknownAs(pullRequestChaptersStateSchema, {
+        status: PULL_REQUEST_CHAPTERS_STATE.NONE,
+      }),
     }),
   ),
 });

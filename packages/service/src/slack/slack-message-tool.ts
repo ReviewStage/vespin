@@ -8,8 +8,9 @@
  * `thread` in that DM. Every call is reached through `slack-reach.ts`:
  * the agent's own workspace's team, and a channel the bot is in.
  *
- * Each message is a `markdown` block, which Slack draws as standard
- * Markdown; a workspace member's mention in it becomes a real Slack
+ * A Manager's message shows its own name and face in the bot's place
+ * (`slack-sender.ts`). Each message is a `markdown` block, which Slack draws
+ * as standard Markdown; a workspace member's mention in it becomes a real Slack
  * mention where their Slack id is known, and their name otherwise. The
  * pictures, recordings, and sound clips it names by their paths in the
  * agent's sandbox are read through the door `show_media` reads by, each
@@ -64,6 +65,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import type { SlackBot, SlackMessage, SlackUpload } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach, slackAsker } from "./slack-reach.js";
+import { slackSenderOf } from "./slack-sender.js";
 
 /** The most characters one message may spell. */
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -212,12 +214,15 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   input: SendSlackMessageInput,
   text: string,
 ) {
+  const { bot, agent } = reach;
+  const sender = yield* slackSenderOf(agent);
+
   const content = {
     text: slackClipped(text, NOTIFICATION_CHARS),
     blocks: [slackMarkdownBlock(text)],
+    ...(sender === undefined ? undefined : { sender }),
   };
 
-  const { bot, agent } = reach;
   let posted: Option.Option<SlackMessage>;
   let threadTs = input.thread;
   // Note that the thread is kept for the member a DM went to, and for whoever the agent acts for anywhere else.

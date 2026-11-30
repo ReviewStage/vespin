@@ -943,7 +943,7 @@ test("list_agents names every other agent of the caller's workspace, on any task
   assert.equal(agentSessions.sent.length, 0, "a list sends nothing");
 });
 
-test("list_agents narrows by archive, by whose agents, by an automation's runs, by where their task stands, and by the pull request they linked, refusing a starter named by no person or by the retired mine", async () => {
+test("list_agents narrows by archive, by whose agents, by Managers or coding agents, by an automation's runs, by where their task stands, and by the pull request they linked, refusing a starter named by no person or by the retired mine", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1015,6 +1015,42 @@ test("list_agents narrows by archive, by whose agents, by an automation's runs, 
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_LIST_FILTER_REFUSAL.NO_MEMBER,
   });
+
+  // A Manager is listed by kind and carries its face, which a coding agent's reading leaves out.
+  const face = {
+    character: MANAGER_FACE_CHARACTER.CAT,
+    color: MANAGER_FACE_COLOR.TEAL,
+    emoji: "🧹",
+  };
+
+  const manager = await database.run(
+    createAgent(agents.caller.userId, {
+      ...AGENT_CHOICE,
+      payer: AGENT_PAYER.API_KEY,
+      idempotencyKey: randomUUID(),
+      taskId: null,
+      workspaceId,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+      face,
+    }),
+  );
+
+  assert.ok(Option.isSome(manager));
+
+  const managers = await call(AGENT_TOOL.LIST_AGENTS, { manager: true });
+  assert.ok(Array.isArray(managers.agents), JSON.stringify(managers));
+  assert.deepEqual(
+    managers.agents.map((agent) => (isRecord(agent) ? [agent.id, agent.face] : assert.fail())),
+    [[manager.value.agent.id, face]],
+  );
+  assert.deepEqual(await idsOf({ manager: false }), [
+    agents.archived.id,
+    sweeper.id,
+    agents.teammates.id,
+  ]);
 });
 
 test("list_agents from an agent another started names its starter first, ahead of newer agents on its own task past the list's bound, pages the rest by nextOffset, and searches the workspace by words of a title or a task's name", async () => {
@@ -1471,7 +1507,7 @@ test("start_agent from a Manager starts the agent as the member whose line opene
   assert.deepEqual(await start("call-keyless"), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason:
-      "Not started: an agent you start is Test User's, who asked for this turn, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
+      "Not started: an agent you start is Test User's, who asked for this work, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
   });
 });
 
@@ -2498,6 +2534,7 @@ test("list_models says the default is no longer offered where the catalog droppe
         ? Effect.succeed([sol])
         : Effect.fail(new ModelCatalogUnavailable({ cause: "offline" }));
     }),
+    held: Effect.succeed([sol]),
   });
 
   const once = await peerCaller(hostOf(), agents.caller, agentSessions.services, flaky);
@@ -2521,6 +2558,7 @@ test("list_models says the default is no longer offered where the catalog droppe
 
   const unreadable = Layer.succeed(ModelCatalog, {
     read: Effect.fail(new ModelCatalogUnavailable({ cause: "offline" })),
+    held: Effect.succeed([]),
   });
 
   const blind = await peerCaller(hostOf(), agents.caller, agentSessions.services, unreadable);

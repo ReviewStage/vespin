@@ -120,7 +120,7 @@ import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-bindi
  * status, which turns on it, is the reader's to read, and so is the order.
  *
  * A reader past a sync id is read the same statements narrowed to the rows
- * what moved could move (`taskListDeltaStatements`): a plan whose own row,
+ * what moved could move (`tasksRead`'s `delta`): a plan whose own row,
  * pin, read mark, or block moved, that a moved plan blocks, or that names a
  * moved member, and an agent whose own row or pin moved, whose turn or
  * conversation moved, whose plan moved, that names a moved member or Mac,
@@ -498,6 +498,35 @@ export function inboxHoldersStatements(userId: string, items: SQL, taskless: boo
       userId,
       sql`(${agentTable.taskId} in ${held(inboxItem.taskId)} or ${agentTable.id} in ${held(inboxItem.agentId)})`,
       taskless,
+    ),
+  };
+}
+
+/**
+ * The tasks `named` selects (a select of task ids) that the account's live
+ * list holds not as of `since` (`liveTaskOf`), as the list answers them and
+ * on its rule of who reads them, and every agent of each, archived ones
+ * among them, as a read of one task outside the list answers it
+ * (`taskRowsRead`); no rows where not `carried`. Note that the live rule is
+ * negated through `coalesce`, because a pin of an agent on no task puts a
+ * null among the pinned agents' tasks, and `in` over a null answers null
+ * for every task it names not, which `not` keeps null.
+ */
+export function inboxOutsideStatements(userId: string, named: SQL, since: Date, carried: boolean) {
+  const outside = carried
+    ? sql`(${task.id} in (${named}) and not coalesce(${liveTaskOf(userId, since)}, false))`
+    : sql`false`;
+
+  const outsideTasks = queryBuilder
+    .select({ id: task.id })
+    .from(task)
+    .where(and(taskReachableBy(userId), outside));
+
+  return {
+    outsideTasks: tasksStatement(userId, outside),
+    outsideAgents: agentsStatement(
+      userId,
+      carried ? inArray(agentTable.taskId, outsideTasks) : sql`false`,
     ),
   };
 }

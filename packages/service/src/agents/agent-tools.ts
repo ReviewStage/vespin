@@ -36,7 +36,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
@@ -122,7 +122,7 @@ import {
 import type { GitHubApp } from "../github/github-app.js";
 import { ownAgentWorkspace } from "../github/workspace-repository.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -141,7 +141,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
-import { callEntry, cutText, lineWords, senderName } from "./coder-host/replay.js";
+import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
 import {
   accountModelChoices,
@@ -171,6 +171,7 @@ import {
   writeTaskBlocks,
 } from "./task-block-changes.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
+import { cutText } from "./text-cut.js";
 import {
   AGENT_LIST_INPUT,
   type AgentTask,
@@ -1106,7 +1107,7 @@ export const LIST_AGENTS_TOOL = {
     "List the agents of your workspace, on any task and started by any member, yourself left out: " +
     "each with its id, title, model and effort, status (starting, running, completed, failed, canceled) " +
     "and why where it failed, its branch, one line of what it last did, its task and whether that is yours, " +
-    "and whether it is archived. The agents that matter to you come first: the agent that started you and " +
+    "whether it is archived, and a Manager's face. The agents that matter to you come first: the agent that started you and " +
     "the agents you started, then those on your task, then the rest, the newest started first, at most " +
     `${WORKSPACE_AGENTS_LIST_LIMIT} a page, with nextOffset where more stand. ` +
     "Failed covers a session that ended for good, which no message reaches again: tell the " +
@@ -1419,7 +1420,8 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
     describeWire(
       managerFacePickSchema,
       "A Manager's face, the whole of it, as its Settings pick it: a character and a color, " +
-        "and one emoji worn in the character's place or none. Refused for a coding agent.",
+        "and one emoji or one Lucide icon, by its kebab-case name, worn in the character's " +
+        "place, or neither. Refused for a coding agent.",
     ),
   ),
 }).check(Schema.makeFilter(updateNamesAChange));
@@ -1590,6 +1592,8 @@ interface AgentReading {
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
+  /** A Manager's face, which update_agent changes; absent for a coding agent, so its presence marks a Manager. */
+  readonly face?: ManagerFace;
 }
 
 /** The agents' standings, read once for the lot: each one's newest turn and first launch's boot. The agents were read through their workspace's gate, so their conversations are read by id. */
@@ -1619,13 +1623,12 @@ const standingsOf = (agents: readonly Agent[]) =>
   });
 
 /**
- * The models offered as the catalog last read them, or none where it cannot
- * be read: a model is then named from its id, as the screen names it before
- * the catalog arrives.
+ * The models offered as this instance already holds them, or none: a model
+ * is then named from its id, as the screen names it before the catalog
+ * arrives. Note that this never fetches, because a call that only names
+ * models by the catalog is not worth a cold instance's wait on the gateway.
  */
-const offeredModels = Effect.flatMap(ModelCatalog, (catalog) =>
-  Effect.orElseSucceed(catalog.read, (): readonly OfferedModel[] => []),
-);
+const offeredModels = Effect.flatMap(ModelCatalog, (catalog) => catalog.held);
 
 /** The newest journal of each agent's conversation, read once for the lot, keyed by conversation. The agents were read through their workspace's gate, so their conversations are read by id. */
 const newestJournalsOf = (agents: readonly Agent[]) =>
@@ -1666,6 +1669,7 @@ const readAgentReading = (
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
   };
 };
 
@@ -1678,8 +1682,9 @@ const publishedOf = (
   never,
   DatabaseServices | HttpClient.HttpClient | GitHubApp
 > =>
-  Effect.map(Effect.result(agentPublishedUnwritten(userId, agent)), (read) =>
-    Result.isSuccess(read) ? read.success : undefined,
+  Effect.map(
+    Effect.result(Effect.tapError(agentPublishedUnwritten(userId, agent), logStoreFailureAmong)),
+    (read) => (Result.isSuccess(read) ? read.success : undefined),
   );
 
 /** The coding agent calling; none for a member, who is never one of the agents a tool reaches as itself. */
@@ -1980,7 +1985,13 @@ const startedBefore = (call: AgentCall, userId: string) =>
 
 /** An agent as the reading spells it, which the wire holds to be JSON all the way down. */
 function readingRecord(reading: AgentReading): WireRecord {
-  return { ...reading, task: reading.task === null ? null : { ...reading.task } };
+  const { face, ...rest } = reading;
+
+  return {
+    ...rest,
+    task: reading.task === null ? null : { ...reading.task },
+    ...(face === undefined ? undefined : { face: { ...face } }),
+  };
 }
 
 /** One call of `list_agents`: a page of the agents of the caller's workspace, or of one task of it, or those the words name, the calling agent left out, archived ones marked, the caller's own first and then the newest, and the next page's offset where more stand. */
@@ -2659,9 +2670,10 @@ const runsOnOfStart = Effect.fnUntraced(function* (
 /**
  * The account a start makes its agent under. A Manager's fresh start is the
  * account of the member whose line opened the Manager's turn under way
- * (`turnAsker`), so their payer, machines, skills, and GitHub identity carry
- * the work and the agent is theirs; a turn no member opened has no asker, and the Manager's
- * owner stands in. Every other start is the caller's own: a coding agent on
+ * (`startAsker`), so their payer, machines, skills, and GitHub identity carry
+ * the work and the agent is theirs; in a turn no member opened, such as a
+ * wakeup's or a GitHub event's, it is the member who last wrote to the
+ * Manager, and its owner stands in only where no member ever did. Every other start is the caller's own: a coding agent on
  * a task acts for its starter, and a start from another agent lands where
  * that agent stands, which the caller reads as itself.
  */
@@ -2672,7 +2684,7 @@ const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =
 
     if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
 
-    return yield* turnAsker({ userId: calling.userId, conversationId: calling.conversationId });
+    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
   });
 
 /** Why a Manager's start for the member who asked was refused for want of a payer: none of theirs pays for the model, and the owner's never stands in for theirs. */
@@ -2680,7 +2692,7 @@ function askerCredentialWords(asker: string | undefined): string {
   const who = asker ?? "the member who asked";
 
   return (
-    `Not started: an agent you start is ${who}'s, who asked for this turn, and no subscription or API key of theirs ` +
+    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
     `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
     `they connected, or tell them to connect one in Settings › Agents.`
   );
