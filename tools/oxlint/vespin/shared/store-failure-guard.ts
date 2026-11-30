@@ -90,14 +90,23 @@ const EFFECT_LOGGER = /^log(?:Debug|Info|Warning|Error|Fatal)?$/u;
 /** The keys of a node that lead back up the tree, never into it. */
 const UPWARD = new Set(["parent"]);
 
-/** Whether a node is a function the handler only defines, whose body need not run: any but a generator, which `Effect.gen` runs. */
+/**
+ * Whether a node is a function the handler only defines, whose body need not
+ * run: one bound to a name or returned rather than handed to a call, as
+ * `Effect.suspend` and `Effect.andThen` run the callbacks they are handed, and
+ * never a generator, which `Effect.gen` runs.
+ */
 function isDeferredFunction(node: ESTree.Node): boolean {
-  return (
-    (node.type === "ArrowFunctionExpression" ||
-      node.type === "FunctionExpression" ||
-      node.type === "FunctionDeclaration") &&
-    node.generator !== true
-  );
+  if (
+    (node.type !== "ArrowFunctionExpression" &&
+      node.type !== "FunctionExpression" &&
+      node.type !== "FunctionDeclaration") ||
+    node.generator === true
+  ) {
+    return false;
+  }
+  const { parent } = node;
+  return !(parent?.type === "CallExpression" && parent.arguments.some((each) => each === node));
 }
 
 /** Whether a call writes something down: a store logger, or one of Effect's own. */

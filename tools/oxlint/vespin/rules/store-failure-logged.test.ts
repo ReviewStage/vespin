@@ -61,6 +61,7 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
         "Effect.catch(readAgentContext(u, a), function () { return Effect.fail(REFUSED); });",
         'readAgentContext(u, a).pipe(Effect.ignore({ "log": "Warning" }));',
         "readAgentContext(u, a).pipe(Effect.catch((e) => Effect.gen(function* () { yield* logStoreFailure(e); })));",
+        'readAgentContext(u, a).pipe(Effect.catch((e) => Effect.suspend(() => Effect.logWarning("lost", e))));',
         "readAgentContext(u, a).pipe(Effect.mapError(() => REFUSED), Effect.orElseSucceed(() => undefined));",
       ].join("\n"),
     ),
