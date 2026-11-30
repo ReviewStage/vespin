@@ -92,18 +92,21 @@ const UNDOCUMENTED_GOAL_ASKS: ReadonlySet<GoalAsk["kind"]> = new Set([
   GOAL_ASK.RESUME,
 ]);
 
-/**
- * How Claude Code is handed a message opening with the command named, its
- * words `text`. Note that a `/goal` pause or resume goes as words, since
- * Claude Code's documented `/goal` has neither and would set a goal of the
- * word; the panel offers neither for a Claude Code agent.
- */
-export function claudeCodeCommandRoute(name: string, text: string): CommandRoute {
-  const ask = name === SLASH_COMMAND.GOAL ? goalAskOf(text) : undefined;
-
-  if (ask !== undefined && UNDOCUMENTED_GOAL_ASKS.has(ask.kind)) return COMMAND_ROUTE.ESCAPED;
-
+/** How Claude Code is handed a message opening with the command named. */
+export function claudeCodeCommandRoute(name: string): CommandRoute {
   return CLAUDE_CODE_HELD.has(name) ? COMMAND_ROUTE.ESCAPED : COMMAND_ROUTE.BARE;
+}
+
+/**
+ * Whether Claude Code is handed a block of words as words, wherever in its
+ * message it stands: a `/goal` pause or resume, since Claude Code's
+ * documented `/goal` has neither and would set a goal of the word. The panel
+ * offers neither for a Claude Code agent.
+ */
+export function claudeCodeHeldAsWords(text: string): boolean {
+  const ask = goalAskOf(text);
+
+  return ask !== undefined && UNDOCUMENTED_GOAL_ASKS.has(ask.kind);
 }
 
 /** How Codex is handed a message opening with the command named. */

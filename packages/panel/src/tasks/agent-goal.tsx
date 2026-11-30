@@ -244,7 +244,7 @@ export function GoalDock({
     return () => clearTimeout(timer);
   }, [sentAt]);
 
-  const goal = goalAsShown(read, going, working, now);
+  const goal = goalAsShown(read, going, working, now, reach);
 
   if (goal === undefined || !goalsOn) return null;
   const paused = goal.state === AGENT_GOAL_STATE.PAUSED;

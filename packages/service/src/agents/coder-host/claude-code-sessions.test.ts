@@ -2043,7 +2043,16 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* sessions.send(opened.sessionId, message(agent, "/goal pause"));
         yield* sessions.send(opened.sessionId, message(agent, "/goal every test passes"));
 
-        const [compact, effort, pause, goal] = (yield* launchRead(
+        // A teammate's line, its sender's label leading it.
+        yield* sessions.send(opened.sessionId, {
+          ...message(agent, ""),
+          message: [
+            { type: "text", text: "Ada wrote:" },
+            { type: "text", text: "/goal resume" },
+          ],
+        });
+
+        const [compact, effort, pause, goal, resume] = (yield* launchRead(
           api.commands[0],
           readClaudeCodeConfig,
         )).lines
@@ -2057,8 +2066,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The CLI runs a command from the last text block alone, so the turn's words after it leave it words.
         assert.deepEqual(effort?.content[0], { type: "text", text: "/effort low" });
         assert.equal(effort?.content.length, 2);
-        // Run, a pause would set a goal whose condition is the word.
+        // Run, a pause would set a goal whose condition is the word, so the turn's words go after it, wherever it stands.
         assert.equal(pause?.content.length, 2);
+        assert.notDeepEqual(resume?.content.at(-1), { type: "text", text: "/goal resume" });
         assert.deepEqual(goal?.content, [{ type: "text", text: "/goal every test passes" }]);
       }),
   );

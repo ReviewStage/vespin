@@ -286,7 +286,7 @@ describe("goalNoticeShown", () => {
 });
 
 describe("goalControlLine", () => {
-  it("takes the developer's pause, resume, and clear for no message, but not a goal set or another sender's line", () => {
+  it("takes the developer's pause, resume, and clear, as the harness takes one, for no message, but not a goal set or another sender's line", () => {
     const own = (text: string): AgentTranscriptMessage => ({
       id: text,
       role: MESSAGE_ROLE.USER,
@@ -296,6 +296,16 @@ describe("goalControlLine", () => {
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) => goalControlLine(own(text))),
     ).toEqual([true, true, true]);
+    // Claude Code's documented /goal only clears, so a pause or resume to it is words, drawn as a message, and moves no goal as shown.
+    expect(
+      ["/goal pause", "/goal resume", "/goal clear"].map((text) =>
+        goalControlLine(own(text), GOAL_REACH.SETS),
+      ),
+    ).toEqual([false, false, true]);
+    const running = readGoal([turn("t1", [notice(GOAL_EVENT.SET)])], false, GOAL_REACH.SETS);
+    expect(goalAsShown(running, ["/goal pause"], true, 0, GOAL_REACH.SETS)?.state).toBe(
+      AGENT_GOAL_STATE.ACTIVE,
+    );
     expect(goalControlLine(own(`/goal ${CONDITION}`))).toBe(false);
     expect(
       goalControlLine({

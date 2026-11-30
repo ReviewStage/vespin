@@ -351,27 +351,48 @@ function lineText(message: AgentTranscriptMessage): string {
     .join("\n");
 }
 
-/** The asks that only move the goal standing, which its row's acts send and its own trail records, so the line that asks one is no message to draw. */
-const CONTROLS: ReadonlySet<GoalAsk["kind"]> = new Set([
+/** Every ask that only moves the goal standing. */
+const EVERY_CONTROL: ReadonlySet<GoalAsk["kind"]> = new Set([
   GOAL_ASK.PAUSE,
   GOAL_ASK.RESUME,
   GOAL_ASK.CLEAR,
 ]);
 
-/** Whether words are a `/goal` line that pauses, resumes, or clears the goal, rather than one that sets it or asks where it stands. */
-export function goalControlWords(text: string): boolean {
+/**
+ * The asks that only move the goal standing, by what the harness does with a
+ * goal: those its row's acts send and its own trail records, so the line
+ * that asks one is no message to draw. Claude Code's documented `/goal`
+ * only clears, so a pause or resume to it is words, drawn as they went
+ * (`harness-commands.ts`).
+ */
+const CONTROLS: Record<GoalReach, ReadonlySet<GoalAsk["kind"]>> = {
+  [GOAL_REACH.NONE]: EVERY_CONTROL,
+  [GOAL_REACH.SETS]: new Set([GOAL_ASK.CLEAR]),
+  [GOAL_REACH.PAUSES]: EVERY_CONTROL,
+};
+
+/** Whether words are a `/goal` line that pauses, resumes, or clears the goal, as the harness takes one (`CONTROLS`), rather than one that sets it or asks where it stands. */
+export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAUSES): boolean {
   const ask = goalAskOf(text);
 
-  return ask !== undefined && CONTROLS.has(ask.kind);
+  return ask !== undefined && CONTROLS[reach].has(ask.kind);
 }
 
-/** Whether a line is the developer's own `/goal` pause, resume, or clear: the goal's trail says where it moved, so the transcript draws no message for it. */
-export function goalControlLine(message: AgentTranscriptMessage): boolean {
+/** Whether a line is the developer's own `/goal` pause, resume, or clear, as the harness takes one: the goal's trail says where it moved, so the transcript draws no message for it. */
+export function goalControlLine(
+  message: AgentTranscriptMessage,
+  reach: GoalReach = GOAL_REACH.PAUSES,
+): boolean {
   return (
     message.role === MESSAGE_ROLE.USER &&
     developersLine(message) &&
-    goalControlWords(lineText(message))
+    goalControlWords(lineText(message), reach)
   );
+}
+
+/** Whether the harness takes what a `/goal` line asks as a move of its goal: a pause or resume only one that pauses (`CONTROLS`). */
+function askTaken(ask: GoalAsk, reach: GoalReach): boolean {
+  return ask.kind === GOAL_ASK.SET || ask.kind === GOAL_ASK.NONE || CONTROLS[reach].has(ask.kind);
 }
 
 /** The goal as it reads once a line asks a move of it, ahead of the harness's word: none where it asks the goal cleared. */
@@ -435,10 +456,10 @@ export function readGoal(
     if (!developersLine(line)) return;
     const text = lineText(line);
 
-    if (goal !== undefined && goalSettled(goal) && !goalControlWords(text)) goal = undefined;
+    if (goal !== undefined && goalSettled(goal) && !goalControlWords(text, reach)) goal = undefined;
     const ask = goalAskOf(text);
 
-    if (ask !== undefined && ask.kind !== GOAL_ASK.NONE) {
+    if (ask !== undefined && ask.kind !== GOAL_ASK.NONE && askTaken(ask, reach)) {
       asked = { ask, sentAt: line.sentAt };
     }
   };
@@ -497,6 +518,7 @@ export function goalAsShown(
   going: readonly string[],
   working: boolean,
   now: number,
+  reach: GoalReach = GOAL_REACH.PAUSES,
 ): AgentGoal | undefined {
   const { asked } = read;
 
@@ -509,7 +531,7 @@ export function goalAsShown(
   for (const words of going) {
     const ask = goalAskOf(words);
 
-    if (ask !== undefined) shown = goalAsked(shown, { ask, sentAt: now });
+    if (ask !== undefined && askTaken(ask, reach)) shown = goalAsked(shown, { ask, sentAt: now });
   }
 
   return shown;

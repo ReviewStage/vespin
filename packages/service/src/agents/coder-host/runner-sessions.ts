@@ -394,8 +394,10 @@ export interface RunnerHarness<E extends { readonly _tag: string }> {
   ) => Effect.Effect<RunnerConfig, E | LaunchRefused, RunnerServices>;
   /** What goes ahead of a message to a runner already running. */
   readonly ahead: (agent: Agent) => Effect.Effect<HarnessAhead, E | LaunchRefused, RunnerServices>;
-  /** How a message opening with the command named is handed to the harness, its words `text` (`harness-commands.ts`). */
-  readonly commandRoute: (name: string, text: string) => CommandRoute;
+  /** How a message opening with the command named is handed to the harness (`harness-commands.ts`). */
+  readonly commandRoute: (name: string) => CommandRoute;
+  /** Whether a block of words the harness would read as a command is handed it as words, wherever it stands in the message (`claudeCodeHeldAsWords`); none where it holds none. */
+  readonly heldAsWords?: (text: string) => boolean;
 }
 
 /** How many hex characters of a launch's fingerprint its record keeps. */
@@ -1542,13 +1544,23 @@ export const runnerSessions = <
 
     /** How the line's command, where its words open with one, reaches the harness; as words where a replay rides ahead of it, which must reach the session. */
     const commandRouteOf = (content: readonly ContentBlock[], replaying: boolean): CommandRoute => {
-      const first = content.find((block) => block.type === "text");
-      const command = first === undefined ? undefined : leadingCommand(first.text);
+      const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+      const first = texts[0];
+      const command = first === undefined ? undefined : leadingCommand(first);
 
-      if (command === undefined) return COMMAND_ROUTE.WORDS;
-      const route = harness.commandRoute(command.name, first?.text ?? "");
+      const route =
+        command === undefined ? COMMAND_ROUTE.WORDS : harness.commandRoute(command.name);
 
-      return replaying ? routeBesideReplay(route) : route;
+      const last = texts.at(-1);
+      // Note that Claude Code reads a command from a message's last block, which a teammate's label may stand ahead of, so a block it is to read as words goes escaped wherever it stands.
+      const held = last !== undefined && harness.heldAsWords?.(last) === true;
+
+      const routed =
+        held && (route === COMMAND_ROUTE.WORDS || route === COMMAND_ROUTE.BARE)
+          ? COMMAND_ROUTE.ESCAPED
+          : route;
+
+      return replaying ? routeBesideReplay(routed) : routed;
     };
 
     /**
