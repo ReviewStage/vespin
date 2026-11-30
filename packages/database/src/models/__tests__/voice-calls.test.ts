@@ -376,10 +376,12 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
         assert.equal(yield* stands(stuck.id), false);
         assert.equal(yield* stands(held.id), true);
         assert.equal(yield* stands(late.id), true);
+
         const kept = yield* db
           .select()
           .from(messages)
           .where(eq(messages.id, line?.id ?? ""));
+
         assert.equal(kept.length, 1);
       }),
   );
