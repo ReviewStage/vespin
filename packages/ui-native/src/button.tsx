@@ -8,6 +8,7 @@ import {
   ScrollView,
   Button as SwiftUIButton,
   Toggle,
+  useNativeState,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -24,6 +25,7 @@ import {
   disabled as disabledModifier,
   foregroundStyle,
   frame,
+  id,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -31,6 +33,8 @@ import {
   monospacedDigit,
   padding,
   pickerStyle,
+  scrollPosition,
+  scrollTargetLayout,
   strokeBorder,
   tag,
   tint,
@@ -38,7 +42,7 @@ import {
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
@@ -337,18 +341,33 @@ export type ListScopes = {
  */
 function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   const colors = useColors();
+  const chosen = scopes.find((scope) => scope.selected)?.label ?? null;
+  const shown = useNativeState<string | null>(chosen);
+
+  // Note that the row scrolls the chosen chip into view as it mounts and as the choice changes, because a row drawn anew, as Search's is once its field is emptied and typed in again, starts at its leading chip, and a chosen Automations stood off screen while the results stood filtered by it.
+  useEffect(() => {
+    shown.value = chosen;
+  }, [shown, chosen]);
 
   return (
-    <ScrollView axes="horizontal" showsIndicators={false} modifiers={[accessibilityLabel(label)]}>
+    <ScrollView
+      axes="horizontal"
+      showsIndicators={false}
+      modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
+    >
       <HStack
         spacing={SPACE.TIGHT * 2}
-        modifiers={[padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 })]}
+        modifiers={[
+          scrollTargetLayout(),
+          padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
+        ]}
       >
         {scopes.map((scope) => (
           <SwiftUIButton
             key={scope.label}
             onPress={scope.onPress}
             modifiers={[
+              id(scope.label),
               buttonStyle(scope.selected ? "glassProminent" : "glass"),
               tint(scope.selected ? colors.ACCENT : colors.TEXT),
               ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),
