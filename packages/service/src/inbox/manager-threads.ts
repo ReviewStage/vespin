@@ -14,10 +14,12 @@
  * each Manager's workspace is joined, so a member taken out of one stops
  * reading its threads at once.
  *
- * A thread's mark is the member's own (`thread_read`), else their mark of
- * the whole chat (`agent_read`), as `readThreadMarks` reads it. It is
- * unread where they marked it so, or where a message of it someone else
- * wrote stands past that mark, every message where they made neither; and
+ * A thread's mark is the member's own (`thread_read`) alone, never their
+ * mark of the whole chat (`agent_read`), so reading a Manager's chat reads
+ * none of its threads: a thread is read only by opening it, by viewing its
+ * Inbox card, or by Mark all as read. It is unread where they marked it so,
+ * or where a message of it someone else wrote stands past that mark, every
+ * message where they made none; and
  * it mentions them unread where such a message mentions them by their
  * person link (`threadMentionsUnreadFor`), which the Inbox counts as
  * needing them. An answered ask puts the member in its thread and nothing
@@ -32,7 +34,6 @@ import { InstantColumnSchema } from "@repo/database/models/columns";
 import { markThreadRead } from "@repo/database/models/thread-reads";
 import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { agentRead } from "@repo/database/schemas/agent-read";
 import { member } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
@@ -43,6 +44,7 @@ import { and, eq, exists, isNull, type SQL, type SQLWrapper, sql } from "drizzle
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { outerJoined } from "../live/live-read-binding.js";
 import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
 
 /** A thread's root, under a name of its own, since its replies are read from the same table beside it. */
@@ -57,8 +59,8 @@ export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}),
 /** When the thread was last active: at its newest reply, else at its root. */
 export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(max(${THREAD_REPLY.createdAt}), ${THREAD_ROOT.createdAt})`;
 
-/** The member's mark of the thread, else of its whole chat; null where they made neither. */
-const READ_THROUGH = sql<Date | null>`coalesce(${threadRead.readThrough}, ${agentRead.readThrough})`;
+/** The member's own mark of the thread; null where they made none, whatever their mark of its whole chat. */
+const READ_THROUGH = outerJoined(threadRead.readThrough);
 
 /** Whether an Inbox item of the thread's Manager is keyed by the message, the way a Manager's ask in its chat is kept, and holds `also` where named. */
 function askKeyedBy(messageId: SQLWrapper, also?: SQL): SQL {
@@ -123,7 +125,7 @@ export function threadMentionsUnreadFor(userId: string): SQL<boolean> {
   )`;
 }
 
-/** What a thread's row may be selected from, beside the root, its Manager, and the member's marks: its replies, read through aggregates alone, none for a thread of no reply yet. */
+/** What a thread's row may be selected from, beside the root, its Manager, and the member's own mark: its replies, read through aggregates alone, none for a thread of no reply yet. */
 export const THREAD_COLUMNS = {
   root: THREAD_ROOT,
   reply: THREAD_REPLY,
@@ -139,7 +141,7 @@ export interface ThreadsNarrowed {
 
 /**
  * The member's threads, one row each, under `selection`, which reads the
- * root, its Manager (`agentTable`), the member's marks, and the replies
+ * root, its Manager (`agentTable`), the member's own mark, and the replies
  * through aggregates alone (`THREAD_COLUMNS`), narrowed as `narrowed` says,
  * in no order: the caller orders and pages them.
  */
@@ -172,10 +174,6 @@ export function threadsMemberIsIn(
         eq(threadRead.threadId, THREAD_ROOT.id),
       ),
     )
-    .leftJoin(
-      agentRead,
-      and(eq(agentRead.userId, userId), eq(agentRead.agentId, THREAD_ROOT.agentId)),
-    )
     .where(
       and(
         isNull(THREAD_ROOT.threadRoot),
@@ -193,7 +191,6 @@ export function threadsMemberIsIn(
       threadRead.remindAt,
       threadRead.remindThrough,
       threadRead.remindMessageId,
-      agentRead.readThrough,
     )
     .having(
       and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),

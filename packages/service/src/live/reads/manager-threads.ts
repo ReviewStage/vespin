@@ -13,8 +13,8 @@
  * (`live-statement.ts`): a reminder comes as stored, and the reader weighs
  * it against its own.
  *
- * It is woken on the account's topic, which its marks of threads and chats,
- * an Inbox item of any of its workspaces, and its memberships name; on each
+ * It is woken on the account's topic, which its marks of threads, an Inbox
+ * item of any of its workspaces, and its memberships name; on each
  * Manager's topic it reaches, which a message, a reaction, and an Inbox
  * item or message of that Manager name; and on each of its workspaces',
  * which a Manager made there names, so the next request looks the Managers
@@ -28,7 +28,6 @@ import { managerChatMessage } from "@repo/database/schemas/manager-chat-message"
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
-  agentReadSync,
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
@@ -188,7 +187,6 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
     agentSync,
     memberSync,
     threadReadSync,
-    agentReadSync,
     inboxItemSync,
     taskSync,
     githubPersonalTokenSync,

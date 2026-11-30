@@ -2097,7 +2097,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left read; one naming no message of the chat, or of the thread, is not found",
+    "Mark unread from a person's message the Manager has not answered, the sender's own last line and a teammate's alike, marks each asker's chat unread by hand just before it, until their own next open; one naming a thread moves that thread's mark alone, the chat's and the other threads' left as they stand; one naming no message of the chat, or of the thread, is not found",
     () =>
       Effect.gen(function* () {
         const { owner, other, agent, ask, task } = yield* messagedAgent(fakeAgentSessions(), {
@@ -2216,7 +2216,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
             chatRead,
             [
               [replied.createdAt.getTime() - 1, true],
-              [chatRead?.[0], false],
+              [undefined, false],
             ],
           ],
         );

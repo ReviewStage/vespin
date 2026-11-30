@@ -18,9 +18,10 @@
  * unread message of it mentions them (`mentionsUnread`), and the reader's
  * mark on it (`thread_read`) as stored: how far they read it, whether they
  * marked it unread, and their reminder, which the reader weighs against
- * its own clock, as an Inbox item's. A thread they never marked reads
- * through their mark of the whole chat (`agent_read`), else the agent's
- * start. Its root, its latest replies, and every older reply an Inbox ask
+ * its own clock, as an Inbox item's. A thread is read by that mark alone,
+ * never through the reader's mark of the whole chat (`agent_read`), so one
+ * they never marked reads every message of it unread. Its root, its latest
+ * replies, and every older reply an Inbox ask
  * of its Manager is keyed by come as a second part, the chat read's message
  * rows with their Manager beside them, so the reader zips reactions the way
  * the chat does (`managerChatMessageOf`).
@@ -49,8 +50,8 @@ export const MANAGER_THREAD_REPLIES_SHOWN = 3;
  * `seq`, which keys it, the `seq` of its newest reply, which orders the
  * page, how many replies it holds, when it was last active and whether that
  * is unread for the reader, and the reader's own mark on it, each instant in
- * epoch milliseconds. `readThrough` is the thread's own mark, else the
- * reader's mark of the whole chat, and null where they made neither.
+ * epoch milliseconds. `readThrough` is the thread's own mark, and null
+ * where they made none, whatever their mark of the whole chat.
  */
 const THREADS = liveRows({
   row: EffectSchema.Struct({

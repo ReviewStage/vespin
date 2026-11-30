@@ -19,10 +19,9 @@ import {
 
 /**
  * A Manager chat thread's read marks, over a real dialect: Mark unread from
- * a reply moves that thread's mark alone, a thread never marked reads
- * through the member's mark of the whole chat, a member reads only their
- * own marks, and a member's one reminder on a thread stands on the message
- * they last set it on. Synthetic accounts.
+ * a reply moves that thread's mark alone, a member reads only their own
+ * marks, and a member's one reminder on a thread stands on the message they
+ * last set it on. Synthetic accounts.
  */
 
 const CHAT_READ = new Date("2026-11-19T12:00:00Z");
@@ -89,29 +88,6 @@ it.layer(getTestDB())("a Manager chat thread's read marks", (it) => {
         ],
       );
     }),
-  );
-
-  it.effect(
-    "a thread with no mark of its own reads through the member's mark of the whole chat",
-    () =>
-      Effect.gen(function* () {
-        const reader = yield* openAccount;
-        const agentId = yield* openAgent(reader);
-        const unseen = yield* openAgent(reader);
-
-        yield* markAgentRead(reader, agentId, CHAT_READ);
-
-        assert.deepEqual(
-          yield* readingOf(reader, [
-            { agentId, threadId: "c3" },
-            { agentId: unseen, threadId: "c3" },
-          ]),
-          [
-            ["c3", CHAT_READ.toISOString(), false],
-            ["c3", undefined, false],
-          ],
-        );
-      }),
   );
 
   it.effect("a member reads their own marks alone, never a teammate's", () =>
