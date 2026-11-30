@@ -1,0 +1,13 @@
+-- jscope5203b: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to a214dd484f
+== bundle PJjscope5203b base a214dd484ff
+  built a214dd484ff base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head a214dd484f changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/live-activity/AgentsLiveActivity.swift apps/mobile/modules/crash-reports/ios/CrashReportsModule.swift apps/mobile/modules/native-interactions/ios/NativeInteractionsModule.swift apps/mobile/modules/native-interactions/ios/RowMenu.swift apps/mobile/modules/picture-viewer/ios/PictureViewerModule.swift ); built over kept base Vmain18.app (natsrc f495478520), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+iphone-light-chips-lift: fails 0 shots 1 
+  iphone-light-chips-lift frames: Search Vespin: x=8 y=490 w=330 h=48 | scope-chips-lifted: x=0 y=438 w=402 h=44 | All: x=16 y=442 w=42 h=32
+ipad27-light-landscape-bar-top: fails 0 shots 1 
+ipad27-light-landscape-chips-top: fails 0 shots 1 
