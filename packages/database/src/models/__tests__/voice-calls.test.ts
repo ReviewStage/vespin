@@ -317,7 +317,7 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
   );
 
   it.effect(
-    "the lapsed calls migration deletes a row whose lease ran out long before the fix, and leaves a held call and one that lapsed since",
+    "the lapsed calls migration deletes a row whose lease ran out long before the fix, and leaves a held call, one that lapsed since, and every line said on them",
     () =>
       Effect.gen(function* () {
         const { callerId, call: held } = yield* openCall;
@@ -339,6 +339,33 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
         // Lapsed only after the cutoff, as a hand-over late while the fix deploys might, so not this migration's to judge.
         const late = yield* callOn(new Date("2026-11-30T19:31:00Z"));
 
+        // A line the caller said on the stuck call, which names it only in its metadata.
+        const db = yield* Database;
+
+        const [agent] = yield* db
+          .select({ conversationId: agentTable.conversationId })
+          .from(agentTable)
+          .where(eq(agentTable.id, held.agentId));
+
+        const [line] = yield* db
+          .insert(messages)
+          .values({
+            userId: callerId,
+            conversationId: agent?.conversationId ?? "",
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Is the build green?", state: "done" }],
+            metadata: {
+              author: MESSAGE_AUTHOR.DEVELOPER,
+              channel: MESSAGE_CHANNEL.VOICE,
+              voice_session_id: stuck.id,
+            },
+            placedAt: STARTED_AT,
+            finishedAt: STARTED_AT,
+          })
+          .returning({ id: messages.id });
+
         const sql = yield* SqlClient.SqlClient;
 
         for (const statement of yield* migrationStatements("20261130194959_lapsed_voice_calls")) {
@@ -349,6 +376,11 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
         assert.equal(yield* stands(stuck.id), false);
         assert.equal(yield* stands(held.id), true);
         assert.equal(yield* stands(late.id), true);
+        const kept = yield* db
+          .select()
+          .from(messages)
+          .where(eq(messages.id, line?.id ?? ""));
+        assert.equal(kept.length, 1);
       }),
   );
 });
