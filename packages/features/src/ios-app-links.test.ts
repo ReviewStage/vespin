@@ -52,6 +52,8 @@ describe("a vespin.dev link", () => {
     ["/acme/task/task-1/agent/agent-1/changes", undefined],
     ["/acme/person/user-1", "/tasks/person/user-1"],
     ["/acme/person/user-1#machine-device-1", "/tasks/person/user-1"],
+    ["/acme/automation/automation-1", "/automations/automation-1"],
+    ["/acme/automation/automation-1/run/run-1", "/automations/automation-1/runs"],
     ["/acme/settings", undefined],
   ])("%s opens in the app at %s, and only then", (path, route) => {
     const read = readLink(`https://vespin.dev${path}`);

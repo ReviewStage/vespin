@@ -67,6 +67,10 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
     "/": "/*/person/*",
     comment: "A person's page in a workspace, or one of their machines on it.",
   },
+  {
+    "/": "/*/automation/*",
+    comment: "An automation, or one of its runs, which opens every run it made.",
+  },
   { "/": "/*/inbox", comment: "The Inbox." },
   { "/": "/*/inbox/*", comment: "A thread, or a task's threads, on the Inbox." },
 ];
@@ -99,6 +103,10 @@ const IOS_ROUTE = {
   CHAT_THREAD: "thread",
   /** One of an agent's workers, by the delegation call that started it, under its agent's route, pushed from its row alone, since a worker's link stays the web's. */
   WORKER: "worker",
+  /** An automation's page, by its id, on the Automations tab. */
+  AUTOMATION: "/automations",
+  /** Every run an automation made, newest first, under its own route. */
+  AUTOMATION_RUNS: "runs",
 } as const;
 
 /** A place the app draws a screen for, which always has a route of the app's. */
@@ -113,7 +121,9 @@ type IosRoutedPlace = Extract<
       | typeof LINK_DESTINATION.PAGE
       | typeof LINK_DESTINATION.AGENT
       | typeof LINK_DESTINATION.MESSAGE
-      | typeof LINK_DESTINATION.PERSON;
+      | typeof LINK_DESTINATION.PERSON
+      | typeof LINK_DESTINATION.AUTOMATION
+      | typeof LINK_DESTINATION.AUTOMATION_RUN;
   }
 >;
 
@@ -192,6 +202,10 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
       return iosAgentMessageRoute(place.agentId, place.messageId);
     case LINK_DESTINATION.PERSON:
       return iosPersonRoute(place.userId);
+    case LINK_DESTINATION.AUTOMATION:
+      return iosAutomationRoute(place.automationId);
+    case LINK_DESTINATION.AUTOMATION_RUN:
+      return `${iosAutomationRoute(place.automationId)}/${IOS_ROUTE.AUTOMATION_RUNS}`;
     default:
       return undefined;
   }
@@ -218,6 +232,15 @@ export function iosHostConnectCode(address: string): string | undefined {
  */
 function iosPersonRoute(userId: string): string {
   return `${IOS_ROUTE.PERSON}/${encodeURIComponent(userId)}`;
+}
+
+/**
+ * The app's route for an automation's page, on the Automations tab
+ * (`automationRoute` in the app). Note that a link to one of its runs opens
+ * every run it made, since the phone draws no run of its own.
+ */
+function iosAutomationRoute(automationId: string): string {
+  return `${IOS_ROUTE.AUTOMATION}/${encodeURIComponent(automationId)}`;
 }
 
 /** The app's route for an agent's page: its transcript and its composer. */
