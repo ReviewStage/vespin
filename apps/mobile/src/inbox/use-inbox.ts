@@ -849,6 +849,8 @@ export function useInboxActs(): {
   readonly markAll: (items: readonly InboxRow[]) => void;
   /** Marks several threads read or unread at once, as one write, saying how many the service took where it refused some; those marked read acknowledged as one does. */
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
+  /** Reads a card's threads as reading it does: the unread ones marked read, and every notice among them that waits to be acknowledged acknowledged, a read one whose reminder came due among them; a read one is never marked read again, which would read past an update landing meanwhile. */
+  readonly readEach: (items: readonly InboxRow[]) => void;
   /** Sets or clears the reminder of several threads at once, as one write. */
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
   /** Resolves several open threads at once, each against the revision its row drew, as one write, offering one Undo that takes back every one that went. */
@@ -927,6 +929,39 @@ export function useInboxActs(): {
               changed === 0 ? undefined : acknowledgedNote(taken.length, changed),
             );
           },
+        },
+      );
+    };
+
+    // Marks several threads read or unread at once, as one write, which a card's own read goes through too (`readEach`).
+    const markMany = (items: readonly InboxRow[], unread: boolean) => {
+      if (items.length === 0) return;
+
+      if (!unread) nodRead(items);
+      const itemIds = items.map((item) => item.id);
+      // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
+      let pending = itemIds;
+      let marked = 0;
+      write(
+        () =>
+          Promise.all(
+            pending.map((itemId) =>
+              Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
+                (answer) => !("failure" in answer),
+                () => false,
+              ),
+            ),
+          ).then((landed) => {
+            marked += landed.filter(Boolean).length;
+            pending = pending.filter((_, at) => landed[at] !== true);
+
+            return pending.length;
+          }),
+        {
+          refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
+          retry: true,
+          subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
+          went: BUZZ.SUCCESS,
         },
       );
     };
@@ -1016,36 +1051,10 @@ export function useInboxActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      markMany: (items, unread) => {
-        if (items.length === 0) return;
-
-        if (!unread) nodRead(items);
-        const itemIds = items.map((item) => item.id);
-        // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
-        let pending = itemIds;
-        let marked = 0;
-        write(
-          () =>
-            Promise.all(
-              pending.map((itemId) =>
-                Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
-                  (answer) => !("failure" in answer),
-                  () => false,
-                ),
-              ),
-            ).then((landed) => {
-              marked += landed.filter(Boolean).length;
-              pending = pending.filter((_, at) => landed[at] !== true);
-
-              return pending.length;
-            }),
-          {
-            refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
-            retry: true,
-            subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
-            went: BUZZ.SUCCESS,
-          },
-        );
+      markMany,
+      readEach: (items) => {
+        nodRead(items.filter((item) => !isUnread(item)));
+        markMany(items.filter(isUnread), false);
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;

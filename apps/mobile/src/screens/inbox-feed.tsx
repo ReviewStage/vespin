@@ -1232,9 +1232,9 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
         });
       };
 
-      // Note that the card's own items are marked one by one (`markMany`), since Mark all as read's one write reads every item of the account, and every one of them, a read one among them, so a read notice whose reminder came due is acknowledged too.
+      // Note that the card's own items are read one by one (`readEach`), since Mark all as read's one write reads every item of the account: a read notice whose reminder came due acknowledged too, but a read one never marked read again, which would read past an update landing meanwhile.
       const read = () => {
-        acts.markMany(itemsOf(entry), false);
+        acts.readEach(itemsOf(entry));
         clearDue(dueItemIds(entry), acts.remindMany);
 
         if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
