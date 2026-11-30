@@ -1,5 +1,6 @@
 // inbox-feed.tsx -- the Inbox as one feed, as the panel draws it: a card for each thread the reader is in, task agents' Inbox threads and Manager chat threads alike, and one for each agent they started that failed, newest activity first, in an order that holds while the screen stands.
 
+import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
@@ -35,13 +36,17 @@ import {
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
+import {
+  type ManagerThreadMessage,
+  type ManagerThreadView,
+  withChatReplies,
+} from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   type ChatCardPicture,
   chatCardPictures,
@@ -71,7 +76,7 @@ import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
-import { type PictureOf, useMemberPictures } from "../member-pictures.js";
+import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
@@ -455,6 +460,37 @@ function chatPictureMedia(
       };
 }
 
+/** Whether a reply of the reader's is on its way in the thread `root`: sent there, and neither refused, which the card's box marks, nor landed. */
+function goingIn(sent: ManagerChatSending, root: string): boolean {
+  return sent.threadRoot === root && sent.refused === undefined;
+}
+
+/** A reply of the reader's on its way as the message its row will be: theirs, at when it was sent, under the key it went under, its files left to the row. */
+function sendingMessage(
+  sent: ManagerChatSending,
+  agentId: string,
+  readerId: string | undefined,
+  memberOf: ReturnType<typeof useMemberFaces>,
+): ManagerThreadMessage {
+  return {
+    agentId,
+    id: sent.clientKey,
+    seq: 0,
+    clientKey: sent.clientKey,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: readerId ?? null,
+    authorName: (readerId === undefined ? undefined : memberOf(readerId)?.name) ?? "",
+    text: sent.text,
+    attachments: [],
+    threadRoot: sent.threadRoot ?? null,
+    broadcast: sent.broadcast === true,
+    turnId: null,
+    lineId: null,
+    createdAt: sent.sentAt,
+    editedAt: null,
+  };
+}
+
 /** A Manager's chat message as a card draws it, under its writer: the Manager by its face, or a member by their picture, with the still pictures it carried after its words, as its chat draws them. */
 function chatMessage(
   message: ManagerThreadMessage,
@@ -510,16 +546,32 @@ function ManagerThreadCard({
   readonly entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   readonly doors: FeedDoors;
 }) {
-  const { thread, asks } = entry;
+  const { asks } = entry;
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const acts = useHostActs();
   const write = useWrite();
   const inboxActs = useInboxActs();
   const { readerId, pictureOf, writerOpen } = doors;
-  const name = thread.managerTitle ?? UNNAMED_MANAGER;
-  const { agentId, rootId } = thread;
+  const { agentId, rootId } = entry.thread;
   const manager = useAgentRow(agentId);
+  const memberOf = useMemberFaces(manager?.workspaceId);
+  // Note that the chat is read as the host already holds it, followed by the card's box while it stands on screen, never by the card itself.
+  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+
+  // Note that the reader's replies the chat already holds stand in the card from the draw their line on its way goes in, ahead of the threads read (`withChatReplies`).
+  const thread = useMemo(
+    () => withChatReplies(entry.thread, chat?.messages, readerId),
+    [entry.thread, chat?.messages, readerId],
+  );
+
+  const going = useMemo(
+    () => (chat?.sending ?? []).filter((sent) => goingIn(sent, rootId)),
+    [chat?.sending, rootId],
+  );
+
+  const name = thread.managerTitle ?? UNNAMED_MANAGER;
 
   const words = useMemo(
     () => [thread.root, ...thread.replies].map((message) => message.text),
@@ -625,10 +677,24 @@ function ManagerThreadCard({
     return drawn === undefined ? [] : [{ ...drawn, own: ownMessage(drawn, readerId), reminded }];
   });
 
+  // Note that the reader's replies on their way stand after the thread's messages until their rows land, as the chat's thread stands them, from the same `sending` its page reads.
+  const sending = going.map((sent) => {
+    const drawn = chatMessage(
+      sendingMessage(sent, agentId, readerId, memberOf),
+      { name, face: thread.managerFace },
+      pictureOf,
+      writerOpen,
+      [],
+      undefined,
+    );
+
+    return { ...drawn, own: ownMessage(drawn, readerId) };
+  });
+
   // Note that the root stands first whatever was written before it, so a line laid ahead of it stands after it among the replies.
   const root = messages.find((message) => message.id === thread.root.id);
-  const replies = messages.filter((message) => message !== root);
-  const laidIn = lines.length - 1 - thread.replies.length;
+  const replies = [...messages.filter((message) => message !== root), ...sending];
+  const laidIn = lines.length - 1 - thread.replies.length + sending.length;
 
   const body = feedCardBody({
     root,
