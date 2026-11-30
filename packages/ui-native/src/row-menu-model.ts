@@ -362,7 +362,7 @@ export const SUBMENU_LOOK = {
   QUICK_ROW: "quickRow",
 } as const;
 
-export type SubmenuLook = (typeof SUBMENU_LOOK)[keyof typeof SUBMENU_LOOK];
+type SubmenuLook = (typeof SUBMENU_LOOK)[keyof typeof SUBMENU_LOOK];
 
 /** A menu within a row's long press menu, such as a task's Status: its choices, each checked where it stands, as the system checks them, and the acts under them, such as a task's Remove from section. */
 export type RowSubmenu = {
