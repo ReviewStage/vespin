@@ -38,7 +38,7 @@ import {
   INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SOURCE,
 } from "@repo/features/installed-skill-wire";
-import { SKILL_FILE_BOUNDS, SKILL_FRONTMATTER } from "@repo/features/skill-file";
+import { SKILL_FILE_BOUNDS, SKILL_FRONTMATTER, SKILL_NAME_RULE } from "@repo/features/skill-file";
 import { type SkillForm, skillFileOfForm, skillFormOf } from "@repo/features/skill-form";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -297,6 +297,17 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 /** The one-file skill a form makes, as its `SKILL.md` says of itself; refused for the first check it breaks. */
 export function madeFromForm(form: SkillForm): Effect.Effect<MadeSkill, HostedRefusal> {
+  // Note that the name is held to the rule before it is written, since a line break in it would write a key of its own into the frontmatter.
+  if (!SKILL_NAME_RULE.test(form.name.trim())) {
+    return Effect.fail(
+      installedSkillRefused(
+        HOSTED_REFUSAL.SKILL_FILES_REFUSED,
+        undefined,
+        INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID,
+      ),
+    );
+  }
+
   const written = skillFileOfForm(form);
   const head = skillHead(written, "");
   const files = [{ path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(written) }];

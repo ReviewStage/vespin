@@ -120,9 +120,13 @@ export function skillFormOf(text: string, fallbackName = ""): SkillForm {
  * instructions.
  */
 export function skillFileOfForm(form: SkillForm): string {
-  const other = frontmatterLinesWithout((form.frontmatter ?? "").split(/\r?\n/u), FORM_KEYS)
-    // Note that a line of three dashes would close the frontmatter early, so none is kept.
-    .filter((line) => line.trim() !== "" && !line.startsWith("---"));
+  // Note that a line of three dashes would close the frontmatter early, so none is kept, while a blank line inside a block scalar is its words and stays.
+  const kept = frontmatterLinesWithout((form.frontmatter ?? "").split(/\r?\n/u), FORM_KEYS)
+    .filter((line) => !line.startsWith("---"))
+    .join("\n")
+    .trim();
+
+  const other = kept === "" ? [] : [kept];
 
   const head = [
     `${SKILL_KEY.NAME}: ${form.name.trim()}`,

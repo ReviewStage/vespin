@@ -921,7 +921,7 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           description: "",
           modelInvocable: false,
           instructions: "Deploy the app.\n\nThen check it.",
-          frontmatter: "allowed-tools: Bash",
+          frontmatter: "allowed-tools: Bash\nlicense: |\n  A\n\n  B",
         };
 
         const create = (scope: string, made: typeof form) =>
@@ -949,12 +949,23 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
         );
         assert.equal(
           yield* storedText(owner, deploy.id, "SKILL.md"),
-          '---\nname: deploy\ndescription: "Deploy the app."\ndisable-model-invocation: true\nallowed-tools: Bash\n---\n\nDeploy the app.\n\nThen check it.\n',
+          '---\nname: deploy\ndescription: "Deploy the app."\ndisable-model-invocation: true\nallowed-tools: Bash\nlicense: |\n  A\n\n  B\n---\n\nDeploy the app.\n\nThen check it.\n',
         );
 
         assert.deepEqual((yield* update(teammate, team.id, form)).body, {
           error: HOSTED_API_ERROR.NOT_PERMITTED,
         });
+        assert.deepEqual(
+          (yield* update(owner, deploy.id, {
+            ...form,
+            name: "ship\ndisable-model-invocation: true",
+          })).body,
+          {
+            error: HOSTED_API_ERROR.SKILL_FILES_REFUSED,
+            skillRefusal: INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID,
+          },
+          "a name off the rule writes no key of its own",
+        );
         assert.deepEqual((yield* update(owner, deploy.id, { ...form, name: "taken" })).body, {
           error: HOSTED_API_ERROR.SKILL_NAME_TAKEN,
           skillName: "taken",

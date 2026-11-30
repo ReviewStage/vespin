@@ -114,10 +114,10 @@ export const installedSkillInstallViewSchema = EffectSchema.Union([
   pasteFailed,
 ]);
 
-/** What a paste fills the form with, or why the service did not say. */
+/** What a paste fills the form with, or why the service did not say; a failure read first, since a draft of a kind this build does not know reads anything as unsupported. */
 export const installedSkillDraftViewSchema = EffectSchema.Union([
-  installedSkillDraftSchema,
   pasteFailed,
+  installedSkillDraftSchema,
 ]);
 
 /** A skill created or changed, or why it was not. */
