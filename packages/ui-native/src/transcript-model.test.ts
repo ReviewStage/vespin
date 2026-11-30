@@ -399,6 +399,43 @@ describe("transcriptItems", () => {
     expect(shownMediaIds(items)).toEqual(["picture-9"]);
   });
 
+  it("opens an agent's turn under its head on its first row, saying when it began, and again with no time where its words pick up after a line that reached it", () => {
+    const items = transcriptItems(
+      [
+        { id: "ask", role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "Go." }] },
+        {
+          id: "note",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Also the docs." }],
+          arrivedIn: { journalId: "turn", afterStep: 1 },
+        },
+        {
+          id: "turn",
+          role: MESSAGE_ROLE.ASSISTANT,
+          parts: [
+            { type: "step-start" },
+            { type: "text", text: "Looking." },
+            { type: "step-start" },
+            { type: "text", text: "Done." },
+          ],
+          startedAt: 0,
+          finishedAt: 1,
+        },
+      ],
+      { writing: false, readerId: undefined, toggles: NO_TOGGLES, now: 1, pullRequests: [] },
+    );
+
+    expect(
+      items.map((item) => [item.kind, item.opensTurn !== undefined, item.opensTurn?.stamp]),
+    ).toEqual([
+      [TRANSCRIPT_ITEM.SAID, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, expect.any(String)],
+      [TRANSCRIPT_ITEM.SAID, false, undefined],
+      [TRANSCRIPT_ITEM.WORDS, true, undefined],
+      [TRANSCRIPT_ITEM.FOOT, false, undefined],
+    ]);
+  });
+
   it("keeps each line's files apart where two lines reach one turn while it runs", () => {
     const note = (id: string, name: string) => ({
       id,
@@ -552,7 +589,7 @@ describe("transcriptItems", () => {
     },
   );
 
-  it("stands one sender's lines sent close together in a run, and the day and time only over talk that picks up again, never joining the reader to an app, and stands every line but the reader's own received", () => {
+  it("stands one sender's lines sent close together in a run, and the day and time beside each run's first line alone, never joining the reader to an app, and stands every line but the reader's own received", () => {
     const minute = 60 * 1000;
     const ada = { name: "Ada", userId: "u1" };
     const grace = { name: "Grace", userId: "u2" };
@@ -610,11 +647,11 @@ describe("transcriptItems", () => {
     ).toEqual([
       ["a", false, true, undefined, true, false],
       ["b", true, false, undefined, false, false],
-      ["c", false, true, "Grace", false, true],
+      ["c", false, true, "Grace", true, true],
       ["d", true, false, "Grace", false, true],
       ["e", false, false, undefined, true, false],
-      ["f", false, false, "Morning triage", false, true],
-      ["Ship it.", false, false, "Triage", false, true],
+      ["f", false, false, "Morning triage", true, true],
+      ["Ship it.", false, false, "Triage", true, true],
     ]);
   });
 

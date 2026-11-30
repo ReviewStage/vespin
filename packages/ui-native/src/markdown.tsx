@@ -95,7 +95,7 @@ import {
 } from "./suggestion-look.js";
 import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 /** Each heading level's size and weight, a step above the body's words, never past a page's own heading. */
@@ -1838,6 +1838,8 @@ function Blocks({
 /** How a run of words is set: as a message's, in the body's size and ink, as a row's muted line under its title, an option's detail say, or in the body's size in the muted ink, as an ask asked no longer stands stepped back (`SteppedBack`). */
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
+  /** A conversation's words, a flat message's (`MessageRow`) and an agent's under its name: a message's, its lines at the prose's leading (`PROSE_LEADING`). */
+  CONVERSATION: "conversation",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
@@ -1853,6 +1855,12 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_MUTED };
     case MARKDOWN_LOOK.MESSAGE:
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return {
+        fontSize: PROSE_SIZE,
+        lineHeight: PROSE_SIZE * PROSE_LEADING,
+        color: colors.TEXT_BODY,
+      };
   }
 }
 

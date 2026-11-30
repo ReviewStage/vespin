@@ -12,6 +12,8 @@ export const SPACE = {
   PAGE: 20,
   /** Above a group's head (`SECTION_LOOK.GROUP`), between the rows of the group before and its hairline, as Slack's Home parts its sections. */
   SECTION: 22,
+  /** Above a message that opens a writer's run (`MessageRow`), as Slack parts one writer's messages from the next. */
+  MESSAGE: 28,
 } as const;
 
 /**
@@ -30,6 +32,8 @@ export const GLYPH_GAP = {
   REGULAR: 6,
   /** A row's words beside the mark or face that leads them. */
   ROW: 8,
+  /** A message's words beside its writer's face (`MessageRow`), wider than a row's beside its larger face, as Slack stands a message's words past its avatar. */
+  MESSAGE: 12,
 } as const;
 
 /**
@@ -58,6 +62,8 @@ export const MARK_SIZE = {
   FOLD: 12,
   /** A writer's face or tile beside a message's name. */
   WRITER: 20,
+  /** A message's writer's face, leading its run at the layout margin (`MessageRow`), as Slack stands a message's avatar. */
+  MESSAGE_FACE: 36,
   /** An avatar on its own, such as a person's on their page. */
   AVATAR: 28,
   /** A teammate's face among a row's end marks, and on a chip. */
@@ -95,8 +101,6 @@ export const RADIUS = {
   BLOCK: 8,
   /** A tile a press stands on: a file's chip, a choice's media, an attached picture. */
   TILE: 12,
-  /** A message's bubble, as Messages rounds one. */
-  BUBBLE: 18,
 } as const;
 
 /**
