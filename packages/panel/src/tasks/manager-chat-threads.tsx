@@ -6,8 +6,8 @@
  * `chat_send`'s `thread_ts` and a person from the thread's tab. Each
  * message of the chat offers Reply in thread among its actions
  * (`chat-message-actions.tsx`), and one others
- * answered says so under its words with the faces of who answered
- * (`ThreadSummary`), then why the thread needs the reader in the attention
+ * answered says so under its words in Slack's thread bar, with the faces
+ * of who answered and when the last did (`ThreadSummary`), then why the thread needs the reader in the attention
  * ink ("2 replies · Asked you", "Mentioned you", "Reminder"), by the rule
  * the Inbox counts it by, so a thread asking them is not missed, else where
  * its ask stands, muted ("Answered", "Waiting on Grace Hopper"); a root
@@ -99,7 +99,7 @@ export function ThreadSummary({
   return (
     <ThreadReplies
       count={count}
-      label={count === 0 ? THREAD_WORDS.REPLY : undefined}
+      lastAt={answered.at(-1)?.message.createdAt}
       faces={replierFaces(answered, face)}
       open={open}
       mark={mark}

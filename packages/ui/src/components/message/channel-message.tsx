@@ -27,9 +27,11 @@
  * its full ink.
  *
  * A message others answered in its thread says so under its words
- * (`ThreadReplies`): the faces of who answered and how many replies, in the
- * accent's ink, which opens the thread. Where the thread needs the reader
- * or holds an ask, the summary says why after it (`mark`, a `MetaReason`):
+ * (`ThreadReplies`) as Slack's thread bar does: a bordered, rounded row
+ * across the column, the whole of it one press that opens the thread, with
+ * the faces of who answered, how many replies in the accent's ink, when the
+ * last came, and a › at its end. Where the thread needs the reader or holds
+ * an ask, the bar says why after the count (`mark`, a `MetaReason`):
  * in the attention ink while it needs them ("2 replies · Asked you"), so a
  * thread asking them is told from one that does not, and muted once
  * answered or while it waits on someone else. The thread stands in a tab of the
@@ -38,23 +40,28 @@
  * the reader's mark of the channel stands under a rule in the accent's ink
  * that says New (`NewMessagesRule`), as a channel's New line does.
  *
- * The summary and the rule may say words of their own in the count's place
- * (`label`), as a feed's card folds its earlier replies ("12 earlier
- * replies", "Show fewer replies"). Set at a message's text column (`ps-channel-text`), a summary
- * with no faces starts its words exactly where the message's do.
+ * The rule may say words of their own in the count's place (`label`), as
+ * a feed's card folds its earlier replies ("Show fewer replies").
  *
  * It is drawn in the Tailwind theme's utilities.
  */
 
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
-import { CHAT_EDIT_WORDS, CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
+import {
+  CHAT_EDIT_WORDS,
+  CHAT_NEW_WORDS,
+  CHAT_THREAD_WORDS,
+  repliesWords,
+} from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
+import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
 import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
+import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
 
 /** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone. */
@@ -164,37 +171,44 @@ export function ChannelMessage({
   );
 }
 
-/** A thread's summary under the message it answers: up to three of its repliers' faces (`faces`) and how many replies it holds, or its own words (`label`), which opens the thread (`onOpen`). */
+/**
+ * A thread's summary under the message it answers, drawn as Slack's thread
+ * bar: one bordered, rounded row across the message's column that opens the
+ * thread (`onOpen`) wherever it is pressed. It holds up to three of the
+ * repliers' faces (`faces`), how many replies there are in the accent's ink,
+ * or Reply in thread before anyone answered, where the thread's ask stands
+ * (`mark`), when it was last answered (`lastAt`), and a › at its end.
+ */
 export function ThreadReplies({
   count,
   faces,
   open = false,
-  label,
   mark,
+  lastAt,
   onOpen,
 }: {
   count: number;
-  /** Where the thread's ask stands, as a badge after the summary: its words, in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
+  /** Where the thread's ask stands, said after the count: in the needs-you tone while it waits on the reader and the neutral one otherwise; none where it asks nothing. */
   mark?: MetaReasonValue | undefined;
-  /** Words of its own in the count's place, such as "12 earlier replies"; the count's where none is given. */
-  label?: string | undefined;
+  /** When the thread was last answered; none before anyone answered. */
+  lastAt?: number | undefined;
   /** One face to each replier, the first to answer first. */
   faces: readonly ReactNode[];
   /** Whether the thread stands open in its pane. */
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  const summary = (
+  return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies -ms-ui-4 flex [border:0] bg-transparent font-ui w-max max-w-full items-center gap-icon-gap-compact rounded-ui-6 px-ui-4 py-ui-2 text-caption font-ui-semibold text-accent-ink cursor-press hover:bg-fill-strong data-[open]:bg-fill-strong"
+      className="ui-thread-replies flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-border bg-ground px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border-strong data-[open]:border-border-strong data-[open]:bg-muted"
       data-open={open ? "" : undefined}
       aria-expanded={open}
       onClick={onOpen}
     >
-      {/* Note that no faces draw no span, because an empty one and the gap after it would set the words off the text column. */}
+      {/* Note that no faces draw no span, because an empty one and the gap after it would set the words off the bar's edge. */}
       {faces.length === 0 ? null : (
-        <span className="flex items-center gap-ui-2" aria-hidden>
+        <span className="flex flex-none items-center gap-ui-2" aria-hidden>
           {faces.slice(0, REPLIER_FACES).map((face, index) => (
             <span key={index} className="inline-flex">
               {face}
@@ -202,17 +216,21 @@ export function ThreadReplies({
           ))}
         </span>
       )}
-      {label ?? repliesWords(count)}
+      <span className="flex flex-none items-center gap-icon-gap-compact">
+        <span className="font-ui-semibold text-accent-ink">
+          {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+        </span>
+        {mark === undefined ? null : <MetaReason reason={mark} />}
+      </span>
+      {lastAt === undefined ? null : (
+        <OneLine className="ui-thread-replies-last min-w-0">
+          {CHAT_THREAD_WORDS.LAST_REPLY} <Time at={lastAt} look={TIME_LOOK.REPLIED} hint={false} />
+        </OneLine>
+      )}
+      <span className="ms-auto flex flex-none items-center" aria-hidden>
+        <ChevronRightIcon />
+      </span>
     </ButtonPrimitive>
-  );
-
-  if (mark === undefined) return summary;
-
-  return (
-    <span className="ui-thread-replies-marked flex min-w-0 items-center gap-icon-gap-compact">
-      {summary}
-      <MetaReason reason={mark} />
-    </span>
   );
 }
 

@@ -137,7 +137,8 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
-  ThreadReplies,
+  TEXT_BUTTON_TONE,
+  TextButton,
   Tooltip,
   useMinute,
   useNearView,
@@ -431,8 +432,10 @@ function EarlierFold({ count, onOpen }: { count: number; onOpen: () => void }): 
   if (count <= 0) return null;
 
   return (
-    <div className="ps-channel-text">
-      <ThreadReplies count={count} faces={[]} label={earlierRepliesWords(count)} onOpen={onOpen} />
+    <div className="ps-channel-text text-caption">
+      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={onOpen}>
+        {earlierRepliesWords(count)}
+      </TextButton>
     </div>
   );
 }
