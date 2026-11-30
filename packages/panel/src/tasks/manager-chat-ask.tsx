@@ -60,8 +60,10 @@ import {
   AskControls,
   DraftQuestion,
   HeldControls,
+  OptionKeysContext,
   QuestionResolve,
   sendFromPane,
+  useOptionNumbers,
   WaitingMarker,
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
@@ -308,6 +310,16 @@ export function ItemReplyBox({
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+  // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
+  const keys = useContext(OptionKeysContext);
+
+  useOptionNumbers({
+    box: pane,
+    ask: keys === undefined ? undefined : ask,
+    draft: inbox.draftOf(item),
+    onPicks: onDraft,
+    hears: () => keys?.() === true,
+  });
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
@@ -330,6 +342,7 @@ export function ItemReplyBox({
             },
             onDraft,
           }}
+          numbered={keys !== undefined}
         />
       </DraftQuestion>
     );
