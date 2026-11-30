@@ -482,7 +482,7 @@ function ManagerThreadCard({
   const onOwnTab = useOnOwnTab();
   const acts = useHostActs();
   const write = useWrite();
-  const _inboxActs = useInboxActs();
+  const inboxActs = useInboxActs();
   const { readerId, pictureOf, writerOpen } = doors;
   const name = thread.managerTitle ?? UNNAMED_MANAGER;
   const { agentId, rootId } = thread;
