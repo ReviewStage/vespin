@@ -348,6 +348,11 @@ function useVoiceCall(): PhoneVoiceCall {
   return useContext(VoiceCallContext);
 }
 
+/** Whether a call stands on the phone, into any agent, whose audio holds the phone's audio session while it does. */
+export function useCallStands(): boolean {
+  return useVoiceCall().call !== undefined;
+}
+
 /**
  * The call standing as its way back draws it, with the press that opens its
  * agent's page on the Tasks tab; none while no call stands, or where the
