@@ -4,14 +4,22 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
+import type { TaskSectionIcon, TaskSectionIconColor } from "@repo/features/task-section-wire";
 import {
   TASK_PRIORITY_WORDS,
   TASK_STATUS_TONE,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import { TASK_STATUS, type TaskPriority, type TaskStatus } from "@repo/features/task-wire";
-import { GLYPH, type Glyph, glyphImage, type MarkLayer, UNASSIGNED_UNDER } from "./glyph.js";
+import {
+  GLYPH,
+  type Glyph,
+  glyphImage,
+  type MarkLayer,
+  sectionEmoji,
+  sectionGlyph,
+  UNASSIGNED_UNDER,
+} from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import {
   managerFaceAsset,
@@ -341,6 +349,19 @@ export function repositoryChoice(
     mark: { kind: CHOICE_MARK.REPOSITORY, repository, picture },
     ...press,
   };
+}
+
+/** A section's choice, as the panel's section menus lead each with its icon: its glyph, or its emoji as the item's image, so every section's name lines up. */
+export function sectionChoice(
+  title: string,
+  icon: TaskSectionIcon | undefined,
+  press: ChoicePress,
+): MenuChoice {
+  const emoji = sectionEmoji(icon);
+
+  return emoji === undefined
+    ? { label: title, symbol: sectionGlyph(icon), ...press }
+    : { label: title, mark: { kind: CHOICE_MARK.EMOJI, emoji }, ...press };
 }
 
 /** No one's choice, as the panel's Assignee menu offers it first: its words beside no one's dashed ring. */

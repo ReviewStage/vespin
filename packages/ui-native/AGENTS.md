@@ -37,13 +37,15 @@ builds a control of its own.
   such as an invitation's address), `AuthPage` and `ProviderButton`, `SettingsForm` and its
   rows, with `WordsField` (its `SECRET` look the system's secure field, for a key or
   a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
-  pictures and choices, `StartPage` for a page that starts work, as a new
-  conversation starts in Messages, ChatGPT and Claude (an empty page over
-  the agent page's own `Composer`, docked on the keyboard, with the + and
-  the `MenuChip` capsule menus in a row under its field inside the same
-  glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph, but the model's, which is its words alone, as the desktop's
-  model chip stands),
+  pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
+  (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
+  filled Start, which takes the words out of the field, `sendFromField`;
+  the words on the page itself in the body's type with no glass,
+  `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
+  so it never covers them, the + and the `MenuChip` capsule menus in their
+  `DOCK` look, the system's glass capsule, each led by the panel's glyph
+  but the model's, which is its words alone, then Dictate and Talk,
+  `DockedTools`),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -84,7 +86,7 @@ builds a control of its own.
   Transcribing), and a call's presses in the chip's and Dictate's place
   while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, New task and the share
+  chip hold them). A page that composes a new item, the share
   page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
   one line until its words wrap, and under it one row of the + and the
   capsules saying where the work runs, then the model chip, Dictate, and

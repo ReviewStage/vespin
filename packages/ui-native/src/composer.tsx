@@ -1,4 +1,4 @@
-// composer.tsx -- the glass at a conversation's or a start's foot: a conversation's pill, the +, the field, and Dictate, Send, Stop, or Talk on one line, or a start's box, its field over its row, in a React Native bar or a SwiftUI column's foot.
+// composer.tsx -- the glass at a conversation's or a start's foot: a conversation's pill, the +, the field, and Dictate, Send, Stop, or Talk on one line, or a box, its field over its row, in a React Native bar or a SwiftUI column's foot; and a start page's field on the page with its capsules docked on the keyboard.
 
 import {
   Button,
@@ -23,6 +23,7 @@ import {
   foregroundStyle,
   frame,
   layoutPriority,
+  type ModifierConfig,
   onGeometryChange,
   padding,
   tint,
@@ -70,7 +71,14 @@ import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, ROUND_EDGE, ROW_INSET, SPACE } from "./tokens/space.js";
+import {
+  GLASS_SHADOW_ROOM,
+  MARK_SIZE,
+  PRESS_SIZE,
+  ROUND_EDGE,
+  ROW_INSET,
+  SPACE,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
@@ -204,6 +212,9 @@ const FIELD_TRAILING = SPACE.TIGHT;
 /** The most lines the field grows to before it scrolls its words; fewer at an accessibility size, where six of its lines with the keyboard up left the transcript over it no room, and one on a box's one line (`useOneLine`), where a line more stood its row behind the keyboard. */
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
+/** The most lines a start page's field grows to before it scrolls its words: as many as a phone's sheet holds between its bar and the capsules docked on the keyboard, and fewer at an accessibility size, so its last line stays in sight over them. */
+const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4 } as const;
+
 /** What the + is named by, whether it opens one act or a menu. */
 export const ADD_LABEL = "Add";
 
@@ -250,17 +261,27 @@ export interface ComposerPills {
  * How a composer stands: a conversation's one glass pill, as Messages stands
  * its field, the +, the field, what is picked for the message such as the
  * model, and its presses on one line (the developer's round 4, Nov 27,
- * 2026); or a start's box, its field over a row of the + and the capsules
- * saying where the work runs, as the desktop composer stands. Both are one
- * composer: the field stands on its line (`FieldLine`) in either, so its
- * pieces, its presses and its keyboard are the same.
+ * 2026); a box, its field over a row of the + and the capsules saying where
+ * the work runs, as the desktop composer stands, such as the share page's;
+ * or a start page's, its field standing on the page itself with no glass, as
+ * Mail's compose stands its body, its capsules docked on the keyboard apart
+ * from it (`ComposerPageField`, `DockedTools`; round 4's New task, Nov 30,
+ * 2026). Each is one composer: the field is the same field
+ * (`useComposerParts`), so its pills, its growth and its keyboard are the
+ * same.
  */
 export const COMPOSER_LOOK = {
   PILL: "pill",
   BOX: "box",
+  PAGE: "page",
 } as const;
 
 type ComposerLook = (typeof COMPOSER_LOOK)[keyof typeof COMPOSER_LOOK];
+
+/** Whether a composer stands as the pill, the look it takes where none is given. */
+function standsAsPill(look: ComposerLook | undefined): boolean {
+  return look === undefined || look === COMPOSER_LOOK.PILL;
+}
 
 type ComposerProps = {
   /** How the composer stands; a conversation's pill where none is given. */
@@ -862,7 +883,9 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const empty = words.trim() === "" && !sendable;
   const large = useAccessibilitySize();
-  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? FIELD_LINES.LARGE : FIELD_LINES.REGULAR;
+  const page = props.look === COMPOSER_LOOK.PAGE;
+  const counts = page ? PAGE_FIELD_LINES : FIELD_LINES;
+  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? counts.LARGE : counts.REGULAR;
 
   // Note that a press sends what the field holds, once (`pressSend`), read against the words this render drew Send over; words given back are what the field last held, never a paste, so they are read against themselves and stand as words whatever their length.
   const takeFor = (act: ComposerSend) => {
@@ -902,15 +925,18 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   // Note that a box's field keeps no room under its last line, which with the bar's double step and the row's press frames stood about thirty points of air between the words and the row under it; it keeps a press's height, the least target, so a press anywhere on it still takes the keyboard. The pill's field stands as a list row's words, its line centered on the presses beside it, the + leading it with no room of its own between.
-  const pill = props.look !== COMPOSER_LOOK.BOX;
+  const pill = standsAsPill(props.look);
   const leads = pill && (props.addMenu !== undefined || props.onAdd !== undefined);
 
-  const room = padding({
-    top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-    bottom: pill ? PILL_FIELD_INSET : 0,
-    trailing: FIELD_TRAILING,
-    leading: leads ? 0 : FIELD_LEADING,
-  });
+  // Note that a page's field keeps no room of its own, since the page sets its words in from its edges as it sets in what stands over them.
+  const room = page
+    ? padding({ all: 0 })
+    : padding({
+        top: pill ? PILL_FIELD_INSET : FIELD_INSET,
+        bottom: pill ? PILL_FIELD_INSET : 0,
+        trailing: FIELD_TRAILING,
+        leading: leads ? 0 : FIELD_LEADING,
+      });
 
   // Note that the field with its room stands at least as tall as its buttons' frames, so one line sits level with them in a row laid along its foot, and a longer field grows up from there. It takes every point of width its container leaves it, so its text view is sized at that one width as its words change, rather than asking its ideal width too.
   const span = frame({
@@ -978,9 +1004,12 @@ const TOOL_SPACING = SPACE.TIGHT * 2;
 function CapsuleScroll({
   children,
   onWhole,
+  shadowRoom = 0,
 }: {
   readonly children: ReactNode;
   readonly onWhole: (width: number) => void;
+  /** How far the capsules stand clear of the scroll above and below, so a glass capsule's shadow is never cut; none for a row inside a glass of its own, whose capsules cast none. */
+  readonly shadowRoom?: number | undefined;
 }) {
   return (
     <FadingScroll>
@@ -989,7 +1018,7 @@ function CapsuleScroll({
         spacing={TOOL_SPACING}
         modifiers={[
           onGeometryChange(({ width }) => onWhole(width)),
-          padding({ trailing: SPACE.ROW }),
+          padding({ trailing: SPACE.ROW, vertical: shadowRoom }),
         ]}
       >
         {children}
@@ -1264,7 +1293,7 @@ function FieldLine({
   /** Whether a box stands on one line in the pill's slots (`useOneLine`), as in a short window with the keyboard up, where what is picked stays on the field's line rather than standing a line under it. */
   readonly oneLine?: boolean | undefined;
 }) {
-  const pill = props.look !== COMPOSER_LOOK.BOX;
+  const pill = standsAsPill(props.look);
   const large = useAccessibilitySize() && !oneLine;
   const calling = parts.call !== null;
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
@@ -1388,5 +1417,188 @@ function GlassComposer({
         </VStack>
       </VStack>
     </VStack>
+  );
+}
+
+/** What a start page's field takes: the words its holder keeps, and the field of pills a press apart from the field takes them out of (`sendFromField`). */
+type PageFieldProps = Pick<ComposerProps, "placeholder" | "onLongPaste" | "autoFocus"> & {
+  readonly words: string;
+  readonly onWords: (words: string) => void;
+  readonly pills: ComposerPills;
+  /** The name a flow finds the field by. */
+  readonly testId: string;
+};
+
+/**
+ * A start page's field (`COMPOSER_LOOK.PAGE`), standing on the page itself
+ * in the body's type with no glass around it, as Mail's compose stands its
+ * body: the composer's own field, its pills, its growth to its most lines
+ * and its keyboard the same as every composer's, with no room of its own,
+ * since the page sets it in. Its words are its holder's, and a press apart
+ * from it, such as Start in the sheet's bar, takes them out of it
+ * (`sendFromField`).
+ */
+export function ComposerPageField(props: PageFieldProps) {
+  const { testId, ...rest } = props;
+
+  return useComposerParts({
+    ...rest,
+    look: COMPOSER_LOOK.PAGE,
+    testIds: { field: testId, add: ADD_TEST_ID },
+  }).field;
+}
+
+/**
+ * Sends what a field of pills holds through `act`, as a composer's Send does
+ * (`pressSend`), for a press standing apart from the field, such as a start
+ * page's Start in its sheet's bar: the words are taken out of the field
+ * itself, never the copy `drawnWords` the press was drawn over, and those
+ * `act` did not take go back in it.
+ */
+export function sendFromField(
+  field: RefObject<PillFieldHandle | null>,
+  drawnWords: string,
+  act: ComposerSend,
+): void {
+  const door = field.current;
+
+  if (door === null) return;
+
+  void pressSend({ take: () => door.take() }, drawnWords, act);
+}
+
+/** The system's glass circle a docked press stands in, as a capsule beside it stands in the system's glass capsule. */
+function glassRound(colors: ReturnType<typeof useColors>): readonly ModifierConfig[] {
+  return [buttonStyle("glass"), SwiftModifiers.buttonBorderShape("circle"), tint(colors.TEXT)];
+}
+
+/** A docked press's glyph, set in the capsules' words' type, so the circle stands as tall as a capsule beside it. */
+function DockedGlyph({ glyph }: { readonly glyph: Glyph }) {
+  return <Image {...glyphImage(glyph)} modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE })]} />;
+}
+
+/** A docked press: its glyph alone in the system's glass circle, heard by its words. */
+function DockedPress({
+  glyph,
+  label,
+  onPress,
+  testId,
+}: {
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly testId?: string | undefined;
+}) {
+  const colors = useColors();
+
+  return (
+    <Button
+      onPress={onPress}
+      modifiers={[
+        ...glassRound(colors),
+        accessibilityLabel(label),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+      ]}
+    >
+      <DockedGlyph glyph={glyph} />
+    </Button>
+  );
+}
+
+/** The docked +: the system's menu of what it adds where it offers more than one thing, else its one act, in the same glass circle; nothing where it is given neither. */
+function DockedAdd({
+  menu,
+  onAdd,
+  testId,
+}: {
+  readonly menu: ComposerMenu | undefined;
+  readonly onAdd: (() => void) | undefined;
+  readonly testId: string;
+}) {
+  const colors = useColors();
+
+  if (menu === undefined) {
+    return onAdd === undefined ? null : (
+      <DockedPress glyph={GLYPH.ADD} label={ADD_LABEL} onPress={onAdd} testId={testId} />
+    );
+  }
+
+  return (
+    <Menu
+      label={<DockedGlyph glyph={GLYPH.ADD} />}
+      modifiers={[
+        ...glassRound(colors),
+        accessibilityLabel(ADD_LABEL),
+        accessibilityIdentifier(testId),
+      ]}
+    >
+      <AddMenuItems menu={menu} />
+    </Menu>
+  );
+}
+
+/** Nothing to do with the capsules' whole width, which only a box's row lays itself out by. */
+function unmeasured(): void {}
+
+/**
+ * A start page's capsules, docked on the keyboard apart from its field
+ * (`ComposerPageField`), as round 4's New task stands them (Nov 30, 2026):
+ * the + in the system's glass circle, then the capsules saying where and
+ * how the work runs, each the system's glass capsule, scrolling sideways
+ * where they outrun the row and fading where they run on (`CapsuleScroll`),
+ * then Dictate and Talk where the page offers them, each in a glass circle.
+ * The row stands in from the column's edges as the pill does
+ * (`BAR_MARGIN`). While a dictation stands, its strip stands in the row's
+ * place in a glass of its own, as the pill's stands in its presses' place.
+ */
+export function DockedTools({
+  addMenu,
+  onAdd,
+  tools,
+  dictation,
+  onTalk,
+  addTestId,
+}: Pick<ComposerProps, "addMenu" | "onAdd" | "tools" | "dictation"> & {
+  /** Talk at the row's end, as the pill's empty field offers it; none where the page offers none, or while words stand to start on. */
+  readonly onTalk?: (() => void) | undefined;
+  /** The name a flow finds the + by. */
+  readonly addTestId: string;
+}) {
+  if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
+    return (
+      <VStack
+        alignment="leading"
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          padding({ all: BAR_EDGE }),
+          ...BAR_GLASS,
+          padding({ horizontal: BAR_MARGIN }),
+        ]}
+      >
+        <DictationStrip dictation={dictation} />
+      </VStack>
+    );
+  }
+
+  return (
+    <HStack
+      spacing={TOOL_SPACING}
+      modifiers={[padding({ horizontal: BAR_MARGIN, vertical: GLASS_SHADOW_ROOM })]}
+    >
+      <DockedAdd menu={addMenu} onAdd={onAdd} testId={addTestId} />
+      <CapsuleScroll onWhole={unmeasured} shadowRoom={GLASS_SHADOW_ROOM}>
+        {tools}
+      </CapsuleScroll>
+      {dictation === undefined ? null : (
+        <DockedPress
+          glyph={GLYPH.DICTATE}
+          label={DICTATION_WORDS.DICTATE}
+          onPress={dictation.onStart}
+        />
+      )}
+      {onTalk === undefined ? null : (
+        <DockedPress glyph={GLYPH.TALK} label={TALK_LABEL.TALK} onPress={onTalk} />
+      )}
+    </HStack>
   );
 }

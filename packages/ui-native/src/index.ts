@@ -113,6 +113,7 @@ export {
   type ComposerSendAs,
   DICTATION_PHASE,
   type DictationPhase,
+  sendFromField,
   wordsHandedBack,
 } from "./composer.js";
 
@@ -472,6 +473,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,

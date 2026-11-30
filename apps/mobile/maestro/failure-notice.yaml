@@ -162,7 +162,7 @@ appId: dev.vespin.ios
 - assertVisible: "Describe the task"
 - inputText: "Write the invite reminder email."
 - hideKeyboard
-- tapOn: "Send"
+- tapOn: "Start"
 - assertNotVisible: "Describe the task"
 - assertVisible: "Try again"
 - waitForAnimationToEnd

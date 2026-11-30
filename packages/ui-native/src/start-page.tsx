@@ -1,4 +1,4 @@
-// start-page.tsx -- a page that starts work, as Messages, ChatGPT and Claude start a conversation: an empty page with what the start is about at its head, and the agent page's composer on the keyboard, the + and the capsules saying where and how the work starts in a row under its field.
+// start-page.tsx -- a page that starts work, as Mail starts a message and Slack a new one: the sheet's bar holding Cancel and Start, its words on the page itself in the body's type, and the + and the capsules saying where and how the work starts docked on the keyboard.
 
 import {
   Circle,
@@ -33,28 +33,34 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
-import { COMPOSER_CALL } from "./call.js";
 import {
-  COMPOSER_LOOK,
-  Composer,
   type ComposerDictation,
   type ComposerMenu,
+  ComposerPageField,
   type ComposerPills,
+  DockedTools,
 } from "./composer.js";
 import {
-  type AttachedPicture,
-  AttachedPictures,
   type MentionCrumb,
   type MentionSuggestionGroup,
   MentionSuggestions,
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
-import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
-import { GlassDock } from "./glass-bar.js";
+import {
+  BAR_EDGE,
+  BAR_GLASS,
+  BAR_MARGIN,
+  BarHead,
+  DockedRow,
+  GlassDock,
+  useDockKeyboard,
+  useDockRoom,
+} from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { dropPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
 import { RepositoryPicture } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -65,15 +71,18 @@ import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
- * Where a capsule menu stands: in a composer's row under its field, where
- * a start says where and how it runs, as the system's small capsule with no
- * glass of its own, since the composer's glass is the one layer there; or
- * on the page, such as the task a new one is related to, or the
- * repository a new task works in over the composer, as the desktop stands
- * its repository chip over its box, as the system's small bordered capsule.
+ * Where a capsule menu stands: in a composer's row, such as the model an
+ * agent's pill or the share page's box holds, as the system's small capsule
+ * with no glass of its own, since the composer's glass is the one layer
+ * there; docked on the keyboard under a start page's words, saying where
+ * and how the work starts (`DockedTools`), as the system's glass capsule,
+ * as the capsules over an agent's composer stand (`DockChips`); or on the
+ * page, such as the task a new one is related to, as the system's small
+ * bordered capsule.
  */
 export const MENU_CHIP_LOOK = {
   COMPOSER: "composer",
+  DOCK: "dock",
   PAGE: "page",
 } as const;
 
@@ -104,13 +113,13 @@ type MenuChipProps = ChipLead & {
   readonly testId?: string | undefined;
 } & (
     | {
-        readonly look: typeof MENU_CHIP_LOOK.COMPOSER;
+        readonly look: typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
         /** What the capsule opens; none where what it says can't be changed here, such as a sub-task's repository, which its tree holds, drawn as the system draws a control it holds still. */
         readonly menu?: ChipMenu | undefined;
         readonly onOpen?: undefined;
       }
     | {
-        readonly look: typeof MENU_CHIP_LOOK.COMPOSER;
+        readonly look: typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
         /** Opens what the capsule picks in, such as a sheet of the models, on a tap, in place of a menu. */
         readonly onOpen: () => void;
         readonly menu?: undefined;
@@ -148,11 +157,20 @@ function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: s
   );
 }
 
-/** The system's button style a capsule stands in, by where it stands: a plain capsule on the composer's glass, a bordered capsule on the page. */
+/** The system's button style a capsule stands in, by where it stands: a plain capsule on the composer's glass, a glass capsule docked on the keyboard, a bordered capsule on the page. */
 function chipStyle(look: MenuChipLook): readonly ModifierConfig[] {
-  return look === MENU_CHIP_LOOK.COMPOSER
-    ? [buttonStyle("borderless"), controlSize("small")]
-    : [buttonStyle("bordered"), SwiftModifiers.buttonBorderShape("capsule"), controlSize("small")];
+  switch (look) {
+    case MENU_CHIP_LOOK.COMPOSER:
+      return [buttonStyle("borderless"), controlSize("small")];
+    case MENU_CHIP_LOOK.DOCK:
+      return [buttonStyle("glass")];
+    case MENU_CHIP_LOOK.PAGE:
+      return [
+        buttonStyle("bordered"),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        controlSize("small"),
+      ];
+  }
 }
 
 /**
@@ -164,8 +182,9 @@ function chipStyle(look: MenuChipLook): readonly ModifierConfig[] {
  * under the group's heading, then its acts and the menus within it. In a
  * composer's row it stands plain on the composer's glass; on the page, as
  * the small bordered capsule. One that picks in a sheet of its own, such as
- * the models', opens it on a tap (`onOpen`) rather than a menu. Drawn in
- * the ink, never the accent.
+ * the models', opens it on a tap (`onOpen`) rather than a menu. Docked on
+ * the keyboard under a start page's words, it stands in the system's glass.
+ * Drawn in the ink, never the accent.
  */
 export function MenuChip(props: MenuChipProps) {
   const colors = useColors();
@@ -339,65 +358,55 @@ type StartWords = {
   readonly onLongPaste?: ((words: string) => boolean) | undefined;
 };
 
-/** What the composer's + adds: a menu of what it offers, or its one act, such as a picture. */
+/** What the + adds: a menu of what it offers, or its one act, such as a picture. */
 type StartAdd = {
   readonly menu?: ComposerMenu | undefined;
   readonly onAdd?: (() => void) | undefined;
 };
 
+/** What a `/` being typed offers; none while no `/` word ends the words. */
+type StartSkills = {
+  readonly skills: readonly SkillSuggestion[];
+  readonly empty: string | undefined;
+  readonly onPick: (name: string) => void;
+};
+
+/** What an `@` being typed offers, as the agent page's composer offers it; none while no `@` word ends the words. */
+type StartMentions = {
+  readonly groups: readonly MentionSuggestionGroup[];
+  readonly empty: string | undefined;
+  readonly crumb?: MentionCrumb | undefined;
+  readonly onPick: (group: string, id: string) => void;
+};
+
 type StartPageProps = {
   /** The line at the page's head, such as who suggested the words; none for a draft of the member's own. */
   readonly title?: string | undefined;
-  /** What stands at the page's head, such as the task the new one is related to, as capsules. */
+  /** What stands at the page's head over the words, such as the task the new one is related to, as capsules. */
   readonly head?: ReactNode;
-  /** What stands just over the composer's glass, on the page, such as the repository a new task works in, as the desktop stands its repository chip over its box; none where nothing stands there. */
-  readonly over?: ReactNode;
   readonly words: StartWords;
-  /** The skills a `/` being typed offers; none while no `/` word ends the words. */
-  readonly skills?:
-    | {
-        readonly skills: readonly SkillSuggestion[];
-        readonly empty: string | undefined;
-        readonly onPick: (name: string) => void;
-      }
-    | undefined;
-  /** What an `@` being typed offers, as the agent page's composer offers it; none while no `@` word ends the words. */
-  readonly mentions?:
-    | {
-        readonly groups: readonly MentionSuggestionGroup[];
-        readonly empty: string | undefined;
-        readonly crumb?: MentionCrumb | undefined;
-        readonly onPick: (group: string, id: string) => void;
-      }
-    | undefined;
-  readonly pictures: readonly AttachedPicture[];
-  readonly onDetach: (id: string) => void;
+  readonly skills?: StartSkills | undefined;
+  readonly mentions?: StartMentions | undefined;
   /** Called with the file addresses of pictures dropped on the page, on an iPad; it takes no drop where none is given. */
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
-  /** What a start, the picker, or a read said, each its own line over the field. */
+  /** What a start, the picker, or a read said, each its own line under the words. */
   readonly notes: readonly string[];
   readonly add: StartAdd;
-  /** The capsules after the + under the field, saying where the start runs, such as the Machine. */
+  /** The capsules after the + saying where and how the work starts, in their order, such as its repository, its section, where it runs, and its model (`MenuChip`'s `DOCK` look). */
   readonly chips: ReactNode;
-  /** What stands at the end of the row under the field before Send, such as Model · Effort, as the desktop composer stands its model picker. */
-  readonly trailing?: ReactNode;
-  /** Dictate before Send, and its strip while a dictation stands; none where the page takes none. */
+  /** Dictate at the docked row's end, and its strip in the row's place while a dictation stands; none where the page takes none. */
   readonly dictation?: ComposerDictation | undefined;
-  /** Whether Start may be pressed now: there is something to start on, and no start is out. */
-  readonly ready: boolean;
-  /** Starts on the words Start took out of the field (`ComposerSend`). */
-  readonly onStart: ComposerSend;
-  /** Talk in Start's place while the field holds nothing, as an agent's composer offers it; none where the page offers no Talk. */
+  /** Talk at the docked row's end while the field holds nothing, as an agent's composer offers it; none where the page offers no Talk. */
   readonly onTalk?: (() => void) | undefined;
   /** The names a flow finds the field and the + by. */
   readonly testIds: { readonly field: string; readonly add: string };
-  /** Draws the words with their mentions and files as pills (`ComposerPills`), the files then standing in the words rather than in a row over them; the same field, with no holder of its own, where none is given. */
-  readonly pills?: ComposerPills | undefined;
+  /** The field's words with their mentions and files as pills (`ComposerPills`), its door the one Start in the sheet's bar takes them out of (`sendFromField`). */
+  readonly pills: ComposerPills;
 };
 
 /**
- * What a start, the picker, or a read said, in the muted line over the
- * field, as the panel's composer says it. Note that VoiceOver is told it at
+ * What a start, the picker, or a read said, in the muted line under the
+ * words, as the panel's composer says it. Note that VoiceOver is told it at
  * once, since it stands because something did not go, such as a refused
  * start.
  */
@@ -412,9 +421,23 @@ function StartNote({ words }: { readonly words: string }) {
   );
 }
 
-/** The page over the composer: empty, as a new conversation's is, but for the line naming who suggested the words and what the start is about, such as the task it is related to; a tap on it lowers the keyboard. */
-function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
+/**
+ * The page under the sheet's bar, as Mail's compose stands its body: the
+ * line naming who suggested the words and what the start is about, such as
+ * the task it is related to, then the words themselves in the body's type
+ * with no glass around them (`ComposerPageField`), then what a start said.
+ * Its foot keeps clear of the capsules docked on the keyboard and of the
+ * keyboard, so its last line scrolls into sight over them; a drag on it
+ * lowers the keyboard. Note that the head stands in one column whether or
+ * not anything heads it, so a relation picked never moves the field to
+ * another place among the page's pieces, which would draw it anew and let
+ * go of the keyboard.
+ */
+function StartSheetPage(props: StartPageProps) {
+  const { title, head, words, notes, pills, testIds, onDropPictures } = props;
   const colors = useColors();
+  const room = useDockRoom();
+  const keyboard = useDockKeyboard();
   const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
 
   return (
@@ -425,11 +448,26 @@ function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
           spacing={SPACE.ROW}
           modifiers={[
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW }),
+            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW, bottom: room + keyboard }),
+            ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
-          {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
-          {head}
+          <VStack alignment="leading" spacing={SPACE.ROW}>
+            {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+            {head}
+          </VStack>
+          <ComposerPageField
+            placeholder={words.placeholder}
+            words={words.words}
+            onWords={words.onWords}
+            onLongPaste={words.onLongPaste}
+            pills={pills}
+            autoFocus
+            testId={testIds.field}
+          />
+          {notes.map((note) => (
+            <StartNote key={note} words={note} />
+          ))}
         </VStack>
       </Scroll>
     </Host>
@@ -437,27 +475,16 @@ function StartHead({ title, head }: Pick<StartPageProps, "title" | "head">) {
 }
 
 /**
- * A page that starts work, as Messages, ChatGPT and Claude start a new
- * conversation: an empty page, what the start is about at its head, and the
- * agent page's own composer docked on the keyboard, the same glass with
- * Send, or Talk while it holds nothing, at its end. Under its field, inside
- * the same glass, stand the + and the capsules saying where and how the work
- * starts (`MenuChip` in its composer look), so the keyboard, or the bar iOS
- * stands over it, never covers them. The skills a `/` offers, what an `@` offers, the pictures
- * attached, and what a start said stand over the field, as they do on an
- * agent's page. The page's own bar holds its close.
+ * What stands docked on the keyboard under a start's words: what a `/` or
+ * an `@` being typed offers, in a glass of its own as a composer's head
+ * offers it, scrolling past its share of the room over the keyboard
+ * (`BarHead`); and under it the + and the capsules (`DockedTools`).
  */
-export function StartPage(props: StartPageProps) {
-  const { words, skills, mentions, pictures, onDetach, notes } = props;
-  const { add, chips, trailing, ready, onStart, onTalk } = props;
-  // Note that a field of pills stands each picture attached in its words, so no row over the field repeats them.
-  const shown = props.pills === undefined ? pictures : [];
+function StartDock(props: StartPageProps) {
+  const { skills, mentions, add, chips, dictation, onTalk, words, testIds } = props;
 
-  const head =
-    skills === undefined &&
-    mentions === undefined &&
-    shown.length === 0 &&
-    notes.length === 0 ? undefined : (
+  const offer =
+    skills === undefined && mentions === undefined ? undefined : (
       <>
         {skills === undefined ? null : (
           <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />
@@ -470,40 +497,55 @@ export function StartPage(props: StartPageProps) {
             onPick={mentions.onPick}
           />
         )}
-        <AttachedPictures pictures={shown} onDetach={onDetach} />
-        {notes.map((note) => (
-          <StartNote key={note} words={note} />
-        ))}
       </>
     );
 
   return (
-    <GlassDock
-      bar={
-        <Composer
-          look={COMPOSER_LOOK.BOX}
-          placeholder={words.placeholder}
-          words={words.words}
-          onWords={words.onWords}
-          onLongPaste={words.onLongPaste}
-          sendable={ready}
-          onSend={ready ? onStart : undefined}
+    <DockedRow>
+      <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+        {offer === undefined ? null : (
+          <VStack
+            alignment="leading"
+            modifiers={[
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              padding({ all: BAR_EDGE }),
+              ...BAR_GLASS,
+              padding({ horizontal: BAR_MARGIN }),
+            ]}
+          >
+            <BarHead>{offer}</BarHead>
+          </VStack>
+        )}
+        <DockedTools
           addMenu={add.menu}
           onAdd={add.onAdd}
-          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
-          head={head}
-          above={props.over}
           tools={chips}
-          trailing={trailing}
-          dictation={props.dictation}
-          autoFocus
-          onDropPictures={props.onDropPictures}
-          testIds={props.testIds}
-          pills={props.pills}
+          dictation={dictation}
+          // Note that Talk stands only while the field holds nothing, as the pill's round turns to Send under the first word, since words typed are started on with Start.
+          onTalk={words.words.trim() === "" ? onTalk : undefined}
+          addTestId={testIds.add}
         />
-      }
-    >
-      <StartHead title={props.title} head={props.head} />
+      </VStack>
+    </DockedRow>
+  );
+}
+
+/**
+ * A page that starts work, as Mail starts a message and Slack a new one
+ * (round 4's New task, Nov 30, 2026): the sheet's own bar holds Cancel and
+ * a filled Start, which takes the words out of the field
+ * (`sendFromField`); the words stand on the page itself in the body's type,
+ * under what the start is about, such as the task it is related to; and
+ * docked on the keyboard, so it never covers them, stand the + and the
+ * capsules saying where and how the work starts, each the system's glass
+ * capsule (`MenuChip`'s `DOCK` look), then Dictate and Talk. The skills a
+ * `/` offers and what an `@` offers stand docked over them; what a start
+ * said stands under the words.
+ */
+export function StartPage(props: StartPageProps) {
+  return (
+    <GlassDock bar={<StartDock {...props} />}>
+      <StartSheetPage {...props} />
     </GlassDock>
   );
 }

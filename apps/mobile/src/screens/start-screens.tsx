@@ -1,4 +1,4 @@
-// start-screens.tsx -- the two pages that start work, each a new conversation's page over the agent page's composer: New agent on a task, its words and pictures, with its model and effort and where it runs as capsule menus under the composer's field; and New task, Home's composer: the task described and its pictures, its relation to another task picked from the +, and its repository, model and effort, and where its agent runs as capsules.
+// start-screens.tsx -- the two pages that start work, each a sheet with Cancel and Start in its bar, its words on the page and its capsules docked on the keyboard (`StartPage`): New agent on a task, its words and pictures, with its model and effort and where it runs as capsules; and New task, Home's composer: the task described and its pictures, its relation to another task picked from the +, and its repository, section, model and effort, and where its agent runs as capsules.
 
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
@@ -16,6 +16,7 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
+import type { TaskSection } from "@repo/features/task-section-wire";
 import { TASK_CREATE_RELATION_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   TASK_CREATE_RELATION_KIND,
@@ -47,6 +48,9 @@ import {
   type PickOption,
   runsOnGlyph,
   StartPage,
+  sectionChoice,
+  sectionGlyph,
+  sendFromField,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -114,6 +118,9 @@ const WORDS = {
   SWAP_TASK: "Swap task",
   REMOVE_RELATION,
   CANCEL: "Cancel",
+  START: "Start",
+  SECTION: "Section",
+  NO_SECTION: "No section",
   NO_REPOSITORIES: "The workspace's GitHub reaches no repository yet.",
   TRY_AGAIN: "Try again",
   /** The line over a fork's draft, naming its source where it is known and quoting the message it forks at, as the panel's chip over the box does; a continue, which names no message, is "Continue of" its source. */
@@ -163,23 +170,27 @@ const LANDING = {
 type Landing = (typeof LANDING)[keyof typeof LANDING];
 
 /**
- * The page's bar: its name, and the system's ✕ at its leading edge (Cancel
- * to VoiceOver), as a new conversation's page closes; and the ask the ✕
- * raises while the page holds a draft, and the question Talk asks first
- * while another call stands. Start and Talk stand at the composer's end,
- * as Send and Talk do on an agent's page. A page that keeps its draft, as
- * New task does, closes at once; one that keeps none asks Discard draft
- * first (`useKeptWords`).
+ * The page's bar, as Mail's compose stands its own: its name, the system's ✕
+ * at its leading edge (Cancel to VoiceOver), and Start at its trailing edge,
+ * filled in copper as the sheet's one act, dimmed while there is nothing to
+ * start on (round 4's New task, Nov 30, 2026); and the ask the ✕ raises
+ * while the page holds a draft, and the question Talk asks first while
+ * another call stands. A page that keeps its draft, as New task does,
+ * closes at once; one that keeps none asks Discard draft first
+ * (`useKeptWords`).
  */
 function SheetBar({
   title,
   kept,
   talk,
+  start,
 }: {
   readonly title: string;
   readonly kept: KeptWords;
   /** Talk where the page offers it, whose question stands here; none where it offers none. */
   readonly talk?: NewAgentTalk | undefined;
+  /** Start: whether it may be pressed now, and what it does. */
+  readonly start: { readonly ready: boolean; readonly onPress: () => void };
 }) {
   const colors = useColors();
   const close = useCloseSheet(kept);
@@ -209,6 +220,16 @@ function SheetBar({
           onPress={close}
         >
           {WORDS.CANCEL}
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          variant="prominent"
+          tintColor={colors.ACCENT}
+          disabled={!start.ready}
+          onPress={start.onPress}
+        >
+          {WORDS.START}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       {talk === undefined ? null : <ConfirmAsk destructive {...talk.switching} />}
@@ -267,7 +288,7 @@ function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen
 
   const model = labelOf(pick.models, pick.model) ?? WORDS.MODEL;
 
-  return <MenuChip look={MENU_CHIP_LOOK.COMPOSER} label={model} onOpen={onOpen} />;
+  return <MenuChip look={MENU_CHIP_LOOK.DOCK} label={model} onOpen={onOpen} />;
 }
 
 /** Whether a start's model choices pop over from its model capsule, as a regular window's pickers do, rather than rising as a sheet: where the window is regular and the capsule holds models rather than Try again. */
@@ -357,7 +378,7 @@ function RunsOnChip({
 
   return (
     <MenuChip
-      look={MENU_CHIP_LOOK.COMPOSER}
+      look={MENU_CHIP_LOOK.DOCK}
       label={labelOf(options, runsOn) ?? WORDS.RUNS_ON}
       symbol={glyphOf(runsOn)}
       menu={{
@@ -385,14 +406,12 @@ function repositoryLead(
 }
 
 /**
- * The repository the task works in, as the panel's repository chip says it
- * and where it stands it, on the page over the composer rather than in the
- * row under its field, where beside the machine, the model, and the presses
- * it pushed the row onto a third line on a phone (STAG-5147):
- * a capsule whose menu checks it among those the workspace's GitHub
- * reaches; read-only where the task joins another's tree, which holds that
- * task's repository, or while the list is read and a start already names
- * one; and Try again where the list could not be read.
+ * The repository the task works in, as the panel's repository chip says it,
+ * leading the capsules docked on the keyboard, as round 4's New task stands
+ * it (Nov 30, 2026): a capsule whose menu checks it among those the
+ * workspace's GitHub reaches; read-only where the task joins another's
+ * tree, which holds that task's repository, or while the list is read and a
+ * start already names one; and Try again where the list could not be read.
  */
 function RepositoryChip({
   repository,
@@ -404,7 +423,7 @@ function RepositoryChip({
   if (tree !== undefined) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.PAGE}
+        look={MENU_CHIP_LOOK.DOCK}
         label={tree.repository ?? NO_REPOSITORY}
         {...repositoryLead(tree.repository ?? undefined)}
       />
@@ -414,7 +433,7 @@ function RepositoryChip({
   if (repository.options.length > 0) {
     return (
       <MenuChip
-        look={MENU_CHIP_LOOK.PAGE}
+        look={MENU_CHIP_LOOK.DOCK}
         label={labelOf(repository.options, repository.picked) ?? WORDS.REPOSITORY}
         {...repositoryLead(repository.picked)}
         menu={{
@@ -434,7 +453,7 @@ function RepositoryChip({
     <>
       {repository.picked === undefined ? null : (
         <MenuChip
-          look={MENU_CHIP_LOOK.PAGE}
+          look={MENU_CHIP_LOOK.DOCK}
           label={repository.picked}
           {...repositoryLead(repository.picked)}
         />
@@ -443,6 +462,56 @@ function RepositoryChip({
         <Chip label={WORDS.TRY_AGAIN} symbol={GLYPH.RETRY} onPress={repository.retry} />
       )}
     </>
+  );
+}
+
+/**
+ * The member's section the task is filed in once it starts, as the panel's
+ * section header's + files it, docked among the capsules after the
+ * repository: a capsule leading with the section's own glyph, whose menu
+ * checks it among the member's sections of the workspace, with No section
+ * over them; none where the member has no section there.
+ */
+function SectionChip({
+  sections,
+  section,
+  onSection,
+}: {
+  readonly sections: readonly TaskSection[];
+  readonly section: string | undefined;
+  readonly onSection: (section: string | undefined) => void;
+}) {
+  if (sections.length === 0) return null;
+  const filed = sections.find((each) => each.id === section);
+
+  return (
+    <MenuChip
+      look={MENU_CHIP_LOOK.DOCK}
+      label={filed?.title ?? WORDS.NO_SECTION}
+      symbol={sectionGlyph(filed?.icon)}
+      menu={{
+        groups: [
+          {
+            title: WORDS.SECTION,
+            choices: [
+              {
+                label: WORDS.NO_SECTION,
+                symbol: GLYPH.REMOVE_FROM_SECTION,
+                on: filed === undefined,
+                onPress: () => onSection(undefined),
+              },
+              ...sections.map((each) =>
+                sectionChoice(each.title, each.icon, {
+                  id: each.id,
+                  on: each.id === filed?.id,
+                  onPress: () => onSection(each.id),
+                }),
+              ),
+            ],
+          },
+        ],
+      }}
+    />
   );
 }
 
@@ -870,12 +939,16 @@ export function NewAgentScreen({
     );
   };
 
+  // Note that a fork goes with the field empty, as the panel's forks alone.
+  const ready = (drafted || fork !== undefined) && placed && !starting;
+
   return (
     <>
       <SheetBar
         title={WORDS.NEW_AGENT}
         kept={kept}
         talk={opened === undefined && fork === undefined ? talk : undefined}
+        start={{ ready, onPress: () => sendFromField(pillField.pills.field, prompt, start) }}
       />
       <StartModelSheet
         pick={pick}
@@ -902,15 +975,10 @@ export function NewAgentScreen({
         }}
         skills={offered(skills)}
         mentions={offeredMentions(mentions, skills)}
-        pictures={pictures.attached}
-        onDetach={pictures.detach}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
         add={{ onAdd: pictures.attach }}
-        // Note that a fork goes with the box empty, as the panel's forks alone.
-        ready={(drafted || fork !== undefined) && placed && !starting}
-        onStart={start}
         onTalk={
           talk === undefined ||
           opened !== undefined ||
@@ -922,7 +990,6 @@ export function NewAgentScreen({
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pillField.pills}
-        trailing={<StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />}
         chips={
           <>
             {/* Note that a suggestion's agent runs where the member's agents on the task run, so it offers no Runs on, as the panel's draft hides it. */}
@@ -930,6 +997,7 @@ export function NewAgentScreen({
             {opened === undefined && fork === undefined ? (
               <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
             ) : null}
+            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
           </>
         }
       />
@@ -1121,25 +1189,38 @@ function RelationChip({ pick }: { readonly pick: RelationPick }) {
 /**
  * A task's start that, once the task is made, files it on top of one of the
  * member's sections of its workspace, as the panel's New task opened from a
- * section's + places the task it started (`placeInSection`); the start alone
- * where no section is named, or the one named is not the workspace's.
+ * section's + places the task it started (`placeInSection`), the section
+ * it opened on picked until another is (`SectionChip`); the start alone
+ * where none is picked, or the one picked is not the workspace's.
  */
 function useStartedIn(
   start: ReturnType<typeof useStartTask>,
   workspaceId: string | undefined,
-  section: string | undefined,
-): ReturnType<typeof useStartTask> {
+  opensIn: string | undefined,
+): SectionStart {
   const placing = useTaskPlacing(workspaceId);
-  const placed = placing.sections.some((each) => each.id === section) ? section : undefined;
+  const [picked, setPicked] = useState(opensIn);
+  const placed = placing.sections.some((each) => each.id === picked) ? picked : undefined;
 
-  if (placed === undefined) return start;
+  const filing: ReturnType<typeof useStartTask> =
+    placed === undefined
+      ? start
+      : (ask) =>
+          start(ask).then((answer) => {
+            if ("taskId" in answer) placing.placeStarted(answer.taskId, placed);
 
-  return (ask) =>
-    start(ask).then((answer) => {
-      if ("taskId" in answer) placing.placeStarted(answer.taskId, placed);
+            return answer;
+          });
 
-      return answer;
-    });
+  return { start: filing, sections: placing.sections, section: placed, pick: setPicked };
+}
+
+/** New task's start filed in the member's section picked, the one it opened on until another is: the start, the sections it may be filed in, the one picked, and its picker. */
+interface SectionStart {
+  readonly start: ReturnType<typeof useStartTask>;
+  readonly sections: readonly TaskSection[];
+  readonly section: string | undefined;
+  readonly pick: (section: string | undefined) => void;
 }
 
 /** New task's draft as it is kept: where its pictures are held, and what lets it go once the task starts. */
@@ -1231,11 +1312,12 @@ function useKeptNewTask(
 /**
  * New task, Home's composer as a page of its own: the task described and the
  * pictures that go with it, the task it is related to, picked from the +
- * and shown at the page's head once picked, and, as capsules under the
- * composer's field, the repository it works in, the newest one the account's tasks
+ * and shown at the page's head once picked, and, as capsules docked on the
+ * keyboard, the repository it works in, the newest one the account's tasks
  * were about until another is picked, the one a repository header's + opened it
- * on, or its parent's in another's tree,
- * its agent's model and effort, and where its agent runs. Start makes the
+ * on, or its parent's in another's tree, the member's section it is filed in,
+ * the one a section's + opened it on until another is picked,
+ * where its agent runs, and its agent's model and effort. Start, in the bar, makes the
  * task and starts its agent in one act, as Home does, in the workspace the
  * app works in, or the one a share draft it opens on was kept for. A task's New sub-task opens it as a sub-task of `parent`, in the
  * parent's workspace, which a task opened by a link may hold apart from the
@@ -1278,7 +1360,8 @@ export function NewTaskScreen({
   const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
-  const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);
+  const filed = useStartedIn(useStartTask(workspaceId), workspaceId, section);
+  const startTask = filed.start;
   const [note, setNote] = useState<string | undefined>(undefined);
 
   const keeping = useKeptNewTask(keptIn, prompt, setPrompt, repository.chosen);
@@ -1397,12 +1480,15 @@ export function NewTaskScreen({
       ),
   );
 
+  const ready = drafted && placed && !starting;
+
   return (
     <>
       <SheetBar
         title={forAutomation ? CREATE_WITH_AGENT_WORDS.TITLE : WORDS.NEW_TASK}
         kept={kept}
         talk={forAutomation ? undefined : talk}
+        start={{ ready, onPress: () => sendFromField(pillField.pills.field, prompt, start) }}
       />
       <StartModelSheet
         pick={pick}
@@ -1419,8 +1505,6 @@ export function NewTaskScreen({
         }}
         skills={offered(skills)}
         mentions={offeredMentions(mentions, skills)}
-        pictures={pictures.attached}
-        onDetach={pictures.detach}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, unreached, pick.failed)}
         dictation={dictated.dictation}
@@ -1430,8 +1514,6 @@ export function NewTaskScreen({
             submenus: related === undefined ? [] : [related],
           },
         }}
-        ready={drafted && placed && !starting}
-        onStart={start}
         onTalk={
           forAutomation ||
           talk === undefined ||
@@ -1444,9 +1526,21 @@ export function NewTaskScreen({
         }
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
         pills={pillField.pills}
-        trailing={<StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />}
-        over={<RepositoryChip repository={repository} tree={tree} />}
-        chips={<RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />}
+        chips={
+          <>
+            <RepositoryChip repository={repository} tree={tree} />
+            {/* Note that a sub-task stands under its parent in its tree rather than in a section of its own, so it offers none. */}
+            {tree === undefined ? (
+              <SectionChip
+                sections={filed.sections}
+                section={filed.section}
+                onSection={filed.pick}
+              />
+            ) : null}
+            <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
+            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+          </>
+        }
       />
     </>
   );
