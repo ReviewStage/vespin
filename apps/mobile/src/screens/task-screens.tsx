@@ -17,6 +17,7 @@ import { commentRowLines } from "@repo/features/description-comment-model";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
+import type { DmRow } from "@repo/features/dms-list-model";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import {
@@ -2818,11 +2819,17 @@ export function ManagerTaskRow({
   agent,
   asking,
   among = MANAGER_ROW_AMONG.OTHERS,
+  needsYou,
+  unread = managerChatUnread(agent),
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   /** What it stands among: Managers alone, under a heading that names them, where its badge would only repeat the heading, or other rows, such as Pinned's tasks, where the badge tells it apart. */
   readonly among?: ManagerRowAmong | undefined;
+  /** How many of its threads wait on the reader, which DMs counts at its end; none elsewhere. */
+  readonly needsYou?: number | undefined;
+  /** Whether it reads unread, as DMs reads it (its chat, a mark by hand, or a thread waiting); its chat alone where none is given. */
+  readonly unread?: boolean | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2843,12 +2850,77 @@ export function ManagerTaskRow({
         face,
         working: state === GLYPH_STATE.WORKING,
       }}
-      unread={managerChatUnread(agent)}
+      unread={unread}
+      needsYou={needsYou}
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
       {...acts}
       preview={managerPreview({ ...preview, face })}
+    />
+  );
+}
+
+/**
+ * One conversation of DMs (`@repo/features/dms-list-model`), on the one line
+ * a Manager's row stands on: a Manager with a face as its own row, with how
+ * many of its threads wait on the reader; any other agent led by its harness
+ * tile and its AGENT badge, its long press lifting its preview. Either is
+ * bold while it reads unread, and its swipes, menu and pin are an agent's
+ * own (`useAgentRowParts`).
+ */
+export function DmTaskRow({
+  row,
+  asking,
+}: {
+  readonly row: DmRow<ListedAgent>;
+  readonly asking: AgentAsking;
+}) {
+  return row.agent.kind === AGENT_KIND.MANAGER && row.agent.face !== undefined ? (
+    <ManagerTaskRow agent={row.agent} asking={asking} needsYou={row.needsYou} unread={row.unread} />
+  ) : (
+    <AgentDmRow row={row} asking={asking} />
+  );
+}
+
+/** An agent's DM: its harness tile, its name with its AGENT badge, how many of its threads wait on the reader, and when it last moved. */
+function AgentDmRow({
+  row,
+  asking,
+}: {
+  readonly row: DmRow<ListedAgent>;
+  readonly asking: AgentAsking;
+}) {
+  const { agent, needsYou, unread } = row;
+  const name = agentName(agent);
+  const harness = providerOf(agent.model);
+  const state = agentGlyphState(agent.status);
+  const step = useHeldAgentStep(agent.id, agent.status);
+  const { link, acts } = useAgentRowParts(agent, name, asking);
+
+  return (
+    <TaskRow
+      id={agent.id}
+      name={name}
+      agent={{ kind: KIND_BADGE.AGENT, harness, working: state === GLYPH_STATE.WORKING }}
+      unread={unread}
+      needsYou={needsYou}
+      agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
+      at={agentLastMovedAt(agent)}
+      link={link}
+      {...acts}
+      preview={agentPreview({
+        name,
+        harness,
+        face: agent.face,
+        status: agent.status,
+        task: undefined,
+        model: modelLabel(agent.model),
+        runsOn: agentRunsOnWords(agent),
+        step,
+        waiting: needsYou,
+        pullRequest: undefined,
+      })}
     />
   );
 }

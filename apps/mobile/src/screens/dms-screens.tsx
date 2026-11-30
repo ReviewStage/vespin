@@ -27,7 +27,7 @@ import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import { ManagerTaskRow, useAgentRowAsk } from "./task-screens.js";
+import { DmTaskRow, useAgentRowAsk } from "./task-screens.js";
 
 /** The DMs tab's words: its title, its ⋯, and what it says while it lists nothing or nothing is picked beside it. */
 export const DMS_WORDS = {
@@ -104,7 +104,7 @@ function DmsRows({ dms }: { readonly dms: DmsShown }) {
     >
       <ListSection>
         {rows.map((row) => (
-          <ManagerTaskRow key={row.agent.id} agent={row.agent} asking={asking} />
+          <DmTaskRow key={row.agent.id} row={row} asking={asking} />
         ))}
       </ListSection>
     </RowList>
