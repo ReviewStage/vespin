@@ -1649,20 +1649,21 @@ type InboxHeld = {
 
 /**
  * Lets the launch's splash go once the Inbox it landed on drew its first read
- * (`holdSplashForLanding`): rows, the feed's answer or its failure, or, where
- * the phone keeps the Inbox on disk, its reading state over a kept read that
- * held none; or as the Inbox goes before it drew, taken away by a guard or
- * turned off, so the splash never waits on a list no longer standing. Note
- * that the document's own items, which the Inbox reads before the host says
- * it keeps them, are no first read: they stand empty at once.
+ * (`holdSplashForLanding`): its rows, the service's own answer of none, or
+ * its failure; or as the Inbox goes before it drew, taken away by a guard or
+ * turned off, so the splash never waits on a list no longer standing. A kept
+ * read that held none lets it go by the splash's own bound (`splash.ts`).
+ * Note that the feed reads as answered the moment the host tells the kept
+ * rows (`kept`), before a row is placed under its task, so only the
+ * service's answer stands for an Inbox holding none.
  */
-function useInboxLandingDrawn(listed: boolean, feed: InboxFeed, read: boolean): void {
-  const { data: stored = false } = useQuery({
+function useInboxLandingDrawn(listed: boolean, feed: InboxFeed): void {
+  const { data: kept = false } = useQuery({
     ...appStateQuery,
-    select: (state) => state[LIVE_READ.INBOX_ITEMS].stored === true,
+    select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
   });
 
-  const drawn = listed || feed !== INBOX_FEED.READING || (stored && read);
+  const drawn = listed || feed === INBOX_FEED.FAILED || (feed === INBOX_FEED.ANSWERED && !kept);
 
   useEffect(() => {
     if (drawn) releaseSplashForLanding();
@@ -1697,7 +1698,7 @@ function useInboxScreen(
 
   // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
   useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(listing.listed.length > 0, listing.feed, listing.read);
+  useInboxLandingDrawn(listing.listed.length > 0, listing.feed);
   const acts = useInboxActs();
   const scopes = scopePills(show, choose, listing.counts);
   const selecting = useInboxChoosing();
@@ -2095,7 +2096,7 @@ function useInboxFeedScreen(held: InboxHeld) {
   const hostActs = useHostActs();
 
   useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(shown.entries.length > 0, shown.feed, shown.read);
+  useInboxLandingDrawn(shown.entries.length > 0, shown.feed);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
