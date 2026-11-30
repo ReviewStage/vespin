@@ -181,10 +181,11 @@
      so it stays in sight as the tabs before it grow, and paints the strip's
      own ground rather than a pill, so the tabs passing beneath it are hidden.
      It stands no wider than 60% of the room the strip stands in (its
-     nearest sized container, the bar, since the strip itself is only as
-     wide as its tabs), so pinned, it never covers the whole strip and the
-     tabs beside it stay in reach, while a name that fits stays whole; a
-     longer one fades where it is cut, as a lifted tab's does. */
+     nearest sized container, which the strip's owner sets on the room its
+     bar leaves its tabs, since the strip itself is only as wide as its
+     tabs), so pinned, it never covers the whole strip and the tabs beside
+     it stay in reach, while a name that fits stays whole; a longer one
+     fades where it is cut, as a lifted tab's does. */
   .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
     max-width: 60cqi;
     background: var(--ui-tabs-ground);

@@ -660,9 +660,13 @@ function NewAgentButton({
   );
 }
 
-/** The row the column's tabs stand in, which is its toolbar's title: the strip, what follows it, and the "+" last. */
+/**
+ * The row the column's tabs stand in, which is its toolbar's title: the strip, what follows it, and the "+" last.
+ * It is the room the toolbar leaves its tabs once its actions take theirs, which an underlined strip measures its
+ * pinned tab against (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
+ */
 function MainTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <div className="main-tabs flex items-center gap-list-gap">{children}</div>;
+  return <div className="main-tabs @container flex items-center gap-list-gap">{children}</div>;
 }
 
 /** What the task's name in its topbar opens, and the place the details' way back leads to. */

@@ -145,7 +145,12 @@ export const TABS_GROUND = {
 
 export type TabsGround = (typeof TABS_GROUND)[keyof typeof TABS_GROUND];
 
-/** How the strip marks its chosen tab: lifted as a pill, or a bar under it standing on the row's foot, as a chat app marks the tab a conversation shows (`--ui-tabs-underline-drop` says how far under the tab that foot is). */
+/**
+ * How the strip marks its chosen tab: lifted as a pill, or a bar under it standing on the row's foot, as a chat app
+ * marks the tab a conversation shows (`--ui-tabs-underline-drop` says how far under the tab that foot is). An
+ * underlined strip's chosen tab stands no wider than 60% of its nearest inline-size container, which its owner makes
+ * the room its bar leaves its tabs.
+ */
 export const TABS_MARK = {
   PILL: "pill",
   UNDERLINE: "underline",
