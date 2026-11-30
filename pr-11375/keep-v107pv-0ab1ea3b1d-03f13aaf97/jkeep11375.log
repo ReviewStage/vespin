@@ -1,0 +1,3 @@
+app V107pv.app (tree 03f13aaf97), keep.yaml from 0ab1ea3b1d
+iphone-light-keep: fails 0 shots 5 
+ipad27-light-keep: fails 1 shots 2 Assert that "Save to Photos" is not visible... FAILED
