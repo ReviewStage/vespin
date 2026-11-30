@@ -85,7 +85,7 @@ const VOICE_CALL_NOTE = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]: `The microphone is not allowed. Allow it in Settings › ${PRODUCT_NAME} › Microphone.`,
   [VOICE_CALL_FAILURE.MICROPHONE_FAILED]: "The microphone could not be opened.",
   [VOICE_CALL_FAILURE.OPENAI_KEY_MISSING]:
-    "Add an OpenAI key in Settings › Agents on vespin.dev to talk with an agent.",
+    "Add an OpenAI API key in Settings › Agents on vespin.dev to talk with an agent.",
   [VOICE_CALL_FAILURE.NOT_STARTED]: "The call could not be started.",
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 } as const satisfies Record<VoiceCallFailure, string>;
