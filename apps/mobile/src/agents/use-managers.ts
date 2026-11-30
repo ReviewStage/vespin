@@ -39,6 +39,7 @@ import { EXPERIMENT } from "@repo/settings";
 import type { ChannelFaces } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -291,14 +292,20 @@ export function useManagerChatLooks(
 
 /**
  * Moves the reader's own mark of one thread of a Manager's chat, the one
- * rooted at `root`, while its page stands open, as the panel's thread tab
- * does (`manager-chat-looks.ts`): read through as it opens, which takes back
- * a mark of it as unread; seen each time a message of it lands while it
- * stands (`newestAt` moving); and seen as it is left. Nothing while
- * `agentId` names none, as before the thread's root is read. Note that a
- * thread's own mark, once it holds one, is what the Inbox reads it by over
- * the whole chat's, so only a look at the thread itself reads it, and that
- * each look goes quietly, since no person pressed for it.
+ * rooted at `root`, while its page stands in front, as the panel's thread
+ * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
+ * which takes back a mark of it as unread; seen each time a message of it
+ * lands while it stands there (`newestAt` moving); and seen as it leaves the
+ * front or closes. Nothing while `agentId` names none, as before the
+ * thread's root is read. Note that a page pushed over the thread leaves its
+ * effects running beneath (`tab-stack.tsx`), so the front is heard through
+ * its focus, and a reply landing while it is covered is read only once the
+ * reader comes back to it; on an iPad's inspector, which stands under no
+ * page of its own, its chat closes the thread as it leaves the front
+ * (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
+ * one, is what the Inbox reads it by over the whole chat's, so only a look
+ * at the thread itself reads it, and that each look goes quietly, since no
+ * person pressed for it.
  */
 export function useManagerThreadLooks(
   agentId: string | undefined,
@@ -306,29 +313,39 @@ export function useManagerThreadLooks(
   newestAt: number | undefined,
 ): void {
   const acts = useHostActs();
+  // Note that focus is kept in a ref, heard through `useFocusEffect`, rather than read with `useIsFocused`, because a read of focus draws the whole thread again as a page is pushed over it.
+  const focused = useRef(false);
 
-  useEffect(() => {
-    if (agentId === undefined) return undefined;
+  useFocusEffect(
+    useCallback(() => {
+      if (agentId === undefined) return undefined;
 
-    const look = (readMark: ReadMark) => {
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread: root }).catch(lookRefused);
-    };
+      const look = (readMark: ReadMark) => {
+        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread: root }).catch(lookRefused);
+      };
 
-    look(READ_MARK.READ);
+      focused.current = true;
+      look(READ_MARK.READ);
 
-    return () => look(READ_MARK.SEEN);
-  }, [acts, agentId, root]);
+      return () => {
+        focused.current = false;
+        look(READ_MARK.SEEN);
+      };
+    }, [acts, agentId, root]),
+  );
 
-  // Note that what the thread held as it opened, its messages landing after the look too, is read by the look opening it, so only a message landing while it stands is a look of its own.
+  // Note that what the thread held as it came to the front, its messages landing after the look too, is read by that look, so only a message landing while it stands there is a look of its own.
   const seen = useRef<{ agentId: string; root: string; newestAt: number | undefined }>(undefined);
 
   useEffect(() => {
     const was = seen.current;
     seen.current = agentId === undefined ? undefined : { agentId, root, newestAt };
 
-    if (agentId === undefined || was === undefined || was.agentId !== agentId) return;
+    if (!focused.current || agentId === undefined || was === undefined) return;
 
-    if (was.root !== root || was.newestAt === undefined || was.newestAt === newestAt) return;
+    if (was.agentId !== agentId || was.root !== root) return;
+
+    if (was.newestAt === undefined || was.newestAt === newestAt) return;
     acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN, thread: root }).catch(
       lookRefused,
     );
