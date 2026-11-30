@@ -1175,59 +1175,90 @@ function AgentFailedCard({
   );
 }
 
-/** The open Inbox items of an entry that Resolve closes: its item, or the asks folded into its thread; none for an agent that failed. */
+/** The open Inbox items of an entry that Resolve closes (`itemsOf`). */
 function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
-  const items =
-    entry.kind === FEED_ENTRY.TASK_THREAD
-      ? [entry.item]
-      : entry.kind === FEED_ENTRY.MANAGER_THREAD
-        ? entry.asks.map(({ item }) => item)
-        : [];
+  return itemsOf(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
+}
 
-  return items.filter((item) => item.status === INBOX_STATUS.OPEN);
+/** The Inbox items of an entry its read mark reaches: its item, or the asks folded into its thread; none for an agent that failed. */
+function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) return [entry.item];
+
+  return entry.kind === FEED_ENTRY.MANAGER_THREAD ? entry.asks.map(({ item }) => item) : [];
 }
 
 /**
- * What a swipe across each card reveals, as the Inbox's rows reveal theirs:
- * from the leading edge, Mark as read or unread, its item marked as the
- * row's is, a Manager's thread or a failed agent by its own read mark; from
- * the trailing edge, Resolve, while something of it stands open, which
- * closes its item, or every open ask folded into its thread, unanswered,
- * with Undo, as the panel's E does.
+ * What a swipe across each card reveals, as the Inbox's rows reveal theirs.
+ * From the leading edge, Mark as read, which reads the card as Mark all as
+ * read reads it: its items, a Manager thread's folded asks among them, by
+ * their marks, a reminder come due let go, and a Manager thread or a failed
+ * agent by its own read mark; or Mark as unread, an item by its mark and a
+ * Manager thread from its latest message, as its card's own Mark as unread
+ * marks it from one, an agent's failure keeping no mark unread could set.
+ * From the trailing edge, Resolve, while something of it stands open, which
+ * closes its item, or every open ask folded into its thread, unanswered, as
+ * the panel's E does. A mark that did not go says so with Try again.
  */
 function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
   const acts = useInboxActs();
   const hostActs = useHostActs();
+  const write = useWrite();
 
   return useCallback(
     (entry: PhoneFeedEntry) => {
       const markAgent = (
         marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
       ) =>
-        hostActs[ACT_KIND.AGENTS_MARK_READ](marked).catch((cause: unknown) =>
-          console.error("A feed entry was not marked.", cause),
-        );
+        void write(() => hostActs[ACT_KIND.AGENTS_MARK_READ](marked), {
+          refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined),
+          retry: true,
+        });
 
-      const readMark = entry.unread ? READ_MARK.READ : READ_MARK.UNREAD;
+      const read = () => {
+        acts.markAll(itemsOf(entry));
+        clearDue(dueItemIds(entry), acts.remindMany);
 
-      const toggleRead = () => {
-        if (entry.kind === FEED_ENTRY.TASK_THREAD) acts.mark(entry.item, !entry.unread);
-        else if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
-          void markAgent({ agentId: entry.thread.agentId, readMark, thread: entry.thread.rootId });
-        else void markAgent({ agentId: entry.agent.id, readMark });
+        if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
+          markAgent({
+            agentId: entry.thread.agentId,
+            readMark: READ_MARK.READ,
+            thread: entry.thread.rootId,
+          });
+
+        if (entry.kind === FEED_ENTRY.AGENT_FAILED)
+          markAgent({ agentId: entry.agent.id, readMark: READ_MARK.READ });
       };
 
+      const unread =
+        entry.kind === FEED_ENTRY.TASK_THREAD
+          ? () => acts.mark(entry.item, true)
+          : entry.kind === FEED_ENTRY.MANAGER_THREAD
+            ? () => {
+                const latest = entry.thread.replies.at(-1) ?? entry.thread.root;
+                markAgent({
+                  agentId: entry.thread.agentId,
+                  readMark: READ_MARK.UNREAD,
+                  thread: entry.thread.rootId,
+                  unreadFrom: { messageId: latest.id, sentAt: latest.createdAt },
+                });
+              }
+            : undefined;
+
+      const toggle = entry.unread ? read : unread;
       const open = openItemsOf(entry);
 
       return {
-        leading: [
-          {
-            label: entry.unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-            symbol: entry.unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-            tone: ROW_ACTION_TONE.READ,
-            onPress: toggleRead,
-          },
-        ],
+        leading:
+          toggle === undefined
+            ? []
+            : [
+                {
+                  label: entry.unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
+                  symbol: entry.unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
+                  tone: ROW_ACTION_TONE.READ,
+                  onPress: toggle,
+                },
+              ],
         trailing:
           open.length === 0
             ? []
@@ -1243,7 +1274,7 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
               ],
       };
     },
-    [acts, hostActs],
+    [acts, hostActs, write],
   );
 }
 
