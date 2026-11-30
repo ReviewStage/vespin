@@ -224,7 +224,7 @@ const HEARD_PART = ", ";
  * the words on screen), and its value, where it stands in words: unread,
  * what waits on you, its status, its time, each mark said rather than drawn.
  */
-type RowHeard = {
+export type RowHeard = {
   readonly label: string;
   readonly value: readonly (string | undefined | false)[];
 };
@@ -268,7 +268,7 @@ function menuGroupFilled(group: RowMenuGroup): boolean {
 const EMPTY_TREE = JSON.stringify({ groups: [] });
 
 /** The acts a row carries: a swipe from either edge, the same acts in its long press menu, what that menu holds alone, and the preview it lifts. */
-type RowActs = {
+export type RowActs = {
   /** What VoiceOver hears of the row as one element; its pieces apart where none is given, as a row holding a button of its own stands. */
   readonly heard?: RowHeard | undefined;
   /** What a swipe from the trailing edge reveals, the first of it on a full swipe, as the system's own rows take one. */
@@ -545,6 +545,7 @@ export function rowPlacement(
     column,
     reach = 0,
     system = false,
+    flush = false,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
@@ -556,12 +557,18 @@ export function rowPlacement(
     readonly reach?: number | undefined;
     /** Whether the row stands as the system sidebar list's own: its ground and selection highlight, its insets and its height, as an iPad's own sidebar's rows do, rather than clearing them for a fill and insets of ours. */
     readonly system?: boolean | undefined;
+    /** Whether the row starts its lead on the layout margin itself and draws no hairline, as an Activity row stands its face, parted from the next by air alone. */
+    readonly flush?: boolean | undefined;
   } = {},
 ) {
   // Note that a row of the system's sidebar list keeps its cell's ground, insets and least height, as Mail's mailboxes stand, since a row ground of ours hid the list's own selection highlight, and insets of ours, counted from the window's margin, stood each kind of row's mark at a place of its own, off the section heads' and the workspace's, which the system sets in.
   if (system) return [];
 
-  const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
+  const leading = flush
+    ? inset.margin
+    : dot
+      ? inset.dotted
+      : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
   return [
     listRowBackground("clear"),
@@ -585,6 +592,7 @@ export function rowPlacement(
         ]
       : []),
     padding({ horizontal: ROW_INSET.FILL }),
+    ...(flush ? [listRowSeparator("hidden")] : []),
     listRowSeparatorTint(colors.CHIP_EDGE),
     alignmentGuide("listRowSeparatorLeading", inset.text + indent),
   ];
@@ -720,6 +728,7 @@ export function RowFrame({
   indent,
   dot,
   column,
+  flush,
   now,
   testId,
 }: RowActs & {
@@ -735,6 +744,8 @@ export function RowFrame({
   readonly dot?: boolean | undefined;
   /** Where a row with no dot starts its lead (`rowPlacement`'s `column`). */
   readonly column?: LeadColumn | undefined;
+  /** Whether its lead stands on the layout margin and it draws no hairline (`rowPlacement`'s `flush`), as an Activity row does. */
+  readonly flush?: boolean | undefined;
   /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
   readonly now?: number | undefined;
 }) {
@@ -851,6 +862,7 @@ export function RowFrame({
       indent,
       dot,
       column,
+      flush,
       reach: disclosed ? inset.margin + chevronRoom : 0,
       system,
     }),

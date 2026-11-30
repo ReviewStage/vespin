@@ -1,3 +1,4 @@
+import type { WireRecord } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { inboxAttachmentAddress } from "./inbox-attachment-link.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
@@ -5,7 +6,10 @@ import {
   agentHolder,
   agentInboxGroups,
   agentThreadsLine,
+  INBOX_DID,
+  INBOX_LINE,
   INBOX_MEDIA,
+  inboxActivity,
   inboxKeptSearchWordsOf,
   inboxThreadEventsShown,
   inboxThreadMessages,
@@ -13,11 +17,14 @@ import {
   inboxWaitingKept,
 } from "./inbox-list-model.js";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
+  type InboxReadAsk,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
@@ -511,5 +518,135 @@ describe("inboxKeptSearchWordsOf", () => {
       "kept",
       "the invoice rounds up",
     ]);
+  });
+});
+
+const READER = { userId: "reader-1", name: "Ada Lovelace" };
+const TEAMMATE = { userId: "teammate-1", name: "Grace Hopper" };
+
+/** A thread titled "Who can withdraw an invite?" holding `thread`, waiting on the reader unless `fields` names another, closed by whom `fields` names. */
+function activityRow(
+  status: InboxItem["status"],
+  thread: NonNullable<InboxItem["thread"]>,
+  fields: Pick<InboxItem, "waitsOn"> | Pick<InboxItem, "closedBy"> = {},
+): InboxRow {
+  return inboxRowOf({
+    id: ITEM,
+    agentId: "agent-1",
+    key: "invites",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Who can withdraw an invite?",
+    needsReply: true,
+    status,
+    waitsOn: READER,
+    thread,
+    postedAt: 1_000,
+    updatedAt: 2_000,
+    ...fields,
+  });
+}
+
+/** The agent's message asking `ask`, open. */
+function askingMessage(ask: WireRecord): NonNullable<InboxItem["thread"]>[number] {
+  return {
+    id: "message-1",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Who should?",
+    // SAFETY: each case's ask carries the fields of an open ask its kind declares.
+    ask: { ...ask, status: INBOX_ASK_STATUS.OPEN } as InboxReadAsk,
+    createdAt: 1_000,
+  };
+}
+
+const THREE_WAYS = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Sender" }, { label: "Admin" }, { label: "Both" }],
+};
+
+describe("inboxActivity", () => {
+  it("says the reader's open decide as its agent asking, its options answered in place", () => {
+    const row = activityRow(INBOX_STATUS.OPEN, [askingMessage(THREE_WAYS)]);
+
+    expect(inboxActivity(row, READER.userId)).toEqual({
+      kind: INBOX_LINE.DECIDE,
+      by: { agent: true },
+      did: INBOX_DID.ASKED,
+      needsYou: true,
+      aside: undefined,
+      decide: { ...THREE_WAYS, status: INBOX_ASK_STATUS.OPEN },
+    });
+  });
+
+  it("answers in place no decide of several picks, of more options than a row stands, or of options too long for its line", () => {
+    const several = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({ ...THREE_WAYS, multiple: true }),
+    ]);
+
+    const many = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [...THREE_WAYS.options, { label: "Owner" }, { label: "Nobody" }],
+      }),
+    ]);
+
+    const long = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [{ label: "The member who sent it" }, { label: "Any admin" }],
+      }),
+    ]);
+
+    expect(inboxActivity(several, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(many, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(long, READER.userId).decide).toBeUndefined();
+  });
+
+  it("says a do that waits on a teammate as asked, not needing the reader, its steps left beside the title", () => {
+    const row = activityRow(
+      INBOX_STATUS.OPEN,
+      [askingMessage({ type: INBOX_ASK.DO, steps: ["Add the secret", "Rerun the job"] })],
+      { waitsOn: TEAMMATE },
+    );
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      kind: INBOX_LINE.DO,
+      did: INBOX_DID.ASKED,
+      needsYou: false,
+      aside: "2 steps left",
+    });
+  });
+
+  it("says a member's answer as theirs", () => {
+    const row = activityRow(INBOX_STATUS.ANSWERED, [
+      { id: "message-1", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Who?", createdAt: 1_000 },
+      {
+        id: "message-2",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: TEAMMATE,
+        text: "Admins only, please.",
+        answers: { ask: "message-1", reply: INBOX_REPLY.CHOSE, choices: ["Admin"] },
+        createdAt: 2_000,
+      },
+    ]);
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      by: { agent: false, member: TEAMMATE },
+      did: INBOX_DID.ANSWERED,
+      needsYou: false,
+    });
+  });
+
+  it("names the member who resolved a thread without an answer", () => {
+    const row = activityRow(
+      INBOX_STATUS.CLOSED,
+      [{ id: "message-1", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Done.", createdAt: 1_000 }],
+      { closedBy: TEAMMATE },
+    );
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      by: { agent: false, member: TEAMMATE },
+      did: INBOX_DID.RESOLVED,
+    });
   });
 });
