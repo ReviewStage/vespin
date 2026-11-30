@@ -37,6 +37,8 @@ export interface RepositoryDefault {
   readonly chosen: string | null | undefined;
   /** Whether the chip's reads judge the pick, so one they do not list may be dropped. */
   readonly judged: boolean;
+  /** Whether the chip's read has listed the workspace's repositories yet, before which a default of none may still become one. */
+  readonly listed: boolean;
   /** Picks a repository, or none. */
   readonly choose: (repository: string | null) => void;
   /** Drops a repository the workspace's GitHub does not reach, letting the pick go. */
@@ -109,6 +111,7 @@ export function useRepositoryDefault(
     repository,
     chosen,
     judged,
+    listed: listed !== undefined,
     choose: setChosen,
     drop: (name: string) => {
       setDropped((was) => (was.some((each) => sameRepository(each, name)) ? was : [...was, name]));

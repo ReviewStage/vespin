@@ -3,10 +3,12 @@
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import {
   BAR_TITLE,
   CHOICE_MARK,
+  FailedReadRow,
   FOOTER_TONE,
   GLYPH,
   glyphSymbol,
@@ -20,6 +22,7 @@ import {
   PushRow,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useAsyncAction,
   useColors,
   ValueRow,
@@ -60,6 +63,10 @@ const WORDS = {
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
   CLOUD: "Cloud",
 } as const;
+
+/** The repository row New Manager lets every pick go by, standing under the list. */
+const NO_REPOSITORY_ID = "no-repository";
+const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
 
 /** The page a Manager's repositories are listed on, pushed in its Settings sheet. */
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
@@ -225,19 +232,23 @@ export function NewManagerScreen() {
   const choice = model.shown;
   const trimmed = name.trim();
 
-  // Note that Create waits on the repositories' read, so a Create before it never makes a Manager in none by accident.
+  // Note that Create waits on the repositories' read where nothing stands picked, so a Create before it never makes a Manager in none by accident; No repository picked goes at once.
   const ready =
-    trimmed !== "" && (picks !== undefined || repositories.read) && choice !== undefined;
+    trimmed !== "" &&
+    (picks !== undefined || chosen.length > 0 || repositories.read) &&
+    choice !== undefined;
 
   // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();
 
   const toggle = (repository: string) => {
-    setPicks(
-      chosen.includes(repository)
-        ? chosen.filter((each) => each !== repository)
-        : [...chosen, repository],
-    );
+    if (repository === NO_REPOSITORY_ID) setPicks([]);
+    else
+      setPicks(
+        chosen.includes(repository)
+          ? chosen.filter((each) => each !== repository)
+          : [...chosen, repository],
+      );
     changed();
   };
 
@@ -294,11 +305,22 @@ export function NewManagerScreen() {
             }
             footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
           >
-            {repositories.read || repositories.options.length > 0 ? (
-              <PickRows options={repositories.options} picked={chosen} onPick={toggle} />
-            ) : (
+            {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
+              undefined ? (
               <LoadingRow words={readingWords("the repositories")} />
+            ) : (
+              <FailedReadRow
+                label={repositories.failed}
+                act={TRY_AGAIN_WORDS}
+                onPress={repositories.retry}
+              />
             )}
+            {/* Note that No repository stands under the list however its read went, so a workspace with no GitHub, or one whose read failed, still makes a Manager. */}
+            <PickRows
+              options={[...repositories.options, NO_REPOSITORY_OPTION]}
+              picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
+              onPick={toggle}
+            />
           </ListSection>
           <ListSection title={WORDS.MACHINE}>
             <MenuPickRow

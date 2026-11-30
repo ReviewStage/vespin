@@ -374,8 +374,10 @@ export function useNewManagerDialog({
 
   const valid =
     name.trim() !== "" &&
-    // Note that Create waits on the default repository's read, so a Create before it never makes a Manager in none by accident.
-    !(picks === undefined && chooser.reading === true) &&
+    // Note that a default of none waits on what it is read from, the tasks and the repositories, so a Create before them never makes a Manager in none by accident; No repository picked goes at once.
+    (picks !== undefined ||
+      repositoryDefault.repository !== null ||
+      (repositoryDefault.listed && chooser.reading !== true)) &&
     choice !== undefined &&
     workspaceId !== undefined &&
     !devicesUnread;
