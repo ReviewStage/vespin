@@ -1344,6 +1344,7 @@ test("an ask answered from a Manager thread card's box lets the box go to a plai
   await settle();
   assert.deepEqual(openOptions(card), [], "and holds no ask once the answer lands");
   await vi.waitFor(() => composerEditor(card));
+});
 
 /** The key of the card the keyboard stands on, none where it stands on none. */
 function stoodOn(page: HTMLElement): string | undefined {
