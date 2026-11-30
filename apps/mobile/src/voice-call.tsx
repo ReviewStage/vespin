@@ -62,7 +62,7 @@ import {
   useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -70,6 +70,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { type MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
@@ -408,9 +409,11 @@ interface OpenAiKeyRead {
  * while a Talk stands. A press where the keys held save none has the host
  * read them again first, and goes on once a key is saved, so one saved on
  * another device since counts; with none still, it opens the sheet that
- * adds one. Note that the answer is let land in the client a turn after the
- * host's, and that a read that failed leaves the key to the service, which
- * refuses a call with none, as the panel's leaves it.
+ * adds one. A press made since, or the screen losing focus or going away,
+ * lets a press still waiting go, so it opens nothing over the page the
+ * reader went to. Note that the answer is let land in the client a turn
+ * after the host's, and that a read that failed leaves the key to the
+ * service, which refuses a call with none, as the panel's leaves it.
  */
 function useOpenAiKey(): OpenAiKeyRead {
   const acts = useHostActs();
@@ -420,6 +423,17 @@ function useOpenAiKey(): OpenAiKeyRead {
   const key = accountId ?? "";
   useLiveFollow(accountId, () => acts[ACT_KIND.PROVIDER_KEYS_FOLLOW]());
   const held = useQuery({ ...appStateQuery, select: useCallback(heldKeys(key), [key]) }).data;
+  // Each press counted, so one made since, or the screen let go, lets a press still waiting on the keys go.
+  const presses = useRef(0);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        presses.current += 1;
+      },
+      [],
+    ),
+  );
 
   const savedNow = async (): Promise<boolean> => {
     await acts[ACT_KIND.PROVIDER_KEYS_RETRY]().catch((cause: unknown) =>
@@ -434,8 +448,15 @@ function useOpenAiKey(): OpenAiKeyRead {
   return {
     read: held?.rows !== undefined || held?.failed === true,
     whenSaved: (go) => {
+      const press = ++presses.current;
+
       if (keysSaveOpenAi(held)) return go();
-      void savedNow().then((saved) => (saved ? go() : router.push(OPENAI_KEY_SHEET)));
+      void savedNow().then((saved) => {
+        if (presses.current !== press) return;
+
+        if (saved) go();
+        else router.push(OPENAI_KEY_SHEET);
+      });
     },
   };
 }
