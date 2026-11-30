@@ -622,10 +622,10 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
 
   const container = await mountAgentPage(history, tasks);
 
-  // Each thread's summary, and the mark beside it where one stands.
+  // Each thread's summary, and the mark inside its bar where one stands.
   const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
-    summary.textContent,
-    summary.nextElementSibling?.textContent ?? null,
+    summary.textContent?.startsWith("1 reply") === true ? "1 reply" : summary.textContent,
+    summary.querySelector(".ui-meta-reason")?.textContent ?? null,
   ]);
 
   assert.deepEqual(summaries, [
