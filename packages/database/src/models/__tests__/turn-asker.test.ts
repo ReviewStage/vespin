@@ -28,8 +28,9 @@ import { startAsker, turnAsker } from "../turn-asker.js";
  * Who asked for an agent's turn under way, read through `turnAsker` over a
  * real dialect: the member whose line opened the newest turn, never one who
  * steered it after; the creator of the automation whose run opened it, and
- * the starter of the agent whose report did; the starter where an automation
- * no longer standing opened it or its opener has since left the workspace;
+ * the starter of the agent whose report did, but never another Manager's;
+ * the starter where an automation no longer standing opened it or its
+ * opener has since left the workspace;
  * and nothing of the conversation for another account. A Manager's start in
  * a turn no member opened is for the member who last wrote to it.
  *
@@ -121,6 +122,16 @@ it.layer(getTestDB())("who asked for an agent's turn", (it) => {
       yield* openRunningTurn(target, [{ agent: worker.id }]);
 
       assert.equal(yield* turnAsker(target), dean);
+    }),
+  );
+
+  it.effect("another Manager's line asks nothing, so the starter stands in", () =>
+    Effect.gen(function* () {
+      const { charles, dean, workspace, target } = yield* openManager;
+      const peer = yield* openAgent(dean, workspace, AGENT_KIND.MANAGER);
+      yield* openRunningTurn(target, [{ agent: peer.id }]);
+
+      assert.equal(yield* turnAsker(target), charles);
     }),
   );
 

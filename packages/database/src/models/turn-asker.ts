@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -19,10 +20,11 @@ import type { ConversationTarget } from "./writer.js";
  * through a worker's conversation to the agent it was delegated from. A
  * member's line answers that member (`messages.sender_user_id`), an
  * automation's run answers the automation's creator
- * (`messages.sender_automation_id`), and another agent's line, such as the
- * report of one the agent started, answers that agent's starter
+ * (`messages.sender_automation_id`), and another coding agent's line, such
+ * as the report of one the agent started, answers that agent's starter
  * (`messages.sender_agent_id`), each while they are still a member of the
- * agent's workspace. A turn GitHub, a wakeup, or the app opened, a line from
+ * agent's workspace. A turn GitHub, a wakeup, another Manager, or the app
+ * opened, a line from
  * before lines named their sender, a deleted automation or agent, and an
  * account that since left the workspace have no asker, so the agent's
  * starter, its owner, stands in. Every place that acts for whoever asked
@@ -127,6 +129,8 @@ const findAsker = SqlSchema.findOneOption({
               eq(sendingAgent.id, opener.senderAgentId),
               // A wakeup's line is the agent's own, which asks nothing.
               ne(sendingAgent.id, agentTable.id),
+              // Note that another Manager's line asks nothing either, because a Manager is shared and speaks for no one member, least of all its starter.
+              ne(sendingAgent.kind, AGENT_KIND.MANAGER),
             ),
           )
           // Note that a former member asks nothing, so their line hands the turn to the starter rather than to an account outside the workspace.
