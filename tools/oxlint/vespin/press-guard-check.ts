@@ -43,6 +43,7 @@ import { isSettingsPage, SETTINGS_SECTION_GUARD_RULE } from "./shared/settings-s
 import { SHADCN_FOCUS_GUARD_RULE, SHADCN_SOURCE } from "./shared/shadcn-focus-guard.ts";
 import { callsSubjectBuilder, SHORTCUT_FLAG_GUARD_RULE } from "./shared/shortcut-flag-guard.ts";
 import { SKELETON_GUARD_RULE } from "./shared/skeleton-guard.ts";
+import { namesStoreModel, STORE_FAILURE_GUARD_RULE } from "./shared/store-failure-guard.ts";
 import {
   isWatchedTest,
   SKIPPED_TEST_GUARD_RULE,
@@ -70,7 +71,8 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * is the only way past it, on a Settings page's file holding one that would
  * silence `settings-section-declared`, which has no way past it, on any TypeScript file holding one that would
  * silence `one-message-box`, whose list of builders is the only way past it, or
- * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or `async-press-needs-busy`, whose baseline is the
+ * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or, where it
+ * imports a store model, `store-failure-logged`, which has no way past it, or `async-press-needs-busy`, whose baseline is the
  * only way past it, on a
  * JSX-capable file outside `@repo/ui` holding one that would silence
  * `no-open-page-from-button`, `no-raw-heading-outside-ui` or
@@ -210,6 +212,17 @@ const GUARDS = [
       namesSandboxDelete(readFileSync(absolute, "utf8")),
     remedy:
       "Delete the agent's sandbox through packages/service/src/agents/session-sandboxes.ts, or name a file that must delete one in tools/oxlint/vespin/sandbox-deletes.json with its reason",
+  },
+  {
+    rule: STORE_FAILURE_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that imports no store model has no read for the rule to see; the guards' own tests spell fixtures.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
+      existsSync(absolute) &&
+      namesStoreModel(readFileSync(absolute, "utf8")),
+    remedy:
+      "Write the failure down before the recovery passes over it, with Effect.tapError(logStoreFailure) or logStoreFailureAmong from packages/service/src/http/store-failure.ts",
   },
   {
     rule: GITHUB_MODULE_GUARD_RULE,
