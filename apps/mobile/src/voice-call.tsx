@@ -496,6 +496,12 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
   const { call } = voice;
+  // Note that a press waiting on the keys reads the call standing as it goes on, so a call started meanwhile is asked about, never ended unasked.
+  const standing = useRef(call);
+
+  useEffect(() => {
+    standing.current = call;
+  }, [call]);
 
   const start = () => {
     setAsking(false);
@@ -533,7 +539,14 @@ export function useAgentTalk(agentId: string, taskId: string | null | undefined)
   return {
     call: {
       kind: COMPOSER_CALL.TALK,
-      onTalk: () => key.whenSaved(() => (call === undefined ? start() : setAsking(true))),
+      onTalk: () =>
+        key.whenSaved(() => {
+          const now = standing.current;
+
+          if (now === undefined) return start();
+
+          if (now.agentId !== agentId) setAsking(true);
+        }),
     },
     switching,
   };
@@ -564,6 +577,12 @@ export function useNewAgentTalk(
   const voice = useVoiceCall();
   const key = useOpenAiKey();
   const [asking, setAsking] = useState(false);
+  // Note that a press waiting on the keys reads the call standing as it goes on, so a call started meanwhile is asked about, never ended unasked.
+  const standing = useRef(voice.call);
+
+  useEffect(() => {
+    standing.current = voice.call;
+  }, [voice.call]);
 
   const go = () => {
     setAsking(false);
@@ -574,7 +593,8 @@ export function useNewAgentTalk(
   if (!voice.offered) return undefined;
 
   // Note that Talk waits on the keys' read, standing disabled meanwhile, since an agent started with no key could take no call.
-  const onTalk = () => key.whenSaved(() => (voice.call === undefined ? go() : setAsking(true)));
+  const onTalk = () =>
+    key.whenSaved(() => (standing.current === undefined ? go() : setAsking(true)));
 
   return {
     onTalk,
