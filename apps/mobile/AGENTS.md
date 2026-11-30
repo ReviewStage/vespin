@@ -205,8 +205,9 @@ Each thread, task, agent, and pull request screen advertises an
 its title and its vespin.dev page, so Handoff offers it on the member's other
 devices (`useScreenActivity`, `src/system-activity/`). While an account is
 signed in, the chosen workspace's tasks and Inbox threads stand in the app's
-own Core Spotlight index, each named by its vespin.dev link, emptied on
-sign-out. What is built from the document, the activities, the items, and the
+own Core Spotlight index, each named by its vespin.dev link, built only while
+the app is out of front (`src/system-activity/spotlight-index.tsx`), and
+emptied on sign-out. What is built from the document, the activities, the items, and the
 route a continued activity or a tapped item opens, is
 `@repo/features/ios-system-activity`; the app's native module, autolinked
 from `modules/system-activity/`, sets the activity, writes the index, and

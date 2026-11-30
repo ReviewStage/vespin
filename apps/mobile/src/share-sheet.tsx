@@ -31,7 +31,7 @@ import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import {
   APP_GROUP_FILE,
@@ -39,6 +39,7 @@ import {
   removeAppGroupFile,
   writeAppGroupFile,
 } from "./app-group.js";
+import { useAwayFromFront } from "./away-from-front.js";
 import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
@@ -51,36 +52,6 @@ const SHARE_SERVICE = {
   origin: SERVICE_ORIGIN,
   client: { platform: CLIENT_PLATFORM.IOS, version: APP_VERSION },
 };
-
-/**
- * Whether the app has come active this launch. Note that it's heard from
- * the module's first run, before any screen subscribes, so a launch woken
- * in the background, which never stood in front, reads nothing for the
- * sheet, and the snapshot it wrote last stands.
- */
-let cameActive = AppState.currentState === "active";
-
-AppState.addEventListener("change", (state) => {
-  if (state === "active") cameActive = true;
-});
-
-/** Hears the app come to the front or leave it. */
-function hearAppState(heard: () => void): () => void {
-  const subscription = AppState.addEventListener("change", heard);
-
-  return () => subscription.remove();
-}
-
-/**
- * Whether the app stands out of front since it came active: going home or
- * to another app, the app switcher, or a system screen over it, where the
- * share sheet may open over what stands in front. Note that `inactive`
- * counts, since going home passes through it before `background`, and the
- * reads start that much sooner before iOS suspends the app.
- */
-function awayFromFront(): boolean {
-  return cameActive && AppState.currentState !== "active";
-}
 
 /**
  * What the snapshot is read from: the workspace the phone
@@ -187,7 +158,7 @@ function SnapshotWriter({ accountId }: { readonly accountId: string }) {
 /**
  * Keeps the share sheet's snapshot for the account signed in, read and
  * written only while the app is out of front, where the sheet may open
- * (`awayFromFront`), and let go as it comes back. Note that until the app
+ * (`useAwayFromFront`), and let go as it comes back. Note that until the app
  * first leaves the front, the snapshot written at an earlier launch stands,
  * and that a sheet opened over another app beside this one in front, as an
  * iPad's Split View stands them, reads the one written as it last left.
@@ -195,7 +166,7 @@ function SnapshotWriter({ accountId }: { readonly accountId: string }) {
 export function ShareSheetSnapshot() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
-  const away = useSyncExternalStore(hearAppState, awayFromFront);
+  const away = useAwayFromFront();
 
   return away && accountId !== undefined ? <SnapshotWriter accountId={accountId} /> : null;
 }
