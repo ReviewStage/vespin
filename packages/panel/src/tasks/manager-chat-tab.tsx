@@ -1499,9 +1499,12 @@ export function ManagerThreadTab({
   root,
   onOpenTarget,
   cards,
+  onGone,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
+  /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
+  onGone?: (() => void) | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1527,6 +1530,12 @@ export function ManagerThreadTab({
   useEffect(() => {
     if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, before });
   }, [lacksRoot, before, readOlder, agent.id]);
+
+  // Note that a root read for to the chat's start and not found is gone, which a holder that lets the thread go hears once.
+  const gone = !read.isError && chat !== undefined && !lacksRoot && rootLine === undefined;
+  useEffect(() => {
+    if (gone) onGone?.();
+  }, [gone]);
 
   /** Asks the page the root may stand in again, where the last ask did not answer. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });

@@ -29,16 +29,18 @@ import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 
-/** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in, washed in the attention ink while the card needs the reader (`washed`). */
+/** A feed card's frame: its head's row, and its body under it, which the card and its skeleton both stand in, washed in the attention ink while the card needs the reader (`washed`) and ringed in the selected edge's neutral ink while the keyboard stands on it (`current`). */
 function FeedCardFrame({
   head,
   inert,
   washed = false,
+  current = false,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
   washed?: boolean | undefined;
+  current?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -48,7 +50,10 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
-      <div className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}>
+      <div
+        className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${current ? "shadow-selected-edge" : ""}`}
+        aria-current={current ? "true" : undefined}
+      >
         <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
           {head}
         </div>
@@ -72,6 +77,7 @@ export function FeedCard({
   unread = false,
   need,
   actions,
+  current,
   children,
 }: {
   /** Where the entry stands: the Manager's name, or the task's. */
@@ -84,12 +90,15 @@ export function FeedCard({
   need?: string | undefined;
   /** The entry's acts at the head's end, such as Remind me and Mark as read; none where it offers none. */
   actions?: ReactNode;
+  /** Whether the keyboard stands on the card, which rings it in a neutral ink rather than the focus ring's copper, which reads as attention. */
+  current?: boolean | undefined;
   /** What the entry holds, its first message naming its own sender. */
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <FeedCardFrame
       washed={need !== undefined}
+      current={current}
       head={
         <>
           <span className="ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">

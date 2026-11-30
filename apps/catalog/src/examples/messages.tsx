@@ -32,9 +32,11 @@ import {
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
+  TEXT_BUTTON_TONE,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  TextButton,
   ThreadReplies,
   ThreadRule,
   TIME_LOOK,
@@ -248,6 +250,7 @@ function Messages(): React.JSX.Element {
                 faces={[
                   <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
                 ]}
+                lastAt={SENT_AT}
                 open
                 onOpen={() => {}}
               />
@@ -341,7 +344,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-labels"
-        title="A thread's summary and rule in words of their own, at the message's words: a fold of earlier replies, and its Show fewer"
+        title="A fold of earlier replies at the message's words, and a thread's rule in words of its own"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -351,35 +354,29 @@ function Messages(): React.JSX.Element {
           >
             <Text>Wanna do standup now?</Text>
           </ChannelMessage>
-          <div className="ps-channel-text">
-            <ThreadReplies count={12} faces={[]} label="12 earlier replies" onOpen={() => {}} />
+          <div className="ps-channel-text text-caption">
+            <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={() => {}}>
+              12 earlier replies
+            </TextButton>
           </div>
-          <div className="ps-channel-text">
-            <ThreadReplies
-              count={12}
-              faces={[]}
-              label="Show fewer replies"
-              open
-              onOpen={() => {}}
-            />
-          </div>
+          <ThreadRule count={12} label="Show fewer replies" />
         </div>
       </CatalogSection>
       <CatalogSection
         id="message-thread-asks"
-        title="Why a thread needs the reader after its summary and its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says it beside Reply in thread"
+        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says it beside Reply in thread"
       >
         <div className="catalog-frame">
           <ThreadReplies
             count={2}
             faces={[]}
+            lastAt={SENT_AT}
             mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
           <ThreadReplies
             count={0}
             faces={[]}
-            label="Reply in thread"
             mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
@@ -390,9 +387,14 @@ function Messages(): React.JSX.Element {
             onOpen={() => {}}
           />
           <ThreadReplies
-            count={1}
-            faces={[]}
-            mark={{ words: "Waiting on Grace Hopper", tone: STATUS_TONE.NEUTRAL }}
+            count={3}
+            faces={[
+              <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="grace" name="Grace Hopper" size={AVATAR_SIZE.INLINE} decorative />,
+              <Avatar key="alan" name="Alan Turing" size={AVATAR_SIZE.INLINE} decorative />,
+            ]}
+            lastAt={SENT_AT}
+            mark={{ words: "Waiting on Alexandria Montgomery", tone: STATUS_TONE.NEUTRAL }}
             onOpen={() => {}}
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />

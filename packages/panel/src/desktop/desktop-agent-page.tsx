@@ -30,7 +30,12 @@
  * the chat parted by an edge it is dragged by, as Slack opens one beside
  * its channel (`SideSplit`), headed by its own bar with its close; where
  * Messages is too narrow for both, the chat hides and the thread fills it
- * under ‹ Messages, which closes it, as its × and Escape do. While Messages shows, the page marks itself a chat (`data-chat`), so
+ * under ‹ Messages, which closes it, as its × and Escape do. The page
+ * is its route's, so leaving it lets it go; the tab it showed, the thread
+ * its Inbox tab showed, and the thread beside its chat with that pane's
+ * width are kept by the window instead, per Manager (`manager-page-held.ts`),
+ * so the page come back to by any door, Back among them, stands as it was
+ * left, a thread since gone shut quietly. While Messages shows, the page marks itself a chat (`data-chat`), so
  * both sides' bubbles stand at one width, and take the column in a phone's
  * room, as desktop.css says. The agent is read from the task list where
  * it carries it, and else once by its id.
@@ -105,8 +110,9 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
+import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { unreadShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
@@ -143,6 +149,13 @@ import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
+import {
+  MANAGER_VIEW,
+  type ManagerPageHeld,
+  type ManagerPagesHeld,
+  type ManagerView,
+  THREAD_PANE_OPENS_AT,
+} from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
 import type { TaskHeadBack } from "./phone-head.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneBar, phoneFindGroups } from "./phone-head.js";
@@ -179,15 +192,6 @@ const NO_OPEN_AGENTS: readonly string[] = [];
 /** What the agent's menu is named, as its head's ⋯ names it. */
 const AGENT_THING = "Agent";
 
-/** The views a Manager's page offers on its tab row. */
-const MANAGER_VIEW = {
-  OVERVIEW: "overview",
-  MESSAGES: "messages",
-  INBOX: "inbox",
-} as const;
-
-type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
-
 /** A Manager's page's tabs, in their row's order, each its glyph before its name, its Inbox counting `open` (the cards that need the reader where the feed draws it, else the threads that stand open), none at nothing, as the sidebar's counts leave theirs out. */
 function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
@@ -209,7 +213,7 @@ function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
 const THREAD_PANE = {
   MIN: 320,
   MAX: 720,
-  DEFAULT: 420,
+  DEFAULT: THREAD_PANE_OPENS_AT,
   CHAT_MIN: 400,
 } as const;
 
@@ -549,11 +553,14 @@ function OwnAgentPage({
   agent,
   away,
   staged,
+  held,
 }: {
   tasks: TasksControl;
   agent: ListedAgent;
   away: TaskHeadBack | undefined;
   staged: boolean;
+  /** What the page holds across its visits (`manager-page-held.ts`). */
+  held: ManagerPageHeld;
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
@@ -597,15 +604,17 @@ function OwnAgentPage({
 
   // Note that a phone's head has no row for views, so a phone's Manager stands on its chat alone, its threads pushed over it as the panel's Thread tab.
   const tabbed = manager && away === undefined;
-  // Note that a Manager's page opens on its chat, what it is doing a tab away.
-  const [chosenView, setView] = useState<ManagerView>(MANAGER_VIEW.MESSAGES);
+  // Note that a Manager's page opens on its chat, what it is doing a tab away, and comes back to the tab it was left on.
+  const chosenView = useSelector(held.view);
+  const setView = (next: ManagerView) => held.view.setState(() => next);
   // Note that a page narrowed to a phone's room while another view stood goes back to the chat, which no row leads away from there.
   const view = tabbed ? chosenView : MANAGER_VIEW.MESSAGES;
   // A link to one of the Manager's messages goes back to its chat, where the message is landed on.
   const messageAsked = useMessageAsked(agent.id);
 
-  // The thread the Inbox tab shows beside its list; none while the list stands alone.
-  const [chosenThread, setChosenThread] = useState<string | undefined>(undefined);
+  // The thread the Inbox tab shows beside its list; none while the list stands alone. An item since deleted is chosen in vain, its list standing alone.
+  const chosenThread = useSelector(held.inboxThread);
+  const setChosenThread = (next: string | undefined) => held.inboxThread.setState(() => next);
 
   // Note that a row of an ask standing on one of the chat's messages lands in that message's thread beside the chat, where the ask is answered, rather than in the Inbox tab.
   const landInChatThread = (item: Pick<InboxItem, "key">): boolean => {
@@ -726,16 +735,23 @@ function OwnAgentPage({
 
   const openThread = useSteadyDoor((root: string) => openPanelTab(threadTab(root, agent.id)));
 
-  // The thread open beside a wider page's chat, by the message it stands on, and the width its pane was last dragged to.
-  const [besideThread, setBesideThread] = useState<string | undefined>(undefined);
-  const [threadWidth, setThreadWidth] = useState<number>(THREAD_PANE.DEFAULT);
+  // The thread open beside a wider page's chat, by the message it stands on, and the width its pane was last dragged to, as the page was left.
+  const besideThread = useSelector(held.besideThread);
+
+  const setBesideThread = useCallback(
+    (root: string | undefined) => held.besideThread.setState(() => root),
+    [held],
+  );
+
+  const threadWidth = useSelector(held.threadWidth);
+  const setThreadWidth = (width: number) => held.threadWidth.setState(() => width);
 
   const threadDoors = useMemo(
     () =>
       tabbed
         ? { open: besideThread, onOpen: setBesideThread }
         : { open: shownThread, onOpen: openThread },
-    [tabbed, besideThread, shownThread, openThread],
+    [tabbed, besideThread, setBesideThread, shownThread, openThread],
   );
 
   const summary =
@@ -752,6 +768,11 @@ function OwnAgentPage({
   });
 
   const closeThread = () => setBesideThread(undefined);
+
+  // Shuts the thread of `root` while it is still the one open beside the chat.
+  const closeGone = (root: string) =>
+    held.besideThread.setState((open) => (open === root ? undefined : open));
+
   // Whether the thread stands alone over the chat, as last drawn, which a link's ask reads without waiting on it.
   const threadAlone = useRef(false);
   useLayoutEffect(() => {
@@ -816,6 +837,8 @@ function OwnAgentPage({
           root={besideThread}
           onOpenTarget={openTarget}
           cards={cards.agent(agent.id)}
+          // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone, unless another was opened over it since, as a link to a reply opens its own.
+          onGone={() => closeGone(besideThread)}
         />
       </FindScope>
     );
@@ -1040,10 +1063,13 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
 /** The page the agent of the address stands on: its own where it is on no task, else what stands while it is read, or the words saying why it is not opened. */
 export function AgentRoutePage({
   tasks,
+  held,
   away,
   staged = false,
 }: {
   tasks: TasksControl;
+  /** What each Manager's page holds across its visits in the window (`manager-page-held.ts`). */
+  held: ManagerPagesHeld;
   /** A phone's way back out of the page, the window's Back; none elsewhere. */
   away?: TaskHeadBack | undefined;
   /** Whether a fixture stages the window, whose tasks' looks are its own rather than kept (`useUnreadTasks`). */
@@ -1071,7 +1097,14 @@ export function AgentRoutePage({
 
   if ("agent" in found)
     return (
-      <OwnAgentPage key={agentId} tasks={tasks} agent={found.agent} away={away} staged={staged} />
+      <OwnAgentPage
+        key={agentId}
+        tasks={tasks}
+        agent={found.agent}
+        away={away}
+        staged={staged}
+        held={held.of(agentId)}
+      />
     );
 
   // In the page's own frame, so its head, its views, and its chat stand where the Manager's page will.

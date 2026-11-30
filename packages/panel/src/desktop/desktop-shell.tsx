@@ -97,6 +97,7 @@ import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { DesktopHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
+import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MergeQueueSkeleton } from "./merge-queue-frame.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewTaskButton } from "./new-task-button.js";
@@ -770,6 +771,8 @@ interface ShellPlacesInput {
   readonly inboxKept: boolean;
   /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
   readonly tasksPagesHeld: TasksPagesHeld;
+  /** What each Manager's page holds across its visits (`manager-page-held.ts`). */
+  readonly managerPagesHeld: ManagerPagesHeld;
   readonly adminAccess: boolean;
   readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
@@ -859,6 +862,7 @@ export function DesktopShell({
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
+  const [managerPagesHeld] = useState(() => new ManagerPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
@@ -1103,6 +1107,7 @@ export function DesktopShell({
     standingIn,
     inboxKept,
     tasksPagesHeld,
+    managerPagesHeld,
     adminAccess,
     adminPending,
     setToggleRoom,
@@ -1311,12 +1316,19 @@ export function InboxPlace(): null {
  * Changes', or a message's, which a step on a task's tab is written at.
  */
 export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar } = useShellPlaces();
+  const { tasks, room, away, sidebar, managerPagesHeld } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
 
   if (ownPage === undefined) return <StatePlace />;
 
-  return <AgentRoutePage tasks={tasks} away={phoneAway(room, away)} staged={sidebar.staged} />;
+  return (
+    <AgentRoutePage
+      tasks={tasks}
+      held={managerPagesHeld}
+      away={phoneAway(room, away)}
+      staged={sidebar.staged}
+    />
+  );
 }
 
 /**
