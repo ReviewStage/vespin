@@ -364,6 +364,8 @@ export function SkillFormDialog({
   const send = () => {
     if (!sendable) return;
     const sent = sentForm(form);
+    // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
+    setDrafting(undefined);
 
     void writing.run(() =>
       (editing === undefined
@@ -482,7 +484,9 @@ export function SkillFormDialog({
             <DraftShown
               state={shownDraft}
               onRetry={() => void drafted.refetch()}
-              onChoose={(skill) => setDrafting({ text: drafting?.text ?? source.trim(), skill })}
+              onChoose={(skill) => {
+                if (!busy) setDrafting({ text: drafting?.text ?? source.trim(), skill });
+              }}
             />
           )}
           {leftOutWords === undefined ? null : <FormLine text={leftOutWords} attention={false} />}
