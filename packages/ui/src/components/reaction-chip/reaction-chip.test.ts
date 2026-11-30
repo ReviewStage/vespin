@@ -72,7 +72,7 @@ test("a reaction that may be pressed is a toggle named by who gave it, and one t
   assert.equal(row.querySelector("ul")?.getAttribute("aria-label"), "Reactions");
 });
 
-test("a reaction handed who gave it hangs a card of its emoji and their names while the pointer rests on it", () => {
+test("a reaction handed who gave it hangs a card of their names and what they did while the pointer rests on it", () => {
   const row = render(
     createElement(
       ReactionRow,
@@ -104,6 +104,6 @@ test("a reaction handed who gave it hangs a card of its emoji and their names wh
 
   assert.equal(
     document.querySelector("[data-reaction-card]")?.textContent,
-    "🎉You and Ada Lovelace reacted with :tada:",
+    "You and Ada Lovelacereacted with :tada:",
   );
 });

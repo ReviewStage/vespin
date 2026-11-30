@@ -516,10 +516,7 @@ function ChatReactionChips({
         const reaction = reactions.find((each) => each.kind === kind);
 
         if (reaction === undefined) return;
-        drawing.onHoldReaction?.({
-          emoji: chatReactionEmoji(reaction),
-          ...chatReactionCard(reaction),
-        });
+        drawing.onHoldReaction?.(chatReactionCard(reaction));
       }}
       onPress={(kind) => {
         const reaction = reactions.find((each) => each.kind === kind);

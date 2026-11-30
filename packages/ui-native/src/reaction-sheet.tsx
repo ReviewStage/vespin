@@ -1,10 +1,9 @@
-// reaction-sheet.tsx -- who gave a reaction, a short sheet from the screen's foot a long press on its capsule raises: its emoji large, who gave it, and what they did, as the panel's reaction card says it.
+// reaction-sheet.tsx -- who gave a reaction, a short sheet from the screen's foot a long press on its capsule raises: who gave it and what they did, as the panel's reaction card says it.
 
 import { BottomSheet, Group, Host, VStack } from "@expo/ui/swift-ui";
 import {
   foregroundStyle,
   frame,
-  multilineTextAlignment,
   padding,
   presentationBackground,
   presentationDetents,
@@ -17,15 +16,11 @@ import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** How much of the screen's height the sheet stands at: room for the emoji and a few lines of names. */
-const SHEET_FRACTION = 0.3;
+/** How much of the screen's height the sheet stands at: room for a few lines of names. */
+const SHEET_FRACTION = 0.25;
 
-/** The emoji's text style, the largest the system names, so it scales with Dynamic Type as the words under it do. */
-const EMOJI_STYLE = "largeTitle";
-
-/** Who gave a reaction, as the sheet says it under its emoji. */
+/** Who gave a reaction, as the sheet says it. */
 export interface ReactionSheetLook {
-  readonly emoji: string;
   /** Who gave it, the reader as "You": "You, Ada Lovelace, and 2 others". */
   readonly who: string;
   /** What they did: "reacted with :tada:". */
@@ -34,8 +29,8 @@ export interface ReactionSheetLook {
 
 /**
  * Who gave a reaction, as the panel's card hangs it over a reaction's chip:
- * a short sheet from the screen's foot with its grabber, its emoji large,
- * who gave it in the ink, and what they did muted under it, each centered.
+ * a short sheet from the screen's foot with its grabber, who gave it in the
+ * ink, and what they did muted under it, from the sheet's leading edge.
  * As a short sheet it stands on the system's glass alone, or on the raised
  * fill where the reader reduces transparency. Note that it stands in a host
  * of its own, the size of nothing, as `ReviewSheet` does, so it opens over
@@ -67,23 +62,19 @@ export function ReactionSheet({
           ]}
         >
           <VStack
+            alignment="leading"
             spacing={SPACE.TIGHT}
             modifiers={[
               padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
               frame({
                 maxWidth: Number.POSITIVE_INFINITY,
                 maxHeight: Number.POSITIVE_INFINITY,
-                alignment: "top",
+                alignment: "topLeading",
               }),
             ]}
           >
-            <Text modifiers={[font({ textStyle: EMOJI_STYLE })]}>{look?.emoji ?? ""}</Text>
             <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LEAD }),
-                foregroundStyle(colors.TEXT),
-                multilineTextAlignment("center"),
-              ]}
+              modifiers={[font({ textStyle: TYPE_ROLE.ROW_LEAD }), foregroundStyle(colors.TEXT)]}
             >
               {look?.who ?? ""}
             </Text>
@@ -91,7 +82,6 @@ export function ReactionSheet({
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
                 foregroundStyle(colors.TEXT_MUTED),
-                multilineTextAlignment("center"),
               ]}
             >
               {look?.what ?? ""}
