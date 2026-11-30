@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/deanstratakos/vespin-ipad-agent/jsholdsmin.py", line 7, in <module>
+    for ev,el in ET.iterparse(f,events=('end',)):
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/xml/etree/ElementTree.py", line 1260, in iterator
+    root = pullparser._close_and_return_root()
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/xml/etree/ElementTree.py", line 1307, in _close_and_return_root
+    root = self._parser.close()
+xml.etree.ElementTree.ParseError: no element found: line 1, column 0
