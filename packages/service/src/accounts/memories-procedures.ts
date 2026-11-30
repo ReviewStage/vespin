@@ -82,8 +82,6 @@ function saveAnswer(answer: WorkspaceMemorySaveAnswer) {
       return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     case WORKSPACE_MEMORY_SAVE.CREDENTIAL:
       return Effect.fail(HOSTED_REFUSAL.MEMORY_CREDENTIAL);
-    case WORKSPACE_MEMORY_SAVE.FULL:
-      return Effect.fail(HOSTED_REFUSAL.MEMORY_FULL);
     case WORKSPACE_MEMORY_SAVE.SAVED:
       return Effect.succeed({ outcome: answer.outcome, memory: answer.memory });
   }

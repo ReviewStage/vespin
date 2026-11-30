@@ -1,4 +1,4 @@
-// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions, its Move to › and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
+// agent-screens.tsx -- one agent's page, its transcript live under the system's header naming it, its held calls answered, its composer, or Unarchive in its place while it is archived, the line its transcript ends on once its turn was stopped or failed with the press that goes on from it, with its + of Photos and MCP servers and its model chip, whose sheet holds its model, effort, Fast and permission mode, its ⋯ menu, its run actions and its Permanently delete among it, a page it showed, opened whole, and the sheet of its listening ports.
 
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { computerAppsOf, TRANSCRIPT_EMPTY_LINE } from "@repo/features/agent-parts";
@@ -180,7 +180,6 @@ import {
   useAgentComposer,
 } from "../agents/use-agent-composer.js";
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
-import { useAgentMove } from "../agents/use-agent-move.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
 import { useAgentRun } from "../agents/use-agent-run.js";
@@ -250,7 +249,6 @@ const MENU_WORDS = {
   UNPIN: "Unpin",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
-  MOVE_TO: "Move to",
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
@@ -1385,9 +1383,8 @@ const AgentConversation = memo(function AgentConversation({
   const box = useAgentBox(id, agent);
 
   // Note that the newest refusal of the page's own acts stands over the field, so a server's switch refused after a Pin says its own words rather than the older one's.
-  const move = useAgentMove(agent);
 
-  const note = useNewestNote([actions.note, move.note, transcriptCopy.note, ...box.notes]);
+  const note = useNewestNote([actions.note, transcriptCopy.note, ...box.notes]);
 
   // Note that Copy transcript waits only for the transcript's first answer, failed or not, since the copy reads the whole transcript itself.
   const copiable = held !== undefined;
@@ -1816,23 +1813,7 @@ const AgentConversation = memo(function AgentConversation({
                   ],
           },
           {
-            // Note that Move to stands before Archive, as the panel's menu stands them.
             items: [
-              ...(agent === undefined || move.places === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.MOVE_TO,
-                      symbol: GLYPH.MOVE,
-                      choices: [],
-                      actions: move.places.map((place) => ({
-                        label: place.label,
-                        symbol: place.glyph,
-                        detail: place.detail,
-                        onPress: place.onPress,
-                      })),
-                    },
-                  ]),
               ...(agent === undefined || barActs
                 ? []
                 : [

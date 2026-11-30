@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, Move to ›, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -440,32 +440,9 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Move to › lists where the agent may be moved, as the panel's does: the
-# fixture's cloud agent goes to one of Ada's machines, each saying it
-# stops the agent first, since it still works. Note that a compact window's
-# ⋯ still stands open from Unpin, where a regular window's must be opened;
-# a tap off the menu puts it away. Note too that each item is heard as one
-# element, its machine and its subtitle together ("build-box, Stops the
-# agent first"), so a step names the machine at the start of its words.
-- runFlow:
-    when:
-      notVisible: "Move to"
-    commands:
-      - tapOn: "More"
-- tapOn: "Move to"
-- assertVisible: "Ada's MacBook Pro, Stops the agent first"
-- assertVisible: "build-box, Stops the agent first"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: agent-move-to
-- tapOn:
-    point: "50%, 20%"
-- waitForAnimationToEnd
-- assertNotVisible: "build-box.*"
-# Note that the tap puts away only Move to's submenu, leaving the ⋯ menu it
-# opened from, whose Permanently delete is its alone, standing over the bar;
-# a tap off it near the screen's foot, which no menu reaches, puts it away
-# too, so the bar's own More can be reached again.
+# Note that a compact window's ⋯ still stands open from Unpin, where a
+# regular window's stands closed; a tap off it near the screen's foot, which
+# no menu reaches, puts it away, so the bar's own More can be reached again.
 - runFlow:
     when:
       visible: "Permanently delete"

@@ -202,13 +202,6 @@ export function versionHistoryRouteStands(access: RouteAccess, workspace: string
   );
 }
 
-/** Whether the Merge queue page stands: under one of the reader's workspaces, while the account's Merge queue experiment is on, which waits on its settings while they are unread. */
-export function mergeQueueRouteStands(workspace: string, access: RouteAccess): boolean {
-  if (!workspaceRouteStands(workspace, access)) return false;
-
-  return !access.experimentsRead || experimentOn(access.experiments, EXPERIMENT.MERGE_QUEUE);
-}
-
 /** Whether the Inbox stands: under one of the reader's workspaces, while the account keeps one. */
 export function inboxRouteStands(workspace: string, access: RouteAccess): boolean {
   return access.inbox && workspaceRouteStands(workspace, access);

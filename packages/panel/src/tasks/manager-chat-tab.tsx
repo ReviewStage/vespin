@@ -88,6 +88,7 @@ import {
 import {
   Conversation,
   ConversationContent,
+  type ConversationPlace,
   ConversationRows,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
@@ -163,10 +164,10 @@ import {
   THREAD_WORDS,
   ThreadAskRule,
   ThreadSummary,
+  useChatPlace,
   useThreadDoors,
 } from "./manager-chat-threads.js";
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
-import { useMoveToCloud } from "./move-agent.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -360,7 +361,7 @@ function ManagerMessage({
   const { markUnread } = doors;
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
-  const { remind, reminded } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -392,6 +393,8 @@ function ManagerMessage({
             continues={!place.opens}
             open={thread.open}
             reminded={reminded}
+            remindedAt={remindedAt}
+            onRemoveReminder={onRemoveReminder}
             contextMenu={actions.contextMenu}
             held={actions.held}
             actions={actions.bar}
@@ -510,7 +513,7 @@ function PersonMessageRow({
   const { message, place } = line;
   const thread = threadOf(message, doors);
   const { markUnread, edit } = doors;
-  const { remind, reminded } = doors.reminders(message);
+  const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
   const actions = useChatMessageActions({
     message,
@@ -532,6 +535,8 @@ function PersonMessageRow({
         continues={!place.opens}
         open={thread.open}
         reminded={reminded}
+        remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
@@ -1010,7 +1015,6 @@ function useManagerChatBox({
 
   const box = useAgentBox({ agentId: agent.id, agent, agents: control });
   const pictures = useAgentPictureDoor(agent.id);
-  const moveToCloud = useMoveToCloud(agent, control);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
 
@@ -1019,8 +1023,6 @@ function useManagerChatBox({
     control,
     composer,
     starter,
-    hostLost: transcript.hostLost,
-    moveToCloud,
     onOpenTarget,
     shown,
   });
@@ -1121,7 +1123,6 @@ function useManagerChatBox({
         keywords={control.keywords}
         skills={control.readSkills}
         closedRemedy={ends.closedRemedy}
-        onMoveToCloud={moveToCloud}
         queue={wiring.queue}
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}
@@ -1206,6 +1207,8 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
+  // Where the chat's page keeps it scrolled across visits, where one does.
+  const place = useChatPlace();
 
   const doors = useMemo(
     () =>
@@ -1414,7 +1417,7 @@ export function ManagerChatTab({
     if (chat === undefined) return <ManagerChatSkeleton />;
 
     return (
-      <Conversation list={list} onNearTop={onNearTop}>
+      <Conversation list={list} onNearTop={onNearTop} place={place}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent>
           <ConversationRows
@@ -1501,11 +1504,14 @@ export function ManagerThreadTab({
   onOpenTarget,
   cards,
   onGone,
+  place,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
   /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
   onGone?: (() => void) | undefined;
+  /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
+  place?: ConversationPlace | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
@@ -1649,7 +1655,7 @@ export function ManagerThreadTab({
       {THREAD_GONE_WORDS}
     </EmptyState>
   ) : (
-    <Conversation list={list}>
+    <Conversation list={list} place={place}>
       <ConversationContent>
         <ConversationRows
           keys={keys}

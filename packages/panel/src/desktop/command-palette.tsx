@@ -372,14 +372,12 @@ const SEARCH_TITLE = "Search";
 
 /** The command each place Go to lists runs, the one its "Go to" row under Commands runs. */
 const GO_TO_COMMAND = {
-  [GO_TO.MERGE_QUEUE]: APP_COMMAND.MERGE_QUEUE,
   [GO_TO.AUTOMATIONS]: APP_COMMAND.AUTOMATIONS,
   [GO_TO.SETTINGS]: APP_COMMAND.SETTINGS,
 } as const satisfies Record<GoTo, AppCommand>;
 
 /** The glyph each place Go to lists leads with, the one its sidebar row or its page leads with. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: <GLYPH.QUEUED />,
   [GO_TO.AUTOMATIONS]: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
   [GO_TO.SETTINGS]: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />,
 } as const satisfies Record<GoTo, React.JSX.Element>;
@@ -1435,7 +1433,6 @@ const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
   APP_COMMAND.ADMIN,
-  APP_COMMAND.MERGE_QUEUE,
 ]);
 
 /**
@@ -1550,9 +1547,9 @@ function actionRows(
 
 /**
  * The places a phone's Search page goes to before anything is typed, as
- * the iOS app's Go to lists them: the Merge queue, Automations, and
- * Settings, each the window reaches now, by its page's name, running the
- * command its "Go to" row under Commands runs.
+ * the iOS app's Go to lists them: Automations and Settings, each the
+ * window reaches now, by its page's name, running the command its "Go to"
+ * row under Commands runs.
  */
 function goToRows(
   run: (command: AppCommand) => void,

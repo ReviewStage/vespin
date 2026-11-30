@@ -1115,7 +1115,7 @@ test("E closes nothing while the keyboard stands outside the feed, as on a focus
   assert.deepEqual(sent.closes, [], "the feed's E stands aside");
 });
 
-test("viewing a Manager thread's card whose reminder came due reads the thread past it, which settles its reminder", async () => {
+test("a Manager thread's card whose reminder came due says when it was for, and viewing it reads the thread past it, which settles its reminder", async () => {
   vi.stubGlobal("IntersectionObserver", StandInIntersectionObserver);
   world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
   const { page } = mount({ drawnWhileOpen: true });
@@ -1146,7 +1146,15 @@ test("viewing a Manager thread's card whose reminder came due reads the thread p
   );
   await settle();
 
-  viewFor(cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title")));
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+
+  assert.equal(
+    card.querySelector(".ui-feed-card-place time")?.getAttribute("dateTime"),
+    new Date(reminded.remindAt ?? assert.fail("the reminder's time")).toISOString(),
+    "the card's head says when the reminder was for",
+  );
+
+  viewFor(card);
   vi.useRealTimers();
   await settle();
 
@@ -1250,6 +1258,63 @@ test.each(FIRST_MARKS)(
     assert.deepEqual(newOver(), ["Cut it at noon."]);
   },
 );
+
+test("a Manager thread card whose own reminder came due offers Remove reminder on its messages' right-click, which removes the thread's reminder and reads nothing", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const sent: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (
+        request.kind === ACT_KIND.AGENTS_REMIND_THREAD ||
+        request.kind === ACT_KIND.AGENTS_MARK_READ
+      ) {
+        sent.push(request);
+      }
+
+      return previous(request);
+    },
+  });
+
+  // The reminder was set on the thread as a whole, so it stands on no message of it, and has since come due.
+  const reminded: ManagerThreadView = {
+    ...THREAD,
+    remindAt: THREAD.lastActivityAt + 1,
+    remindThrough: THREAD.lastActivityAt,
+  };
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [reminded] } } },
+    }),
+  );
+  await settle();
+
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+  const root = card.querySelector(`[data-message-id="${ROOT}"]`) ?? assert.fail("the root");
+
+  act(() => {
+    root
+      .querySelector(".ui-channel-message-words")
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+
+  const remove =
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (each) => each.querySelector(".ui-menu-item-label")?.textContent === REMIND_WORDS.REMOVE,
+    ) ?? assert.fail("the right-click offers Remove reminder");
+
+  act(() => remove.click());
+  await settle();
+
+  assert.deepEqual(
+    sent.map((request) => [request.kind, request.payload]),
+    [[ACT_KIND.AGENTS_REMIND_THREAD, { agentId: MANAGER_ID, thread: ROOT, until: null }]],
+  );
+});
 
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
 const NOTICE_OPENINGS = [
