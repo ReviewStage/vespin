@@ -605,7 +605,9 @@ function MovingBox({
     const place = at ?? foot.current;
 
     if (place === null) return;
+
     if (box.parentElement !== place) place.append(box);
+
     const was = carried.current;
 
     if (was === undefined) return;
@@ -614,6 +616,7 @@ function MovingBox({
 
     // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
     if (holder !== null && holder !== document.body && holder.isConnected) return;
+
     if (was.isConnected) was.focus();
   }, [at, box]);
 
