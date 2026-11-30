@@ -41,6 +41,16 @@ function namesOf(fullName: string): readonly string[] {
 /** The product's name as it follows a Manager's that is a member's. */
 const PRODUCT_SUFFIX = ` (${PRODUCT_NAME})`;
 
+/** A lone high surrogate at a text's end: half a character a cut left behind. */
+const SPLIT_CHARACTER = /[\uD800-\uDBFF]$/u;
+
+/** A text cut to at most `units` UTF-16 units, never through a character, whose lone half Slack would show as a replacement mark. */
+function cutTo(text: string, units: number): string {
+  const cut = text.slice(0, units);
+
+  return SPLIT_CHARACTER.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 /**
  * The name a Manager is shown by: its own within Slack's bound, or, where
  * that is a member's, its own cut to leave room for the product's beside it,
@@ -48,11 +58,11 @@ const PRODUCT_SUFFIX = ` (${PRODUCT_NAME})`;
  */
 function shownName(title: string, memberNames: readonly string[]): string {
   const taken = new Set(memberNames.flatMap(namesOf));
-  const bounded = title.slice(0, SLACK_NAME_CHARS);
+  const bounded = cutTo(title, SLACK_NAME_CHARS);
 
   if (!taken.has(nameKey(bounded))) return bounded;
 
-  return `${title.slice(0, SLACK_NAME_CHARS - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
+  return `${cutTo(title, SLACK_NAME_CHARS - PRODUCT_SUFFIX.length).trimEnd()}${PRODUCT_SUFFIX}`;
 }
 
 /** Who the agent's message shows as written by: a named Manager's name and face, or none, which is the bot. */
