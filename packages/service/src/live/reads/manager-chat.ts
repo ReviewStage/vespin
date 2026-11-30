@@ -31,6 +31,7 @@ import {
   managerChatMessageSync,
   managerChatReactionSync,
   memberSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
@@ -90,6 +91,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     managerChatReactionSync,
     agentSync,
     memberSync,
+    userSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
   ],
