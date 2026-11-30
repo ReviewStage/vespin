@@ -1653,6 +1653,16 @@ test("a number picks the option of a thread opened beside the feed, whose column
   pressKey("2");
   assert.deepEqual(checkedOptions(tab), ["Retry once"]);
   assert.deepEqual(checkedOptions(first), [], "the card's ask is left as it stands");
+
+  // K steps the feed again, which hands its column the keys back, so a number picks on the card it stands on.
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  act(() => runAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM));
+  assert.equal(stoodOn(page), first.dataset.placeKey);
+  pressKey("1");
+  assert.deepEqual(checkedOptions(first), ["Retry 3 times over an hour"]);
+  assert.deepEqual(checkedOptions(tab), ["Retry once"], "the thread's ask is left as it stands");
 });
 
 test("⌘F finds in the feed, its bar under the Inbox's head, and counts a match in a reply its card folds", async () => {

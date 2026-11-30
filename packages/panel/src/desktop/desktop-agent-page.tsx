@@ -985,6 +985,7 @@ function OwnAgentPage({
                       shown={tasks.shown && !sidePanel.fullScreen}
                       focus={chosenThread}
                       keysAside={sideFocused}
+                      onFeedKeys={() => setFocus(COLUMN.MAIN)}
                     />
                   ) : (
                     <AgentThreadsView

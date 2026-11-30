@@ -2110,6 +2110,7 @@ function useFeedTriage({
   shown,
   acts,
   viewReads,
+  onFeedKeys,
 }: {
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   lines: React.RefObject<HTMLDivElement | null>;
@@ -2118,6 +2119,8 @@ function useFeedTriage({
   acts: FeedActs;
   /** The feed's view reads, which a card U marks unread is held viewed in. */
   viewReads: FeedViewReads;
+  /** Hands the page's keys to the feed's column (`InboxFeedProps.onFeedKeys`). */
+  onFeedKeys: (() => void) | undefined;
 }): FeedTriage {
   const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
   const [sheet, setSheet] = useState(false);
@@ -2127,10 +2130,12 @@ function useFeedTriage({
   const stoodOn = cards[at];
 
   // Note that the card is brought to the top of the feed's own scroller (`topWithin`) once it is drawn ringed, never through `scrollIntoView`, which would scroll every box around it.
+  // Note that standing on a card hands the feed's column the page's keys, so the number keys pick from the card the keyboard now stands on, never a thread left beside it.
   const standOn = (key: string | undefined) => {
     setCurrentKey(key);
 
     if (key === undefined) return;
+    onFeedKeys?.();
     requestAnimationFrame(() => {
       const scroller = lines.current;
       const card = cardElement(scroller, key);
@@ -2251,6 +2256,8 @@ export interface InboxFeedProps {
   onViewThread?: ((viewed: ViewedThread) => void) | undefined;
   /** Whether the column beside the feed holds the page's keys (`useColumnFocus`), whose threads then take the number keys rather than the card the keyboard stands on. */
   keysAside?: boolean | undefined;
+  /** Hands the page's keys to the feed's column as its keys step onto a card; none where the feed stands in no page's columns. */
+  onFeedKeys?: (() => void) | undefined;
 }
 
 /** The feed, a fresh order each time it is opened (`useOpenings`); see the module's head. */
@@ -2278,6 +2285,7 @@ function OpenedFeed({
   onViewThread,
   shown,
   keysAside = false,
+  onFeedKeys,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
@@ -2459,6 +2467,7 @@ function OpenedFeed({
     shown,
     acts,
     viewReads,
+    onFeedKeys,
   });
 
   // Note that the card a link asked for is brought to the middle of the feed's own scroller as it lands, so the reader meets the item the link named, and held there as the cards take their size, each card's body drawn once its item's controller stands, until the reader scrolls themselves.
@@ -2604,6 +2613,7 @@ export function ManagerInboxFeed({
   shown,
   focus,
   keysAside,
+  onFeedKeys,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
@@ -2611,6 +2621,8 @@ export function ManagerInboxFeed({
   focus?: string | undefined;
   /** Whether the column beside the feed holds the page's keys (`InboxFeedProps.keysAside`). */
   keysAside: boolean;
+  /** Hands the page's keys to the feed's column (`InboxFeedProps.onFeedKeys`). */
+  onFeedKeys: () => void;
   /** The Manager's items as its page reads them. */
   inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
   /** The Manager as the holder of its items. */
@@ -2642,6 +2654,7 @@ export function ManagerInboxFeed({
       managerId={managerId}
       focus={focus}
       keysAside={keysAside}
+      onFeedKeys={onFeedKeys}
     />
   );
 }

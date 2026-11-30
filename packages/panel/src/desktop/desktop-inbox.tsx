@@ -280,6 +280,7 @@ function FeedInbox({
   );
 
   const sideOptionKeys = sideFocused ? optionKeys : undefined;
+  const feedKeys = useCallback(() => setFocus(COLUMN.MAIN), [setFocus]);
   // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
   const openedUnread = useRef(new Map<string, boolean>());
   // Each Manager thread opened beside the feed's mark as it opened, by its Manager and then its root, which its New stands by, since opening it reads it.
@@ -369,6 +370,7 @@ function FeedInbox({
                   phone={phone}
                   onViewThread={viewThread}
                   keysAside={sideFocused}
+                  onFeedKeys={feedKeys}
                 />
               </Fill>
             </PageFind>
