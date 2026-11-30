@@ -1,0 +1,42 @@
+-- jprecutx: main pinned to 62f6a0541b: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 62c8eae291
+== bundle PJjprecutx base 62c8eae2919
+  built 62c8eae2919 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 62c8eae291 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJprecutXA base 62c8eae2919
+  built 62c8eae2919 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  native guard: Vmain-current.app refused (head 62c8eae291 changes native files since Vmain24.app (built from 8c25e1adbd): apps/mobile/app.config.ts apps/mobile/modules/selectable-words/ios/SelectableWordsModule.swift patches/@expo__ui@58.0.27.patch patches/react-native-screens@4.30.1.patch ); built over kept base Vmain23.app (natsrc 3376fb6e1b), whose natives HEAD matches exactly
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutXA bundle 62c8eae291 built ()
+== bundle PJprecutXB base 62f6a0541b0
+  built 62f6a0541b0 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutXB bundle 62f6a0541b built ()
+TF108-1x-1b (1x, 62c8eae2919b78dfb2bb4f05076963f69786dd88): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 8418 ms (Maestro line stamps)
+  TF108-1x-1b holds 0-60 s: JS thread: 4854 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 17, total 1657 ms, longest 232 ms holds over 50 ms (start s after first JS sample, ms): 47.73s 232, 59.54s 231, 11.79s 154, 23.05s 122, 41.83s 100, 23.23s 83, 5.86s 83, 29.77s 79, 29.69s 76, 41.67s 72, 41.75s 69, 22.83s 66 
+  TF108-1x-1b holds 60-180 s: JS thread: 17657 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 26, total 3369 ms, longest 264 ms holds over 50 ms (start s after first JS sample, ms): 139.61s 264, 102.42s 253, 151.74s 243, 114.60s 231, 176.73s 207, 170.41s 198, 157.93s 196, 84.41s 194, 132.53s 168, 77.57s 166, 170.26s 131, 176.52s 125 
+  TF108-1x-1b holds per minute 60-180 s:   60-120 s: 9 holds, median 70 ms, p95 253 ms, total 1132 ms;  120-180 s: 17 holds, median 117 ms, p95 243 ms, total 2237 ms;
+  TF108-1x-1b launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":300,"cold_read_ms":250,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":4054.9147911071777,"process_ms":13990.469478607178,"local_ms":1714.1785410642624,"started_ms":2639.0397911071777,"screens_ms":3781.665416121483,"inbox_ms":3219.0261660814285,"active_ms":942.192666053772,"first_rows":"kept"}
+  TF108-1x-1b coldReads: missing from launch-load.json
+TF108-1x-2b (1x, 62c8eae2919b78dfb2bb4f05076963f69786dd88): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 13501 ms (Maestro line stamps)
+  TF108-1x-2b holds 0-60 s: JS thread: 4960 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 17, total 2073 ms, longest 288 ms holds over 50 ms (start s after first JS sample, ms): 19.35s 288, 39.44s 219, 58.24s 192, 26.87s 180, 24.89s 162, 20.91s 150, 45.50s 133, 19.13s 110, 18.86s 107, 9.17s 99, 3.27s 77, 45.70s 72 
+  TF108-1x-2b holds 60-180 s: JS thread: 20425 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 29, total 3923 ms, longest 389 ms holds over 50 ms (start s after first JS sample, ms): 149.37s 389, 167.38s 321, 173.33s 314, 131.42s 311, 64.04s 259, 137.75s 250, 75.71s 226, 155.46s 205, 118.96s 194, 123.26s 127, 145.62s 116, 100.67s 102 
+  TF108-1x-2b holds per minute 60-180 s:   60-120 s: 15 holds, median 62 ms, p95 226 ms, total 1451 ms;  120-180 s: 14 holds, median 116 ms, p95 321 ms, total 2472 ms;
+  TF108-1x-2b launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":300,"cold_read_ms":500,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":3778.31320810318,"process_ms":26754.28732919693,"local_ms":1230.2748330831528,"started_ms":2359.482708096504,"screens_ms":3478.9796241521835,"inbox_ms":2992.4200830459595,"active_ms":821.6641660928726,"first_rows":"kept"}
+  TF108-1x-2b coldReads: missing from launch-load.json
+main-1x-2b (1x, 62f6a0541b06a84efeda809c17f3427c953a1b65): script rc 0, trace ok, Tasks at 60 s: pass tap->paint 2773 ms (Maestro line stamps)
+  main-1x-2b holds 0-60 s: JS thread: 3236 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 7, total 613 ms, longest 126 ms holds over 50 ms (start s after first JS sample, ms): 57.74s 126, 39.87s 110, 45.92s 95, 9.92s 91, 4.14s 88, 53.87s 53, 6.27s 50 
+  main-1x-2b holds 60-180 s: JS thread: 7129 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 23, total 2453 ms, longest 241 ms holds over 50 ms (start s after first JS sample, ms): 165.89s 241, 126.92s 207, 130.33s 177, 147.94s 176, 100.83s 155, 171.97s 140, 75.49s 136, 63.55s 135, 126.76s 106, 118.18s 103, 153.84s 101, 130.23s 95 
+  main-1x-2b holds per minute 60-180 s:   60-120 s: 7 holds, median 103 ms, p95 155 ms, total 703 ms;  120-180 s: 16 holds, median 95 ms, p95 207 ms, total 1750 ms;
+  main-1x-2b launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":6068.650957465172,"process_ms":9792.875810980797,"local_ms":3272.065416455269,"started_ms":3277.383582472801,"screens_ms":5743.283957481384,"inbox_ms":3385.99045753479,"active_ms":1039.4642494916916,"first_rows":"kept"}
+  main-1x-2b coldReads: missing from launch-load.json
