@@ -2932,9 +2932,9 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉" },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀" },
+        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
+        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
+        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
       ],
     },
     {
@@ -2952,7 +2952,14 @@ const MANAGER_CHAT: AppManagerChat = {
       lineId: "fixture-manager-ask",
       createdAt: MANAGER_STARTED,
       editedAt: MANAGER_STARTED + MINUTE,
-      reactions: [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: false }],
+      reactions: [
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 1,
+          reacted: false,
+          by: ["Release manager"],
+        },
+      ],
     },
     {
       id: "9a41c6d2",

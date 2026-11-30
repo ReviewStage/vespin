@@ -10,6 +10,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -24,6 +25,7 @@ import {
   type ManagerChatAuthor,
   managerChatPageOf,
 } from "@repo/features/manager-chat-live";
+import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { reactionsLiveParam } from "../../agents/reaction-emoji.js";
@@ -229,7 +231,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "carries each message's reactions by kind with its emoji, 👍 and 👎 first and the rest as first given, marked as the reader's where they gave one",
+    "carries each message's reactions by kind with its emoji, 👍 and 👎 first and the rest as first given, marked as the reader's where they gave one and naming who else gave it",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -237,6 +239,11 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, teammate);
         const agentId = yield* openManager(owner, workspace);
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ title: "Release manager" })
+          .where(eq(agentTable.id, agentId));
         const { id: messageId } = yield* say(owner, agentId, "Ship the table?");
         yield* say(owner, agentId, "Unreacted");
 
@@ -260,10 +267,16 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             [
               "Ship the table?",
               [
-                { kind: "thumbsup", count: 2, reacted: true, emoji: "👍" },
-                { kind: "thumbsdown", count: 1, reacted: false, emoji: "👎" },
-                { kind: "tada", count: 2, reacted: true, emoji: "🎉" },
-                { kind: "eyes", count: 1, reacted: true, emoji: "👀" },
+                { kind: "thumbsup", count: 2, reacted: true, emoji: "👍", by: ["Release manager"] },
+                {
+                  kind: "thumbsdown",
+                  count: 1,
+                  reacted: false,
+                  emoji: "👎",
+                  by: ["Dean Stratakos"],
+                },
+                { kind: "tada", count: 2, reacted: true, emoji: "🎉", by: ["Dean Stratakos"] },
+                { kind: "eyes", count: 1, reacted: true, emoji: "👀", by: [] },
               ],
             ],
           ],

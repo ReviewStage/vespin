@@ -15,6 +15,7 @@ import {
   CHAT_EDIT_WORDS,
   CHAT_REACTION_PICKER_WORDS,
   CHAT_THREAD_WORDS,
+  chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
   chatWorkWords,
@@ -91,6 +92,7 @@ import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./pict
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
+import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
@@ -510,6 +512,15 @@ function ChatReactionChips({
         label: chatReactionWords(reaction),
         reacted: reaction.reacted,
       }))}
+      onHold={(kind) => {
+        const reaction = reactions.find((each) => each.kind === kind);
+
+        if (reaction === undefined) return;
+        drawing.onHoldReaction?.({
+          emoji: chatReactionEmoji(reaction),
+          ...chatReactionCard(reaction),
+        });
+      }}
       onPress={(kind) => {
         const reaction = reactions.find((each) => each.kind === kind);
 
@@ -1749,6 +1760,8 @@ interface RowDrawing {
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   /** Opens the picker over every emoji for a Manager chat message, by its id, from its More emoji…; the transcript's own. */
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
+  /** Says who gave a Manager chat message's reaction, from a long press on its chip; the transcript's own. */
+  readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
   /** On a Manager's thread's own page, what a member's message laid in from one of its asks' Inbox threads is drawn from, as the classic thread draws it: its answer, the ask's card with its picks checked at its head (`MessageAnswer`), then its files and words, read under the ask's own item's pictures (`MessageBody`); none where the page lays none in. */
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   /** The ask a Manager chat message carries while it waits on another member, drawn under its words in SwiftUI (`HeldAsk`), by the message's id; none for a message carrying none. */
@@ -2531,7 +2544,10 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
   );
 }
 
-type AgentTranscriptProps = Omit<RowDrawing, "now" | "column" | "onPickReaction"> & {
+type AgentTranscriptProps = Omit<
+  RowDrawing,
+  "now" | "column" | "onPickReaction" | "onHoldReaction"
+> & {
   /** The rows, oldest first (`transcriptItems`). */
   readonly items: readonly TranscriptItem[];
   /** What stands over the oldest row, such as the agent's head. */
@@ -2703,6 +2719,8 @@ export function AgentTranscript({
   const [picking, setPicking] = useState<string | undefined>(undefined);
   const picked = picking === undefined ? undefined : saidAt(items, picking);
   const react = drawing.onReact;
+  // Who gave the reaction a long press on its chip asked about; none while its sheet stands away.
+  const [held, setHeld] = useState<ReactionSheetLook | undefined>(undefined);
 
   const placeCall = useCallback(
     (callId: string, row: HostInstance | null) => {
@@ -2732,6 +2750,7 @@ export function AgentTranscript({
       drawing.onToggle(item);
     },
     onPickReaction: setPicking,
+    onHoldReaction: setHeld,
   };
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
@@ -2978,6 +2997,9 @@ export function AgentTranscript({
           }}
           onDismiss={() => setPicking(undefined)}
         />
+      )}
+      {react === undefined ? null : (
+        <ReactionSheet look={held} onDismiss={() => setHeld(undefined)} />
       )}
     </View>
   );
