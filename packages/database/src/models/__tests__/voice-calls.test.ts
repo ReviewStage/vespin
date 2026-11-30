@@ -336,6 +336,8 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
         yield* claimVoiceCallLease(held.id, 1, new Date("2099-01-01T00:00:00Z"));
         // Stuck since Nov 21, as a call into a Manager on no task stood before the fix.
         const stuck = yield* callOn(new Date("2026-11-21T02:05:24Z"));
+        // Stuck minutes before the cutoff, which goes whether or not an hour has passed since.
+        const lately = yield* callOn(new Date("2026-11-30T19:27:30Z"));
         // Lapsed only after the cutoff, as a hand-over late while the fix deploys might, so not this migration's to judge.
         const late = yield* callOn(new Date("2026-11-30T19:31:00Z"));
 
@@ -374,6 +376,7 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
 
         const stands = (id: string) => Effect.map(readVoiceCall(callerId, id), Option.isSome);
         assert.equal(yield* stands(stuck.id), false);
+        assert.equal(yield* stands(lately.id), false);
         assert.equal(yield* stands(held.id), true);
         assert.equal(yield* stands(late.id), true);
 
