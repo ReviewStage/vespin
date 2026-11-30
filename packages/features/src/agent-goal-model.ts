@@ -389,8 +389,9 @@ function goalControlLine(message: AgentTranscriptMessage, reach: GoalReach): boo
 
 /**
  * The ids of the developer's `/goal` pause, resume, and clear lines, as the
- * harness takes one, whose turn the harness moved the goal in: the goal's
- * trail says where it moved, so the transcript draws no message for them.
+ * harness takes one, whose turn the harness moved the goal in (the turn a
+ * line taken mid-turn arrived in, else the one it opened): the goal's trail
+ * says where it moved, so the transcript draws no message for them.
  * Note that a line no goal's move answers stands as the words it went as,
  * as one sent while Goals was an experiment its sender had off.
  */
@@ -399,9 +400,12 @@ export function goalControlLines(
   reach: GoalReach = GOAL_REACH.PAUSES,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
+  const byId = new Map(messages.map((message) => [message.id, message]));
 
   for (const [at, message] of messages.entries()) {
-    const turn = messages[at + 1];
+    // Note that a line taken mid-turn belongs to the turn it arrived in, which the service stores ahead of it once it closes.
+    const journal = message.arrivedIn?.journalId;
+    const turn = journal === undefined ? messages[at + 1] : byId.get(journal);
 
     const answered =
       turn?.role === MESSAGE_ROLE.ASSISTANT &&

@@ -319,6 +319,17 @@ describe("goalControlLines", () => {
         sentBy: { name: "Nightly", kind: AGENT_SENDER.AUTOMATION },
       }),
     ).toBe(false);
+    // A pause and a resume taken mid-turn are stored behind the turn they arrived in, whose moves answer both.
+    const pause = { ...own("/goal pause"), arrivedIn: { journalId: "t", afterStep: 1 } };
+    const resume = { ...own("/goal resume"), arrivedIn: { journalId: "t", afterStep: 2 } };
+
+    const midTurn = goalControlLines([
+      turn("t", [notice(GOAL_EVENT.PAUSED), notice(GOAL_EVENT.RESUMED)]),
+      pause,
+      resume,
+    ]);
+
+    expect([...midTurn]).toEqual([pause.id, resume.id]);
     // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
     expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });
