@@ -648,9 +648,9 @@ const landingOf = Effect.fnUntraced(function* (
     };
   }
 
-  // Note that a task with no description yet hands its saved brief in its place, so a start that names no prompt still hands the assignment.
-  const words =
-    brief ?? (task.description.body.trim() === "" ? (read.value.brief ?? undefined) : undefined);
+  // Note that a task whose description was never written hands its saved brief in its place, so a start that names no prompt still hands the assignment; one someone cleared does not bring the brief back.
+  const unwritten = task.description.body.trim() === "" && task.lastEdit === undefined;
+  const words = brief ?? (unwritten ? (read.value.brief ?? undefined) : undefined);
 
   const handed = yield* handedOf(words ?? descriptionMarkdown(task), place, fitter, noteFiles);
 
