@@ -4,7 +4,11 @@
 # beside the page it opens, and Maestro's scroll swipes at the window's
 # middle, on that page, which never moves the list, so there the column
 # itself is drawn up in slow steps until the row shows. The way is chosen by
-# the device, `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is.
+# the device, `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is. A scroll at
+# the middle waits up to a minute rather than Maestro's 20 seconds, because
+# at the largest text size each row is near a window tall, and the Inbox's
+# invite recording row, below the Manager's threads, ran a scroll out of its
+# time before it showed (`accessibility.yaml`, run 46376965990).
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -16,6 +20,7 @@ env:
       - scrollUntilVisible:
           element: "${ROW}"
           direction: DOWN
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

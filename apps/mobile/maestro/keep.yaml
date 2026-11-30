@@ -14,10 +14,8 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-- tapOn: "Recorded the invite flow"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd
 # The picture's menu, which the system opens over it lifted.

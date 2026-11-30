@@ -73,7 +73,10 @@ appId: dev.vespin.ios
 # and would stand on it after the switch.
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Ada Lovelace, Personal workspace"
+# Note that the row is matched with what follows its kind, since it counts
+# the threads waiting there while another workspace is picked ("Personal
+# workspace · 14 waiting").
+- tapOn: "Ada Lovelace, Personal workspace.*"
 - runFlow:
     file: subflows/tab.yaml
     env:

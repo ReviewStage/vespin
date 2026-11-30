@@ -52,13 +52,16 @@ env:
 # one and commented on the task's page, and a teammate wrote in Slack, each
 # headed by what they did and its chip, never the header that names the
 # item to the agent.
+# Note that the scroll goes up to Answered, the higher of the account's two
+# heads, since a scroll stops as its element peeks in at the window's top,
+# where a landscape iPad's stopped at Commented on with Answered above it.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
-      ELEMENT: "Commented on"
+      ELEMENT: "Answered"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
-- assertVisible: "Answered"
+- assertVisible: "Commented on"
 - assertNotVisible: "Thread answer on.*"
 - assertVisible: "Invite funnel"
 - waitForAnimationToEnd:

@@ -19,9 +19,8 @@ appId: dev.vespin.ios
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       refuseWrites: "true"
-- extendedWaitUntil:
-    visible: "2 queued"
-    timeout: 30000
+- runFlow:
+    file: subflows/dock-queue.yaml
 # A follow-up sent and left unanswered stands at the transcript's end marked
 # Not delivered, the field empty under it.
 - tapOn:

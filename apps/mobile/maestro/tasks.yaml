@@ -276,11 +276,13 @@ env:
 # who created it,
 # its relations, its agents with their pull request, its pages, and its
 # description.
-- scrollUntilVisible:
-    element: "Teammate invitations"
-    direction: UP
-- waitForAnimationToEnd
-- tapOn: "Teammate invitations"
+# Note that the row is reached through `open-row.yaml`, because the
+# fixture's sections stand it below the window's foot, under Launch, past
+# the tab bar on an iPhone.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 - assertVisible: "Agents"
 - waitForAnimationToEnd
