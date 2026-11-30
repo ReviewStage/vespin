@@ -22,8 +22,9 @@
  * The pool runs on without its store, so a failed write is logged and
  * left, and a failed load answers none, so the read waits on the service.
  *
- * A load parses its rows a slice at a time (`LOAD_SLICE_CHARACTERS`),
- * yielding to the event loop between slices, because the Mac's host runs on
+ * A load reads its rows a slice of held keys at a time, each slice in one
+ * statement, and parses them sized to `LOAD_SLICE_CHARACTERS`, yielding to
+ * the event loop between slices, because the Mac's host runs on
  * Electron's main process over `node:sqlite`'s synchronous calls: a busy
  * account's kept Inbox is some 19 MB of JSON, and read and parsed in one go
  * it held main's loop for over half a second at launch.
@@ -203,36 +204,51 @@ function storedOf(connection: LocalDatabaseConnection, name: KeptName): StoredRe
 }
 
 /**
- * The rows of `keys` from `from` on, each parsed onto `rows`, until a slice
- * of `LOAD_SLICE_CHARACTERS` is parsed, answering where the next slice
- * starts. A key with no row is passed over, as the held keys' join left it
- * out. Note that each row's JSON is parsed by `JSON.parse` itself rather
- * than through a schema's, because a launch loads every kept row, thousands
- * of them, and the schema's walk cost as much as the parse.
+ * How many held keys a load reads in its first slice, before it knows how
+ * large the read's rows run, and the fewest and most any later slice reads.
+ */
+const LOAD_SLICE_KEYS = { FIRST: 256, FEWEST: 16, MOST: 4096 } as const;
+
+/**
+ * The rows of a slice of held keys, in the order the keys are given, read in
+ * one statement: each key's row looked up by its kind and key, as `json_each`
+ * walks the slice, so a slice costs one call into SQLite rather than one per
+ * row. A key with no row is passed over, as the held keys' join left it out.
+ */
+const SLICE_ROWS =
+  "SELECT r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]') ORDER BY j.key";
+
+/**
+ * The rows of `slice`, the held keys a slice reads in held order, each
+ * parsed onto `rows`, answering how many characters of JSON they held. Note
+ * that each row's JSON is parsed by `JSON.parse` itself rather than through a
+ * schema's, because a launch loads every kept row, thousands of them, and
+ * the schema's walk cost as much as the parse.
  */
 function sliceLoaded(
-  rowOf: LocalDatabaseStatement,
-  keys: StoredRead["keys"],
-  from: number,
+  sliceRows: LocalDatabaseStatement,
+  slice: StoredRead["keys"],
   rows: unknown[],
 ): number {
   let characters = 0;
 
-  for (let at = from; at < keys.length; at += 1) {
-    const held = keys[at];
+  for (const found of sliceRows.all(JSON.stringify(slice.map(({ kind, key }) => [kind, key])))) {
+    const text = found["row"];
 
-    if (held === undefined || characters >= LOAD_SLICE_CHARACTERS) return at;
-    const { kind, key } = held;
-    const text = rowOf.all(kind, key)[0]?.["row"];
-
-    if (text === undefined) continue;
-
-    if (!Predicate.isString(text)) throw new TypeError(`the kept row ${key} is not text`);
+    if (!Predicate.isString(text)) throw new TypeError("a kept row is not text");
     rows.push(JSON.parse(text));
     characters += text.length;
   }
 
-  return keys.length;
+  return characters;
+}
+
+/** How many keys the slice after one of `read` keys holding `characters` of JSON reads, so each slice parses about `LOAD_SLICE_CHARACTERS`. */
+function nextSliceKeys(read: number, characters: number): number {
+  const perKey = characters / Math.max(1, read);
+  const fits = perKey === 0 ? LOAD_SLICE_KEYS.MOST : Math.floor(LOAD_SLICE_CHARACTERS / perKey);
+
+  return Math.min(LOAD_SLICE_KEYS.MOST, Math.max(LOAD_SLICE_KEYS.FEWEST, fits));
 }
 
 /** What `connection` holds of `name`, its rows in held order and its cursor, read a slice at a time; none where it never answered. */
@@ -244,18 +260,18 @@ const loadedFrom = Effect.fnUntraced(function* (
 
   if (stored === undefined) return undefined;
 
-  const rowOf = yield* Effect.try(() =>
-    connection.prepare("SELECT row FROM row WHERE kind = ? AND key = ?"),
-  );
-
+  const sliceRows = yield* Effect.try(() => connection.prepare(SLICE_ROWS));
   const rows: unknown[] = [];
   let at = 0;
+  let size: number = LOAD_SLICE_KEYS.FIRST;
 
   while (at < stored.keys.length) {
     // Note that the loop yields before every slice but the first, so the event loop runs between them.
     if (at > 0) yield* Effect.yieldNow;
-    const from = at;
-    at = yield* Effect.try(() => sliceLoaded(rowOf, stored.keys, from, rows));
+    const slice = stored.keys.slice(at, at + size);
+    const characters = yield* Effect.try(() => sliceLoaded(sliceRows, slice, rows));
+    at += slice.length;
+    size = nextSliceKeys(slice.length, characters);
   }
 
   return { rows, cursor: stored.cursor } satisfies KeptLoad;
