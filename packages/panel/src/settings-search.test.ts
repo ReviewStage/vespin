@@ -207,7 +207,6 @@ test("an experiment is found by its name, what it brings, and what other apps ca
 
   const experiments = [
     "Inbox feed",
-    "Goals",
     "Turn changes",
     "Suggestions",
     "Rewind restores files",
