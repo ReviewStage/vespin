@@ -862,10 +862,10 @@ function SearchStackFound({
 /**
  * Search under the Stack's bar, as ⌘K finds things for a phone: the system's
  * field in the Stack's bar over what it finds, or what it finds before
- * anything is typed, and that nothing matches where nothing does. The
- * system focuses the field as the tab is tapped (`role="search"`), so a query
- * is typed at once; where code opens Search instead, such as ⌘F, which the
- * system never activates for, it asks for the focus by a param, taken once.
+ * anything is typed, and that nothing matches where nothing does. A tap on
+ * the tab leaves the field as it was, as the system's search tabs do, so a
+ * query is typed once the field is pressed; where code opens Search to type,
+ * such as ⌘F, it asks for the focus by a param, taken once.
  * The keyboard's Search key lowers the keyboard, as Mail's does, so the
  * results stand whole under the field.
  */
