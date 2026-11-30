@@ -1,0 +1,188 @@
+name: iOS simulators
+
+# The iOS app built and driven on the simulators, which only a Mac can do,
+# run by hand on any branch (`gh workflow run ios-simulators.yml --ref
+# <branch>`) rather than on every pull request: a run takes hours on a
+# runner billed at ten times a Linux one, and each push restarted it, so
+# it held every iOS pull request for hours. A pull request merges on the Linux
+# checks, which still bundle the app with Metro (`export:ios`), and the
+# TestFlight build (`release-ios.yml`) is the native build's gate; a run here
+# is for the screenshots an agent or the developer asks for.
+#
+# Expo generates the native project from `apps/mobile/app.config.ts` and
+# Xcode builds it for the simulator once, in a job of its own, and Maestro
+# runs the flows under `apps/mobile/maestro/` on an iPhone, the iPhone Duo
+# as it boots, folded, and an iPad for the regular-width layout the unfolded
+# Duo shows, since no supported command folds or unfolds the Duo simulator.
+# Each simulator's flows are split into shards of at most `FLOWS_PER_SHARD`,
+# and each shard is a job of its own, on its own runner and in parallel,
+# because every flow in light and dark on one simulator takes some nine
+# hours, past one job's limit, which ended every run at that limit with the
+# dark appearance never shot. A shard's screenshots are an artifact of its
+# own, `mobile-screenshots-<simulator slug>-<shard>`, which
+# `apps/mobile/AGENTS.md` says how to read. The image is GitHub's Xcode 27
+# one, whose label names the Xcode major rather than a macOS version, and
+# which carries the iOS 27.1 runtime the Duo simulator needs; the Xcode
+# point release is pinned below.
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulators:
+        description: The simulators to run the flows on, comma-separated, as `xcrun simctl list devices` names them
+        type: string
+        default: "iPhone 18 Pro,iPhone Duo,iPad Pro 11-inch (M5)"
+      flows:
+        description: The flows to run, comma-separated, each as its file under `apps/mobile/maestro/` is named without `.yaml` (`inbox,tasks`), the notification flow as `notification`; empty runs every flow
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: "27.2"
+
+jobs:
+  shards:
+    name: Shards to run
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: apps/mobile/maestro
+      # Each named simulator with its slug, as the screenshot script names
+      # its folder (lower case, a space a hyphen), once for each shard of
+      # the flows under test: those the run names, else every flow under
+      # maestro/ and the notification flow. Note that the flows are dealt
+      # out in turn, so a shard holds flows from across the alphabet, and
+      # that the shard count grows with the flows, so a run naming a few
+      # takes one runner per simulator. At 20 a shard, the longest shard
+      # would have taken some two and a half hours in light and dark
+      # together, by each flow's time on run 46376965990's three simulators.
+      - id: list
+        env:
+          SIMULATORS: ${{ inputs.simulators }}
+          FLOWS: ${{ inputs.flows }}
+          FLOWS_PER_SHARD: 20
+        run: |
+          if [ -n "$FLOWS" ]; then
+            flows=$(printf '%s\n' "$FLOWS" | tr ',' '\n')
+          else
+            flows=$(cd apps/mobile/maestro && ls -- *.yaml | sed 's/\.yaml$//' && echo notification)
+          fi
+          list=$(jq -nc --arg simulators "$SIMULATORS" --arg flows "$flows" --argjson per "$FLOWS_PER_SHARD" '
+            ($flows | split("\n") | map(gsub("^ +| +$"; "") | select(length > 0))) as $flows
+            | ((($flows | length) + $per - 1) / $per | floor) as $count
+            | [$simulators | split(",") | .[] | gsub("^ +| +$"; "") | select(length > 0) as $name
+                | range($count) as $shard
+                | {
+                    name: $name,
+                    slug: ($name | ascii_downcase | gsub(" "; "-")),
+                    shard: ($shard + 1),
+                    count: $count,
+                    flows: ([$flows | to_entries[] | select(.key % $count == $shard) | .value] | join(","))
+                  }]')
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the app for the simulator
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - uses: ./.github/actions/setup
+      - name: Generate the native project and build for the simulator
+        run: apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
+      # Note that the app is handed on as a tarball, because an artifact
+      # keeps neither a file's mode nor a symbolic link, and the app's
+      # executable and frameworks need both.
+      - name: Pack the app
+        run: tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-app
+          path: ${{ runner.temp }}/Vespin.app.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  mobile:
+    name: iOS app on ${{ matrix.name }} (${{ matrix.shard }}/${{ matrix.count }})
+    needs: [shards, build]
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.shards.outputs.list) }}
+    # Note that a shard's flows take some two and a half hours at most, in
+    # light and dark together, so the flows' limit below leaves them an hour
+    # and a half to grow, and a flow that hangs costs that much and no more.
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: mobile-app
+          path: ${{ runner.temp }}
+      - name: Unpack the app
+        run: tar -xzf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP"
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+        env:
+          MAESTRO_VERSION: 2.12.1
+      # Note that the flows' limit sits under the job's, so a run that
+      # outgrows it still uploads the screenshots it took, because a job
+      # canceled at its own limit skips even an `always()` step.
+      - name: Run the Maestro flows
+        timeout-minutes: 240
+        env:
+          SIMULATOR: ${{ matrix.name }}
+          FLOWS: ${{ matrix.flows }}
+        run: |
+          apps/mobile/scripts/simulator-screenshots.sh \
+            --flows "$FLOWS" \
+            "$RUNNER_TEMP/Vespin.app" \
+            "$RUNNER_TEMP/screenshots" \
+            "$SIMULATOR"
+      # Note that a step stopped at its limit is stopped by a signal to its
+      # own shell, which the screenshot script outlived: it went on to its
+      # next flow and pruned the logs under the upload, whose zip then failed
+      # on a file gone. So whatever the step left running is killed here,
+      # and the simulator's logs of each flow that passed, which the script
+      # deletes only once an appearance ends, are deleted as it would.
+      - name: Stop the flows and prune their logs
+        if: ${{ always() }}
+        env:
+          OUTPUT: ${{ runner.temp }}/screenshots
+        run: |
+          pkill -KILL -f simulator-screenshots.sh || true
+          pkill -KILL -f maestro || true
+          [ -d "$OUTPUT" ] || exit 0
+          find "$OUTPUT" -name commands.json -print0 |
+            while IFS= read -r -d '' commands; do
+              if ! grep -q '"FAILED"' "$commands"; then
+                rm -f "$(dirname "$commands")/logs/device-simulator.log" \
+                  "$(dirname "$commands")/logs/device-xctest.log"
+              fi
+            done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: mobile-screenshots-${{ matrix.slug }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/screenshots/${{ matrix.slug }}
+          if-no-files-found: error
