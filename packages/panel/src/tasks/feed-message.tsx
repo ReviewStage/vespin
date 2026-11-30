@@ -212,8 +212,12 @@ export function AskAnswerMessage({
   /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
   onView: (() => void) | undefined;
 }): React.JSX.Element {
+  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the note names.
+  const { chips } = useMessageFiles(item.id, message, images);
+
   const actions = useMessageActions({
     words: message.text,
+    files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
   });
