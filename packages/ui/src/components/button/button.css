@@ -54,6 +54,13 @@
     fill: currentcolor;
   }
 
+  /* An icon picker's cell draws its glyph, and an emoji, a step larger
+     than a control's, so a choice reads at a glance. */
+  .ui-button[data-size="picker"] svg {
+    width: var(--ui-icon-20);
+    height: var(--ui-icon-20);
+  }
+
   /* A finger's target: on a coarse pointer a button takes a press
      `--ui-touch-target` across at least, centered on it, while it draws at
      its own size, so a row's 24px mark keeps its glyph and its place. */
@@ -81,6 +88,14 @@
   .ui-button[data-variant="primary"] {
     --ui-button-fill: var(--ui-color-accent);
     --ui-button-ink: var(--ui-color-on-accent);
+  }
+
+  /* Attention, what came for the reader while they read elsewhere, such as
+     "3 new": the attention mark's fill, so it stands out of what it floats
+     over. */
+  .ui-button[data-variant="attention"] {
+    --ui-button-fill: var(--ui-color-attention-fill);
+    --ui-button-ink: var(--ui-color-on-attention);
   }
 
   .ui-button[data-variant="danger"] {
@@ -228,10 +243,13 @@
     }
   }
 
-  /* A button that goes to the page on show reads in the full ink, as one
-     under the pointer does, without a fill: the page is where it stands,
-     not a state it holds. */
-  .ui-button:is([data-variant="quiet"], [data-variant="outline"])[aria-current="page"] {
+  /* A button that goes to the page on show, or to the part of one in view,
+     reads in the full ink, as one under the pointer does, without a fill:
+     the page is where it stands, not a state it holds. */
+  .ui-button:is([data-variant="quiet"], [data-variant="outline"]):is(
+    [aria-current="page"],
+    [aria-current="true"]
+  ) {
     --ui-button-ink: var(--ui-color-text);
   }
 
@@ -288,18 +306,20 @@
   }
 
   @media (hover: hover) {
-    .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):hover:not(
-        :disabled,
-        [aria-disabled="true"]
-      ) {
+    .ui-button:is(
+        [data-variant="primary"],
+        [data-variant="attention"],
+        [data-variant="danger"]:not([aria-pressed])
+      ):hover:not(:disabled, [aria-disabled="true"]) {
       filter: brightness(1.1);
     }
   }
 
-  .ui-button:is([data-variant="primary"], [data-variant="danger"]:not([aria-pressed])):active:not(
-    :disabled,
-    [aria-disabled="true"]
-  ) {
+  .ui-button:is(
+    [data-variant="primary"],
+    [data-variant="attention"],
+    [data-variant="danger"]:not([aria-pressed])
+  ):active:not(:disabled, [aria-disabled="true"]) {
     filter: brightness(0.92);
   }
 

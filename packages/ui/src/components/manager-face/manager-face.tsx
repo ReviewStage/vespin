@@ -5,32 +5,40 @@ import {
   type ManagerFaceColor,
   type ManagerFace as ManagerFaceValue,
 } from "@repo/features/manager-face";
-import { useId } from "react";
+import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
+import { type ReactNode, useId } from "react";
 import { Backpack, Cat, Ghost, type KawaiiProps, Mug, Planet, SpeechBubble } from "react-kawaii";
-import { WorkingMark } from "../working-mark/working-mark.js";
+import { NamedGlyph } from "../icon-picker/icon-picker-glyphs.js";
 
 /**
- * manager-face.tsx -- the friendly face a Manager wears: a React Kawaii character in a soft color, livelier and wearing the working mark while it works.
+ * manager-face.tsx -- the friendly face a Manager wears: a React Kawaii character, an emoji on a disc, or a Lucide glyph bare, in a soft color, with a typing bubble at its corner while it works.
  *
- * A face is the pair `@repo/features/manager-face` declares, a character and
- * a color, drawn in one of three seats: a row's, the sidebar's 20px, or a
- * message's, the chat's 32px, the avatar's own row and card sizes, so a face
- * lines up with the discs beside it; or among words, a chip's or a line's,
- * as tall as their em, where a glyph of the words' size stands. Each character is drawn in its own
+ * A face is what `@repo/features/manager-face` declares, a character and a
+ * color, and maybe an emoji or a Lucide glyph in the character's place, drawn in one of three
+ * seats: a row's, the sidebar's 20px, or a message's, the chat's 32px, the
+ * avatar's own row and card sizes, so a face lines up with the discs beside
+ * it; or among words, a chip's or a line's, as tall as their em, where a
+ * glyph of the words' size stands. Each character is drawn in its own
  * square cut of Kawaii's 240 box, measured to its body in every mood, since
  * Kawaii leaves a wide margin that would shrink the face to half its seat.
  * Its body takes the color's fill from the theme (`text-manager-face-*`
  * through `currentColor`), and its own features stay Kawaii's near black,
- * which each fill is light enough to hold.
+ * which each fill is light enough to hold. An emoji stands centered on a
+ * disc of that fill, sized to its seat (`manager-face.css`). A glyph is
+ * drawn bare, filling its seat in its color's ink, as a section's glyph is
+ * (`@repo/features/manager-face-ink`), gray in the text's own. In the light
+ * theme the body's edge and the disc's wear a hairline, since the soft fills
+ * nearly vanish on white.
  *
- * At rest it smiles (`happy`). While the Manager works the same character
- * turns `excited`, bobs gently, and wears the shared working mark on a disc
- * of the ground at its end corner, so working changes how the face looks and
- * never which face it is; among words, too small to hold the disc, its mood
- * and its bob say it alone. The bob is an endless loop held by
- * `--ui-loop-motion`, so reduced motion and a capture run hold it at rest,
- * as the working mark holds its own chase. The face is a picture its
- * caller's words beside it name, so it is hidden from a reader.
+ * At rest a character smiles (`happy`). While the Manager works the same
+ * character turns `excited`, and in a row's or a message's seat a small
+ * speech bubble at its top end corner lights three dots in turn, so working
+ * changes how the face looks and never which face it is; the face itself
+ * never moves. Among words, too small to hold the bubble, the mood says it
+ * alone. The dots are an endless loop, an animated image the compositor
+ * steps (`manager-face.css`), held by `--ui-loop-motion`, so reduced motion
+ * and a capture run hold them on a frame with the first dot lit. The face is a picture its caller's words beside it name, so it is
+ * hidden from a reader.
  *
  * It sits on a subpath of its own (`@repo/ui/manager-face`), out of the
  * barrel, so Kawaii reaches only the bundles that draw a Manager.
@@ -64,7 +72,7 @@ const CHARACTER = {
   { Drawing: React.FunctionComponent<KawaiiProps>; viewBox: string }
 >;
 
-/** Each color's fill, which the character's body reads as `currentColor`. */
+/** Each color's fill, which the character's body and an emoji's disc read as `currentColor`. */
 const FILL_CLASS = {
   [MANAGER_FACE_COLOR.YELLOW]: "text-manager-face-yellow",
   [MANAGER_FACE_COLOR.GREEN]: "text-manager-face-green",
@@ -85,22 +93,59 @@ const SEAT_CLASS = {
   [MANAGER_FACE_SIZE.WORDS]: "size-words-glyph",
 } as const satisfies Record<ManagerFaceSize, string>;
 
-/** Each seat's working disc, and the working mark inside it a step smaller, so a sliver of the ground rings it; none among words, too small to hold one. */
-const BADGE_CLASS = {
-  [MANAGER_FACE_SIZE.ROW]:
-    "size-manager-face-badge-row [--ui-working-mark-size:var(--spacing-ui-8)]",
-  [MANAGER_FACE_SIZE.MESSAGE]:
-    "size-manager-face-badge-message [--ui-working-mark-size:var(--spacing-ui-12)]",
-  [MANAGER_FACE_SIZE.WORDS]: undefined,
-} as const satisfies Record<ManagerFaceSize, string | undefined>;
+/** The seats with room for the typing bubble at the face's corner while it works; among words there is none. */
+const TYPING_SEATS: ReadonlySet<ManagerFaceSize> = new Set([
+  MANAGER_FACE_SIZE.ROW,
+  MANAGER_FACE_SIZE.MESSAGE,
+]);
 
-/** A Manager's face in its seat, livelier and wearing the working mark while `working`. */
+/** The typing bubble's three dots, which light in turn. */
+const TYPING_DOTS = ["first", "second", "third"] as const;
+
+/** What a face draws in its seat: its character in its mood, its emoji on a disc, or its glyph bare in its ink. */
+function faceDrawing(face: ManagerFaceValue, working: boolean, maskId: string): ReactNode {
+  const fill = FILL_CLASS[face.color];
+
+  if (face.emoji !== undefined) {
+    return (
+      <span
+        className={`ui-manager-face-disc flex size-full items-center justify-center rounded-disc bg-current ${fill}`}
+      >
+        <span className="ui-manager-face-emoji">{face.emoji}</span>
+      </span>
+    );
+  }
+
+  if (face.glyph !== undefined) {
+    return (
+      <span className="ui-manager-face-glyph flex size-full items-center justify-center">
+        <NamedGlyph glyph={face.glyph} color={MANAGER_FACE_GLYPH_INK[face.color]} />
+      </span>
+    );
+  }
+
+  const { Drawing, viewBox } = CHARACTER[face.character];
+
+  return (
+    <Drawing
+      className={`ui-manager-face-body block size-full ${fill}`}
+      mood={working ? MOOD.WORKING : MOOD.RESTING}
+      color="currentColor"
+      size="100%"
+      viewBox={viewBox}
+      uniqueId={maskId}
+      focusable="false"
+    />
+  );
+}
+
+/** A Manager's face in its seat, its emoji on a disc or its glyph bare where it wears one, excited and typing while `working`. */
 export function ManagerFace({
   face,
   size,
   working = false,
 }: {
-  /** The character and the color, as the service stores them. */
+  /** The character, the color, and the emoji or glyph if any, as the service stores them. */
   face: ManagerFaceValue;
   /** The seat: a sidebar row's, a chat message's, or a glyph's among words. */
   size: ManagerFaceSize;
@@ -109,29 +154,19 @@ export function ManagerFace({
 }): React.JSX.Element {
   // Note that Kawaii names its face's mask by this, so many faces on one page never share a mask; it keeps only an id's safe characters.
   const maskId = useId().replace(/[^\w-]/g, "");
-  const { Drawing, viewBox } = CHARACTER[face.character];
-  const badge = BADGE_CLASS[size];
 
   return (
     <span
       className={`ui-manager-face relative inline-flex flex-none ${SEAT_CLASS[size]}`}
-      data-working={working ? "true" : undefined}
+      data-size={size}
       aria-hidden="true"
     >
-      <Drawing
-        className={`ui-manager-face-body block size-full ${FILL_CLASS[face.color]}`}
-        mood={working ? MOOD.WORKING : MOOD.RESTING}
-        color="currentColor"
-        size="100%"
-        viewBox={viewBox}
-        uniqueId={maskId}
-        focusable="false"
-      />
-      {working && badge !== undefined ? (
-        <span
-          className={`pointer-events-none absolute -right-ui-2 -bottom-ui-2 inline-grid place-items-center rounded-disc bg-ground text-muted-foreground ${badge}`}
-        >
-          <WorkingMark />
+      {faceDrawing(face, working, maskId)}
+      {working && TYPING_SEATS.has(size) ? (
+        <span className="ui-manager-face-typing">
+          {TYPING_DOTS.map((dot) => (
+            <span key={dot} />
+          ))}
         </span>
       ) : null}
     </span>

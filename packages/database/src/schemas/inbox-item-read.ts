@@ -1,4 +1,5 @@
-import { boolean, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, check, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
@@ -51,9 +52,21 @@ export const inboxItemRead = pgTable(
      * the same terms as `snoozed_until` beside `remind_at`.
      */
     remindThrough: timestamptz("remind_through"),
+    /**
+     * The message of the item's thread the member set the reminder on
+     * (`inbox_message.id`), which the reminder marks when it comes due; null
+     * where it was set on the item as a whole, as every reminder set before
+     * messages could be named, and always where `remind_at` is. Nothing ties
+     * it to its message: a reminder on a message since deleted marks none.
+     */
+    remindMessageId: text("remind_message_id"),
   },
   (table) => [
     // One marker per member per item, which every read of an item's unread state looks up.
     uniqueIndex("inbox_item_read_item_user").on(table.itemId, table.userId),
+    check(
+      "inbox_item_read_reminder_message",
+      sql`${table.remindMessageId} is null or ${table.remindAt} is not null`,
+    ),
   ],
 );

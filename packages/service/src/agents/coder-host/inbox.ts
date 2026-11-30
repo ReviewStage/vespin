@@ -69,7 +69,7 @@ import {
   type InboxThreadPage,
   inboxThreadPage,
   type PostPicture,
-  postInboxThread,
+  postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
 } from "../../inbox/inbox-store.js";
@@ -147,70 +147,75 @@ function threadReachWords(slackOn: boolean): string {
 }
 
 /**
- * When an agent posts a thread, by whether it is a Manager: a Manager posts
- * one for anything it needs a person to decide, answer, approve, or do, and
- * says all else in its chat (Dean, Nov 23, 2026; widened to every ask by
- * Charles, Nov 25, 2026).
+ * What an ask may be, in the words the model reads, `inbox_post`'s and a
+ * Manager's `chat_send`'s alike, the message's words named as each tool's
+ * input names them (`words`).
  */
-function postThreadWhen(manager: boolean): string {
-  return manager
-    ? `Use this whenever you need a person to decide, answer, approve, or do something, even a small question. Use ${AGENT_TOOL.SEND_TO_USER} for everything else: answers, updates, and your pull requests and pages. If someone replies on an Inbox thread, reply there. `
-    : "Use it whenever you need something from them or have something ready for them to look at, and when someone writes to you on a thread, reply on that same thread. ";
+export function askWords(words: string): string {
+  return (
+    "ask ends the message with what it asks: " +
+    `decide (two to ${INBOX_BOUNDS.MAX_OPTIONS} options, each a short label and an optional detail, and the label you recommend; multiple lets them pick several, and recommended then takes a list; ` +
+    `between designs or variants, give each option its own media, at most ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}, ` +
+    "as {path, caption} for a file in your sandbox, {page, version} for a page you showed with show_page, or {url, label} for an https address such as a preview, " +
+    `at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} across the options with the ${words}'s pictures; ` +
+    `an option's media shows that option alone and is never drawn in ${words} as well, so name a page that compares them all in ${words} by its mention; ` +
+    `options with media also offer "${NONE_OF_THESE}", which you never offer yourself, and that answer reaches you as "Chose ${NONE_OF_THESE.toLowerCase()}."; ` +
+    "for a go-ahead on one step, two short options such as Approve and Request changes), " +
+    "do (a to-do only they can do by hand, such as changing a GitHub setting, adding a secret, or testing what you could not; " +
+    "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
+    "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean, each by its label and required where it must be filled, " +
+    "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
+    `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
+    "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. "
+  );
 }
 
-/** Whom a first post under a key waits on where it names no `to`: for a Manager, whoever asked for its turn (`turnAsker`); a coder's must name one. */
-function firstPostTo(manager: boolean): string {
-  return manager
-    ? "the first post under a key without it waits on whoever asked for your turn"
-    : "the first post under a key must name it";
+/**
+ * How a message draws a picture, in the words the model reads, `inbox_post`'s
+ * and a Manager's `chat_send`'s alike, since both read its words' pictures
+ * the same way (`bodyFile`): by a sandbox path, a shown id, or a task
+ * picture's address, at most a message's pictures. A PDF is named only where
+ * the message keeps one (`pdf`), since a chat message draws none.
+ */
+export function pictureWords(kept: { readonly pdf: boolean }): string {
+  return (
+    `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
+    `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there` +
+    (kept.pdf ? `, or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message` : "") +
+    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
+    "and pictures written next to each other stand side by side. " +
+    `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
+    `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. `
+  );
 }
 
-/** What an agent's `inbox_post` names beside its own rule: whether it is a Manager, and whether its workspace connected the Slack bot. */
+/** What a coding agent's `inbox_post` names beside its own rule: whether its workspace connected the Slack bot. Note that a Manager's is worded apart (`send-to-user-tool.ts`'s `MANAGER_POST_THREAD_TOOL`), since its post lands on its chat's messages as `chat_send`'s `ask` does. */
 export interface PostThreadStanding {
-  readonly manager: boolean;
   readonly slackOn: boolean;
 }
 
-/** `inbox_post`'s words, with a Manager's rule for when in place of a coder's, and naming `send_slack_message` only where the agent is offered it. */
-const postThreadWords = ({ manager, slackOn }: PostThreadStanding) =>
+/** `inbox_post`'s words, naming `send_slack_message` only where the agent is offered it. */
+const postThreadWords = ({ slackOn }: PostThreadStanding) =>
   "Post a message to the developer's inbox, which is where they look for anything that needs them. " +
-  postThreadWhen(manager) +
+  "Use it whenever you need something from them or have something ready for them to look at, and when someone writes to you on a thread, reply on that same thread. " +
   "key is your own short lowercase slug, such as branch-protection: the first post under a key opens its thread and must name its title, " +
   "and a later one adds a message to that thread, a title it names renaming it. " +
-  `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it: ${firstPostTo(manager)}, and a later one without it keeps the thread's. ` +
+  `to is the member the thread waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it: the first post under a key must name it, and a later one without it keeps the thread's. ` +
   `body is Markdown, at most ${INBOX_BOUNDS.MAX_MESSAGE_CHARS} characters. ` +
   `Write a file, a pull request, or an issue in it as a mention, such as [@store.ts](https://github.com/<owner>/<name>/blob/HEAD/<path>), so ${PRODUCT_NAME} draws it as a chip, ` +
   "and put a link alone on its own line to show it as a card, its mention never followed by its bare address. " +
   "A card shows code from a blob link at the full 40-character commit you read it at, one already on GitHub, " +
   `ending #L<start>-L<end>, at most ${INBOX_BOUNDS.MAX_CODE_LINES} lines. ` +
-  `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
-  `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there, ` +
-  `or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
-  "and pictures written next to each other stand side by side. " +
-  `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
-  `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. ` +
+  pictureWords({ pdf: true }) +
   "Draw the picture a message is about in it, since the thread's reader never sees a transcript. " +
-  "ask ends the message with what it asks: " +
-  `decide (two to ${INBOX_BOUNDS.MAX_OPTIONS} options, each a short label and an optional detail, and the label you recommend; multiple lets them pick several, and recommended then takes a list; ` +
-  `between designs or variants, give each option its own media, at most ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}, ` +
-  "as {path, caption} for a file in your sandbox, {page, version} for a page you showed with show_page, or {url, label} for an https address such as a preview, " +
-  `at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} across the options with the body's pictures; ` +
-  "an option's media shows that option alone and is never drawn in body as well, so name a page that compares them all in body by its mention; " +
-  `options with media also offer "${NONE_OF_THESE}", which you never offer yourself, and that answer reaches you as "Chose ${NONE_OF_THESE.toLowerCase()}."; ` +
-  "for a go-ahead on one step, two short options such as Approve and Request changes), " +
-  "do (a to-do only they can do by hand, such as changing a GitHub setting, adding a secret, or testing what you could not; " +
-  "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
-  "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean, each by its label and required where it must be filled, " +
-  "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
-  `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
-  "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
+  askWords("body") +
   "A post without ask asks nothing: a note, or your reply on the thread. " +
   "A post on a settled thread opens it again, as a note waiting on them where it asks nothing. " +
   "A thread holds one open ask, and a newer ask replaces it; every answer reaches you as a message. " +
   threadReachWords(slackOn) +
   "The call answers with the thread and one line for each other thread of yours still open.";
 
-/** `inbox_post` as an agent is shown it: a Manager's rule for when in place of a coder's, and its Slack sentence where its workspace connected the Slack bot. */
+/** `inbox_post` as an agent is shown it: its Slack sentence where its workspace connected the Slack bot. */
 export function postThreadToolOf(standing: PostThreadStanding) {
   return {
     name: INBOX_TOOL.POST,
@@ -219,17 +224,30 @@ export function postThreadToolOf(standing: PostThreadStanding) {
   };
 }
 
-/** The tools as the model is shown them (`../tool-catalog/catalog.ts`): each one's name, words, and input, `inbox_post`'s in its words where nothing narrows it. */
-export const INBOX_TOOLS = {
-  POST: postThreadToolOf({ manager: false, slackOn: true }),
-  WITHDRAW: {
+/** Whose open ask a withdrawal takes back, by its key: a Manager's, asked on a message of its chat, by that message's id. */
+function withdrawnWhose(manager: boolean): string {
+  return manager
+    ? `Withdraw the open ask of one of your chat messages, by its key: the id of the message whose ${AGENT_TOOL.SEND_TO_USER} asked it, or the key of an older Inbox thread of yours. Give why: `
+    : "Withdraw the open ask of one of your threads, by its key, with why: ";
+}
+
+/** `inbox_withdraw_ask` as an agent is shown it: a Manager's by its chat message's id. */
+export function withdrawToolOf(manager: boolean) {
+  return {
     name: INBOX_TOOL.WITHDRAW,
     description:
-      "Withdraw the open ask of one of your threads, by its key, with why: you no longer need it, you found the answer yourself, " +
+      withdrawnWhose(manager) +
+      "you no longer need it, you found the answer yourself, " +
       "or you checked that the to-do is done. That closes the thread, and its messages stay; a thread " +
       "already answered, closed, or withdrawn answers how it was.",
     inputSchema: inboxWithdrawInputSchema,
-  },
+  };
+}
+
+/** The tools as the model is shown them (`../tool-catalog/catalog.ts`): each one's name, words, and input, `inbox_post`'s in its words where nothing narrows it. */
+export const INBOX_TOOLS = {
+  POST: postThreadToolOf({ slackOn: true }),
+  WITHDRAW: withdrawToolOf(false),
   LIST: {
     name: INBOX_TOOL.LIST,
     description:
@@ -365,7 +383,7 @@ export type InboxWriteResult =
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
       readonly thread: AgentInboxLine;
       readonly open: readonly AgentThreadRow[];
-      /** Why a withdrawal changed nothing: how the thread's ask was settled before it. */
+      /** Why a withdrawal changed nothing: how the thread's ask was settled before it; or the earlier asks of its chat thread a post replaced. */
       readonly note?: string;
     }
   | InboxRefused;
@@ -441,6 +459,13 @@ const ALREADY_SETTLED = {
     `Nothing withdrawn: ${by} already closed the thread without answering it.`,
   WITHDRAWN: (reason: string) => `Nothing withdrawn: the ask was already withdrawn: ${reason}`,
 } as const;
+
+/** What a post that asked on a message of the chat says it replaced: the open asks the thread held on its other messages, by those messages' ids. */
+function replacedNote(keys: readonly string[]): string {
+  const messages = keys.length === 1 ? "message" : "messages";
+
+  return `Replaced your open ask on ${messages} ${keys.join(", ")}: a thread holds one open ask.`;
+}
 
 /** How many of a settled thread's latest messages its read carries: enough to see what came of it. */
 const SETTLED_MESSAGES_TOLD = 3;
@@ -893,6 +918,40 @@ function bodyFiles(
   });
 }
 
+/**
+ * The files a Manager's message without an ask draws in its words that
+ * read, each as a post's body reads it (`bodyFile`), in the order first
+ * named and at most a message's pictures. Note that one that does not read
+ * is left out rather than refusing the message, since its words already
+ * say it and still stand as written.
+ */
+export function readableBodyFiles(
+  poster: ThreadPoster,
+  body: string,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  readonly InboxBodyPicture[],
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const paths = [...inboxSandboxPicturePaths(body), ...keptAddressesIn(body)].slice(
+    0,
+    INBOX_BOUNDS.MAX_MESSAGE_PICTURES,
+  );
+
+  return Effect.gen(function* () {
+    const read: InboxBodyPicture[] = [];
+
+    for (const path of paths) {
+      const file = yield* bodyFile(poster, path, sandbox);
+
+      if (Result.isSuccess(file)) read.push(file.success);
+    }
+
+    return read;
+  });
+}
+
 /** What a post's options carry as the store keeps them: each option's media by its place, and the files among them, under the ids those name. */
 interface KeptOptionMedia {
   readonly media: readonly (readonly InboxOptionMedia[] | undefined)[];
@@ -1054,7 +1113,8 @@ function addresseeOf(to: string): string | undefined {
 /**
  * Whom a post waits on, or why it is refused: the member its mention link
  * names, refused where it names no person; or, where it names none, the
- * member the thread under its key was addressed to, kept as it stands. A
+ * member the thread under its key was addressed to, kept as it stands, a
+ * post under no key yet, a Manager's chat ask, opening a thread. A
  * first post under a key that names none waits, from a Manager, on whoever
  * asked for its turn (`turnAsker`), its owner where no member did, since a
  * Manager is shared and its ask is theirs; a coder's is refused, since its
@@ -1064,7 +1124,8 @@ function addresseeOf(to: string): string | undefined {
  */
 function placeOf(
   agent: ThreadPoster,
-  post: InboxThreadPostInput,
+  post: UnkeyedPost,
+  key: string | undefined,
 ): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
   if (post.to !== undefined) {
     const addresseeId = addresseeOf(post.to.trim());
@@ -1076,8 +1137,10 @@ function placeOf(
     );
   }
 
+  const standingOf = key === undefined ? Effect.succeedNone : agentInboxItemOfKey(agent, key);
+
   return Effect.flatMap(
-    agentInboxItemOfKey(agent, post.key),
+    standingOf,
     (standing): InboxStoreEffect<Result.Result<ThreadPlace, string>> => {
       if (Option.isSome(standing)) {
         const { addressed, waitsOn } = standing.value;
@@ -1098,6 +1161,111 @@ function placeOf(
   );
 }
 
+/** A post as it is read before its key is named: a Manager's chat ask is keyed by the message it lands as, which is written after the ask is read. */
+type UnkeyedPost = Omit<InboxThreadPostInput, "key">;
+
+/** A post's own refusal, before the store is asked: no words, a field naming choices though it is no select, its ask's own refusal, or a link left a placeholder. */
+function postRefusal(input: UnparsedWireValue, post: UnkeyedPost): string | undefined {
+  if (post.body.trim() === "") return INBOX_REFUSAL.UNREADABLE_POST;
+  const stray = strayChoiceField(input);
+
+  if (stray !== undefined) {
+    const label = isWireString(stray.label) ? stray.label : "";
+    const type = isWireString(stray.type) ? stray.type : "untyped";
+
+    return INBOX_REFUSAL.NOT_SELECT(label, type);
+  }
+
+  const refused = askRefusal(post.ask);
+
+  if (refused !== undefined) return refused;
+  const unread = placeholderLinksIn(post.body);
+
+  return unread.length > 0 ? `Not posted: ${placeholderLinksWords(unread)}` : undefined;
+}
+
+/** A post read whole and ready to write under its key: whom it waits on, its words with its PDFs cut out, and its files and options' media kept. */
+export interface ReadyPost {
+  readonly post: UnkeyedPost;
+  readonly place: ThreadPlace;
+  readonly files: readonly InboxBodyPicture[];
+  readonly options: KeptOptionMedia;
+}
+
+/** A post made ready: its own refusal, whom it waits on, then its pictures and PDFs read from the sandbox, or the first refusal among them. */
+function readyPost(
+  agent: ThreadPoster,
+  input: UnparsedWireValue,
+  post: UnkeyedPost,
+  key: string | undefined,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<
+  Result.Result<ReadyPost, string>,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const refused = postRefusal(input, post);
+
+  if (refused !== undefined) return Effect.succeed(Result.fail(refused));
+
+  return Effect.gen(function* () {
+    // A place refused is said before any picture is read, since mending it reads them again.
+    const place = yield* placeOf(agent, post, key);
+
+    if (Result.isFailure(place)) return Result.fail(place.failure);
+    const named = yield* bodyFiles(agent, post.body, sandbox);
+
+    if (Result.isFailure(named)) return Result.fail(named.failure);
+    const { body, files } = named.success;
+    const options = yield* optionMedia(agent, post.ask, files.length, sandbox);
+
+    if (Result.isFailure(options)) return Result.fail(options.failure);
+
+    return Result.succeed({
+      post: { ...post, body },
+      place: place.success,
+      files,
+      options: options.success,
+    });
+  });
+}
+
+/** A ready post written on the thread under its key, its push sent once the call answers, and the agent's threads answered; or the store's refusal. */
+function postReady(
+  agent: ThreadPoster,
+  key: string,
+  ready: ReadyPost,
+): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const thread = threadPost({ ...ready.post, key }, ready.place, ready.options);
+
+    const posted = yield* postInboxThreadWithReplaced(
+      agent,
+      thread,
+      ready.files,
+      ready.options.files,
+    );
+
+    if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
+    const { item, replaced } = posted.success;
+    const { taskId } = agent;
+    yield* afterResponse(
+      "a thread's push",
+      pushThreadPost({ item, asked: ready.post.ask !== undefined, taskId }),
+    );
+
+    yield* Effect.forEach(
+      replaced,
+      (settled) => afterResponse("a replaced thread's push", pushThreadSettled(settled.id)),
+      { discard: true },
+    );
+
+    const keys = replaced.map((settled) => settled.key);
+
+    return yield* written(agent, item, keys.length === 0 ? undefined : replacedNote(keys));
+  });
+}
+
 /** Runs one post: whom it waits on, its pictures and PDFs read from the sandbox, the message written on the thread under its key, and the agent's threads answered, or why not. */
 export function postToInbox(
   agent: ThreadPoster,
@@ -1107,55 +1275,45 @@ export function postToInbox(
   const read = readPost(input);
 
   if (Result.isFailure(read)) return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_POST));
-  const post = read.success;
-
-  if (post.body.trim() === "") return Effect.succeed(inboxRejected(INBOX_REFUSAL.UNREADABLE_POST));
-  const stray = strayChoiceField(input);
-
-  if (stray !== undefined) {
-    const label = isWireString(stray.label) ? stray.label : "";
-    const type = isWireString(stray.type) ? stray.type : "untyped";
-
-    return Effect.succeed(inboxRejected(INBOX_REFUSAL.NOT_SELECT(label, type)));
-  }
-
-  const refused = askRefusal(post.ask);
-
-  if (refused !== undefined) return Effect.succeed(inboxRejected(refused));
-  const unread = placeholderLinksIn(post.body);
-
-  if (unread.length > 0) {
-    return Effect.succeed(inboxRejected(`Not posted: ${placeholderLinksWords(unread)}`));
-  }
+  const { key, ...post } = read.success;
 
   return Effect.gen(function* () {
-    // A place refused is said before any picture is read, since mending it reads them again.
-    const place = yield* placeOf(agent, post);
+    const ready = yield* readyPost(agent, input, post, key, sandbox);
 
-    if (Result.isFailure(place)) return inboxRejected(place.failure);
-    const named = yield* bodyFiles(agent, post.body, sandbox);
+    if (Result.isFailure(ready)) return inboxRejected(ready.failure);
 
-    if (Result.isFailure(named)) return inboxRejected(named.failure);
-    const { body, files } = named.success;
-    const options = yield* optionMedia(agent, post.ask, files.length, sandbox);
-
-    if (Result.isFailure(options)) return inboxRejected(options.failure);
-
-    const thread = threadPost({ ...post, body }, place.success, options.success);
-    const posted = yield* postInboxThread(agent, thread, files, options.success.files);
-
-    if (Result.isFailure(posted)) return inboxRejected(storeRefusal(posted.failure));
-    const { taskId } = agent;
-    yield* afterResponse(
-      "a thread's push",
-      pushThreadPost({ item: posted.success, asked: post.ask !== undefined, taskId }),
-    );
-
-    return yield* written(agent, posted.success);
+    return yield* postReady(agent, key, ready.success);
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(inboxRejected(INBOX_REFUSAL.UNAVAILABLE))),
+  );
+}
+
+/**
+ * A Manager's ask on a message of its chat, as `chat_send` takes one
+ * (`send-to-user-tool.ts`), read whole before the message is written, so a
+ * refused ask sends nothing: its own refusal, whom it waits on, and its
+ * files. It opens a thread of its own, keyed by the message once written.
+ */
+export function readyChatAsk(
+  agent: ThreadPoster,
+  input: UnparsedWireValue,
+  post: UnkeyedPost,
+  sandbox: InboxSandboxDoor,
+) {
+  return readyPost(agent, input, post, undefined, sandbox);
+}
+
+/**
+ * A Manager's ready ask posted as the thread keyed by its message's id,
+ * which is how every client finds the ask on its message. Note that a call
+ * its harness runs again lands as the same message, so a thread already
+ * under its id is answered as it stands rather than posted on twice.
+ */
+export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
+  return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
+    Option.isSome(standing) ? written(agent, standing.value) : postReady(agent, messageId, ready),
   );
 }
 

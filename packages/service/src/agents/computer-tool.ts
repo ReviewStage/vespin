@@ -662,14 +662,18 @@ export function runComputerTool(
   const { caption } = read.success;
 
   return Effect.gen(function* () {
-    const route = yield* Effect.result(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER));
+    const route = yield* Effect.result(
+      Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER), logStoreFailure),
+    );
 
     // Note that a read that fails refuses, because an action on a guess could land on the wrong Mac.
     if (Result.isFailure(route)) return machineCommandNotRun(COMPUTER_TOOL_REFUSAL.UNAVAILABLE);
 
     // Note that the agent rides along so the Mac puts its cursor away once that agent's turn ends; a read that fails leaves it to the helper's own clock.
     const agent = yield* Effect.option(
-      readAgentHeaderOfConversation(target.userId, target.conversationId),
+      readAgentHeaderOfConversation(target.userId, target.conversationId).pipe(
+        Effect.tapError(logStoreFailure),
+      ),
     );
 
     const agentId = Option.getOrUndefined(Option.flatten(agent))?.id;

@@ -7,8 +7,9 @@
  * it names one. The account's membership of the Manager's workspace is
  * joined, so a member taken out of the workspace stops hearing the chat at
  * once rather than at the next seal. Each message carries its reactions as
- * three lists of one length, each kind given in `MANAGER_CHAT_REACTION`'s
- * order, how many gave it, and whether the account did. It reads no clock, as a live read must
+ * lists of one length (`manager-chat-rows.ts`), every kind to a build that
+ * reads any and 👍 and 👎 alone to one before, as the service binds from
+ * the build asking (`reactionsLiveParam`). It reads no clock, as a live read must
  * (`live-statement.ts`).
  *
  * It is woken by a message written, edited, or deleted, a reaction given
@@ -22,7 +23,6 @@ import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
-import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -33,17 +33,13 @@ import {
   memberSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import {
-  MANAGER_CHAT_PAGE,
-  MANAGER_CHAT_REACTION,
-  MANAGER_CHAT_READ,
-  type ManagerChatAttachment,
-  type ManagerChatReaction,
-} from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { and, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { reactionsLiveParam } from "../../agents/reaction-emoji.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
+import { managerChatMessageColumns } from "../manager-chat-rows.js";
 
 /** A `seq` as its query spells it: a whole number, which the chat's identity never passes the safe range of. */
 const SEQ = /^\d{1,15}$/u;
@@ -55,71 +51,13 @@ function beforeOf(before: string): SQL | undefined {
   return SEQ.test(before) ? lt(managerChatMessage.seq, Number(before)) : sql`false`;
 }
 
-/** The kinds of reaction in the order a message carries them, written into the statement as SQL, which an order takes no array parameter for. */
-const REACTION_ORDER = sql`array[${sql.join(
-  Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
-  sql`, `,
-)}]`;
-
-/** The lists a message's reactions are delivered in, by the column of its grouped read each takes. */
-const REACTION_LIST = {
-  KINDS: "kind",
-  COUNTS: "count",
-  REACTED: "reacted",
-} as const;
-
-/**
- * One list of the message's reactions, a kind's `field` at each place:
- * the kinds given, how many gave each, or whether the account did, each
- * in `REACTION_ORDER`, so the three lists line up; none given is an empty
- * list. Note that each is an `array(...)` of a grouped read rather than a
- * JSON aggregate, which Postgres marks only stable.
- */
-function reactionListOf<Value>(
-  userId: string,
-  field: (typeof REACTION_LIST)[keyof typeof REACTION_LIST],
-) {
-  return sql<Value[]>`array(
-    select ${sql.identifier(field)}
-    from (
-      select
-        ${managerChatReaction.kind} as kind,
-        count(*)::int as count,
-        coalesce(bool_or(${managerChatReaction.reactorUserId} = ${userId}), false) as reacted
-      from ${managerChatReaction}
-      where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
-        and ${managerChatReaction.messageId} = ${managerChatMessage.id}
-      group by ${managerChatReaction.kind}
-    ) as given
-    order by array_position(${REACTION_ORDER}, given.kind)
-  )`;
-}
-
 /** The page's messages, one past the page, as `readManagerChatPage` reads them, each with its reactions. */
-function messagesStatement(userId: string, agentId: string, before: string) {
+function messagesStatement(userId: string, agentId: string, before: string, reactions: string) {
   return liveRowsStatement(
     MANAGER_CHAT_READ.parts.messages,
     {
       ordered: false,
-      columns: {
-        id: managerChatMessage.id,
-        // Note that `seq` is a `bigint`, which Postgres answers as text, so it is read as a number.
-        seq: sql<number>`(${managerChatMessage.seq})::float8`,
-        clientKey: managerChatMessage.clientKey,
-        authorKind: managerChatMessage.authorKind,
-        authorUserId: managerChatMessage.authorUserId,
-        authorName: managerChatMessage.authorName,
-        text: managerChatMessage.text,
-        attachments: sql<readonly ManagerChatAttachment[]>`${managerChatMessage.attachments}`,
-        threadRoot: managerChatMessage.threadRoot,
-        broadcast: managerChatMessage.broadcast,
-        turnId: sql<string | null>`${managerChatMessage.turnId}`,
-        lineId: sql<string | null>`${managerChatMessage.lineId}`,
-        reactionKinds: reactionListOf<ManagerChatReaction>(userId, REACTION_LIST.KINDS),
-        reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
-        reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),
-      },
-      instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
+      ...managerChatMessageColumns(userId, reactions),
     },
     (selection) =>
       ownOrder(
@@ -159,7 +97,10 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, before }) => ({ messages: messagesStatement(userId, id, before) }),
+  statements: ({ userId, id, before, reactions }) => ({
+    messages: messagesStatement(userId, id, before, reactions),
+  }),
+  serve: (_params, _query, request) => Effect.succeed({ reactions: reactionsLiveParam(request) }),
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
       Option.isSome(agent) && agent.value.kind === AGENT_KIND.MANAGER

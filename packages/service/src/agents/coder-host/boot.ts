@@ -45,6 +45,7 @@ import {
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
 import { WorkspaceDriveFills, workspaceFolderOf } from "../workspace-drive.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { workspaceDriveBuildPublished } from "../workspace-drive-builds.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";

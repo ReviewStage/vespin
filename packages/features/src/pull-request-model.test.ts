@@ -1,4 +1,4 @@
-// pull-request-model.test.ts -- GitHub's sentence of whether a pull request merges, beside a chip that names its queue place.
+// pull-request-model.test.ts -- GitHub's sentence of whether a pull request merges, beside a chip that names its queue place; and where a pull request stands in its stack.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -7,7 +7,7 @@ import {
   MERGE_STATE,
   PULL_REQUEST_STATE,
 } from "./agent-wire.js";
-import { MERGE_ACTION, mergeSentence } from "./pull-request-model.js";
+import { MERGE_ACTION, mergeSentence, stackPlaceOf } from "./pull-request-model.js";
 import { MERGE_METHOD } from "./pull-request-write-wire.js";
 
 /** A queued pull request whose auto-merge is on, by squash, ready to merge. */
@@ -47,5 +47,20 @@ describe("mergeSentence", () => {
     const drafted: AgentOverviewPullRequest = { ...read, state: PULL_REQUEST_STATE.DRAFT };
 
     expect(mergeSentence(drafted, undefined)).toBe("A draft; mark it ready for review to merge");
+  });
+});
+
+describe("stackPlaceOf", () => {
+  // Note that the service lists a stack base first, so the base is 1 and the tip is the count, as the panel's "Stack 2/4" reads.
+  it("counts a pull request's place from the stack's base", () => {
+    expect(stackPlaceOf([{ number: 5 }, { number: 7 }, { number: 9 }], 9)).toEqual({
+      at: 3,
+      of: 3,
+    });
+  });
+
+  it("places nothing in a stack of one or one that leaves the pull request out", () => {
+    expect(stackPlaceOf([{ number: 7 }], 7)).toBeUndefined();
+    expect(stackPlaceOf([{ number: 5 }, { number: 9 }], 7)).toBeUndefined();
   });
 });

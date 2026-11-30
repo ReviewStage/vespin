@@ -38,6 +38,7 @@ import {
 import type { TaskSectionWrite } from "@repo/features/task-section-wire";
 import {
   type DrawnSection,
+  NEW_SECTION,
   placeMemberWrites,
   placeWrites,
   type SectionMember,
@@ -56,7 +57,13 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { renamedTasks, repositoryPageUrl, TASK_MARK } from "@repo/features/tasks-model";
+import {
+  REPOSITORY_TOP_WORDS,
+  renamedTasks,
+  repositoryPageUrl,
+  TASK_MARK,
+} from "@repo/features/tasks-model";
+import type { PinnedManager } from "@repo/features/workspace-managers-model";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -93,9 +100,7 @@ import {
   type ResizeEdgeHandle,
   reachedKey,
   rovingItemIn,
-  SCROLL_FADE,
   ScrollArea,
-  SearchIcon,
   SelectionRegion,
   Shortcut,
   SidebarPlaces,
@@ -135,10 +140,8 @@ import {
   useLiveQuery,
 } from "@tanstack/react-db";
 import {
-  createContext,
   Fragment,
   memo,
-  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -146,9 +149,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { runAppCommand, useAppCommand } from "../app-commands.js";
+import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
-import { useConnected } from "../connection.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
@@ -207,7 +209,6 @@ import { useSubTaskReads } from "../tasks/use-sub-task-reads.js";
 import { useReadMark, useUnreadWatching } from "../tasks/use-task-looks.js";
 import { useListedTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import type { PinnedManager } from "../tasks/workspace-managers.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
@@ -224,7 +225,12 @@ import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
 import { RowPlaced, useRowMoveKeys, useRowPlaces } from "./row-moves.js";
-import { SIDEBAR_WIDTH, type SidebarCollapse, sidebarInSight } from "./sidebar-collapse.js";
+import {
+  SIDEBAR_WIDTH,
+  type SidebarCollapse,
+  sidebarInSight,
+  WINDOW_FRAME,
+} from "./sidebar-collapse.js";
 import { ownOf, SIDEBAR_ENTRY, type SidebarEntry, SidebarEntryRow } from "./sidebar-entries.js";
 import { type CountNoun, sidebarHead, TASK_NOUN } from "./sidebar-fold.js";
 import { SidebarFoot } from "./sidebar-foot.js";
@@ -251,7 +257,6 @@ import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
 import {
   LIST_SKELETON,
   layoutSlot,
-  NEW_SECTION,
   PINNED_DROP_ZONE,
   SidebarSections,
   sectionLayout,
@@ -271,7 +276,7 @@ import { useTaskListView } from "./task-list-view.js";
 import { ChosenTasksContext, useTasksSelection } from "./tasks-selection.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
 import { useRunRowDrag } from "./use-row-drag.js";
-import { WorkspaceSwitcher } from "./workspace-switcher.js";
+import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 /**
  * What the sidebar leaves the work column beside it, in CSS pixels: the
@@ -355,26 +360,6 @@ export function HistoryButtons({
     </div>
   );
 }
-
-/**
- * The window's history as the sidebar's Back and Forward read it, handed
- * past the column rather than through it. Note that the window makes its
- * history afresh on each of its draws, three to a step between tasks, so a
- * column handed it drew every header, place, and dialog again for what only
- * its two buttons show.
- */
-const SidebarHistoryContext = createContext<NavigationHistory | undefined>(undefined);
-
-/** Back and Forward over the history the sidebar is handed (`SidebarHistoryContext`), drawn again only as it moves. */
-const SidebarHistoryButtons = memo(function SidebarHistoryButtons({
-  room,
-}: {
-  room: ShellRoom;
-}): React.JSX.Element | null {
-  const history = use(SidebarHistoryContext);
-
-  return history === undefined ? null : <HistoryButtons history={history} room={room} />;
-});
 
 /** The label of a step the window gave no title. */
 const UNNAMED_STEP = "Earlier page";
@@ -1605,12 +1590,12 @@ function repositoryActionGroups(
 
   const top: MenuAction = tasks.pinnedRepositories.includes(repository)
     ? {
-        label: "Stop keeping at top",
+        label: REPOSITORY_TOP_WORDS.STOP,
         icon: <ArrowDownFromLineIcon />,
         onSelect: () => tasks.onPinRepository(repository, false),
       }
     : {
-        label: "Keep at top",
+        label: REPOSITORY_TOP_WORDS.KEEP,
         icon: <ArrowUpToLineIcon />,
         onSelect: () => tasks.onPinRepository(repository, true),
       };
@@ -1972,27 +1957,13 @@ function sidebarFocus(sidebar: HTMLElement): HTMLElement | null {
 function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   const pane = useHoverPane(
     { state: sidebar.overlay, onState: sidebar.onOverlay },
-    { focusAt: sidebarFocus, stays: ".title-bar-controls" },
+    { focusAt: sidebarFocus, stays: `.title-bar-controls, ${WINDOW_FRAME}` },
   );
 
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-/** Search, a second door to the command palette, heading the list. */
-function SidebarSearchRow({ onOpen }: { onOpen: () => void }): React.JSX.Element {
-  return (
-    <NavItem
-      icon={<SearchIcon />}
-      aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.COMMAND_PALETTE)}
-      shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
-      onClick={onOpen}
-    >
-      Search
-    </NavItem>
-  );
-}
-
-/** Home's row, between Search and the Inbox. A press goes to Home from wherever the window stands. */
+/** Home's row, heading the places. A press goes to Home from wherever the window stands. */
 function SidebarHomeRow({
   current,
   disabled,
@@ -2133,7 +2104,6 @@ function SidebarMergeQueueRow({
 // Note that the places' rows and the foot are drawn again only as what they show moves,
 // handed steady doors (`placeDoors`), because the column is drawn again on
 // every step between tasks, which moves none of them.
-const HeldSearchRow = memo(SidebarSearchRow);
 const HeldHomeRow = memo(SidebarHomeRow);
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
@@ -2294,13 +2264,12 @@ function SidebarWalk({
 
 /** What the sidebar is drawn from. */
 interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks"> {
-  history: NavigationHistory;
   tasks: TasksControl;
   /** The plan the window's look names as the shell is drawn (`useTaskLooks`), which its row draws read. */
   watched: string | undefined;
 }
 
-/** What the sidebar's column is drawn from: all but the history, which only its Back and Forward read, and the task opening, which only the parts that show it read (`sidebar-open.tsx`). */
+/** What the sidebar's column is drawn from: all but the task opening, which only the parts that show it read (`sidebar-open.tsx`). */
 interface SidebarColumnProps {
   sidebar: SidebarCollapse;
   tasks: SidebarTasksControl;
@@ -2382,7 +2351,6 @@ function SidebarColumn({
   const pins = useSteadyDoors(usePins(control.typedNamesNow));
   const tasks: SidebarTasks = useMemo(() => ({ ...control, ...pins }), [control, pins]);
   const pictures = useRepositoryPictures();
-  const connected = useConnected();
   const onTasks = tab === PANEL_TAB.TASKS;
   // Whether a row of the column is lifted into a drag, while which an empty Pinned stands to take it.
   const [carrying, setCarrying] = useState(false);
@@ -3026,7 +2994,6 @@ function SidebarColumn({
 
   // The places' doors and the foot's, steady across the column's draws, so their rows hold while what they show does.
   const placeDoors = useSteadyDoors({
-    onSearch: chosen(() => runAppCommand(APP_COMMAND.COMMAND_PALETTE)),
     onHome: chosen(goHome),
     onHomeInTab: inTab({ kind: LINK_DESTINATION.HOME }),
     onInbox: chosen(openInbox),
@@ -3045,7 +3012,6 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        <HeldSearchRow onOpen={placeDoors.onSearch} />
         <HeldHomeRow
           current={atHome}
           disabled={!tasks.signedIn}
@@ -3088,6 +3054,17 @@ function SidebarColumn({
     </>
   );
 
+  // Note that a list that could not be read is said under My tasks while it is folded too, since Home leaves the failure to the pinned sidebar and its Retry must never be folded away.
+  const listUnread = tasks.listFailed ? (
+    <ErrorState
+      failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
+      onRetry={tasks.onRetryList}
+      placement={ERROR_STATE_PLACEMENT.ROWS}
+    >
+      Your tasks could not be read.
+    </ErrorState>
+  ) : null;
+
   return (
     <PanePin
       ref={overlay.ref}
@@ -3102,12 +3079,10 @@ function SidebarColumn({
       }}
       onKeyDown={overlay.onKeyDown}
     >
-      <div className="desktop-drag-strip" />
-      <SidebarHistoryButtons room={room} />
       <SidebarWalk walked={drawn} listed={listed} onOpen={openTask} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {/* The workspace heads the sidebar once one is read, as everything under it is that
-          workspace's; the app's own head stands until then. A phone heads it as it heads
+          workspace's; its skeleton stands until then, and the app's own head while signed out. A phone heads it as it heads
           every place, the workspace's tile opening its workspaces and account (`phone-account.tsx`). */}
       {phone ? (
         <PhoneHead
@@ -3150,8 +3125,14 @@ function SidebarColumn({
           newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
           admin={{ onOpen: chosen(openAdmin), onPreload: preloadAdmin }}
         />
+      ) : tasks.signedIn ? (
+        // A signed-in account's head holds its workspace's place until the workspace is read, never naming the app as though it were one.
+        <WorkspaceSwitcherSkeleton
+          tasks={tasks}
+          newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
+        />
       ) : (
-        // New task stands at the app's head until a workspace's row takes it, so it is never out of reach.
+        // New task stands at the app's head while signed out, so it is never out of reach.
         <ProductIdentity
           end={<NewTaskButton tasks={tasks} home={homeComposer} onNewTask={chosen(newTask)} />}
         />
@@ -3162,7 +3143,7 @@ function SidebarColumn({
           for the scroll bar stands in the column's inset rather than over the rows' ends. */}
       <ReplayUnmask>
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
-          <ScrollArea ref={scroller} fade={SCROLL_FADE.BOTH}>
+          <ScrollArea ref={scroller}>
             <ChosenTasksContext value={selection.chosenOf}>
               <SelectionRegion
                 id={selection.regionId}
@@ -3258,8 +3239,11 @@ function SidebarColumn({
                         )
                       }
                       standing={
-                        tasksHeaded.some(currentTask) || standingManagers.length > 0 ? (
+                        listUnread !== null ||
+                        tasksHeaded.some(currentTask) ||
+                        standingManagers.length > 0 ? (
                           <>
+                            {listUnread}
                             {standingManagers.length === 0 ? null : (
                               <ManagerRows
                                 managers={standingManagers}
@@ -3346,16 +3330,8 @@ function SidebarColumn({
                             )}
                           </NoteLine>
                         ) : null}
-                        {/* Note that rows the list still holds stand with no line over them while the app is offline, since the Offline mark says why; a list with none still says it. */}
-                        {tasks.listFailed && (connected || unlisted) ? (
-                          <ErrorState
-                            failure={unreadShown(FAILURE_SURFACE.TASKS_READ)}
-                            onRetry={tasks.onRetryList}
-                            placement={ERROR_STATE_PLACEMENT.ROWS}
-                          >
-                            Your tasks could not be read.
-                          </ErrorState>
-                        ) : null}
+                        {/* Note that the line says nothing while the app is offline, since the Offline mark says why (`ServiceReachedByWindow`). */}
+                        {listUnread}
                         {/* The list is empty before its first read lands, so that it
             holds none says nothing until the service has answered. */}
                         {tasks.signedIn && unlisted && !tasks.listRead && !tasks.listFailed ? (
@@ -3421,22 +3397,18 @@ const HeldSidebarColumn = memo(SidebarColumn);
  * by the names their headers say. Its links are written under that
  * workspace, which is every row's.
  *
- * A memo boundary: the shell drawn again over the same tasks, history, and
- * fold, as a setting that moves draws it, leaves the sidebar and every row
- * of it as they were. The column is a second one, so a move of the history
- * alone draws Back and Forward again and nothing else.
+ * A memo boundary: the shell drawn again over the same tasks and fold, as a
+ * setting that moves draws it, leaves the sidebar and every row of it as
+ * they were. Back and Forward stand in the window's title bar
+ * (`window-frame.tsx`), so a move of the history draws none of it.
  */
 export const DesktopSidebar = memo(function DesktopSidebar({
-  history,
   tasks,
   watched,
   onTabChange,
   ...column
 }: DesktopSidebarProps): React.JSX.Element {
   const { workspace } = tasks;
-  // Note that the window makes its history afresh on each of its draws, so Back and Forward are handed only what they read, held while it reads the same.
-  const { canGoBack, canGoForward, onBack, onForward, steps, onGoTo } = history;
-  const buttons = useSteadyDoors({ canGoBack, canGoForward, onBack, onForward, steps, onGoTo });
   // Note that the column is handed the tab held while only the task opening moves, and the window's tab change steady, so an open draws only the parts that show it (`sidebar-open.tsx`).
   const held = useHeldSidebarTasks(tasks);
   const tabChange = useSteadyDoor(onTabChange);
@@ -3444,11 +3416,9 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   return (
     <LinkWorkspaceProvider value={workspace?.slug ?? workspace?.id}>
       <MemberDirectory workspace={workspace} readerId={tasks.me}>
-        <SidebarHistoryContext value={buttons}>
-          <SidebarOpenProvider tasks={tasks} watched={watched}>
-            <HeldSidebarColumn {...column} tasks={held} onTabChange={tabChange} />
-          </SidebarOpenProvider>
-        </SidebarHistoryContext>
+        <SidebarOpenProvider tasks={tasks} watched={watched}>
+          <HeldSidebarColumn {...column} tasks={held} onTabChange={tabChange} />
+        </SidebarOpenProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>
   );

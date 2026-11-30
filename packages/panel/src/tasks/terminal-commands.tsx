@@ -1,17 +1,17 @@
 import { remedyLabel } from "@repo/features/failure-remedy";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  TERMINAL_ASK,
-  TERMINAL_TARGET,
-  type TerminalAsk,
-  terminalTarget,
-} from "@repo/features/terminal-entry";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { STATUS_TONE } from "@repo/ui";
 import { useEffect, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useToast } from "../toast.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
+import {
+  TERMINAL_ASK,
+  TERMINAL_TARGET,
+  type TerminalAsk,
+  terminalTarget,
+} from "./terminal-entry.js";
 import { TerminalPicker } from "./terminal-picker.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
 import type { AgentsSource } from "./use-agents.js";

@@ -45,6 +45,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
 import { admitsPlanWriter, startsFromAgent } from "../agent-reach.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
@@ -301,8 +302,7 @@ type InheritedPlace = {
  * its source runs, so a continue or a fork goes on where the work was, but
  * in the cloud for a source on another member's Mac, since a Mac runs its
  * owner's agents alone, and a teammate takes such an agent up in the cloud
- * unless they name a Mac of their own. A source on a workspace's machine is
- * taken up there by any member, since it runs every member's agents.
+ * unless they name a Mac of their own.
  */
 export function inheritedPlaceOf(
   userId: string,
@@ -647,6 +647,7 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 const measuredStepOf = Effect.fnUntraced(function* (userId: string, lineage: readonly Agent[]) {
   for (const agent of lineage) {
     const context = yield* readAgentContext(userId, agent.id).pipe(
+      Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => Option.none()),
     );
 

@@ -52,6 +52,7 @@ import {
 } from "@tanstack/db";
 import { Effect, type Scope } from "effect";
 import { listedOf, type QueryCollection } from "./drawn-rows.js";
+import { heldOrder, mergedInOrder } from "./held-order.js";
 import { keyedListLog } from "./list-moves.js";
 import type { Continued } from "./task-list-continuations.js";
 import type { AgentRow, PastGrace, PlanRow } from "./task-list-rows.js";
@@ -125,58 +126,29 @@ function newestFirst(
   return one.id > other.id ? -1 : one.id < other.id ? 1 : 0;
 }
 
-/** The plans held apart from the list's live queries, by id, listed in the plans' query's order as one moves. */
+/** The plans held apart from the list's live queries, by id, each placed in the plans' query's order as it comes, moves, or goes (`held-order.ts`). */
 export function apartPlans(): ApartPlans {
-  const held = new Map<string, PlanRow>();
-  let listed: readonly PlanRow[] | undefined = [];
+  const held = heldOrder<PlanRow>(newestFirst);
 
   return {
     drawn: (keys, rowOf) => {
       for (const key of keys) {
         const row = rowOf(key);
 
-        if (row === undefined) {
-          if (held.delete(key)) listed = undefined;
-        } else if (held.get(key) !== row) {
-          held.set(key, row);
-          listed = undefined;
-        }
+        if (row === undefined) held.delete(key);
+        else held.set(key, row);
       }
     },
-    rows: () => {
-      listed ??= [...held.values()].sort(newestFirst);
-
-      return listed;
-    },
+    rows: held.entries,
   };
 }
 
-/** The plans' summaries `live` and `apart`, each in the plans' query's order, as one list in that order; `live` itself where none is held apart. */
+/** The plans' summaries `live` and `apart`, each in the plans' query's order, as one list in that order; `live` itself where none is held apart. Note that no plan stands in both lists, so none ties. */
 function mergedNewestFirst(
   live: readonly TaskSummary[],
   apart: readonly TaskSummary[],
 ): readonly TaskSummary[] {
-  if (apart.length === 0) return live;
-
-  if (live.length === 0) return apart;
-
-  const merged: TaskSummary[] = [];
-  let right = 0;
-
-  for (const summary of live) {
-    // Note that no plan stands in both lists, so none ties.
-    for (let next = apart[right]; next !== undefined && newestFirst(next, summary) < 0; ) {
-      merged.push(next);
-      right += 1;
-      next = apart[right];
-    }
-
-    merged.push(summary);
-  }
-
-  merged.push(...apart.slice(right));
-
-  return merged;
+  return mergedInOrder(live, apart, newestFirst);
 }
 
 /** The task list's plans and agents over `sources`, for as long as the scope stands. */

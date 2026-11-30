@@ -43,6 +43,7 @@ import {
   taskName,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type InboxAt, listedInboxChoice } from "../inbox-route.js";
 import {
   agentPageLinks,
@@ -52,6 +53,7 @@ import {
   type LinkThing,
   slugOf,
   type WindowAt,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "../links-at-hand.js";
 import {
   adminRouteStands,
@@ -616,7 +618,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.NONE,
     overThePlan: false,
     inTaskPlace: false,
-    // Note that Back reaches Home under whichever workspace it stood in, as it always has, and stands it under the one listed (`home-route.ts`).
+    // Note that Back reaches Home under whichever workspace it stood in, and stands it under the one listed (`workspace-routes.ts`'s `useHomeRoute`).
     listedOnly: false,
     title: () => ({ label: HOME_WORDS }),
     named: () => undefined,

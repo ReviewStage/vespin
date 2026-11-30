@@ -1,5 +1,5 @@
 /**
- * manager-chat-messages.ts -- a Manager's chat: write a message, grow a call's line in place, read one by its id, its key, or its line, a page of the chat, a thread, or what matches words, and delete what a rewind dropped.
+ * manager-chat-messages.ts -- a Manager's chat: write a message, grow a call's line in place, edit a person's own message in place, read one by its id, its key, or its line, a page of the chat, a thread, or what matches words, and delete what a rewind dropped.
  *
  * Every read and write is made as an account that reaches the Manager
  * (`agentReachableBy`), a Manager standing on no task, so no account reads
@@ -36,6 +36,7 @@ import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
 import { managerChatMessage } from "../schemas/manager-chat-message.js";
+import { messages } from "../schemas/storage.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -64,6 +65,7 @@ const ManagerChatMessageSchema = Schema.Struct({
   broadcast: Schema.Boolean,
   turnId: Schema.NullOr(Schema.String),
   lineId: Schema.NullOr(Schema.String),
+  inboxMessageId: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   editedAt: Schema.NullOr(InstantColumnSchema),
 });
@@ -86,6 +88,8 @@ export interface ManagerChatWrite {
   readonly broadcast: boolean;
   readonly turnId: string | null;
   readonly lineId: string | null;
+  /** The Inbox message whose words it carries, a person's reply on an ask's thread written to the chat too; none for every other message. */
+  readonly inboxMessageId?: string | null | undefined;
   readonly now: Date;
 }
 
@@ -135,6 +139,7 @@ const MESSAGE_COLUMNS = {
   broadcast: managerChatMessage.broadcast,
   turnId: managerChatMessage.turnId,
   lineId: managerChatMessage.lineId,
+  inboxMessageId: managerChatMessage.inboxMessageId,
   createdAt: managerChatMessage.createdAt,
   editedAt: managerChatMessage.editedAt,
 };
@@ -311,6 +316,7 @@ const insertMessage = SqlSchema.findAll({
     broadcast: Schema.Boolean,
     turnId: Schema.NullOr(Schema.String),
     lineId: Schema.NullOr(Schema.String),
+    inboxMessageId: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
@@ -339,6 +345,44 @@ const growMessageText = SqlSchema.findAll({
         .update(managerChatMessage)
         .set({ text })
         .where(and(eq(managerChatMessage.agentId, agentId), eq(managerChatMessage.id, id)))
+        .returning(MESSAGE_COLUMNS),
+    ),
+});
+
+/** A person's own message's words changed in place and marked edited when, kept well formed as every write keeps them; none where no message of the chat the account reaches is theirs under the id. */
+const editOwnText = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...ChatKeySchema.fields,
+    id: Schema.String,
+    text: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: ManagerChatMessageSchema,
+  execute: ({ userId, agentId, id, text, now }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatMessage)
+        .set({ text: wellFormedText(text), editedAt: now })
+        .where(
+          and(
+            eq(managerChatMessage.agentId, agentId),
+            eq(managerChatMessage.id, id),
+            eq(managerChatMessage.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+            eq(managerChatMessage.authorUserId, userId),
+            exists(
+              queryBuilder
+                .select({ one: agentTable.id })
+                .from(agentTable)
+                .where(
+                  and(
+                    eq(agentTable.id, managerChatMessage.agentId),
+                    eq(agentTable.kind, AGENT_KIND.MANAGER),
+                    agentReachableBy(userId),
+                  ),
+                ),
+            ),
+          ),
+        )
         .returning(MESSAGE_COLUMNS),
     ),
 });
@@ -418,6 +462,7 @@ const insertedLine = Effect.fnUntraced(function* (
       broadcast: false,
       turnId: null,
       lineId: null,
+      inboxMessageId: null,
       now,
     });
 
@@ -440,7 +485,7 @@ export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
-  const { agentId, inReplyTo, now, ...row } = write;
+  const { agentId, inReplyTo, inboxMessageId = null, now, ...row } = write;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -465,7 +510,13 @@ export function writeManagerChatMessage(
         }
 
         // Note that the key was read under the lock, so a conflict here is the id's alone.
-        const [inserted] = yield* insertMessage({ ...row, agentId, threadRoot, now });
+        const [inserted] = yield* insertMessage({
+          ...row,
+          agentId,
+          threadRoot,
+          inboxMessageId,
+          now,
+        });
 
         return inserted === undefined
           ? ({ status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const)
@@ -541,6 +592,31 @@ export function readManagerChatMessage(
   );
 }
 
+/** A member's edit of their own message of the Manager's chat: the message, by its id, its words as they now stand, and when. */
+export interface ManagerChatEdit {
+  readonly agentId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly now: Date;
+}
+
+/**
+ * The account's own message of the Manager's chat with its words changed to
+ * those given and marked edited, answered as it now stands; none where the
+ * account does not reach the chat, or the message under the id is no
+ * message of theirs: another person's, the Manager's own, or none.
+ */
+export function editManagerChatMessage(
+  userId: string,
+  edit: ManagerChatEdit,
+): AgentStoreEffect<Option.Option<ManagerChatMessage>> {
+  const { agentId, messageId, text, now } = edit;
+
+  return Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
+    Option.fromNullishOr(rows[0]),
+  );
+}
+
 /** The message of the Manager's chat written under this client key, as the account reaches the chat; none where it does not, or no write under the key landed. */
 export function readManagerChatMessageByKey(
   userId: string,
@@ -572,13 +648,15 @@ export function readManagerChatPage(
   return findMessages({ userId, agentId, limit: page.limit, before: page.before });
 }
 
-/** Which of a chat's messages a filtered read takes, each where named: at the chat's top or in a thread, the Manager's or a named person's, holding every word, sent inside a window, and before or after a `seq`; newest first unless `oldestFirst`, at most `limit`. */
+/** Which of a chat's messages a filtered read takes, each where named: at the chat's top or in a thread, the Manager's or a named person's, holding every word, taken in by a turn, sent inside a window, and before or after a `seq`; newest first unless `oldestFirst`, at most `limit`. */
 export interface ManagerChatQuery {
-  /** The messages at the chat's top, a reply posted to the chat among them (true), or the thread replies alone (false). */
+  /** The messages at the chat's top (true), or the thread replies alone (false). */
   readonly top?: boolean;
   /** The Manager's own messages, or a person's whose name holds these words, whatever their case. */
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
   readonly words?: readonly string[];
+  /** The person's messages whose lines this turn took in, by its id: those it read, never one only waiting on it. */
+  readonly takenBy?: string;
   readonly sentAfter?: Date;
   readonly sentBefore?: Date;
   readonly beforeSeq?: number;
@@ -596,6 +674,7 @@ const findQueried = SqlSchema.findAll({
     manager: Schema.optionalKey(Schema.Boolean),
     name: Schema.optionalKey(Schema.String),
     words: Schema.Array(Schema.String),
+    takenBy: Schema.optionalKey(Schema.String),
     sentAfter: Schema.optionalKey(Schema.Date),
     sentBefore: Schema.optionalKey(Schema.Date),
     beforeSeq: Schema.optionalKey(Schema.Number),
@@ -609,10 +688,8 @@ const findQueried = SqlSchema.findAll({
     Database.use((db) => {
       const { userId, agentId } = query;
 
-      const atTop = or(
-        isNull(managerChatMessage.threadRoot),
-        eq(managerChatMessage.broadcast, true),
-      );
+      // Note that a reply an older build posted to the chat too stands in its thread alone, since Dean took that out (STAG-6962).
+      const atTop = isNull(managerChatMessage.threadRoot);
 
       return db
         .select(MESSAGE_COLUMNS)
@@ -637,6 +714,20 @@ const findQueried = SqlSchema.findAll({
               ? undefined
               : sql`${managerChatMessage.authorName} ilike ${containing(query.name)}`,
             ...query.words.map((word) => sql`${managerChatMessage.text} ilike ${containing(word)}`),
+            // Note that a message's own turn is the one its line awaited when it was sent, so what a turn took is read off the line, which the take gives its turn.
+            query.takenBy === undefined
+              ? undefined
+              : exists(
+                  queryBuilder
+                    .select({ one: messages.id })
+                    .from(messages)
+                    .where(
+                      and(
+                        eq(messages.id, managerChatMessage.lineId),
+                        eq(messages.turnId, query.takenBy),
+                      ),
+                    ),
+                ),
             query.sentAfter === undefined
               ? undefined
               : sql`${managerChatMessage.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,

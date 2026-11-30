@@ -47,11 +47,13 @@ import { electronNoticeDoors } from "../window/notice-doors";
 import { askBeforeLeaving } from "../window/quit-dialog";
 import type { DesktopConfig } from "./desktop-config";
 import { hostAssemblyLayerFor } from "./host-layer";
+import { hostedConnection } from "./hosted-connection";
 import { createKeychainService } from "./keychain-service";
 import { createNativeNode, type NativeNode } from "./native-node";
 import { colorCodeInUtilityProcess } from "./task-code-coloring";
 import {
   createTelemetryService,
+  followAccountInReports,
   followUsageDataInReports,
   mainErrorReporting,
   type TelemetryService,
@@ -252,7 +254,9 @@ export function composeDesktop(
         services,
       );
 
-      // Every report main sends goes only while the device shares usage data, as the document says it does now.
+      // Every report main sends names the account signed in, from its first document on.
+      yield* followAccountInReports(state);
+      // And sends only while the device shares usage data, as the document says it does now.
       yield* followUsageDataInReports(state);
       const native = createNativeNode({ config, state });
 
@@ -405,7 +409,11 @@ export function composeDesktop(
         unsavedWork,
         menuOffers: offers,
         handoff: handedOff,
-        tellOnline: (found) => void run(SubscriptionRef.set(online, found)),
+        tellOnline: (found) => {
+          // A connection that outlived the network going may be dead without a word (`networkSaid`).
+          hostedConnection.networkSaid(found);
+          void run(SubscriptionRef.set(online, found));
+        },
         askBeforeLeaving: askFirst,
       };
     }),

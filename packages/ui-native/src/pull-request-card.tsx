@@ -3,9 +3,9 @@
 import { Button, HStack, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityIdentifier,
   background,
   buttonStyle,
-  font,
   foregroundStyle,
   lineLimit,
   padding,
@@ -13,6 +13,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { PullRequestMarkState } from "@repo/features/pull-request-model";
 import { Button as Act, BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
+import { font } from "./font.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { LineCounts } from "./line-counts.js";
 import { type LongPressGroup, LongPressMenu } from "./list-row.js";
@@ -24,6 +25,9 @@ import { TYPE_ROLE } from "./tokens/type.js";
 
 /** How thick the card's edge is drawn. */
 const HAIRLINE = 0.5;
+
+/** What a flow finds a pull request's card by, wherever it stands, such as an agent's transcript or the task list. */
+const PULL_REQUEST_CARD_ID = "pull-request-card";
 
 /** One act a pull request offers under its card, such as Review or Merge. */
 export type PullRequestAct = {
@@ -75,6 +79,7 @@ export function PullRequestCard({
     <HStack
       spacing={SPACE.ROW}
       modifiers={[
+        accessibilityIdentifier(PULL_REQUEST_CARD_ID),
         padding({ horizontal: SPACE.EDGE - 4, vertical: SPACE.ROW }),
         background(
           colors.SURFACE,

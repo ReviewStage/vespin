@@ -1,3 +1,5 @@
+import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
@@ -10,16 +12,24 @@ import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type CommentAuthor, ErrorState } from "@repo/ui";
+import {
+  ACTOR_KIND,
+  type Actor,
+  accountActor,
+  memberActor,
+  SOMEONE_REASON,
+} from "@repo/ui/actor-model";
 import { PICTURE_STATE, type PictureRead } from "@repo/ui/picture-read";
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type ReactNode, useMemo } from "react";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import { unreadShown } from "../failure-report.js";
-import { usePerson } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { pictureQuery } from "../picture-query.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import { AttachedFileChips } from "./attached-file-chips.js";
+import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
@@ -27,7 +37,7 @@ import { InboxPicture, InboxPictures } from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
-import { WordsWorkspace } from "./use-link-standing.js";
+import { usePlainLinkNames, WordsWorkspace } from "./use-link-standing.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
 /**
@@ -201,6 +211,7 @@ export function useInboxLinePieces(
   nameOf: Parameters<typeof inboxPreviewPieces>[1],
   ticked: readonly number[],
 ): readonly (string | FileChip)[] {
+  const links = usePlainLinkNames();
   const files = inboxLineFiles(item);
 
   const queries = useQueries({
@@ -215,7 +226,7 @@ export function useInboxLinePieces(
     }),
   );
 
-  return inboxPreviewPieces(item, nameOf, ticked).map((piece) =>
+  return inboxPreviewPieces(item, nameOf, ticked, links).map((piece) =>
     Predicate.isString(piece) ? piece : (inboxFileChips([piece], urls)[0] ?? piece.name),
   );
 }
@@ -236,29 +247,7 @@ export function MessageWords({
   images: InboxImageReads;
 }): React.JSX.Element {
   const fromAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-
-  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
-  const files = useMemo(() => {
-    const carried = optionFileIds(message.ask);
-    const all = message.files ?? NO_FILES;
-
-    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
-  }, [message.files, message.ask]);
-
-  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
-  const queries = useQueries({
-    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
-  });
-
-  const reads = new Map(
-    files.flatMap((file, at) => {
-      const read = queries[at];
-
-      return read === undefined ? [] : [[file.attachmentId, read] as const];
-    }),
-  );
-
-  const chips = inboxFileChips(files, readUrls(reads));
+  const { files, reads, chips } = useMessageFiles(itemId, message, images);
   // Note that an agent's words write no markers, so they name none of its files.
   const shown = useWordFiles(chips, fromAgent ? "" : message.text);
   const { named, viewer } = shown;
@@ -284,6 +273,104 @@ export function MessageWords({
         </div>
       )}
       {viewer}
+    </WordFilesContext>
+  );
+}
+
+/** A message's files as its thread reads them (`useMessageFiles`). */
+interface MessageFiles {
+  readonly files: NonNullable<InboxMessage["files"]>;
+  readonly reads: ReadonlyMap<string, InboxFileRead>;
+  readonly chips: readonly FileChip[];
+}
+
+/**
+ * A message's files as its thread reads them: those it carried, but the
+ * ones its ask's options carry, each's read, and each as its chip, which
+ * its words and a copy of it name. Note that each file is read once, as it
+ * is first drawn, and kept as the window's pictures are, so a second reader
+ * of the same message reads nothing again.
+ */
+export function useMessageFiles(
+  itemId: string,
+  message: InboxMessage,
+  images: InboxImageReads,
+): MessageFiles {
+  // Note that the files its ask's options carry stand on their cards, so the message draws them nowhere else.
+  const files = useMemo(() => {
+    const carried = optionFileIds(message.ask);
+    const all = message.files ?? NO_FILES;
+
+    return carried.size === 0 ? all : all.filter((file) => !carried.has(file.attachmentId));
+  }, [message.files, message.ask]);
+
+  // Note that each file is read once, as it is first drawn, and kept as the window's pictures are.
+  const queries = useQueries({
+    queries: files.map((file) => pictureQuery(itemId, file.attachmentId, images.read)),
+  });
+
+  const reads = new Map(
+    files.flatMap((file, at) => {
+      const read = queries[at];
+
+      return read === undefined ? [] : [[file.attachmentId, read] as const];
+    }),
+  );
+
+  const chips = inboxFileChips(files, readUrls(reads));
+
+  return { files, reads, chips };
+}
+
+/** What the reader's own head names them by, where nothing else names them. */
+const DRAFT_HEAD = {
+  YOU: "You",
+} as const;
+
+/** The reader as the window draws them: as the workspace's members list them, else as their account signs in, else by their id alone. */
+export function useReader(readerId: string | undefined): Actor {
+  const account = useAppStateSlice(selectAccount);
+  const { members } = useMemberDirectory();
+  const member = members?.find((each) => each.userId === readerId);
+
+  if (member !== undefined) return memberActor(member, readerId);
+
+  if (account?.status === ACCOUNT_STATUS.SIGNED_IN) return accountActor(account);
+
+  // Note that a reader known by their id alone is still drawn as a person, by the words the head names them with.
+  if (readerId !== undefined) {
+    return { kind: ACTOR_KIND.PERSON, userId: readerId, name: DRAFT_HEAD.YOU, you: true };
+  }
+
+  return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
+}
+
+/** A reply of the reader's not yet on the thread, on its way or not delivered: each file its words name drawn in them as its chip, and the rest over them under the upload's cover while it goes. */
+export function SendingReplyWords({
+  text,
+  attachments,
+  uploading = true,
+}: {
+  text: string;
+  attachments: readonly AgentAttachment[];
+  uploading?: boolean;
+}): React.JSX.Element {
+  const shown = useWordFiles(attachmentChips(attachments), text, uploading);
+
+  return (
+    <WordFilesContext value={shown.named}>
+      {shown.beside.length === 0 ? null : (
+        <AttachedFileChips files={shown.beside} uploading={uploading} />
+      )}
+      {text === "" ? null : (
+        <div
+          className="inbox-message-words m-0 leading-reading select-text"
+          data-inbox-message-text=""
+        >
+          <SentWords text={text} asDocument />
+        </div>
+      )}
+      {shown.viewer}
     </WordFilesContext>
   );
 }

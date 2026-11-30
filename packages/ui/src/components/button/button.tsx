@@ -155,6 +155,7 @@ export const BUTTON_VARIANT = {
   SUBTLE: "subtle",
   OUTLINE: "outline",
   PRIMARY: "primary",
+  ATTENTION: "attention",
   DANGER: "danger",
   DANGER_OUTLINE: "danger-outline",
   INK: "ink",
@@ -187,6 +188,8 @@ export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
 export const ICON_BUTTON_SIZE = {
   ...BUTTON_SIZE,
   LARGE: "large",
+  /** An icon picker's cell: a glyph or an emoji drawn larger than a control's, so a choice reads at a glance (`IconPickerChoice`). */
+  PICKER: "picker",
 } as const;
 
 export type IconButtonSize = (typeof ICON_BUTTON_SIZE)[keyof typeof ICON_BUTTON_SIZE];
@@ -287,8 +290,8 @@ type ButtonBase = LandingProps &
     "aria-haspopup"?: "menu" | "listbox" | "dialog" | undefined;
     "aria-expanded"?: boolean | undefined;
     "aria-controls"?: string | undefined;
-    /** Whether it goes to the page on show, which it is drawn and announced as. */
-    "aria-current"?: "page" | undefined;
+    /** Whether it goes to the page on show (`page`), or to the part of one in view (`true`), as an emoji picker's category bar does, which it is drawn and announced as. */
+    "aria-current"?: "page" | "true" | undefined;
   };
 
 /** The box a button is drawn in: the control's, a row mark's, a glyph alone in either, or a menu's row. */
@@ -303,6 +306,8 @@ function boxSize(
   const compact = size === BUTTON_SIZE.COMPACT;
 
   if (iconOnly && size === ICON_BUTTON_SIZE.LARGE) return "icon-large";
+
+  if (iconOnly && size === ICON_BUTTON_SIZE.PICKER) return "icon-picker";
 
   if (iconOnly) return compact ? "icon-compact" : "icon";
 
@@ -369,7 +374,7 @@ function linkClasses(look: ButtonLook): string {
 function faceClasses(size: BoxSize | undefined, ringShown: boolean, done: boolean): string {
   return cn(
     "ui-button-face inline-flex items-center gap-icon-gap min-w-0",
-    size === "compact" && "gap-1",
+    size === "compact" && "gap-icon-gap-compact",
     ringShown && "invisible",
     done && "opacity-0",
   );

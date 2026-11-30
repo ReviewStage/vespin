@@ -10,9 +10,11 @@ import {
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   INLINE_REF_NAME,
+  INLINE_REF_TONE,
   InlineRef,
   InlineRefFitScope,
   SubjectLine,
+  TEXT_VARIANT,
   Text,
   UserIcon,
 } from "@repo/ui";
@@ -32,7 +34,8 @@ import { CatalogSection } from "../section";
  * icon; the same long names in a slot one line tall, fading out where they
  * are cut, a path at its start;
  * and a pill as the subject of a line, as wide as its name until the line
- * runs out. A screen reader hears each pill's kind before its name. Each hangs its card, or
+ * runs out; and a place named as a pill with no glyph, muted and in the
+ * emphasis weight, as a feed card's head names its place. A screen reader hears each pill's kind before its name. Each hangs its card, or
  * its name in a pill, in the window's tooltip, once the pointer rests on
  * it or the keyboard reaches it.
  */
@@ -260,6 +263,33 @@ function InlineRefs(): React.JSX.Element {
               onPress={press}
             />
           </SubjectLine>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="inline-ref-place"
+        title="A place named as a pill with no glyph, a press that opens it, muted while its place holds nothing new and in the emphasis weight while it does"
+      >
+        <div className="catalog-column">
+          <Text variant={TEXT_VARIANT.CAPTION}>
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              fit={INLINE_REF_FIT.LINE}
+              tone={INLINE_REF_TONE.QUIET}
+              label="Expire invitations after a week"
+              onPress={press}
+              hint={false}
+            />
+          </Text>
+          <Text variant={TEXT_VARIANT.CAPTION}>
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              fit={INLINE_REF_FIT.LINE}
+              tone={INLINE_REF_TONE.STRONG}
+              label="Release manager"
+              onPress={press}
+              hint={false}
+            />
+          </Text>
         </div>
       </CatalogSection>
     </InlineRefFitScope>

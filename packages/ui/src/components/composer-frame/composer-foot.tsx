@@ -20,7 +20,7 @@ import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 /**
- * composer-foot.tsx -- the foot of every message box: its tools, how near its limit its words stand, the round send, and one note under them.
+ * composer-foot.tsx -- the foot of every message box: its tools, how near its limit its words stand, the round send, and its notes under them.
  *
  * Every box a message is written in ends the same way, under its field and
  * inside its `ComposerFrame`; the files handed to it stand over the field,
@@ -58,8 +58,9 @@ import { Tooltip } from "../tooltip/hint.js";
  * no Stop stands, as ChatGPT's composer offers voice: the first word or file
  * turns it into Send, so one round button stands where two would.
  *
- * Under the bar stands at most one note, the box's one line for what went
- * wrong or what it did to the words: why a post did not go, with Retry
+ * Under the bar stand its notes, one line for each thing that went wrong
+ * or that it did to the words, in the order the owner hands them, so what
+ * one part of the box says never hides what another does: why a post did not go, with Retry
  * where trying again can mend it or a remedy where it cannot ("Unarchive"),
  * a paste cut to the room left, or a file refused. It is a failure's line (`ErrorState`), said as it lands,
  * with what mends it under the line where that is more than one press
@@ -353,7 +354,7 @@ const SendPlace = memo(function SendPlace({
   return <SendButton send={send} refusalId={refusalId} />;
 });
 
-/** A message box's foot: a bar of `tools`, the counter, `actions` and the send, `stop`, or `talk`, or `strip` in the bar's place, and `note` under it. */
+/** A message box's foot: a bar of `tools`, the counter, `actions` and the send, `stop`, or `talk`, or `strip` in the bar's place, and `notes` under it. */
 export function ComposerFoot({
   send,
   stop,
@@ -362,7 +363,7 @@ export function ComposerFoot({
   actions,
   counter,
   strip,
-  note,
+  notes,
 }: {
   send: ComposerSend;
   /** Stop, which stands in the send's place while it is handed. */
@@ -377,8 +378,8 @@ export function ComposerFoot({
   counter?: { readonly length: number; readonly limit: number } | undefined;
   /** What stands in the bar's place while it holds, a dictation's strip. */
   strip?: ReactNode;
-  /** The one line under the bar, where there is something to say. */
-  note?: ComposerNote | undefined;
+  /** The lines under the bar, one for each thing there is to say, in order; none, or one left out, says nothing for it. */
+  notes?: readonly (ComposerNote | undefined)[] | undefined;
 }): React.JSX.Element {
   const refusalId = useId();
 
@@ -404,7 +405,10 @@ export function ComposerFoot({
       {send.refuses === undefined ? null : (
         <ErrorLine id={refusalId} error={inputProblem(send.refuses.words)} />
       )}
-      {note === undefined ? null : <ComposerFootNote note={note} />}
+      {(notes ?? []).map((note, at) =>
+        // Note that a note keeps its place by where the owner hands it, since two may say the same words.
+        note === undefined ? null : <ComposerFootNote key={at} note={note} />,
+      )}
     </FootBox>
   );
 }

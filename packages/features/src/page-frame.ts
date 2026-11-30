@@ -16,6 +16,7 @@
  * Mac app where the deployment has no sandbox (`PAGE_IN_MAC_APP_PATH`).
  */
 
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 
 export const PAGE_SCHEME = "app-page";
@@ -44,7 +45,8 @@ export const pageFrameAnswerSchema = EffectSchema.Struct({
   status: EffectSchema.Literal(PAGE_FRAME_STATUS),
   headers: EffectSchema.Struct({
     location: EffectSchema.String,
-    "referrer-policy": EffectSchema.Literal("no-referrer"),
+    /** A policy this build does not know reads as no referrer, the one it sends. */
+    "referrer-policy": literalsReadingUnknown(["no-referrer"], "no-referrer"),
   }),
 });
 

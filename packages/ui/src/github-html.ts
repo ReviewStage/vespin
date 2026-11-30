@@ -47,6 +47,7 @@
  * and logs each refusal.
  */
 
+import { SUGGESTED_CHANGE_LANGUAGE } from "@repo/features/code-fence";
 import { githubImageOf } from "@repo/features/github-image";
 import { fromHtml } from "hast-util-from-html";
 
@@ -184,14 +185,6 @@ export function pictureFor(src: string, dark: boolean): string | undefined {
 
 /** The class GitHub wears on a suggested change, the diff table it renders a review comment's ```suggestion as. */
 const SUGGESTION_BLOB = "js-suggested-changes-blob";
-
-/**
- * The language a suggested change GitHub rendered is fenced as, its lines
- * marked `-` and `+`. Note that it is not `suggestion`, the language a
- * suggestion is written in, whose lines are the new ones alone and may
- * start with either mark as words of their own, as a list's do.
- */
-export const SUGGESTED_CHANGE_LANGUAGE = "suggested-change";
 
 /** The mark each of a suggested change's rows is written with, by the class its code cell wears: a line removed, or one added. */
 const SUGGESTION_ROW = [
@@ -462,6 +455,39 @@ export function renderingText(html: string): string {
  */
 export function renderingPictures(html: string, dark: boolean): readonly RenderingPicture[] {
   return picturesUnder(renderingTree(html), undefined, dark);
+}
+
+/** An address with no theme's mark at its end, as a picture of one theme alone is asked for once its theme is matched (`pictureFor`). */
+function withoutThemeMark(src: string): string {
+  const mark = Object.values(THEME_ONLY).find((each) => src.endsWith(each));
+
+  return mark === undefined ? src : src.slice(0, -mark.length);
+}
+
+/** The addresses a node and those under it name, each as its author wrote it beside where GitHub's rendering reads it from. */
+function addressesUnder(node: HtmlNode, into: Map<string, string>): void {
+  const written = node.properties?.dataCanonicalSrc;
+  const read = node.properties?.src ?? node.properties?.srcSet;
+
+  // Note that a `<source>`'s one candidate is its address, as the parsed tree holds a `srcset` as a list.
+  if (written !== undefined && written !== null && read !== undefined && read !== null) {
+    into.set(withoutThemeMark(String(written)), String(read));
+  }
+
+  for (const child of node.children ?? []) addressesUnder(child, into);
+}
+
+/**
+ * Each picture's address as its author wrote it in the markdown, beside the
+ * one GitHub's rendering reads it from (`data-canonical-src`, GitHub's image
+ * proxy's), keyed with no theme's mark as a picture is asked for, so a place drawing the markdown itself, a description's editor
+ * say, reads each picture where the rendering does.
+ */
+export function renderedAddresses(html: string): ReadonlyMap<string, string> {
+  const addresses = new Map<string, string>();
+  addressesUnder(renderingTree(html), addresses);
+
+  return addresses;
 }
 
 /** The step that hands the words to the HTML steps whole, as one HTML node, never read as markdown. */

@@ -55,10 +55,35 @@ export function isAppSettingField(value: UnparsedWireValue): value is AppSetting
 }
 
 /**
+ * How a diff and a File tab draw code, which the account carries as a
+ * review tool keeps a reader's diff view: line numbers, word wrap, the
+ * layout, how a changed line is marked and what of it is, backgrounds, each
+ * appearance's syntax theme, the font, its ligatures, and whether inline
+ * comments stand minimized. The font's size and the line height stay on
+ * each device, as the zoom does, since they answer to its screen.
+ */
+export const DIFF_DISPLAY_FIELDS = [
+  APP_SETTING_SCHEMA.lineNumbers.field,
+  APP_SETTING_SCHEMA.wordWrap.field,
+  APP_SETTING_SCHEMA.diffLayout.field,
+  APP_SETTING_SCHEMA.diffIndicators.field,
+  APP_SETTING_SCHEMA.inlineDiff.field,
+  APP_SETTING_SCHEMA.diffBackgrounds.field,
+  APP_SETTING_SCHEMA.diffDarkTheme.field,
+  APP_SETTING_SCHEMA.diffLightTheme.field,
+  APP_SETTING_SCHEMA.diffFont.field,
+  APP_SETTING_SCHEMA.diffLigatures.field,
+  APP_SETTING_SCHEMA.diffMinimizeComments.field,
+] as const satisfies readonly AppSettingField[];
+
+export type DiffDisplayField = (typeof DIFF_DISPLAY_FIELDS)[number];
+
+/**
  * Account preferences are the settings an account carries across its Macs and
- * the web. Machine-local controls — the theme, the zoom, launch at login,
- * display layout, hotkeys, microphone routing, and credentials — stay in each
- * device's own store.
+ * the web, the diff display among them (`DIFF_DISPLAY_FIELDS`). Machine-local
+ * controls — the theme, the zoom, the diff font's size and line height,
+ * launch at login, hotkeys, microphone routing, and credentials — stay in
+ * each device's own store.
  */
 export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.linkOpen.field,
@@ -78,6 +103,7 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.githubWakesOff.field,
   APP_SETTING_SCHEMA.newAgentServersOff.field,
   APP_SETTING_SCHEMA.inbox.field,
+  ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly AppSettingField[];
 
 export type AccountPreferenceField = (typeof ACCOUNT_PREFERENCE_FIELDS)[number];
@@ -86,8 +112,8 @@ export type AccountPreferences = Partial<Pick<StoredAppSettings, AccountPreferen
 
 /**
  * The preferences the snapshot's shared `preferences` part carries, which a
- * write replaces whole: none since the voice went with calls, though the
- * part stays on the wire, because v0.18.0 refuses a snapshot without it.
+ * write replaces whole: none, though the part stays on the wire, because
+ * v0.18.0 refuses a snapshot without it.
  * Note that each preference rides a part of its own beside it
  * (`OWN_PART_FIELDS`), because a build from before it reads this part and
  * writes it back whole: a choice inside it would be refused by the older
@@ -99,26 +125,13 @@ const ACCOUNT_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(ACCOUNT_PREFER
 
 const SHARED_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(SHARED_PREFERENCE_FIELDS);
 
-/** The preferences each riding a part of the snapshot of its own, named as the preference is: where the account's app links open, where its pull requests open, what Enter does in an agent's box while it works, who authors an agent's commits, how a new agent's actions are approved, whether the account finished setup, where it stands in setup, when and which sound plays as an agent finishes, which plays as something needs the account, which voice a call speaks with, whether a notification is posted, what it answered in setup's survey, which intros it has seen, which GitHub activity no longer wakes its agents, which MCP servers its new agents start switched off, and whether its Inbox is on. */
-const OWN_PART_FIELDS = [
-  APP_SETTING_SCHEMA.linkOpen.field,
-  APP_SETTING_SCHEMA.pullRequestOpen.field,
-  APP_SETTING_SCHEMA.agentEnter.field,
-  APP_SETTING_SCHEMA.commitAuthor.field,
-  APP_SETTING_SCHEMA.agentPermissionMode.field,
-  APP_SETTING_SCHEMA.setupFinished.field,
-  APP_SETTING_SCHEMA.setupPlace.field,
-  APP_SETTING_SCHEMA.soundWhen.field,
-  APP_SETTING_SCHEMA.completionSound.field,
-  APP_SETTING_SCHEMA.askSound.field,
-  APP_SETTING_SCHEMA.voice.field,
-  APP_SETTING_SCHEMA.turnNotifications.field,
-  APP_SETTING_SCHEMA.onboardingSurvey.field,
-  APP_SETTING_SCHEMA.introsSeen.field,
-  APP_SETTING_SCHEMA.githubWakesOff.field,
-  APP_SETTING_SCHEMA.newAgentServersOff.field,
-  APP_SETTING_SCHEMA.inbox.field,
-] as const satisfies readonly AccountPreferenceField[];
+/**
+ * The preferences each riding a part of the snapshot of its own, named as
+ * the preference is: every account preference, since the shared part holds
+ * none (`SHARED_PREFERENCE_FIELDS`). A preference moved into the shared part
+ * leaves this list as it joins that one.
+ */
+const OWN_PART_FIELDS = ACCOUNT_PREFERENCE_FIELDS;
 
 type OwnPartField = (typeof OWN_PART_FIELDS)[number];
 
@@ -168,7 +181,6 @@ function parseAccountPreferences(
     }
   }
 
-  // SAFETY: Every key is an account preference field and every value passed that field's guard.
   return preferences;
 }
 
@@ -205,7 +217,10 @@ export type AccountPreferencesParts = { preferences: AccountPreferences } & {
   [Field in OwnPartField]?: NonNullable<AccountPreferences[Field]>;
 };
 
-/** The own parts' choices a record holds, by field, leaving out those it holds none for. */
+/**
+ * The own parts' choices a record holds, by field, leaving out those it holds none for.
+ * Note that it checks nothing: a value that came off a wire must already have passed its field's guard.
+ */
 function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): AccountPreferences {
   const chosen: Record<string, UnparsedWireValue> = {};
 
@@ -213,7 +228,6 @@ function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): A
     if (record[field] !== undefined) chosen[field] = record[field];
   }
 
-  // SAFETY: each value is an own part's choice, read by its guard where it came off a wire.
   return chosen;
 }
 
@@ -223,7 +237,6 @@ function sharedOf(preferences: AccountPreferences): AccountPreferences {
 
   for (const field of OWN_PART_FIELDS) delete shared[field];
 
-  // SAFETY: what is left is the record's shared preferences, as they were.
   return shared;
 }
 
@@ -330,7 +343,6 @@ export function accountPreferencesToPush(
     if (written[field] === baseline?.[field]) delete written[field];
   }
 
-  // SAFETY: what is left is what the device writes, less its unchanged own parts.
   return written;
 }
 

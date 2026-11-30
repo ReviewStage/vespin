@@ -55,6 +55,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { Activity, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
@@ -97,12 +98,7 @@ import { peopleOf } from "../tasks/pull-request-card.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
-import {
-  heldTaskMentions,
-  TaskMentions,
-  type TaskMentionsValue,
-  useMentionAgentsReader,
-} from "../tasks/task-mentions.js";
+import { TaskMentions, useHeldTaskMentions } from "../tasks/task-mentions.js";
 import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-items.js";
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
@@ -688,12 +684,8 @@ function DescriptionDocument({
 
   const stranded = useStrandedTaskBanner(tasks, listedOpen);
 
-  // The workspace's agents an `@` offers after the task's own, named by the tasks the window lists.
-  const readMentionAgents = useMentionAgentsReader(
-    opened?.workspaceId,
-    useTaskNames(tasks.typedNames),
-    tasks.agents.models,
-  );
+  // The tasks the window lists, which name the workspace's agents an `@` offers after the task's own.
+  const taskNames = useTaskNames(tasks.typedNames);
 
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
@@ -1371,35 +1363,20 @@ function DescriptionDocument({
   );
 
   // What every place on the page that picks or draws a mention reads (`task-mentions.tsx`).
-  const mentions = useMemo<TaskMentionsValue | undefined>(() => {
-    if (opened === undefined || workspace === undefined) return undefined;
-
-    return heldTaskMentions(
-      opened,
-      workspace,
-      read?.description.body,
-      { pages, agents, readAgents: readMentionAgents },
-      {
-        onOpenTask: openMention,
-        onOpenFile: openMentionedFileDoor,
-        onOpenTurnChanges: openTurnChangesDoor,
-        agentOf: agentLookDoor,
-        pullRequestOf: pullRequestCardDoor,
-      },
-    );
-  }, [
+  const mentions = useHeldTaskMentions(
     opened,
-    read,
     workspace,
-    pages,
-    agents,
-    readMentionAgents,
-    openMention,
-    openMentionedFileDoor,
-    openTurnChangesDoor,
-    agentLookDoor,
-    pullRequestCardDoor,
-  ]);
+    read?.description.body,
+    { pages, agents },
+    { tasks: taskNames, models: tasks.agents.models },
+    {
+      onOpenTask: openMention,
+      onOpenFile: openMentionedFileDoor,
+      onOpenTurnChanges: openTurnChangesDoor,
+      agentOf: agentLookDoor,
+      pullRequestOf: pullRequestCardDoor,
+    },
+  );
 
   // Note that a task the list does not hold, as a link may open, waits on its description, which alone names it.
   if (region.kind === TASK_REGION.READING && opened === undefined) {
@@ -1988,8 +1965,7 @@ const UNDRAWN_ON_PAGE = ["boundFor", "taskView"] as const satisfies readonly (ke
 function samePageTasks(was: TasksControl, now: TasksControl): boolean {
   if (was === now) return true;
   const undrawn: readonly (keyof TasksControl)[] = UNDRAWN_ON_PAGE;
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof TasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
 

@@ -303,3 +303,15 @@
 [data-ui-profile] {
   --ui-color-card-edge: var(--ui-color-border);
 }
+
+/* The window's frame round its one panel (`@repo/panel`'s title bar and the
+   workspaces' column beside the sidebar and the work): a step darker than
+   the sidebar on the light ground, so the panel reads as laid on it, and the
+   sidebar's own black on the dark, where the panel's ground already stands a
+   step up from it. */
+[data-ui-profile] {
+  --ui-color-frame: light-dark(
+    color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
+    var(--ui-color-sidebar)
+  );
+}

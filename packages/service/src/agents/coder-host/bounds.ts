@@ -41,12 +41,6 @@ export const CODER = {
   CHECKOUT_PATH: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
   /** The branches an agent works on; an instruction to the model, enforced by nothing, and how a pull request is told as an agent's (`isAgentBranch`). */
   BRANCH_PREFIX: "agent/",
-  /**
-   * The prefix agents worked on before `BRANCH_PREFIX`, still read as an
-   * agent's, because pull requests opened on it stand open and their
-   * reviews, comments, and checks must still wake their agents.
-   */
-  LEGACY_BRANCH_PREFIX: "luke/",
   /** How long a transcript read is held open for a new message while the agent runs, inside the function's own duration. */
   MESSAGES_HOLD: Duration.seconds(20),
   /** How often a held transcript read looks for a new message. */
@@ -195,7 +189,7 @@ export const CODER_REFUSAL = {
 
 export type CoderRefusal = (typeof CODER_REFUSAL)[keyof typeof CODER_REFUSAL];
 
-/** Whether a branch is one an agent works on, under today's prefix or the one before it. */
+/** Whether a branch is one an agent works on. */
 export function isAgentBranch(branch: string): boolean {
-  return branch.startsWith(CODER.BRANCH_PREFIX) || branch.startsWith(CODER.LEGACY_BRANCH_PREFIX);
+  return branch.startsWith(CODER.BRANCH_PREFIX);
 }

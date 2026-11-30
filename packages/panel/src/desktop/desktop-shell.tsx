@@ -108,11 +108,12 @@ import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelChord, SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
-import { SIDEBAR_OVERLAY, type SidebarCollapse } from "./sidebar-collapse.js";
+import { SIDEBAR_OVERLAY, type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
 import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
+import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
 /** What stands while the Tasks page's chunk loads: its frame and title over quiet blocks. */
@@ -408,20 +409,28 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
 }
 
 /**
- * Puts a peek away as the pointer leaves the title bar's buttons for anywhere
- * but the sidebar floating under them or a layer they raised, so a peek the
- * toggle opened goes as the pointer moves off it, as one the edge opened does.
+ * Puts a peek away as the pointer leaves the window's frame (its title bar,
+ * the toggle's own, and its column of workspaces) for anywhere but the
+ * sidebar floating beside it, the frame itself, or a layer it raised, so a
+ * peek the toggle or the window's edge opened goes as the pointer moves off
+ * to the work, and stays while it crosses the frame to the sidebar.
  * Note that where the pointer went is read against the sidebar's box where it
  * names no element, because a drag strip in the sidebar's title row may
  * answer none.
  */
-function leaveTitleBar(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
+function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
   if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
-  const pane = event.currentTarget.parentElement?.querySelector(".desktop-sidebar");
+  const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
   const to = event.relatedTarget;
 
   if (to instanceof Element) {
-    if (pane?.contains(to) || to.closest(KEY_LAYERS) !== null) return;
+    if (
+      pane?.contains(to) ||
+      to.closest(KEY_LAYERS) !== null ||
+      to.closest(WINDOW_FRAME) !== null
+    ) {
+      return;
+    }
   } else {
     const box = pane?.getBoundingClientRect();
 
@@ -1170,7 +1179,7 @@ export function ShellPlaces(): React.JSX.Element {
   return (
     <div
       ref={shellRef}
-      className="desktop-shell"
+      className="desktop-shell places-shell"
       data-room={room}
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
@@ -1178,9 +1187,12 @@ export function ShellPlaces(): React.JSX.Element {
       data-mobile-bar={String(barShown)}
     >
       <ShellMarks hold={marks.hold}>
+        {/* A wide room stands the sidebar and the work as one panel beside the workspaces' column, under the title bar (`window-frame.tsx`). */}
+        {room === SHELL_ROOM.NARROW ? null : (
+          <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+        )}
         <DesktopSidebar
           sidebar={placed}
-          history={history}
           tasks={tasks}
           tab={tab}
           onTabChange={onTabChange}
@@ -1238,23 +1250,25 @@ export function ShellPlaces(): React.JSX.Element {
         {room === SHELL_ROOM.NARROW ? (
           <SidebarChord sidebar={sidebar} />
         ) : (
-          <PanePin
-            as={PANE_PIN_ELEMENT.DIV}
-            className="title-bar-controls"
-            onPin={keepOverlay}
-            onPointerLeave={(event) => leaveTitleBar(sidebar, event)}
-          >
-            <SidebarToggle sidebar={sidebar} />
-            {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
-            {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
-              <NewTaskButton tasks={tasks} />
-            ) : null}
-            {sidebar.collapsed ? (
-              <ReplayUnmask>
-                <OfflineMark />
-              </ReplayUnmask>
-            ) : null}
-          </PanePin>
+          <WindowTitleBar
+            history={history}
+            workspaceName={tasks.workspace?.name}
+            onPointerLeave={(event) => leaveFrame(sidebar, event)}
+            lead={
+              <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
+                <SidebarToggle sidebar={sidebar} />
+                {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
+                {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
+                  <NewTaskButton tasks={tasks} />
+                ) : null}
+                {sidebar.collapsed ? (
+                  <ReplayUnmask>
+                    <OfflineMark />
+                  </ReplayUnmask>
+                ) : null}
+              </PanePin>
+            }
+          />
         )}
         {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (

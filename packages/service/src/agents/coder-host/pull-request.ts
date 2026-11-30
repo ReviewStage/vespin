@@ -35,6 +35,7 @@ import {
   githubRead,
   repositoryParts,
 } from "../../github/github-app.js";
+import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
 
@@ -82,8 +83,9 @@ import { agentPublished } from "./published.js";
  * repository's row rather than the agent's (`recordAgentRepositoryHead`),
  * so GitHub's deliveries about it find the agent as they find its own.
  *
- * An agent a Manager started, on a task assigned to another member of its
- * workspace than the Manager's owner (`managerAssigneeOf`), opens its pull
+ * An agent a Manager started, directly or through agents it started in
+ * turn, on a task assigned to another member of its workspace than the
+ * Manager's owner (`managerAssigneeOf`), opens its pull
  * request as that assignee, on their own sign-in's token, read in the
  * service as the developer's is above and never handed to the sandbox. So
  * whoever may assign a task a Manager's agent works on may have a pull
@@ -500,7 +502,9 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
       : answerOf(asMember, OPENED_AS.DEVELOPER);
   }
 
-  const forMember = yield* Effect.result(openedFor(target, agent));
+  const forMember = yield* Effect.result(
+    Effect.tapError(openedFor(target, agent), logStoreFailureAmong),
+  );
 
   if (Result.isFailure(forMember)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
 
@@ -601,7 +605,9 @@ export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(
   agent: WithRepository<Agent>,
   input: UnparsedWireValue,
 ): Effect.fn.Return<PullRequestToolResult, never, CheckoutServices | DatabaseServices> {
-  const repositories = yield* Effect.result(readAgentRepositories(target.userId, agent.id));
+  const repositories = yield* Effect.result(
+    Effect.tapError(readAgentRepositories(target.userId, agent.id), logStoreFailure),
+  );
 
   if (Result.isFailure(repositories)) return pullRequestRejected(PULL_REQUEST_REFUSAL.UNAVAILABLE);
   const read = readInput(input);

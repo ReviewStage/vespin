@@ -1,5 +1,10 @@
 import { draftKindOf } from "@repo/features/draft-text";
-import { ASK_PRESS, INBOX_MISSING, type InboxMissing } from "@repo/features/inbox-ask-words";
+import {
+  ASK_PRESS,
+  INBOX_MISSING,
+  type InboxMissing,
+  unnamedStep,
+} from "@repo/features/inbox-ask-words";
 import {
   answeredDraft,
   doDecision,
@@ -20,6 +25,7 @@ import {
   decideButtons,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
+import { askHasControls } from "@repo/features/inbox-settled-asks";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
@@ -30,6 +36,7 @@ import {
   type InboxChoice,
   type InboxField,
   type InboxForm,
+  type InboxItem,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -50,6 +57,7 @@ import {
   type FieldControl,
   FormField,
   GAP,
+  IconButton,
   LAYOUT_ELEMENT,
   QuietWords,
   ReadableControls,
@@ -60,12 +68,15 @@ import {
   TEXT_VARIANT,
   Text,
   TextField,
+  Tooltip,
+  type WordsDrawer,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
-import { CheckIcon, Undo2Icon } from "@repo/ui/icons";
-import { Fragment } from "react";
+import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
+import { Fragment, useCallback } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
+import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
 import { ANSWER_STATUS_TONE } from "./inbox-stamp.js";
@@ -114,17 +125,36 @@ const CHOICE_LEGEND = "Options";
  */
 const NONE_VALUE = "\u0000none";
 
+/**
+ * Draws an option's words as a step's are drawn, its inline Markdown with
+ * each link of ours as its chip, whose press opens it and picks nothing
+ * (`ChoiceList`'s `words`).
+ */
+function useAskWords(): WordsDrawer {
+  const openLink = useOpenLink();
+  const link = useMentionLink();
+
+  return useCallback(
+    (written: string) => <MarkdownMessage words={written} inline link={link} openLink={openLink} />,
+    [link, openLink],
+  );
+}
+
 /** A choice's options as `@repo/ui`'s ChoiceList draws them, each the agent recommends wearing its badge, and each card its media. */
 function choiceOptions(
   options: readonly (InboxChoice["options"][number] & { recommended: boolean })[],
   cards: boolean,
+  words: WordsDrawer,
 ): ChoiceOption<string>[] {
   // Note that a card's detail would step it back as unavailable, so a card says its trade-off as its state.
   const drawn = options.map((option) => ({
     value: option.label,
     label: option.label,
     ...(cards
-      ? { state: option.detail, below: <OptionCardMedia option={option} /> }
+      ? {
+          state: option.detail === undefined ? undefined : words(option.detail),
+          below: <OptionCardMedia option={option} />,
+        }
       : { detail: option.detail }),
     badge: option.recommended ? RECOMMENDED : undefined,
   }));
@@ -189,6 +219,7 @@ function ChoiceOptions({
   onDraft: (draft: InboxDraft) => void;
 }): React.JSX.Element {
   const cards = optionsCarryMedia(choice);
+  const words = useAskWords();
 
   const options = choiceOptions(
     choice.options.map((option) => ({
@@ -196,6 +227,7 @@ function ChoiceOptions({
       recommended: recommendedLabels(choice).includes(option.label),
     })),
     cards,
+    words,
   );
 
   return (
@@ -203,6 +235,7 @@ function ChoiceOptions({
       <ChoiceList
         legend={CHOICE_LEGEND}
         options={options}
+        words={words}
         value={cards ? cardValues(draft) : draft.choices}
         select={choice.multiple === true ? CHOICE_SELECT.MANY : CHOICE_SELECT.ONE}
         look={cards ? CHOICE_LOOK.CARD : CHOICE_LOOK.MARKED}
@@ -537,9 +570,9 @@ export function focusMissing(box: HTMLElement | null, missing: InboxMissing): vo
   }
 }
 
-/** Whether a key goes to a link, a step's say, whose own Enter opens it. */
+/** Whether a key goes to a link or a chip, in a step's say or an option's words, whose own Enter opens it. */
 function opensLink(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.matches("a[href]");
+  return target instanceof HTMLElement && target.matches("a[href], [role='button']");
 }
 
 /**
@@ -673,7 +706,7 @@ function StepBox({
       detail={detail}
     >
       {say === "" ? (
-        `Step ${at + 1}`
+        unnamedStep(at)
       ) : (
         <MarkdownMessage words={say} inline link={link} openLink={openLink} />
       )}
@@ -938,11 +971,6 @@ function LeftControls({
   }
 }
 
-/** Whether an ask draws any controls once it no longer waits: every one but an `answer` of words alone. */
-export function hasControls(ask: InboxAsk): boolean {
-  return ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined;
-}
-
 /**
  * The open question's controls as the draft reply's card's body, over its
  * foot, with no card, border, or head of their own, since the agent's
@@ -978,6 +1006,35 @@ export function DraftQuestion({
   );
 }
 
+/**
+ * The open question's ×, at its card's top end: Resolve, as the item's ⋯
+ * offers it, resolving at once with Undo (`inbox-close.tsx`), so Send only
+ * ever sends an answer. Note that it wears ×, not Resolve's circle-check,
+ * because on the card it turns down the very question it sits on, which
+ * reads clearest as ×, and it takes no room from the options; its name and
+ * tooltip say Resolve.
+ */
+export function QuestionResolve({
+  item,
+  resolver,
+}: {
+  item: InboxItem;
+  resolver: InboxResolver | undefined;
+}): React.JSX.Element | null {
+  const resolve = resolveAction([item], resolver);
+
+  return resolve === undefined ? null : (
+    <Tooltip label={resolve.label}>
+      <IconButton
+        icon={<GLYPH.CLOSE />}
+        label={resolve.label}
+        size={BUTTON_SIZE.COMPACT}
+        onClick={resolve.onSelect}
+      />
+    </Tooltip>
+  );
+}
+
 /** The steps a `do` ask shows: its own, or the one its title names where it names none; none where nothing names that step. */
 function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: string | undefined) {
   if (ask.steps.length > 0) return ask.steps;
@@ -1003,7 +1060,7 @@ export function AnsweredCard({
   title: string | undefined;
   answers: InboxAnswers;
 }): React.JSX.Element | null {
-  if (!hasControls(ask)) return null;
+  if (!askHasControls(ask)) return null;
 
   return (
     // Note that it is no `inbox-ask` card: the controls stand in the reply itself, at its words' left edge.

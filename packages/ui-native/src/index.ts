@@ -4,7 +4,7 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar, ContinueLine } from "./agent-end.js";
+export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
   ANSWER_FIELD,
@@ -14,6 +14,9 @@ export {
   type AskAct,
   AskActs,
   AskNote,
+  type AskResolve,
+  type AskStep,
+  ResolvableAsk,
   StepList,
 } from "./ask-card.js";
 
@@ -28,7 +31,7 @@ export {
 
 export { AuthPage } from "./auth-page.js";
 
-export { type BarSubtitle, StackSubtitle } from "./bar-title.js";
+export { StackSubtitle } from "./bar-title.js";
 
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
@@ -38,7 +41,9 @@ export {
   Button,
   type ButtonLook,
   type ButtonSize,
+  CHIP_LOOK,
   Chip,
+  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -46,6 +51,8 @@ export {
   LabelChip,
   type ListScopes,
   PriorityChip,
+  type ReactionPill,
+  ReactionPills,
   SCOPE_LOOK,
   type Scope,
   type ScopeLook,
@@ -68,24 +75,36 @@ export { ChangedFileRow } from "./changed-file-row.js";
 
 export type { ChannelFaces } from "./channel-row.js";
 
-export { ChipMarkProvider, useChipMarkOf } from "./chip-mark.js";
+export {
+  AppIconAskProvider,
+  ChipMarkProvider,
+  type UseAskedAppIcon,
+  useChipMarkOf,
+} from "./chip-mark.js";
 
 export {
+  automationChipMark,
   CHIP_MARK,
   type ChipMark,
   type ChipMarkOf,
   type ChipMarksHeld,
   chipMarkOf,
+  machineChipMark,
+  withKeptAppIcons,
 } from "./chip-mark-model.js";
+
+export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
 
 export {
+  COMPOSER_LOOK,
   Composer,
   type ComposerDictation,
   ComposerFoot,
+  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -99,6 +118,7 @@ export {
   type AttachedPicture,
   AttachedPictures,
   EditingLine,
+  HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
@@ -116,7 +136,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DockChip, DockChips, DockPanel } from "./dock-chips.js";
+export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   DocumentField,
@@ -146,6 +166,24 @@ export {
 
 export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
 
+export {
+  FeedCard,
+  type FeedCardThread,
+  FeedList,
+  FeedNotice,
+  FeedReplyPress,
+} from "./feed-card.js";
+
+export {
+  FEED_FOOT,
+  FEED_REPLIES_SHOWN,
+  type FeedCardBody,
+  type FeedFoot,
+  type FeedThread,
+  feedCardBody,
+  feedFootOf,
+} from "./feed-card-model.js";
+
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
@@ -164,6 +202,7 @@ export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
 export {
   GLYPH,
   type Glyph,
+  glyphIcon,
   glyphSymbol,
   type LucideSymbol,
   type MarkLook,
@@ -191,7 +230,7 @@ export {
   type ViewedPicture,
 } from "./held-menu.js";
 
-export { changeSignal, heldValue, useHeldValue } from "./held-value.js";
+export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -234,15 +273,24 @@ export {
   type RowSubmenu,
   type RowSwipe,
   TaskRow,
+  THREAD_ROW_LOOK,
 } from "./list-row.js";
 
 export { MachineAskSheet } from "./machine-ask-sheet.js";
 
-export { managerFaceMenu } from "./manager-face-menu.js";
-
 export { ManagerFaceRow, ManagerFaceSheet } from "./manager-face-picker.js";
 
-export { Markdown, type MarkdownFile, type MarkdownVideo, Picture } from "./markdown.js";
+export { recentFaces } from "./manager-face-picker-model.js";
+
+export {
+  DiffExcerpt,
+  type ExcerptRow,
+  Markdown,
+  type MarkdownFile,
+  type MarkdownVideo,
+  type MarkdownWordPicture,
+  Picture,
+} from "./markdown.js";
 
 export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
 
@@ -264,6 +312,18 @@ export {
 
 export { type MediaReadSeams, type MediaReads, mediaReads } from "./media-reads-model.js";
 
+export {
+  MENTION_PICK,
+  type MentionPick,
+  type MentionPlaceRows,
+  mentionPickOf,
+  offeredRowId,
+  placeMentionSources,
+  type SharedAgentMention,
+  type SharedThreadMention,
+  type WorkspaceMentions,
+} from "./mention-source-model.js";
+
 export { MergeQueueRow } from "./merge-queue-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -274,7 +334,14 @@ export {
   ModelChoiceSheet,
   type ModelChoices,
   type ModelOption,
+  type SpeedChoice,
+  SpeedRow,
+  type SpeedRowChoice,
 } from "./model-choice-sheet.js";
+
+export { NewerAskCard } from "./newer-ask-card.js";
+
+export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -329,18 +396,24 @@ export {
 export {
   BotTag,
   githubFace,
-  MARK_FACE,
-  type MarkFace,
+  type HeadPicker,
+  type HeadReviewer,
+  type HeadStack,
   MarkRow,
   MergeActRow,
   type MergeMethodChoice,
   PullRequestHead,
+  type RowCount,
   WriteNoteRow,
 } from "./pull-request-page.js";
+
+export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-skeleton.js";
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
+
+export { ReviewSheet } from "./review-sheet.js";
 
 export {
   FOOTER_TONE,
@@ -349,9 +422,13 @@ export {
   LIST_LOOK,
   type ListLook,
   ListSection,
+  PartedSections,
   type RowChoosing,
   RowForEach,
   RowList,
+  type RowPicking,
+  SECTION_LOOK,
+  type SectionLook,
 } from "./row-list.js";
 
 export {
@@ -375,9 +452,12 @@ export {
   unassignedChoice,
 } from "./row-menu-model.js";
 
+export { RowPickContext } from "./row-open.js";
+
 export {
   agentPreview,
   latestStep,
+  managerPreview,
   type PreviewAgent,
   type PreviewMessage,
   previewMessages,
@@ -392,7 +472,17 @@ export { ScreenFailure } from "./screen-failure.js";
 
 export { SealedPage } from "./sealed-page.js";
 
+export {
+  type HeldSearchField,
+  heldSearchField,
+  SEARCH_FIELD_STANDS,
+  type SearchFieldCommands,
+  type SearchFieldStands,
+} from "./search-field-model.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
+
+export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
 
 export {
   AccountHead,
@@ -408,6 +498,7 @@ export {
   type FormSpacing,
   LOADING_ROW_LOOK,
   LoadingRow,
+  MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
   MenuRow,
@@ -420,6 +511,7 @@ export {
   PUSH_ROW_GOES,
   PushRow,
   type PushRowGoes,
+  ReadFailedSection,
   ScriptRow,
   SettingsForm,
   ToggleRow,
@@ -442,9 +534,11 @@ export {
   groupKey,
   isBarMenu,
   isMenuEntry,
+  ListColumn,
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  SidebarColumn,
   SplitView,
   StackBarMenu,
 } from "./split-view.js";
@@ -455,6 +549,7 @@ export {
   MENU_CHIP_LOOK,
   MenuChip,
   StartPage,
+  ToolChip,
 } from "./start-page.js";
 
 export {
@@ -463,6 +558,8 @@ export {
   priorityMarkUnder,
   STATUS_MARK_SYMBOL,
 } from "./status-mark-model.js";
+
+export { SteppedBack } from "./stepped-back.js";
 
 export { SUGGESTION_LOOK, type SuggestionLook } from "./suggestion-look.js";
 
@@ -489,6 +586,7 @@ export {
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
+  PlaceRow,
   RelationRow,
   TaskHead,
   VERSION_WRITER,
@@ -500,7 +598,11 @@ export {
 } from "./task-rows.js";
 
 export {
+  HeldAsk,
+  type MessageParts,
   THREAD_MEDIA,
+  type ThreadDrawing,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
   ThreadPage,
@@ -521,7 +623,7 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { MARK_SIZE, SPACE } from "./tokens/space.js";
+export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
@@ -533,7 +635,13 @@ export {
 } from "./transcript.js";
 
 export {
+  type ChatCardPicture,
+  type ChatInboxReply,
+  type ChatPictureSource,
+  chatCardPictures,
+  delegatedWorker,
   drawnCallIds,
+  type EndPress,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
@@ -545,17 +653,23 @@ export {
   shownMediaIds,
   shownPictureIds,
   shownRecordingIds,
+  standsUsagePause,
   TRANSCRIPT_ITEM,
+  type TranscriptEnd,
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
   transcriptItems,
   transcriptOriginOf,
+  withEndLine,
   withSending,
   withWaitingLine,
+  workerTranscriptItems,
 } from "./transcript-model.js";
 
-export { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
+export type { UsageLimitReset } from "./transcript-notice.js";
+
+export { type UndeliveredLine, UndeliveredMark, UndeliveredReply } from "./undelivered-mark.js";
 
 export {
   ASYNC_ACTION_STAGE,
@@ -585,6 +699,7 @@ export {
   type SwitcherLook,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
+  WorkspaceSwitcherRow,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

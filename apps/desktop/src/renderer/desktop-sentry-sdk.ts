@@ -5,6 +5,8 @@
  * only that in the chunk, and no window's entry carries any of it.
  */
 
+import { signedInAccountId } from "@repo/credentials/snapshot";
+import { logNamingAccount } from "@repo/features/sentry-account";
 import {
   eventWithoutAccessTokens,
   SPANS_NAMING_ACCESS_TOKENS,
@@ -24,6 +26,7 @@ import {
 } from "@repo/features/sentry-tracing";
 import { sendShownFailure } from "@repo/features/shown-failure";
 import { sentrySendTracer } from "@repo/panel/send-traces";
+import { appStateQuery } from "@repo/panel/use-app-state";
 import {
   browserApiErrorsIntegration,
   browserProfilingIntegration,
@@ -43,6 +46,7 @@ import {
   uiProfiler,
   withStreamedSpan,
 } from "@sentry/electron/renderer";
+import type { QueryClient } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { BLANK_WINDOW, type BlankWindow, type DesktopSentry } from "./desktop-sentry";
 
@@ -325,8 +329,10 @@ function followInteractionsWithLongFrames(
  * besides where nothing named it (`@repo/features/shown-failure`); the
  * window's logs reach Sentry through main, as its events do.
  *
- * No report names the account: neither main nor the window sets a user, so
- * an event or a log line leaves naming nobody (`PRIVACY.md`).
+ * Main names the signed-in account as its SDK's user, which every event the
+ * window sends through it takes; a log line the window sends leaves with the
+ * account read from the window's document as it does, and the window sets no
+ * user of its own (`@repo/features/sentry-account`).
  *
  * Tracing keeps long animation frames, which name the script that held a
  * slow frame, and Interaction to Next Paint, which the SDK's web vitals
@@ -343,7 +349,7 @@ function followInteractionsWithLongFrames(
  * longest split between script and render, and the script that ran longest,
  * by its invoker, function name, and bundle path.
  *
- * The window profiles while it is in use (`profileWhileInUse`,
+ * About one window in ten profiles while it is in use (`profileWhileInUse`,
  * `SENTRY_PROFILING`): from its start and from each click, key, or scroll,
  * until it has gone ten seconds without one, so every span it times then,
  * and every interaction's, names the profile its stacks are in. Main's SDK
@@ -351,7 +357,7 @@ function followInteractionsWithLongFrames(
  * needs (`enableRendererProfiling`). A profile is the panel's own stack
  * frames, function names and bundle paths, and none of a person's words.
  */
-export function initDesktopSentry(): DesktopSentry {
+export function initDesktopSentry(queryClient: QueryClient): DesktopSentry {
   init({
     integrations: [
       browserTracingIntegration({
@@ -365,6 +371,11 @@ export function initDesktopSentry(): DesktopSentry {
     ...SENTRY_PROFILING,
     beforeBreadcrumb: withoutAccessTokens,
     beforeSend: eventWithoutAccessTokens,
+    beforeSendLog: (log) =>
+      logNamingAccount(
+        log,
+        signedInAccountId(queryClient.getQueryData(appStateQuery.queryKey)?.account),
+      ),
     ignoreSpans: SPANS_NAMING_ACCESS_TOKENS,
     beforeSendSpan: withStreamedSpan(spanWithoutAccessTokens),
   });
