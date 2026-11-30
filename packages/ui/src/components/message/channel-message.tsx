@@ -212,7 +212,7 @@ export function ThreadReplies({
   return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies group/thread-bar -mx-ui-8 flex min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground data-[open]:border-border data-[open]:bg-muted"
+      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground data-[open]:border-border data-[open]:bg-muted"
       data-open={open ? "" : undefined}
       aria-expanded={open}
       onClick={onOpen}
