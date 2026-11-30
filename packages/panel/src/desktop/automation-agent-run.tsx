@@ -11,17 +11,9 @@ import { momentText, sinceText } from "@repo/features/time-format";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
   FiringGlyph,
-  GAP,
-  Inline,
   PAGER_AXIS,
   PAGER_COUNT,
   Pager,
-  PaneBar,
-  QuietWords,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   type ToolbarPlace,
   Tooltip,
   useMinute,
@@ -40,25 +32,25 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useAutomationRuns } from "./use-automation-runs.js";
 
 /**
- * automation-agent-run.tsx -- what a run's task says of the automation run that started its agent: the path to its automation, the run's bar under the task's, and the arrows through the automation's other runs.
+ * automation-agent-run.tsx -- what a run's task says of the automation run that started its agent: the path to its automation, the run's words after the task's name, and the arrows through the automation's other runs.
  *
  * An agent an automation's run started stands on a task the run made, so
  * that task's bar leads with where it came from, Automations
  * and then its automation, each a press back to that page (the
  * automation's editor), each wearing its glyph, the automation the glyph of
  * what fires it as its row in the Automations list does, so the two are
- * drawn alike, the agent's own name last. Under the bar the run's
- * own bar, a tab's (`PaneBar`), says what fired its run, as the automation's runs panel says it (the
- * firing's glyph and words), when it fired, and where the agent stands as a
- * badge, whose hint is the run's line as that panel reads it. At the bar's
- * end, before its ⋯, two arrows step to the agents of the automation's runs
+ * drawn alike, the task's own name last. After the name, in the same row,
+ * quiet words say what fired its run, as the automation's runs panel says
+ * it (the firing's glyph and words), when it fired, and where the agent
+ * stands, whose hint is the run's line as that panel reads it, so the run
+ * adds no row of its own under the head. At the bar's end two arrows step to the agents of the automation's runs
  * either side, older to the left and newer to the right, with "Run 3 of 5"
  * between them, counted from the oldest. Only runs that started an agent are
  * stepped through, each agent once, at its newest run. The runs are the
  * automation's own, followed live as its runs panel follows them, so a
  * newer run lands while the task stands; an agent whose run is not among
  * them (an automation deleted, or a run older than the runs read) keeps its
- * path and draws no run's bar and no arrows.
+ * path and draws no run's words and no arrows.
  */
 
 /** An agent a run started, as the open task's run reads it: which it is, and its automation. */
@@ -78,6 +70,9 @@ const NEWER_RUN = "Newer run";
 
 /** What the place between the arrows counts, as it says it: "Run 3 of 5". */
 const RUN_NOUN = "Run";
+
+/** What parts the run's words after the task's name: what fired it, when, and where its agent stands. */
+const RUN_SEPARATOR = " · ";
 
 /**
  * An automation's glyph: what fires it (a clock, GitHub's or Sentry's mark),
@@ -211,8 +206,8 @@ export function useAutomationRunPlace(
   return automationRunPlace(read.runs, agent.id);
 }
 
-/** The open task's run's bar (`AutomationRunStrip`), its agent's status followed by its id alone, so its steps draw the bar and nothing more. */
-export function TaskRunStrip({
+/** The open task's run's words (`AutomationRunDetail`), its agent's status followed by its id alone, so its steps draw the words and nothing more. */
+export function TaskRunDetail({
   agents,
   agentId,
   place,
@@ -223,11 +218,17 @@ export function TaskRunStrip({
 }): React.JSX.Element | null {
   const status = useTaskAgent(agents, agentId)?.status;
 
-  return status === undefined ? null : <AutomationRunStrip place={place} status={status} />;
+  return status === undefined ? null : <AutomationRunDetail place={place} status={status} />;
 }
 
-/** The run's bar under the page's, as tall and on the same ground as a tab's: what fired the run, when, and where its agent stands. */
-export function AutomationRunStrip({
+/**
+ * The run's words after the task's name in its title row (the toolbar's
+ * `detail`), quiet and on one line that gives way before the name does:
+ * what fired the run, as the automation's runs panel says it (the firing's
+ * glyph and words), when it fired, its hint the moment, and where its agent
+ * stands, its hint the run's line as that panel reads it.
+ */
+export function AutomationRunDetail({
   place,
   status,
 }: {
@@ -237,29 +238,23 @@ export function AutomationRunStrip({
 }): React.JSX.Element {
   const now = useMinute();
   const { run } = place;
-  const line = automationRunLine(run);
 
   return (
-    <PaneBar
-      mark={<FiringGlyph of={run.firing} />}
-      title={automationFiringTitle(run.firing)}
-      detail={
-        <Inline gap={GAP.ITEM} wrap={false}>
-          <Tooltip label={momentText(run.firedAt)}>
-            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayUnmask>{sinceText(run.firedAt, now)}</ReplayUnmask>
-            </Text>
-          </Tooltip>
-          <Tooltip label={line}>
-            <span>
-              <QuietWords>
-                <ReplayUnmask>{AGENT_STATUS_WORDS[status]}</ReplayUnmask>
-              </QuietWords>
-            </span>
-          </Tooltip>
-        </Inline>
-      }
-    />
+    <>
+      <FiringGlyph of={run.firing} /> {automationFiringTitle(run.firing)}
+      {RUN_SEPARATOR}
+      <Tooltip label={momentText(run.firedAt)}>
+        <span>
+          <ReplayUnmask>{sinceText(run.firedAt, now)}</ReplayUnmask>
+        </span>
+      </Tooltip>
+      {RUN_SEPARATOR}
+      <Tooltip label={automationRunLine(run)}>
+        <span>
+          <ReplayUnmask>{AGENT_STATUS_WORDS[status]}</ReplayUnmask>
+        </span>
+      </Tooltip>
+    </>
   );
 }
 

@@ -132,7 +132,7 @@ import {
   AutomationRunSteps,
   automationTrail,
   openRunAgent,
-  TaskRunStrip,
+  TaskRunDetail,
   useAutomationRunPlace,
   useTaskRun,
 } from "./automation-agent-run.js";
@@ -1665,6 +1665,12 @@ function DescriptionDocument({
                           ? undefined
                           : automationTrail(runAgent, task.workspaceId, onOpenAutomations)
                       }
+                      // A run's task says what fired the run after its name, over every tab of the column.
+                      detail={
+                        runPlace === undefined || runAgent === undefined ? undefined : (
+                          <TaskRunDetail agents={agents} agentId={runAgent.id} place={runPlace} />
+                        )
+                      }
                       // A phone's head offers the task's menu and its details itself (`TaskHead`).
                       details={
                         phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
@@ -1758,10 +1764,6 @@ function DescriptionDocument({
                         {/* The plan's banner is the whole plan's, so it stands over every
             tab of the column, and over the panel's while that fills the window. */}
                         {sidePanel.fullScreen ? null : stranded.banner}
-                        {/* A run's task says what fired the run over every tab of the column. */}
-                        {runPlace === undefined || runAgent === undefined ? null : (
-                          <TaskRunStrip agents={agents} agentId={runAgent.id} place={runPlace} />
-                        )}
                         <TaskBody>
                           <FindScope
                             className="desktop-task-column"
