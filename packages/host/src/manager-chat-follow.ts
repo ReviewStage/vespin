@@ -154,7 +154,6 @@ const keptSendSchema = Schema.Struct({
     text: Schema.String,
     sentAt: Schema.Number,
     threadRoot: Schema.optionalKey(Schema.String),
-    broadcast: Schema.optionalKey(Schema.Literal(true)),
     refused: agentChatSendAnswerViewSchema,
   }),
 });
@@ -169,7 +168,7 @@ const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 /** `message` to `agentId`'s chat as the database keeps it; none for one carrying files. */
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
-  const { clientKey, text, sentAt, threadRoot, broadcast, attachments, refused = UNSENT } = message;
+  const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
   if (attachments !== undefined && attachments.length > 0) return undefined;
   const { cause: _cause, ...why } = refused;
@@ -181,7 +180,6 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
       text,
       sentAt,
       ...(threadRoot === undefined ? undefined : { threadRoot }),
-      ...(broadcast === undefined ? undefined : { broadcast }),
       refused: why,
     },
   };
@@ -396,7 +394,7 @@ export function heldManagerChats(
       (send: ChatSend): ChatSend =>
       (params) =>
         Effect.gen(function* () {
-          const { agentId, clientKey, text, attachments, threadRoot, broadcast } = params;
+          const { agentId, clientKey, text, attachments, threadRoot } = params;
           const sentBy = dependencies.accountId();
 
           const message: ManagerChatSending = {
@@ -404,8 +402,6 @@ export function heldManagerChats(
             text,
             ...(attachments === undefined ? undefined : { attachments }),
             ...(threadRoot === undefined ? undefined : { threadRoot }),
-            // Note that only a reply in a thread keeps its broadcast, as the service keeps it only there.
-            ...(threadRoot !== undefined && broadcast === true ? { broadcast } : undefined),
             sentAt: dependencies.now(),
             ...(sentBy === undefined ? undefined : { sentBy }),
           };
