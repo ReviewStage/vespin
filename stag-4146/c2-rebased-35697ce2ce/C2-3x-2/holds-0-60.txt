@@ -1,0 +1,34 @@
+JS thread: 13837 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 58, total 8655 ms, longest 697 ms
+holds over 50 ms (start s after first JS sample, ms): 24.86s 697, 23.67s 632, 53.06s 507, 37.64s 423, 52.21s 376, 34.18s 312, 51.61s 294, 52.64s 252, 36.97s 248, 31.16s 236, 37.23s 227, 23.44s 227
+longest hold at 24.86s, 697 ms, 687 samples; top self:
+    380 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+     28 hermes::vm::JSObject::getComputedPrimitiveDescriptor(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<herm
+     17 hermes::vm::GCScope::~GCScope()
+     16 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+     16 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+     16 hermes::vm::JSObject::getNamedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+      9 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+      9 void llvh::SmallVectorImpl<hermes::vm::PinnedHermesValue*>::append<hermes::vm::PinnedHermesValue* const*, void>(hermes::vm::PinnedHermesValu
+      8 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+      8 unsigned int hermes::vm::detail::IdentifierHashTable::lookupString<char>(llvh::ArrayRef<char>, unsigned int, bool) const
+top inclusive (non-runtime first):
+    687 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+    687 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+    687 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+    687 +[RCTJSThreadManager runRunLoop]
+    687 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+    687 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+    687 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+    683 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+    666 hermes::vm::Callable::executeCall2(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    666 hermes::vm::generatorPrototypeResume(void*, hermes::vm::Runtime&)
+    662 std::__1::__function::__func<facebook::react::TimerManager::callTimer(int)::$_0, std::__1::allocator<facebook::react::TimerManager::callTime
+    662 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::call(facebook::jsi::Function const&, facebook::jsi::Value const&, facebook::jsi:
+    662 facebook::react::Task::execute(facebook::jsi::Runtime&, bool)
+    662 facebook::react::RuntimeScheduler_Modern::executeTask(facebook::jsi::Runtime&, facebook::react::Task&, bool)
+    145 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+per minute (holds over 50 ms; count, median, p95, total ms):
+  0-60 s: 58 holds, median 93 ms, p95 423 ms, total 8655 ms
+every hold over 50 ms (start s, ms): 6.72s 87, 12.61s 74, 22.85s 185, 23.03s 69, 23.11s 97, 23.21s 75, 23.29s 146, 23.44s 227, 23.67s 632, 24.30s 175, 24.49s 143, 24.64s 174, 24.86s 697, 25.72s 53, 25.79s 77, 25.94s 106, 26.08s 55, 26.33s 69, 26.64s 118, 26.78s 143, 27.43s 58, 31.16s 236, 31.40s 71, 31.64s 57, 31.82s 51, 31.88s 58, 31.94s 52, 32.93s 53, 33.25s 110, 34.18s 312, 34.60s 93, 34.70s 69, 36.29s 53, 36.97s 248, 37.23s 227, 37.46s 180, 37.64s 423, 38.15s 63, 41.36s 70, 41.80s 50, 42.33s 50, 43.38s 82, 43.47s 66, 45.52s 78, 45.60s 54, 47.12s 114, 51.61s 294, 52.05s 160, 52.21s 376, 52.64s 252, 53.06s 507, 53.60s 111, 53.77s 126, 54.84s 112, 56.18s 76, 56.30s 82, 58.25s 77, 59.90s 102
+holds over 16 ms: 156, total 11379 ms
+per minute over 16 ms: 0-60 s: 156 holds, 11379 ms
