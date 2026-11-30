@@ -23,9 +23,11 @@ import { agentVisibleTo } from "./workspace-store.js";
  * A keep or a correction runs under a lock on the workspace's own row, so
  * two at once — a retried call, or two members' calls — are serialized: the
  * same words kept twice stand once, the bound is counted once, and of two
- * corrections of one memory the later wins whole. A correction rewrites the
- * memory in place under its id and makes its words the corrector's, so the
- * workspace never holds the old words beside the new; where the new words
+ * corrections of one memory the later wins whole. A forget takes the same
+ * lock, so a keep at the bound never counts a memory a forget is deleting.
+ * A correction rewrites the memory in place under its id and makes its
+ * words the corrector's, so the workspace never holds the old words beside
+ * the new; where the new words
  * are already another memory's, the two become that one. Forgetting deletes
  * the row, and only for the member whose words it holds or one who manages
  * the workspace. A memory outlives the account whose words it holds, as a
@@ -673,21 +675,31 @@ export function forgetMemory(
 ): MemoryStoreEffect<MemoryForgot> {
   const key = scopeKey(scope);
 
-  return Effect.gen(function* () {
-    // Note that an id that is no UUID is never bound, because Postgres refuses any other text against a `uuid` column.
-    if (!isWireUuid(id)) return { outcome: MEMORY_FORGET.FORGOTTEN };
-    const found = yield* findMemory({ organizationId, id, scope: key });
+  // Note that an id that is no UUID is never bound, because Postgres refuses any other text against a `uuid` column.
+  if (!isWireUuid(id)) return Effect.succeed({ outcome: MEMORY_FORGET.FORGOTTEN });
 
-    if (Option.isNone(found)) return { outcome: MEMORY_FORGET.FORGOTTEN };
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        // Note that a forget holds the workspace's lock as a keep does, because a keep at the bound that counted the memory as it went would make room a second time.
+        if (Option.isNone(yield* lockWorkspace(organizationId))) {
+          return { outcome: MEMORY_FORGET.FORGOTTEN };
+        }
 
-    if (found.value.userId !== by.userId && !by.manages) {
-      return { outcome: MEMORY_FORGET.NOT_PERMITTED };
-    }
+        const found = yield* findMemory({ organizationId, id, scope: key });
 
-    const [deleted] = yield* deleteMemory({ organizationId, id, scope: key });
+        if (Option.isNone(found)) return { outcome: MEMORY_FORGET.FORGOTTEN };
 
-    return deleted === undefined
-      ? { outcome: MEMORY_FORGET.FORGOTTEN }
-      : { outcome: MEMORY_FORGET.FORGOTTEN, txid: deleted.txid };
-  });
+        if (found.value.userId !== by.userId && !by.manages) {
+          return { outcome: MEMORY_FORGET.NOT_PERMITTED };
+        }
+
+        const [deleted] = yield* deleteMemory({ organizationId, id, scope: key });
+
+        return deleted === undefined
+          ? { outcome: MEMORY_FORGET.FORGOTTEN }
+          : { outcome: MEMORY_FORGET.FORGOTTEN, txid: deleted.txid };
+      }),
+    ),
+  );
 }
