@@ -1624,6 +1624,87 @@ describe("a step's card", () => {
     ]);
   });
 
+  // One run of four calls: one that answered, one the turn's stop settled with no answer, a worker the plan's limit cut off, and a worker that was canceled.
+  const SETTLED = {
+    id: "settled",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      LOOK,
+      {
+        ...LOOK,
+        toolCallId: "stopped",
+        output: { status: "unknown", reason: "The turn was canceled before the call answered." },
+      },
+      {
+        type: "tool-delegate",
+        toolCallId: "limited",
+        state: "output-available",
+        input: { task: "List the columns." },
+        output: { usageLimit: { agent: USAGE_LIMIT_AGENT.CODEX, resetsAt: null } },
+      },
+      {
+        type: "tool-delegate",
+        toolCallId: "canceled",
+        state: "output-available",
+        input: { task: "Count the rows." },
+        output: { status: "started" },
+      },
+    ],
+    finishedAt: 1,
+  } as const;
+
+  const SETTLED_READING = {
+    ...READING,
+    workers: new Map([
+      [
+        "canceled",
+        {
+          callId: "canceled",
+          status: AGENT_STATUS.CANCELED,
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          startedAt: 1,
+        },
+      ],
+    ]),
+  };
+
+  /** The run's rows, its fold opened. */
+  const settledRows = () => {
+    const closed = transcriptItems([SETTLED], { ...SETTLED_READING, toggles: NO_TOGGLES });
+
+    return transcriptItems([SETTLED], {
+      ...SETTLED_READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+  };
+
+  it("checks only a call that ended well, never one settled with no answer, cut off by the limit, or canceled", () => {
+    const checks = settledRows().flatMap((item) =>
+      item.kind === TRANSCRIPT_ITEM.CALL || item.kind === TRANSCRIPT_ITEM.WORKER
+        ? [[item.callId, item.checked]]
+        : [],
+    );
+
+    expect(checks).toEqual([
+      ["look", true],
+      ["stopped", false],
+      ["limited", false],
+      ["canceled", false],
+    ]);
+  });
+
+  it("closes before a notice an open fold holds, which stands at the margin", () => {
+    expect(carded(settledRows())).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.WORKER, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.NOTICE, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORKER, CALL_GROUP_PLACE.ALONE, 1],
+    ]);
+  });
+
   it("closes on a call waiting on the reader, whose answer stands in a card of its own after it", () => {
     const items = transcriptItems([WORK], {
       ...READING,

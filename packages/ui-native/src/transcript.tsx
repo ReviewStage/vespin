@@ -762,6 +762,14 @@ const ENDED_MARK = {
   { readonly glyph: Glyph; readonly tone: StatusTone }
 >;
 
+/** Where a call's line says it stands at its end: where it stands, but nothing once it ended with no outcome known, as one stopped or cut off by the plan's limit (`checked`), so only a call that ended well wears the check. */
+function endStanding(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): CallStanding | undefined {
+  return item.standing === CALL_STANDING.DONE && !item.checked ? undefined : item.standing;
+}
+
 /** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and the check once it ended well; nothing where `standing` says none, as a fold that finished or a call held for the reader's answer; heard in its row's value rather than apart. */
 function StandingMark({ standing }: { readonly standing: CallStanding | undefined }) {
   const colors = useColors();
@@ -1061,7 +1069,7 @@ function CallRow({
           </Text>
         )}
         {/* Note that a call held for an answer is not working, so its line says so under it rather than turning. */}
-        <StandingMark standing={held?.waiting === true ? undefined : item.standing} />
+        <StandingMark standing={held?.waiting === true ? undefined : endStanding(item)} />
       </Press>
       {held === undefined || heldApart(item, held) ? null : (
         <View style={styles.body}>
@@ -1209,7 +1217,7 @@ function TodosRow({
             {item.summary}
           </Text>
         </View>
-        <StandingMark standing={item.standing} />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.open ? (
         <View style={[styles.body, styles.todos]}>
@@ -2092,7 +2100,7 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
           </Text>
         )}
         {running && item.startedAt !== undefined ? <WorkerTime startedAt={item.startedAt} /> : null}
-        <StandingMark standing={item.standing} />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
         <View style={[styles.body, styles.failure]}>

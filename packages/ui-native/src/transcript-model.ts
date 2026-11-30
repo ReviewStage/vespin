@@ -78,6 +78,7 @@ import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-vi
 import {
   AGENT_BRIEF,
   AGENT_SENDER,
+  AGENT_STATUS,
   type AgentAttachment,
   type AgentBrief,
   type AgentOrigin,
@@ -216,7 +217,14 @@ import {
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
 import { delegatedTurnsOf, isAgentTurn } from "@repo/features/voice-call-lines";
-import { isRecord, isWireNumber, isWireString, MESSAGE_ROLE } from "@repo/wire";
+import {
+  isRecord,
+  isWireNumber,
+  isWireString,
+  MESSAGE_ROLE,
+  UNKNOWN_ACTION_STATUS,
+  type WireValue,
+} from "@repo/wire";
 import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
 
 /** The kinds of item the transcript's list draws. */
@@ -601,6 +609,8 @@ export type TranscriptItem = {
       /** Where it ran, beside its line, where it ran somewhere the transcript does not say. */
       readonly runOn: string | undefined;
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it ended well, its outcome known, rather than settled with no answer, as a call under way when the turn was stopped, or cut off by the plan's limit. */
+      readonly checked: boolean;
       readonly open: boolean;
       /** Its body's blocks while it stands open: what it was given and what it answered, or the error it ended in. */
       readonly body: readonly CallBodyBlock[];
@@ -621,6 +631,8 @@ export type TranscriptItem = {
       readonly harness: ModelProvider | undefined;
       /** Where it stands, read from its own session where the page says, since its call may settle the moment it is under way. */
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it completed, rather than stopped, canceled, or cut off by the plan's limit. */
+      readonly checked: boolean;
       /** When it began, which its row counts how long it has worked from while it runs; none where the page does not say. */
       readonly startedAt: number | undefined;
       /** Why its call failed, under its line; none where it did not, or where the error only repeats the job. */
@@ -652,6 +664,8 @@ export type TranscriptItem = {
       /** How far the list has got, after the line's verb: "2 of 5 done" (`todosSummary`). */
       readonly summary: string;
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it ended well, its outcome known, rather than settled with no answer. */
+      readonly checked: boolean;
       readonly open: boolean;
       /** The list as it stood after the call, which its open row draws as the checklist. */
       readonly todos: AgentTodos["todos"];
@@ -936,6 +950,11 @@ function standingOf(state: ToolState, refused: boolean): CallStanding {
   if (state === TOOL_STATE.OUTPUT_ERROR || refused) return CALL_STANDING.FAILED;
 
   return state === TOOL_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
+}
+
+/** Whether a call's answer is the envelope the writer settles a call nothing answered with, such as one under way when the turn was stopped: dispatched, its effect unknown, so it never reads as having ended well. */
+function unknownOutcome(output: WireValue | undefined): boolean {
+  return isRecord(output) && output.status === UNKNOWN_ACTION_STATUS;
 }
 
 /** Whether a call is a set of pictures shown, which draws as its pictures. */
@@ -1617,6 +1636,7 @@ function todosItems(
       callId: part.callId,
       summary: todosSummary(todos),
       standing: standingOf(part.state, false),
+      checked: part.state === TOOL_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
       open,
       todos,
       live: reading.todos.live === part.callId,
@@ -1787,6 +1807,7 @@ function callItems(
     // Note that the row leads with the integration's mark, so it names only what the mark does not: the account among several, or a server of no integration's.
     runOn: callPlace(view, CALL_MARK.LEADS),
     standing,
+    checked: standing === CALL_STANDING.DONE && limit === undefined && !unknownOutcome(part.output),
     open,
     // Note that a call that sent another agent words opens on them alone, quoted, as the panel's row folds them open in the place of its input and answer; and a settled call given nothing and answering nothing to draw says so once opened, as the panel's "No output" line does, rather than opening on nothing.
     body:
@@ -1943,6 +1964,12 @@ function workerItems(
       pair: choice === undefined ? undefined : pairWords(choice),
       harness: choice === undefined ? undefined : providerOf(choice.model),
       standing: standingOf(state, false),
+      // Note that a worker stopped or cut off by the plan's limit settles as at rest, as its row's standing reads it, but never ends on the check.
+      checked:
+        state === TOOL_STATE.OUTPUT_AVAILABLE &&
+        standing?.status !== AGENT_STATUS.CANCELED &&
+        limit === undefined &&
+        !unknownOutcome(part.output),
       startedAt: standing?.startedAt ?? reading.delegations?.get(part.callId),
       // Note that an error that only repeats the job says nothing the row's failed mark does not.
       failure:
@@ -2208,9 +2235,11 @@ const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.THOUGHT,
 ]);
 
-/** Whether `next` stands in the step `first` opens: in the same turn's same work, held deeper in one of its folds, or one more of its rows beside it; never past the last row. */
+/** Whether `next` stands in the step `first` opens: in the same turn's same work, held deeper in one of its folds, or one more of its rows beside it; never past the last row, and never a notice or a row seated otherwise than the card (`standsUnderWriter`), such as a worker's usage limit an open fold holds, which stands at the margin, its card's edge with it. */
 function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
-  if (next === undefined) return false;
+  if (next === undefined || next.kind === TRANSCRIPT_ITEM.NOTICE) return false;
+
+  if (standsUnderWriter(next) !== standsUnderWriter(first)) return false;
 
   if (next.place.message !== first.place.message || next.place.work !== first.place.work)
     return false;
