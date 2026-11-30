@@ -11,6 +11,7 @@ import {
   type FeedTaskThread,
   type FeedThreadPlace,
   feedEntryRead,
+  feedReminderMark,
   feedThreadPlace,
   itemMessageReminder,
   type MessageReminder,
@@ -67,6 +68,7 @@ import {
   type Glyph,
   type ListScopes,
   type MarkdownWordPicture,
+  type MessageReminded,
   ROW_ACTION_TONE,
   THREAD_MEDIA,
   type ThreadDrawing,
@@ -292,17 +294,17 @@ function messageMenu(onPress: () => void, remind: RemindMenu | undefined): Threa
   return [remind === undefined ? [markUnread] : [markUnread, remind]];
 }
 
-/** Whether a thread's reminder stands on one of its messages, and came due there. */
+/** Whether a thread's reminder stands on one of its messages, and, where it came due there, when it was for. */
 interface MessageReminderOn {
   readonly holds: boolean;
-  readonly reminded: boolean;
+  readonly reminded: MessageReminded | undefined;
 }
 
 /** Whether the thread's reminder stands on the message `messageId` names (`holds`), and came due there (`reminded`), as the feed model reads it (`itemMessageReminder`, `threadMessageReminder`). */
 function reminderOn(standing: MessageReminder | undefined, messageId: string): MessageReminderOn {
   const holds = standing?.messageId === messageId;
 
-  return { holds, reminded: holds && standing?.due === true };
+  return { holds, reminded: holds && standing?.due === true ? { at: standing.at } : undefined };
 }
 
 /**
@@ -328,10 +330,12 @@ function itemCardMessages(
     readonly reminds: boolean;
     readonly links: RowMessageLinks;
     readonly files: RowFiles;
+    /** When the item's reminder that came due was for, as its feed entry kept it, since the feed's item no longer carries it (`itemMessageReminder`). */
+    readonly dueAt?: number | undefined;
   },
 ): readonly ThreadMessage[] {
   const { pictureOf, writerOpen, remind } = doors;
-  const standing = itemMessageReminder(item, Date.now());
+  const standing = itemMessageReminder(item, Date.now(), actions.dueAt);
 
   return rowMessageParts(item, thread, actions.links, actions.files).map(
     ({ message, parts }): ThreadMessage => {
@@ -434,6 +438,7 @@ function TaskThreadCard({
       itemCardMessages(item, thread, { name: agentName, harness }, doors, {
         markUnread: () => inboxActs.mark(item, true),
         reminds: true,
+        dueAt: entry.dueAt,
         links: { repository, openLink: onOpenLink },
         // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
         files: {
@@ -443,6 +448,7 @@ function TaskThreadCard({
       }),
     [
       item,
+      entry.dueAt,
       thread,
       agentName,
       harness,
@@ -498,6 +504,7 @@ function TaskThreadCard({
         onOpenPlace={openPlace}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+        reminder={feedReminderMark(entry)}
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
@@ -844,7 +851,7 @@ function ManagerThreadCard({
     const reminded =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? reminderOn(standing, line.message.id).reminded
-        : drawn?.reminded === true;
+        : drawn?.reminded;
 
     return drawn === undefined
       ? []
@@ -907,6 +914,7 @@ function ManagerThreadCard({
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+        reminder={feedReminderMark(entry)}
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}

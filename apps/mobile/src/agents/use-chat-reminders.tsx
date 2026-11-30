@@ -4,7 +4,13 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
-import { type LongPressGroup, type MessageItem, TRANSCRIPT_ITEM, useMinute } from "@repo/ui-native";
+import {
+  type LongPressGroup,
+  type MessageItem,
+  type MessageReminded,
+  TRANSCRIPT_ITEM,
+  useMinute,
+} from "@repo/ui-native";
 import { type ReactNode, useMemo } from "react";
 import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
@@ -13,7 +19,7 @@ import { useRemind } from "../screens/inbox-remind.js";
 /** What a chat's messages offer and wear of the reader's reminders, and the picker sheet a time of their own is picked in, which the screen draws beside its rows. */
 export interface ChatReminders {
   readonly groups: (item: MessageItem) => readonly LongPressGroup[];
-  readonly reminded: (item: MessageItem) => boolean;
+  readonly reminded: (item: MessageItem) => MessageReminded | undefined;
   readonly sheet: ReactNode;
 }
 
@@ -113,6 +119,7 @@ export function useChatReminders(input: {
         asks: asks.get(rootId) ?? [],
         holds: standing?.messageId === item.place.row,
         due: standing?.due === true,
+        dueAt: standing?.at,
       };
     };
 
@@ -135,7 +142,7 @@ export function useChatReminders(input: {
       reminded: (item: MessageItem) => {
         const on = standingOn(item);
 
-        return on !== undefined && on.holds && on.due;
+        return on !== undefined && on.holds && on.due ? { at: on.dueAt } : undefined;
       },
     } satisfies Omit<ChatReminders, "sheet">;
   }, [page, groups, rows, agentId, chatMessages, root, messageMenu, now]);
