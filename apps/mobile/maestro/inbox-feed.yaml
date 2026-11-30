@@ -1,4 +1,4 @@
-# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; and its ⋯ holding Unreads and Mark all as read; and an `@` typed in a card's box offering the workspace's people, a pick standing as its pill; and a thread landing above a reader scrolled down, which leaves the card they read where it stood under "↑ N new", whose press goes up to it.
+# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; its lists under the title, Needs you (which it opens on), Unread, and All; and its ⋯ holding Mark all as read; and an `@` typed in a card's box offering the workspace's people, a pick standing as its pill; and a thread landing above a reader scrolled down, which leaves the card they read where it stood under "↑ N new", whose press goes up to it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -21,14 +21,27 @@ env:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
+# The feed opens on Needs you, its lists the system's segmented control under
+# the title, Needs you and Unread each with its count; an iPad's narrow list
+# column stands them as the menu picker, its button naming Needs you alone.
+- assertVisible: "Needs you.*"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "Unread.*"
 - takeScreenshot: inbox-feed
-# The ⋯ menu holds Unreads, counting what is unread, and Mark all as read.
+# The ⋯ menu holds Mark all as read.
 - tapOn: "More"
-- assertVisible: "Unreads.*"
 - assertVisible: "Mark all as read"
 - takeScreenshot: inbox-feed-more
 - runFlow:
     file: subflows/dismiss.yaml
+# All lists every card, the threads that need nothing of the account too.
+- runFlow:
+    file: subflows/feed-list.yaml
+    env:
+      LIST: "All"
 # The Manager's ask on its chat message stands as a card of its own, since
 # no one replied to that message yet, its foot the thread's own box with the
 # ask's options over its field, as the thread's page holds them. It is the
@@ -98,6 +111,11 @@ env:
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
+# The relaunch cleared the phone's kept list, so All is chosen again: the landed threads need nothing of the account.
+- runFlow:
+    file: subflows/feed-list.yaml
+    env:
+      LIST: "All"
 - scrollUntilVisible:
     element: "The Resend button lands today.*"
     direction: DOWN

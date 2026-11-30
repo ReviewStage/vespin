@@ -710,8 +710,17 @@ export interface FeedOrdered<Entry> {
   readonly entries: readonly Entry[];
 }
 
-/** The entries Unreads lists, and the keys to hold for its next delivery (`feedUnreads`). */
-export interface FeedUnreadsShown<Entry> {
+/** What the Inbox lists: what needs the reader, what is unread, or everything. */
+export const FEED_LIST = {
+  NEEDS_YOU: "needs-you",
+  UNREAD: "unread",
+  ALL: "all",
+} as const;
+
+export type FeedList = (typeof FEED_LIST)[keyof typeof FEED_LIST];
+
+/** The entries a narrowed list shows, and the keys to hold for its next delivery (`feedListed`). */
+export interface FeedListShown<Entry> {
   readonly held: readonly string[];
   readonly entries: readonly Entry[];
 }
@@ -777,17 +786,34 @@ export function feedNeedsYouCount(entries: readonly FeedStanding[]): number {
 }
 
 /**
- * The entries Unreads lists, in the order given, and the keys to hold for
- * the next delivery: every unread entry, and every entry it listed before
- * (`held`), so an entry read while Unreads stands keeps its place until the
- * reader turns it off, which holds nothing again.
+ * The entries a list shows, in the order given, and the keys to hold for the
+ * next delivery: every entry the list takes (unread for Unread, needing the
+ * reader for Needs you), and every entry it listed before (`held`), so an
+ * entry read, answered, or resolved while the list stands keeps its place
+ * until the reader changes the list, which holds nothing again. All lists
+ * every entry and holds none.
  */
+export function feedListed<Entry extends FeedStanding>(
+  entries: readonly Entry[],
+  list: FeedList,
+  held: readonly string[],
+): FeedListShown<Entry> {
+  if (list === FEED_LIST.ALL) return { held: [], entries };
+
+  const kept = new Set(held);
+
+  const takes = (entry: Entry) =>
+    list === FEED_LIST.UNREAD ? entry.unread : entry.need !== undefined;
+
+  const listed = entries.filter((entry) => takes(entry) || kept.has(entry.key));
+
+  return { held: listed.map((entry) => entry.key), entries: listed };
+}
+
+/** The entries Unreads lists (`feedListed`). */
 export function feedUnreads<Entry extends FeedStanding>(
   entries: readonly Entry[],
   held: readonly string[],
-): FeedUnreadsShown<Entry> {
-  const kept = new Set(held);
-  const listed = entries.filter((entry) => entry.unread || kept.has(entry.key));
-
-  return { held: listed.map((entry) => entry.key), entries: listed };
+): FeedListShown<Entry> {
+  return feedListed(entries, FEED_LIST.UNREAD, held);
 }

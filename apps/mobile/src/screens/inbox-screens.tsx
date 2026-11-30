@@ -11,7 +11,7 @@ import {
   inboxRowOf,
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
-import { FEED_ENTRY } from "@repo/features/inbox-feed-model";
+import { FEED_ENTRY, FEED_LIST, type FeedList } from "@repo/features/inbox-feed-model";
 import {
   EVERYONES,
   holderName,
@@ -120,7 +120,9 @@ import {
   RowForEach,
   RowList,
   type RowSubmenu,
+  SCOPE_LOOK,
   type Scope,
+  type ScopeLook,
   Screen,
   StackBarMenu,
   StackSubtitle,
@@ -154,9 +156,11 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
+  type FeedListChoice,
   type InboxPinnedFirst,
   type InboxScope,
   type InboxWhoseChoice,
+  useFeedList,
   useInboxPinnedFirst,
   useInboxRunFolds,
   useInboxScope,
@@ -179,7 +183,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { THREADS_READ, useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
@@ -1563,9 +1567,8 @@ type InboxHeld = {
   readonly setSearch: (search: string) => void;
   readonly remind: ReturnType<typeof useRemind>;
   readonly scope: InboxScope;
-  /** Whether the feed lists its unread threads alone (Unreads), held above the layouts so a rotation keeps it. */
-  readonly unreadsOnly: boolean;
-  readonly setUnreadsOnly: (on: boolean) => void;
+  /** What the feed lists, Needs you, Unread, or All, this phone's own choice, held above the layouts so a rotation keeps it. */
+  readonly feedList: FeedListChoice;
 };
 
 /**
@@ -1994,30 +1997,45 @@ function InboxSplitScreen({
   );
 }
 
-/** What the feed's Unreads choice is called, as the panel's feed names it. */
-const UNREADS = "Unreads";
+/** What the feed's lists are called, as the panel's switch names them, and what the control choosing them is heard as. */
+const FEED_LIST_WORDS = {
+  LABEL: "Show",
+  [FEED_LIST.NEEDS_YOU]: "Needs you",
+  [FEED_LIST.UNREAD]: "Unread",
+  [FEED_LIST.ALL]: "All",
+} as const;
 
-/** What the feed says while it lists nothing: all of it, or under Unreads. */
+/** What the feed says while it lists nothing: all of it, under Unread, or, under Needs you, that the reader is caught up. */
 const FEED_EMPTY = {
   ALL: "No activity yet",
   UNREADS: "No unread threads",
+  CAUGHT_UP: "You're all caught up",
+  SHOW_ALL: "Show all",
 } as const;
 
+/** Show unread, with how many threads are unread, as the panel's caught-up state offers it. */
+function showUnreadWords(count: number): string {
+  return `Show unread (${count})`;
+}
+
 /**
- * What the feed's screens share: the feed as it stands, its ⋯ menu (Unreads,
- * a choice counting what is unread, then Mark all as read), and what marks
- * every entry read: the Inbox's items as one write, each with a reminder
- * come due cleared, and each Manager thread and failed agent by its own mark,
- * quietly, as the panel's Mark all as read sends them.
+ * What the feed's screens share: the feed as it stands, its lists as the
+ * system's segmented control under the title (a menu picker in a split
+ * view's narrow column), each counting what it takes but All, its ⋯ menu
+ * (Mark all as read), and what marks every entry read: the Inbox's items as
+ * one write, each with a reminder come due cleared, and each Manager thread
+ * and failed agent by its own mark, quietly, as the panel's Mark all as read
+ * sends them.
  */
-function useInboxFeedScreen(held: InboxHeld) {
-  const { unreadsOnly, setUnreadsOnly } = held;
-  const shown = useInboxFeed(unreadsOnly);
+function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
+  const { list, chooseList } = held.feedList;
+  const shown = useInboxFeed(list);
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.entries.length > 0 || shown.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(shown.entries.length > 0, shown.feed);
+  // Note that the splash waits on the feed drawing anything at all, never on the list chosen showing a card, so an empty Needs you lets it go as the cards it holds land.
+  useAppReadyCount(shown.held > 0 || shown.feed === INBOX_FEED.ANSWERED);
+  useInboxLandingDrawn(shown.held > 0, shown.feed);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -2046,15 +2064,26 @@ function useInboxFeedScreen(held: InboxHeld) {
     }
   };
 
+  const counts = {
+    [FEED_LIST.NEEDS_YOU]: shown.needing,
+    [FEED_LIST.UNREAD]: shown.unreads,
+    [FEED_LIST.ALL]: undefined,
+  } as const satisfies Record<FeedList, number | undefined>;
+
+  const scopes: ListScopes = {
+    label: FEED_LIST_WORDS.LABEL,
+    look,
+    scopes: Object.values(FEED_LIST).map((each) => ({
+      label: FEED_LIST_WORDS[each],
+      count: counts[each],
+      selected: each === list,
+      onPress: () => chooseList(each),
+    })),
+  };
+
   const menu: BarMenu = {
     ...MORE,
-    choices: [
-      {
-        label: shown.unreads === 0 ? UNREADS : `${UNREADS} ${shown.unreads}`,
-        on: unreadsOnly,
-        onPress: () => setUnreadsOnly(!unreadsOnly),
-      },
-    ],
+    choices: [],
     actions: [
       {
         label: MARK_ALL_READ,
@@ -2065,25 +2094,36 @@ function useInboxFeedScreen(held: InboxHeld) {
     ],
   };
 
-  return { shown, menu, refresh: acts.refresh };
+  return { shown, menu, scopes, list, chooseList, refresh: acts.refresh };
 }
 
-/** What the feed stands where it lists nothing: still reading, failed with Try again, or empty, under Unreads or not. */
-function FeedEmpty({
-  screen,
-  unreadsOnly,
-}: {
-  readonly screen: ReturnType<typeof useInboxFeedScreen>;
-  readonly unreadsOnly: boolean;
-}) {
-  const { feed, read } = screen.shown;
-
+/**
+ * What the feed stands where it lists nothing: still reading, failed with
+ * Try again, or empty: caught up under Needs you, with a way on to the
+ * unread, or nothing under Unread or All. Note that Needs you waits on the
+ * Manager threads too before it says the reader is caught up, since a
+ * mention in a thread needs them, and says the read failed where they did.
+ */
+function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
+  const { feed, read, threads, retryThreads } = screen.shown;
+  const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
   const words = LIST_WORDS.ACTIVITY;
+  const threadsFailed = needsYou && threads === THREADS_READ.FAILED;
+  const failed = feed === INBOX_FEED.FAILED || threadsFailed;
 
-  if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
-    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
+  // Note that Try again reads again whichever read failed, the Inbox's and the Manager threads' alike.
+  const tryAgain = () => {
+    if (threadsFailed) retryThreads();
 
-  if (feed === INBOX_FEED.FAILED) {
+    if (feed === INBOX_FEED.FAILED) void screen.refresh();
+  };
+
+  const reading =
+    feed === INBOX_FEED.READING || !read || (needsYou && threads === THREADS_READ.READING);
+
+  if (!failed && reading) return <EmptyState title={words.reading} symbol={words.glyph} loading />;
+
+  if (failed) {
     return (
       <EmptyState
         title={words.notRead}
@@ -2091,19 +2131,41 @@ function FeedEmpty({
         readFailed
         action={{
           label: TRY_AGAIN,
-          onPress: () => void screen.refresh(),
+          onPress: tryAgain,
           look: BUTTON_LOOK.BORDERED,
         }}
       />
     );
   }
 
+  if (needsYou) {
+    const { unreads } = screen.shown;
+
+    return (
+      <EmptyState
+        title={FEED_EMPTY.CAUGHT_UP}
+        symbol={GLYPH.MARK_ALL_READ}
+        action={
+          unreads === 0
+            ? { label: FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
+            : {
+                label: showUnreadWords(unreads),
+                onPress: () => screen.chooseList(FEED_LIST.UNREAD),
+              }
+        }
+      />
+    );
+  }
+
   return (
-    <EmptyState title={unreadsOnly ? FEED_EMPTY.UNREADS : FEED_EMPTY.ALL} symbol={words.glyph} />
+    <EmptyState
+      title={screen.list === FEED_LIST.UNREAD ? FEED_EMPTY.UNREADS : FEED_EMPTY.ALL}
+      symbol={words.glyph}
+    />
   );
 }
 
-/** The feed's cards for a screen, each thread opened by `onOpenItem`. */
+/** The feed's cards for a screen under its lists, each thread opened by `onOpenItem`. */
 function feedView(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
@@ -2118,13 +2180,10 @@ function feedView(
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
-      unreadsOnly={held.unreadsOnly}
+      narrowing={screen.list !== FEED_LIST.ALL}
+      scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
-      empty={
-        shown.entries.length === 0 ? (
-          <FeedEmpty screen={screen} unreadsOnly={held.unreadsOnly} />
-        ) : undefined
-      }
+      empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
     />
   );
 }
@@ -2145,8 +2204,8 @@ function inboxFeedColumn(
 /**
  * The Inbox feed in a compact window, as the panel's feed stands on a
  * phone: its cards under the large title, the account's photo and the
- * workspace switcher leading the bar, and its ⋯ (Unreads and Mark all as
- * read) and compose at its trailing edge; a card's thread pushed as the
+ * workspace switcher leading the bar, its lists under the title, and its ⋯
+ * (Mark all as read) and compose at its trailing edge; a card's thread pushed as the
  * Stack's next screen, a Manager's chat thread on the tab's stack.
  */
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
@@ -2154,7 +2213,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
-  const screen = useInboxFeedScreen(held);
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
 
   const open = (id: string) =>
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
@@ -2190,7 +2249,8 @@ function InboxFeedSplitScreen({
   readonly select: (id: string) => void;
   readonly held: InboxHeld;
 }) {
-  const screen = useInboxFeedScreen(held);
+  // Note that a split view's 320 pt list column cuts the segments' words short, so it stands the lists as the system's menu picker.
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.MENU);
   const { remind } = held;
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
@@ -2288,11 +2348,11 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
 /** What the Inbox's root keeps across its layouts: its search, its scope, and Remind me's sheet, and the agent its list holds alone, for an agent's Inbox. */
 function useInboxHeld(agent?: string): InboxHeld {
   const [search, setSearch] = useState("");
-  const [unreadsOnly, setUnreadsOnly] = useState(false);
+  const feedList = useFeedList();
   const remind = useRemind();
   const scope = useInboxScope();
 
-  return { agent, search, setSearch, remind, scope, unreadsOnly, setUnreadsOnly };
+  return { agent, search, setSearch, remind, scope, feedList };
 }
 
 /**
@@ -2376,7 +2436,7 @@ function InboxFeedColumn({
   readonly held: InboxHeld;
   readonly pick: (id: string) => void;
 }) {
-  const list = inboxFeedColumn(useInboxFeedScreen(held), held, pick);
+  const list = inboxFeedColumn(useInboxFeedScreen(held, SCOPE_LOOK.MENU), held, pick);
 
   return <ListColumn view={list.view} bar={list.bar} />;
 }
