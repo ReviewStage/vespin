@@ -189,7 +189,7 @@ function withCardValues(draft: InboxDraft, values: readonly string[]): InboxDraf
 const OPTIONS_ATTRIBUTE = "data-inbox-options";
 
 /** The options of the open item's choice, in their order. */
-export function optionRows(pane: HTMLElement): HTMLButtonElement[] {
+function optionRows(pane: HTMLElement): HTMLButtonElement[] {
   return [
     ...pane.querySelectorAll<HTMLButtonElement>(
       `[${OPTIONS_ATTRIBUTE}] [role="radio"], [${OPTIONS_ATTRIBUTE}] [role="checkbox"]`,
@@ -501,7 +501,7 @@ function heldStill(): void {}
 const WRITES_LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
 
 /** Whether a key goes to whatever takes typing: a field, a select, or an editor. */
-export function takesTyping(target: EventTarget | null): boolean {
+function takesTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
 
   return target.isContentEditable || target.matches(`input, select, ${WRITES_LINES}`);
@@ -515,7 +515,7 @@ function writesLines(target: EventTarget | null): boolean {
 }
 
 /** Whether a key comes alone, with no modifier but perhaps Shift. */
-export function bareKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+function bareKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
   return !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
