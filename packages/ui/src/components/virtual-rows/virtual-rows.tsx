@@ -778,35 +778,54 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  // How often the scroller, or the box that moves the run, has been sized anew, which can move what stands above the rows.
-  const [sized, setSized] = useState(0);
-  // Note that the run draws again as it first finds its scroller, because the scroller is the caller's, whose ref is set only after the run's own layout effects, and the virtualizer takes it as it draws.
-  useEffect(() => {
-    const box = scroller.current;
+  // The run's place in the scroller as last read, so a read that finds the block where it stood draws nothing.
+  const marginRead = useRef(margin);
 
-    if (box === null) return;
-    setSized((count) => count + 1);
-    const heard = new ResizeObserver(() => setSized((count) => count + 1));
-    heard.observe(box);
-    const shifting = shiftedBy?.current;
-
-    if (shifting !== undefined && shifting !== null) heard.observe(shifting);
-
-    return () => heard.disconnect();
-  }, [scroller, shiftedBy]);
-  // The rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`).
-  // Note that it is read only as the rows or the scroller's size change, never on a scroll's
-  // draw, because reading where the block stands lays the whole log out again mid-frame; and
-  // the rows are the steady keys, because a caller hands its keys anew on each delivery of
-  // app state, which would read it on every one though no row moved.
-  useLayoutEffect(() => {
+  // Reads where the rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`), and lays the run by it where it moved.
+  const placeBlock = useCallback(() => {
     const element = block.current;
     const box = scroller.current;
 
     if (element === null || box === null) return;
     const at = Math.round(offsetWithin(element, box));
-    setMargin((was) => (was === at ? was : at));
-  }, [steady, sized, scroller]);
+
+    if (at === marginRead.current) return;
+    marginRead.current = at;
+    setMargin(at);
+  }, [scroller]);
+
+  // How often the run has been drawn again for its scroller's size: as it first finds its scroller, and as it is sized while a run anchored to its end waits to open.
+  const [sized, setSized] = useState(0);
+  // Note that the run draws again as it first finds its scroller, because the scroller is the caller's, whose ref is set only after the run's own layout effects, and the virtualizer takes it as it draws.
+  // Note that where the block stands is read as the layout that moved it is done, as the scroller, the box that moves the run, or the block itself is sized anew,
+  // never as the rows change or on a scroll's draw, because reading it then lays the whole window out again mid-frame, once for every run whose rows moved;
+  // and only a size can move it, a box above it growing, shrinking, or folding, which the scroller's or the moving box's size says.
+  useEffect(() => {
+    const box = scroller.current;
+
+    if (box === null) return;
+    setSized((count) => count + 1);
+
+    const heard = new ResizeObserver(() => {
+      placeBlock();
+
+      if (fromEnd && !opened.current) setSized((count) => count + 1);
+    });
+
+    heard.observe(box);
+    const shifting = shiftedBy?.current;
+
+    if (shifting !== undefined && shifting !== null) heard.observe(shifting);
+    const element = block.current;
+
+    if (element !== null) heard.observe(element);
+
+    return () => heard.disconnect();
+  }, [scroller, shiftedBy, placeBlock, fromEnd]);
+  // Note that the block is read before the screen is drawn as the run is first drawn and as it first finds its scroller, so its first frame lays the rows where they stand.
+  useLayoutEffect(() => {
+    placeBlock();
+  }, [sized, placeBlock]);
   const bringing = useRef<Bringing | undefined>(undefined);
 
   const rowElement = useCallback(
