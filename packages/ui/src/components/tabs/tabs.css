@@ -179,8 +179,12 @@
 
   /* The chosen tab keeps its pin at the strip's edge, as a lifted one does,
      so it stays in sight as the tabs before it grow, and paints the strip's
-     own ground rather than a pill, so the tabs passing beneath it are hidden. */
+     own ground rather than a pill, so the tabs passing beneath it are hidden.
+     It stands no wider than a lifted one may (60% of the strip), so pinned,
+     it never covers the whole strip and the tabs beside it stay in reach;
+     a name longer than that fades where it is cut, as a lifted tab's does. */
   .ui-tabs[data-mark="underline"] .ui-tab[data-selected="true"] {
+    max-width: 60%;
     background: var(--ui-tabs-ground);
     box-shadow: none;
   }
