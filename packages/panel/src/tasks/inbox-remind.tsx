@@ -180,6 +180,23 @@ export function messageRemindEntries({ holds, onRemind }: MessageRemind): MenuEn
   ];
 }
 
+/**
+ * The menu a message's bar's reminder press opens (`MessageRemind`): the
+ * times, which set the thread's reminder on the message, and on the message
+ * it stands on Remove reminder at their foot, as the right-click's Change
+ * reminder offers them (`messageRemindEntries`).
+ */
+export function messageRemindGroups({ holds, onRemind }: MessageRemind): MenuEntry[][] {
+  const times = timeActions((at) => onRemind(at));
+
+  if (!holds) return [times];
+
+  return [
+    times,
+    [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) }],
+  ];
+}
+
 /** A message's reminder offer (`MessageRemind`), none where it offers none, and whether its thread's reminder came due on it, which marks it. */
 export interface MessageReminding {
   readonly remind: MessageRemind | undefined;

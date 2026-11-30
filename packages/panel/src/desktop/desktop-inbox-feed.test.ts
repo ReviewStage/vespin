@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
@@ -1100,6 +1101,50 @@ test("viewing a Manager thread's card whose reminder came due leaves the thread'
   await settle();
 
   assert.deepEqual(marksSent, [], "the thread's mark stays behind its reminder");
+});
+
+test("a Manager thread card's reply offers Remind me about this on its bar, whose time sets the thread's one reminder on that reply", async () => {
+  world.listedAgents = [{ ...AGENT, id: MANAGER_ID, taskId: null, kind: AGENT_KIND.MANAGER }];
+  const { page } = mount({ drawnWhileOpen: true });
+  const reminders: AnyAct[] = [];
+  const previous = fakeActsAnswer();
+
+  fakeActs({
+    ...appBridge(),
+    act: (request: AnyAct) => {
+      if (request.kind === ACT_KIND.AGENTS_REMIND_THREAD) reminders.push(request);
+
+      return previous(request);
+    },
+  });
+
+  act(() =>
+    world.deliverParts({
+      [LIVE_READ.MANAGER_THREADS]: { [READER.userId]: { rows: { threads: [THREAD] } } },
+    }),
+  );
+  await settle();
+
+  const card = cardNamed(page, THREAD.managerTitle ?? assert.fail("the Manager's title"));
+
+  const reply =
+    [...card.querySelectorAll(".ui-channel-message")].at(-1) ?? assert.fail("the reply");
+
+  press(reply, REMIND_WORDS.ABOUT_THIS);
+  await settle();
+
+  const tomorrow =
+    [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+      (each) => each.querySelector(".ui-menu-item-label")?.textContent === REMIND_WORDS.TOMORROW,
+    ) ?? assert.fail("the bar's menu offers Tomorrow");
+
+  act(() => tomorrow.click());
+  await settle();
+
+  assert.deepEqual(
+    reminders.map(({ payload }) => [payload.thread, payload.messageId]),
+    [[ROOT, "1a2b3c4d"]],
+  );
 });
 
 /** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
