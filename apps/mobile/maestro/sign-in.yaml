@@ -78,9 +78,7 @@ appId: dev.vespin.ios
 # Note that the account's row stands last in the list, below the fold at an
 # accessibility text size, so the list scrolls to it first.
 - scrollUntilVisible:
-    element:
-      text: "Settings"
-      below: "Manage"
+    element: "(?-i:Settings)"
 - runFlow:
     file: subflows/account-settings.yaml
 - assertVisible: "Ada Lovelace"

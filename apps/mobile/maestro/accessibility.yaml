@@ -183,9 +183,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element:
-            text: "Settings"
-            below: "Manage"
+          element: "(?-i:Settings)"
           direction: DOWN
 - runFlow:
     when:
@@ -194,9 +192,7 @@ env:
       - repeat:
           times: 6
           while:
-            notVisible:
-              text: "Settings"
-              below: "Manage"
+            notVisible: "(?-i:Settings)"
           commands:
             - swipe:
                 start: "20%, 45%"

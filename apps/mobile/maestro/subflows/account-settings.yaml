@@ -1,12 +1,11 @@
-# account-settings.yaml -- opens Settings from the workspace switcher's open menu by its last row, the account's, which stands right under the workspace's Manage.
+# account-settings.yaml -- opens Settings from the workspace switcher's open menu by its last row, the account's.
 #
-# Note that the row is found as the Settings below Manage, because Manage
-# leads with the gear glyph, which iOS hears as "settings", and a text
-# matches whatever its case, so "Settings" alone lands on Manage. The row
-# carries no id: a system menu's rows drop SwiftUI's accessibility
-# identifier.
+# Note that the row is matched as "Settings" in its own case, because Maestro
+# matches a text whatever its case, and Manage's gear glyph, which iOS hears
+# as "settings", would match first. A `below: "Manage"` does not exclude the
+# gear: Maestro's below compares top edges, and the gear's sits under its
+# row's. The row carries no id: a system menu's rows drop SwiftUI's
+# accessibility identifier.
 appId: dev.vespin.ios
 ---
-- tapOn:
-    text: "Settings"
-    below: "Manage"
+- tapOn: "(?-i:Settings)"
