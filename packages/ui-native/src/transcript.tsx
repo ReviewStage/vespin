@@ -104,11 +104,13 @@ import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
+  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
   type CallStanding,
@@ -313,6 +315,8 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
+  // Note that the approval card's presses stand `SPACE.CARD` in from its sides and, with this, from its top and bottom, as its calls' card stands its lines.
+  heldCard: { paddingHorizontal: SPACE.CARD, paddingVertical: SPACE.TIGHT },
 });
 
 /** How far the list stands from its newest row's end, in points. */
@@ -749,26 +753,31 @@ function TranscriptWorkingMark() {
   );
 }
 
-/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and nothing once it ended well; heard in its row's value rather than apart. */
-function StandingMark({
-  running,
-  failed,
-}: {
-  readonly running: boolean;
-  readonly failed: boolean;
-}) {
+/** The glyph and tone a call that ended stands at its line's end: the failed mark in danger, or round 4's check in the complete tone once it ended well (screen 3). */
+const ENDED_MARK = {
+  [CALL_STANDING.FAILED]: { glyph: GLYPH.FAILED, tone: STATUS_TONE.DANGER },
+  [CALL_STANDING.DONE]: { glyph: GLYPH.CHECK, tone: STATUS_TONE.COMPLETE },
+} as const satisfies Record<
+  Exclude<CallStanding, typeof CALL_STANDING.RUNNING>,
+  { readonly glyph: Glyph; readonly tone: StatusTone }
+>;
+
+/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and the check once it ended well; nothing where `standing` says none, as a fold that finished or a call held for the reader's answer; heard in its row's value rather than apart. */
+function StandingMark({ standing }: { readonly standing: CallStanding | undefined }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
-  if (running) return <TranscriptWorkingMark />;
+  if (standing === undefined) return null;
 
-  if (!failed) return null;
+  if (standing === CALL_STANDING.RUNNING) return <TranscriptWorkingMark />;
+
+  const ended = ENDED_MARK[standing];
 
   return (
     <SymbolView
-      name={glyphSymbol(GLYPH.FAILED)}
+      name={glyphSymbol(ended.glyph)}
       size={size}
-      tintColor={colors.DANGER}
+      tintColor={toneColor(colors, ended.tone)}
       accessibilityElementsHidden
     />
   );
@@ -1052,12 +1061,9 @@ function CallRow({
           </Text>
         )}
         {/* Note that a call held for an answer is not working, so its line says so under it rather than turning. */}
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING && held?.waiting !== true}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={held?.waiting === true ? undefined : item.standing} />
       </Press>
-      {held === undefined ? null : (
+      {held === undefined || heldApart(item, held) ? null : (
         <View style={styles.body}>
           {/* Note that the presses are SwiftUI's, hosted in the row at the height they draw. */}
           <InlineHost matchContents={{ vertical: true }}>
@@ -1203,10 +1209,7 @@ function TodosRow({
             {item.summary}
           </Text>
         </View>
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={item.standing} />
       </Press>
       {item.open ? (
         <View style={[styles.body, styles.todos]}>
@@ -1634,7 +1637,7 @@ function FoldRow({
         >
           {item.summary}
         </Text>
-        <StandingMark running={item.running} failed={false} />
+        <StandingMark standing={item.running ? CALL_STANDING.RUNNING : undefined} />
       </Press>
     </View>
   );
@@ -2089,7 +2092,7 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
           </Text>
         )}
         {running && item.startedAt !== undefined ? <WorkerTime startedAt={item.startedAt} /> : null}
-        <StandingMark running={running} failed={item.standing === CALL_STANDING.FAILED} />
+        <StandingMark standing={item.standing} />
       </Press>
       {item.failure === undefined ? null : (
         <View style={[styles.body, styles.failure]}>
@@ -2298,9 +2301,12 @@ function TurnWriter({
 /** One of the transcript's rows, as its kind draws it. */
 function RowBody({
   item,
+  held,
   drawing,
 }: {
   readonly item: TranscriptItem;
+  /** The answer the agent holds the call it draws for, where it draws a call held for one. */
+  readonly held: HeldCall | undefined;
   readonly drawing: RowDrawing;
 }) {
   const colors = useColors();
@@ -2402,7 +2408,7 @@ function RowBody({
       return (
         <CallRow
           item={item}
-          held={drawing.heldCall?.(item.callId)}
+          held={held}
           drawing={drawing}
           onToggle={drawing.onToggle}
           onOpenThread={drawing.onOpenThread}
@@ -2591,7 +2597,12 @@ function RowBody({
   }
 }
 
-/** A row of the transcript, past its turn's seat where it stands under its writer, then in its slice of its step's card where one holds it (`CallGroup`), the card standing where a row at its depth stands. */
+/** Whether a call's answer stands in a card of its own after its step's card, as round 4's approval card stands (screen 3): a call held for the reader's answer in a card, which its step's card closes on (`inCallGroups`); else its answer stands under its line. */
+function heldApart(item: TranscriptItem, held: HeldCall): boolean {
+  return held.waiting && item.group !== undefined;
+}
+
+/** A row of the transcript, past its turn's seat where it stands under its writer, then in its slice of its step's card where one holds it (`CallGroup`), the card standing where a row at its depth stands, and a call held for the reader's answer standing it in a card of its own after it. */
 function TranscriptRow({
   item,
   drawing,
@@ -2613,13 +2624,25 @@ function TranscriptRow({
     );
   }
 
-  if (item.group === undefined) return <RowBody item={item} drawing={drawing} />;
+  const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
+
+  if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
 
   return (
     <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.EDGE }}>
       <CallGroup place={item.group.place}>
-        <RowBody item={item} drawing={drawing} />
+        <RowBody item={item} held={held} drawing={drawing} />
       </CallGroup>
+      {held === undefined || !heldApart(item, held) ? null : (
+        <CallGroup place={CALL_GROUP_PLACE.ALONE}>
+          <View style={styles.heldCard}>
+            {/* Note that the presses are SwiftUI's, hosted in the card at the height they draw. */}
+            <InlineHost matchContents={{ vertical: true }}>
+              <HeldCallBody held={held} />
+            </InlineHost>
+          </View>
+        </CallGroup>
+      )}
     </View>
   );
 }

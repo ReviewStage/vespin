@@ -2227,15 +2227,27 @@ function groupPlaceAt(at: number, count: number): CallGroupPlace {
   return at === count - 1 ? CALL_GROUP_PLACE.LAST : CALL_GROUP_PLACE.MIDDLE;
 }
 
-/** Where the step the row at `at` opens ends: past its last row, or past the row alone where it opens none. */
-function stepEnd(items: readonly TranscriptItem[], at: number): number {
+/** Whether a row is a call the agent holds for the reader's answer (`waiting`), whose card closes on it, so its answer stands in a card of its own after it, as round 4's approval card stands. */
+function waitsOnReader(
+  item: TranscriptItem | undefined,
+  waiting: ReadonlySet<string> | undefined,
+): boolean {
+  return item?.kind === TRANSCRIPT_ITEM.CALL && waiting?.has(item.callId) === true;
+}
+
+/** Where the step the row at `at` opens ends: past its last row, past a call waiting on the reader (`waiting`), or past the row alone where it opens none. */
+function stepEnd(
+  items: readonly TranscriptItem[],
+  at: number,
+  waiting: ReadonlySet<string> | undefined,
+): number {
   const first = items[at];
 
   if (first === undefined || !STEP_ROWS.has(first.kind)) return at + 1;
 
   let end = at + 1;
 
-  while (inStep(first, items[end])) end += 1;
+  while (!waitsOnReader(items[end - 1], waiting) && inStep(first, items[end])) end += 1;
 
   return end;
 }
@@ -2246,14 +2258,19 @@ function stepEnd(items: readonly TranscriptItem[], at: number): number {
  * folds, the thoughts between them, and whatever an open fold among them
  * holds, each row marked with where it stands in the card. Note that each
  * row stays an item of its own, so the list still draws, recycles and lazily
- * reads them one by one, the card drawn slice by slice; and that a run of
- * thoughts alone opens no card.
+ * reads them one by one, the card drawn slice by slice; that a run of
+ * thoughts alone opens no card; and that a call the agent holds for the
+ * reader's answer (`waiting`) closes its card, its answer standing in a
+ * card of its own after it.
  */
-function inCallGroups(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+function inCallGroups(
+  items: readonly TranscriptItem[],
+  waiting: ReadonlySet<string> | undefined,
+): readonly TranscriptItem[] {
   const grouped: TranscriptItem[] = [];
 
   for (let at = 0; at < items.length; ) {
-    const end = stepEnd(items, at);
+    const end = stepEnd(items, at, waiting);
     const step = items.slice(at, end);
     const depth = step[0]?.depth ?? 0;
 
@@ -2508,17 +2525,20 @@ export function transcriptItems(
   const last = placed.at(-1)?.message.id;
   const runs = inRuns(items, reading.now, undefined);
 
-  if (!reading.writing || last === undefined) return inCallGroups(runs);
+  if (!reading.writing || last === undefined) return inCallGroups(runs, reading.waitingCalls);
 
-  return inCallGroups([
-    ...runs,
-    {
-      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.WORKING,
-      words: WORKING_LINE,
-    },
-  ]);
+  return inCallGroups(
+    [
+      ...runs,
+      {
+        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.WORKING,
+        words: WORKING_LINE,
+      },
+    ],
+    reading.waitingCalls,
+  );
 }
 
 /** No thread's reason, for a chat read with none. */
@@ -2962,7 +2982,7 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return inCallGroups(drawn);
+  if (!reading.writing) return inCallGroups(drawn, reading.waitingCalls);
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
@@ -2973,18 +2993,21 @@ export function managerChatItems(
   });
 
   // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), a fold once the turn has done work, whose work stands below it, still moving, while it is open.
-  return inCallGroups([
-    ...drawn,
-    {
-      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.WORKING,
-      words: line?.words ?? WORKING_LINE,
-      chat: true,
-      workShown: view.live.length === 0 ? undefined : liveShown,
-    },
-    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
-  ]);
+  return inCallGroups(
+    [
+      ...drawn,
+      {
+        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.WORKING,
+        words: line?.words ?? WORKING_LINE,
+        chat: true,
+        workShown: view.live.length === 0 ? undefined : liveShown,
+      },
+      ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
+    ],
+    reading.waitingCalls,
+  );
 }
 
 /**
@@ -3108,6 +3131,7 @@ export function managerThreadItems(
 
   return inCallGroups(
     inRuns([...head, ...rule, ...lines, ...sending.map(({ item }) => item)], reading.now, runs),
+    reading.waitingCalls,
   );
 }
 

@@ -1623,6 +1623,22 @@ describe("a step's card", () => {
       [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 0],
     ]);
   });
+
+  it("closes on a call waiting on the reader, whose answer stands in a card of its own after it", () => {
+    const items = transcriptItems([WORK], {
+      ...READING,
+      toggles: NO_TOGGLES,
+      waitingCalls: new Set(["look"]),
+    });
+
+    expect(carded(items).slice(2, 6)).toEqual([
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      // Note that the rows after it are still the fold's, so their card stands a step further in.
+      [TRANSCRIPT_ITEM.THOUGHT, CALL_GROUP_PLACE.FIRST, 1],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 1],
+    ]);
+  });
 });
 
 describe("rowsNear", () => {
