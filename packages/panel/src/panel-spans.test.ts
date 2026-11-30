@@ -207,6 +207,67 @@ test("a key pressed in a timed box is timed to the paint after it, on the wall's
   ]);
 });
 
+test("a slow key is split past its handlers at the frame that drew it, beside the display's refresh interval", async () => {
+  // The page's clock is the test's, and each animation frame runs when the test lets it, at the time it says.
+  let clock = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const frames: FrameRequestCallback[] = [];
+
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frames.push(frame);
+
+    return frames.length;
+  });
+
+  const frameAt = (at: number) => {
+    clock = at;
+
+    for (const frame of frames.splice(0)) frame(at);
+  };
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(createElement(TimedBox, { name: PANEL_SPAN.KEYSTROKE_COMPOSER })));
+  const inside = document.querySelector("p");
+  assert.ok(inside);
+  const key = new KeyboardEvent("keydown", { bubbles: true });
+  inside.dispatchEvent(key);
+  const pressed = key.timeStamp;
+
+  // Its handlers end 9 ms in, its frame starts at 14 ms and its work there ends at 20 ms, and the paint lands at 32 ms.
+  frameAt(pressed + 14);
+  clock = pressed + 20;
+  await new Promise((done) => setTimeout(done, 0));
+  keyPressed(inside, {
+    startTime: pressed,
+    processingStart: pressed + 3,
+    processingEnd: pressed + 9,
+    duration: 32,
+  });
+  // The display's next frames come 8 ms apart, one dropped between the last two.
+  frameAt(pressed + 40);
+  frameAt(pressed + 48);
+  frameAt(pressed + 64);
+
+  assert.deepEqual(
+    recorded().map(({ name, waited, measured }) => ({ name, waited, measured })),
+    [
+      {
+        name: PANEL_SPAN.KEYSTROKE_COMPOSER,
+        waited: 32,
+        measured: {
+          "keystroke.input_delay_ms": 3,
+          "keystroke.processing_ms": 6,
+          "keystroke.frame_wait_ms": 5,
+          "keystroke.frame_main_ms": 6,
+          "keystroke.present_ms": 12,
+          "keystroke.refresh_interval_ms": 8,
+        },
+      },
+    ],
+  );
+});
+
 test("a box gone, or one in a window that records nothing, times no key", () => {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
