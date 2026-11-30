@@ -207,7 +207,6 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
-import type { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import {
   ChatMessageAsk,
@@ -526,7 +525,7 @@ function ItemMessage({
   inbox: TaskInboxControl | undefined;
   agent: ItemWriter;
   clamp: boolean;
-  images: Parameters<typeof MessageWords>[0]["images"];
+  images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
