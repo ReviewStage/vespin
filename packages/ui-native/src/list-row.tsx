@@ -833,17 +833,52 @@ export function RowFrame({
     return <HStack modifiers={frameModifiers}>{menu}</HStack>;
   }
 
-  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
-  const edges = [trailingActions, leadingActions] as const;
-
-  // Note that the swipes stand innermost of the frame's modifiers, as `@expo/ui`'s own swipe actions stood on the row's content inside its frame; their tree lists the trailing edge first, then the leading, as a press's place counts them.
-  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
-
+  // Note that the swipes stand innermost of the frame's modifiers, as `@expo/ui`'s own swipe actions stood on the row's content inside its frame.
   return (
-    <HStack modifiers={[rowSwipes(swipes, (path) => pressAt(edges, path)?.()), ...frameModifiers]}>
+    <HStack modifiers={[swipesOf(trailingActions, leadingActions, fills, inks), ...frameModifiers]}>
       {menu}
     </HStack>
   );
+}
+
+/** A row's swipes from either edge as the modifier the native module builds them from (`rowSwipes`), each act on its meaning's color (`SWIPE_FILL`); their tree lists the trailing edge first, then the leading, as a press's place counts them. */
+function swipesOf(
+  trailing: readonly RowSwipe[],
+  leading: readonly RowSwipe[],
+  fills: ReturnType<typeof useSystemColors>,
+  inks: MenuInks,
+): ModifierConfig {
+  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+  const edges = [trailing, leading] as const;
+  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
+
+  return rowSwipes(swipes, (path) => pressAt(edges, path)?.());
+}
+
+/**
+ * The swipes a view standing as a list's row carries from either edge, as
+ * every list's rows carry theirs (`swipesOf`): SwiftUI's own, built by the
+ * native module, colored for what each act means, the first on a full
+ * swipe; none where neither edge holds an act. Note that it goes on the
+ * list's row itself, since a list reads swipes off its row alone.
+ */
+export function useRowSwipes(
+  trailing: readonly RowSwipe[],
+  leading: readonly RowSwipe[],
+): ModifierConfig | undefined {
+  const colors = useColors();
+  const fills = useSystemColors();
+  const dark = useColorScheme() === "dark";
+
+  if (trailing.length + leading.length === 0) return undefined;
+
+  const inks: MenuInks = {
+    act: colors.TEXT_MUTED,
+    tone: (tone) => toneColor(colors, tone),
+    section: (color) => sectionInk(color, dark),
+  };
+
+  return swipesOf(trailing, leading, fills, inks);
 }
 
 /**

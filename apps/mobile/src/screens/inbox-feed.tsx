@@ -3,7 +3,7 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
+import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
@@ -32,7 +32,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -66,6 +66,7 @@ import {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
   feedCardBody,
   feedFootOf,
   GLYPH,
@@ -1174,6 +1175,78 @@ function AgentFailedCard({
   );
 }
 
+/** The open Inbox items of an entry that Resolve closes: its item, or the asks folded into its thread; none for an agent that failed. */
+function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
+  const items =
+    entry.kind === FEED_ENTRY.TASK_THREAD
+      ? [entry.item]
+      : entry.kind === FEED_ENTRY.MANAGER_THREAD
+        ? entry.asks.map(({ item }) => item)
+        : [];
+
+  return items.filter((item) => item.status === INBOX_STATUS.OPEN);
+}
+
+/**
+ * What a swipe across each card reveals, as the Inbox's rows reveal theirs:
+ * from the leading edge, Mark as read or unread, its item marked as the
+ * row's is, a Manager's thread or a failed agent by its own read mark; from
+ * the trailing edge, Resolve, while something of it stands open, which
+ * closes its item, or every open ask folded into its thread, unanswered,
+ * with Undo, as the panel's E does.
+ */
+function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
+  const acts = useInboxActs();
+  const hostActs = useHostActs();
+
+  return useCallback(
+    (entry: PhoneFeedEntry) => {
+      const markAgent = (
+        marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
+      ) =>
+        hostActs[ACT_KIND.AGENTS_MARK_READ](marked).catch((cause: unknown) =>
+          console.error("A feed entry was not marked.", cause),
+        );
+
+      const readMark = entry.unread ? READ_MARK.READ : READ_MARK.UNREAD;
+
+      const toggleRead = () => {
+        if (entry.kind === FEED_ENTRY.TASK_THREAD) acts.mark(entry.item, !entry.unread);
+        else if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
+          void markAgent({ agentId: entry.thread.agentId, readMark, thread: entry.thread.rootId });
+        else void markAgent({ agentId: entry.agent.id, readMark });
+      };
+
+      const open = openItemsOf(entry);
+
+      return {
+        leading: [
+          {
+            label: entry.unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
+            symbol: entry.unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
+            tone: ROW_ACTION_TONE.READ,
+            onPress: toggleRead,
+          },
+        ],
+        trailing:
+          open.length === 0
+            ? []
+            : [
+                {
+                  label: RESOLVE,
+                  symbol: GLYPH.RESOLVED,
+                  tone: ROW_ACTION_TONE.DONE,
+                  onPress: () => {
+                    for (const item of open) acts.resolve(item);
+                  },
+                },
+              ],
+      };
+    },
+    [acts, hostActs],
+  );
+}
+
 /** One entry's card, by what it is. */
 function FeedEntryCard({
   entry,
@@ -1224,6 +1297,7 @@ export function InboxFeedList({
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
+  const swipesOf = useFeedSwipes();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
@@ -1288,6 +1362,7 @@ export function InboxFeedList({
       entries={entries}
       keyOf={entryKey}
       card={card}
+      swipesOf={swipesOf}
       onRefresh={onRefresh}
       empty={empty}
       narrowing={narrowing}
