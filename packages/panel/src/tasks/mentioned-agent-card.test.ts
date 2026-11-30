@@ -337,6 +337,27 @@ test("chips of agents off their task's page read nothing, and hang their tab's c
   assert.deepEqual(agentReads(), []);
 });
 
+test("choosing the task chip on an agent's card puts the card away, though the chip's press goes no further than the chip", async () => {
+  const container = await drawn(mentionOf(PRORATE, "Prorate"), LISTED_STATE);
+  const chip = container.querySelector("[data-mention-ref]");
+  assert.ok(chip, "the agent is drawn as its chip");
+  restOn(chip);
+  await settle();
+  const taskChip = document.querySelector("[data-agent-card] [data-mention-ref]");
+  assert.ok(taskChip, "the card names its task by its chip");
+
+  act(() => {
+    taskChip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await settle();
+
+  assert.equal(
+    document.querySelector("[data-agent-card]") === null,
+    true,
+    "the agent's card is put away",
+  );
+});
+
 test("a mention of an agent on another task, laid in a message box as an Inbox answer's is, wears where it stands as the task list carries it", async () => {
   // The box stands on another task's page, whose doors know only that task's agents.
   const container = await drawnElement(
