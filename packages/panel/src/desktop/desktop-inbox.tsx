@@ -13,6 +13,7 @@ import {
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import type { DescriptionMention } from "@repo/features/mention-link";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -265,10 +266,18 @@ function FeedInbox({
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
   // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
   const openedUnread = useRef(new Map<string, boolean>());
+  // Each Manager thread opened beside the feed's mark as it opened, by its Manager and then its root, which its New stands by, since opening it reads it.
+  const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
   // A card's View thread opens its thread beside the feed through the window's one door for a press, the panel taking the keys, so ⌘W closes it.
-  const viewThread = ({ tab, unread }: ViewedThread) => {
+  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
     if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
+
+    if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
+      const byRoot = openedMarks.current.get(tab.manager) ?? new Map<string, NewLineMark>();
+      byRoot.set(tab.thread, mark);
+      openedMarks.current.set(tab.manager, byRoot);
+    }
 
     pressTab(
       { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
@@ -360,7 +369,13 @@ function FeedInbox({
                 phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
                 taskOfTab={tasks}
                 thread={(tab) => (
-                  <FeedManagerThreadTab key={tab.thread} tab={tab} tasks={tasks} agents={named} />
+                  <FeedManagerThreadTab
+                    key={tab.thread}
+                    tab={tab}
+                    tasks={tasks}
+                    agents={named}
+                    opened={openedMarks.current.get(tab.manager)?.get(tab.thread)}
+                  />
                 )}
                 inboxThread={(tab) => (
                   <InboxThreadTab

@@ -19,6 +19,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_REACTION_REFUSED_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import type { NewLineMark } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
@@ -150,6 +151,7 @@ function ChatBesideThread({
   control,
   opened,
   alone,
+  openedMark,
 }: {
   agent: AgentSummary;
   control: ReturnType<typeof agentsControl>;
@@ -157,6 +159,8 @@ function ChatBesideThread({
   opened: string | undefined;
   /** Whether the thread stands with no chat beside it, as beside the Manager's Overview. */
   alone: boolean;
+  /** The thread's mark as a card's press opened it, which that press read; none where nothing read it on opening. */
+  openedMark: NewLineMark | undefined;
 }): ReactNode {
   const [open, setOpen] = useState<string | undefined>(opened);
 
@@ -169,7 +173,13 @@ function ChatBesideThread({
       : createElement(
           "div",
           { "data-thread-tab": "" },
-          createElement(ManagerThreadTab, { agent, control, shown: true, root: open }),
+          createElement(ManagerThreadTab, {
+            agent,
+            control,
+            shown: true,
+            root: open,
+            opened: openedMark,
+          }),
         ),
   );
 }
@@ -196,6 +206,8 @@ async function drawChat(
     readonly threadMarksRefused?: () => boolean;
     /** The Manager chat threads the reader is in, as the threads read holds them as the page opens. */
     readonly threads?: readonly ManagerThreadView[];
+    /** The opened thread's mark as a card's press opened it, which that press read. */
+    readonly openedMark?: NewLineMark;
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
     readonly linkedUnder?: string;
   } = {},
@@ -314,6 +326,7 @@ async function drawChat(
                   control,
                   opened: held.opened,
                   alone: held.alone === true,
+                  openedMark: held.openedMark,
                 }),
                 createElement(ToastHost),
               ),
@@ -810,15 +823,22 @@ test.each(BEGUN_MARKS)(
   },
 );
 
-/** The reader's own mark of a thread as its tab opens: past its root, or none of its own, as a thread read with its whole chat comes, which reads its replies alone unread. */
-const THREAD_OPENING_MARKS = [
-  { mark: "past its root", readThrough: 1_500 },
-  { mark: "none of its own", readThrough: null },
+/** How a thread's tab opens: by the reader's own mark of it as the threads read carries it (past its root; none of its own, as a thread read with its whole chat comes, which reads its replies alone unread; or just before its root, as Mark as unread on the root sets it), by the mark a card's press opened it on and read past, or with its reply delivered by the threads read before the chat's own read. */
+const THREAD_OPENINGS = [
+  { opening: "its mark past its root", readThrough: 1_500 },
+  { opening: "no mark of its own", readThrough: null },
+  { opening: "its mark just before its root", readThrough: 999 },
+  {
+    opening: "the mark a card's press opened it on and read past",
+    readThrough: 2_500,
+    openedMark: { unread: true, readThrough: 1_500 },
+  },
+  { opening: "its reply on the threads read before the chat's", readThrough: 1_500, ahead: true },
 ] as const;
 
-test.each(THREAD_OPENING_MARKS)(
-  "a thread's tab, its mark $mark as it opens, stands New over the first reply someone else wrote, never its root, and holds it there while it stays shown, though its looks move the mark past it and a reply lands after",
-  async ({ readThrough }) => {
+test.each(THREAD_OPENINGS)(
+  "a thread's tab, opened on $opening, stands New over the first reply someone else wrote, never its root, and holds it there while it stays shown, though its looks move the mark past it and a reply lands after",
+  async (opening) => {
     const thread = [
       row("first", 1, "On it."),
       { ...row("asked", 2, "Which repo?", CHARLES), threadRoot: "first" },
@@ -849,15 +869,18 @@ test.each(THREAD_OPENING_MARKS)(
       };
     };
 
-    const { container } = await drawChat(thread, {
+    const ahead = "ahead" in opening;
+
+    const { container } = await drawChat(ahead ? thread.slice(0, 1) : thread, {
       opened: "first",
       alone: true,
-      threads: [view(readThrough)],
+      threads: [view(opening.readThrough)],
+      ...("openedMark" in opening ? { openedMark: opening.openedMark } : undefined),
     });
 
     const opened = newOver(container);
 
-    // The tab's look reads the thread through, and Charles replies after.
+    // The tab's look reads the thread through, the chat delivers every reply, and Charles replies after.
     thread.push({ ...row("again", 3, "The web app's.", CHARLES), threadRoot: "first" });
     act(() => {
       testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
@@ -870,7 +893,11 @@ test.each(THREAD_OPENING_MARKS)(
     });
     await settleQueries();
 
-    assert.deepEqual([opened, newOver(container)], ["Which repo?", "Which repo?"]);
+    // Note that a reply the chat has yet to deliver stands under no New until it does.
+    assert.deepEqual(
+      [opened, newOver(container)],
+      [ahead ? undefined : "Which repo?", "Which repo?"],
+    );
   },
 );
 

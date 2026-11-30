@@ -76,10 +76,11 @@ import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-fac
 import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
 import {
+  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
-  newLineOf,
+  paneNewLineOf,
 } from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -1477,16 +1478,19 @@ export function ManagerChatTab({
 }
 
 /** A thread the reader's threads read does not hold, which stands nothing new. */
-const NOT_IN_THREADS = { unread: false, readThrough: null } as const;
+const NOT_IN_THREADS = { mark: { unread: false, readThrough: null }, replies: [] } as const;
 
 /** A thread's message as New weighs it (`@repo/features/new-line-model`). */
-function threadLineMessage(line: ManagerChatLine, readerId: string | undefined): NewLineMessage {
-  const { id, createdAt, authorUserId } = line.message;
+function threadLineMessage(
+  message: ManagerChatLiveMessage,
+  readerId: string | undefined,
+): NewLineMessage {
+  const { id, createdAt, authorUserId } = message;
 
   return { id, at: createdAt, own: readerId !== undefined && authorUserId === readerId };
 }
 
-/** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, and the thread's root and replies as the chat holds them, oldest first. */
+/** What a thread's tab weighs its New by: the thread, the reader, whether the tab stands shown, the thread's root and replies as the chat holds them, oldest first, and the mark it was opened on, where the press that opened it read it. */
 interface ThreadNewLooking {
   readonly agentId: string;
   readonly root: string;
@@ -1494,19 +1498,23 @@ interface ThreadNewLooking {
   readonly shown: boolean;
   readonly rootLine: ManagerChatLine | undefined;
   readonly replies: readonly ManagerChatLine[];
+  readonly opened: NewLineMark | undefined;
 }
 
 /**
  * The id of the reply a thread's tab stands New over: the first reply
  * someone else wrote past the reader's own mark of the thread (`thread_read`,
- * as the threads read carries it), or the first of theirs where the thread
- * holds no mark of its own, as it stood the first time the tab was shown
- * with the thread drawn and its mark read; never its root. It holds there
- * while the tab stays shown, so the tab's own looks moving the mark
- * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
- * under it, as Slack's New line stands; the tab shown again weighs it
- * afresh. None where nothing stood new, or the threads read does not hold
- * the thread.
+ * as the threads read carries it, or as it stood as a card's press opened
+ * the tab, `opened`, since that press reads it), or the first of theirs
+ * where the thread holds no mark of its own, as it stood the first time the
+ * tab was shown with the thread drawn and its mark read; never its root
+ * (`paneNewLineOf`). It weighs every reply the chat or the threads read
+ * holds, so one the threads read delivers first still takes New, which
+ * stands over it once the chat draws it. It holds there while the tab stays
+ * shown, so the tab's own looks moving the mark (`useManagerThreadLooks`)
+ * leave it, and a reply landing meanwhile stands under it, as Slack's New
+ * line stands; the tab shown again weighs it afresh. None where nothing
+ * stood new, or the threads read does not hold the thread.
  */
 function useThreadNewLine({
   agentId,
@@ -1515,37 +1523,40 @@ function useThreadNewLine({
   shown,
   rootLine,
   replies,
+  opened,
 }: ThreadNewLooking): string | undefined {
-  const { data: mark } = useQuery({
+  const { data: held } = useQuery({
     ...managerThreadsQuery(readerId),
     select: (page) => {
       const thread = page.threads.find((each) => each.agentId === agentId && each.rootId === root);
 
       return thread === undefined
         ? NOT_IN_THREADS
-        : { unread: thread.unread, readThrough: thread.readThrough };
+        : {
+            mark: { unread: thread.unread, readThrough: thread.readThrough },
+            replies: [...thread.askedEarlier, ...thread.replies],
+          };
     },
   });
 
-  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh.
-  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds() }));
+  // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened.
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opening: true }));
 
-  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds() });
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opening: false });
 
-  const lines = replies.map((reply) => threadLineMessage(reply, readerId));
+  const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
+  const mark = (stay.opening ? opened : undefined) ?? held?.mark;
+
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
 
   // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
   const line = stay.holds.line(
     root,
     shown && rootLine !== undefined && mark !== undefined,
-    mark === undefined || rootLine === undefined
-      ? null
-      : newLineOf({
-          root: threadLineMessage(rootLine, readerId),
-          replies: lines,
-          unread: mark.unread,
-          readThrough: mark.readThrough,
-        }),
+    mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
   );
 
   const at = newLineAt(lines, line);
@@ -1591,9 +1602,12 @@ export function ManagerThreadTab({
   cards,
   onGone,
   place,
+  opened,
 }: Omit<ManagerChatTabDoors, "threads"> & {
   /** The message the thread stands on, by its id. */
   root: string;
+  /** The reader's mark of the thread as a card's press opened the tab, which that press reads, and New stands by; none where nothing read it on opening, and the threads read's mark stands. */
+  opened?: NewLineMark | undefined;
   /** Hears that the root is gone from the chat, read to its start, where the thread's holder lets it go rather than saying so; none where the tab says it. */
   onGone?: (() => void) | undefined;
   /** Where the thread's holder keeps it scrolled across its openings; none where it opens at its end each time. */
@@ -1671,6 +1685,7 @@ export function ManagerThreadTab({
     shown,
     rootLine,
     replies: replies ?? NO_LINES,
+    opened,
   });
 
   const newKey =

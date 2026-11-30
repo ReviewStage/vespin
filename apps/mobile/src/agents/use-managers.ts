@@ -27,7 +27,7 @@ import {
   type NewLineMessage,
   newLineAt,
   newLineHolds,
-  newLineOf,
+  paneNewLineOf,
 } from "@repo/features/new-line-model";
 import type { PinPlace } from "@repo/features/pin-order";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
@@ -321,14 +321,16 @@ function threadLineMessage(
  * tab does (`manager-chat-tab.tsx`): the first reply someone else wrote past
  * the reader's own mark of the thread, as their Manager threads carry it, or
  * the first of theirs where the thread holds no mark of its own, never its
- * root, as it stood when the page came to the front with the thread and
- * its mark read. It holds there while the page stays in front, so the
- * page's own looks moving the mark (`useManagerThreadLooks`) leave it, and a
- * reply landing meanwhile stands under it, as Slack's New line stands; the
- * page come back to weighs it afresh. None where nothing stood new, or the
- * reader's threads do not hold it. Note that the page calls it before its
- * looks, so that coming to the front takes the line before the look moves
- * the mark.
+ * root (`paneNewLineOf`), as it stood when the page came to the front with
+ * the thread and its mark read. It weighs every reply the chat or the
+ * threads read holds, so one the threads read delivers first still takes
+ * New, which stands over it once the chat draws it. It holds there while
+ * the page stays in front, so the page's own looks moving the mark
+ * (`useManagerThreadLooks`) leave it, and a reply landing meanwhile stands
+ * under it, as Slack's New line stands; the page come back to weighs it
+ * afresh. None where nothing stood new, or the reader's threads do not hold
+ * it. Note that the page calls it before its looks, so that coming to the
+ * front takes the line before the look moves the mark.
  */
 export function useThreadNewLine(
   agentId: string,
@@ -347,15 +349,17 @@ export function useThreadNewLine(
   const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
   const ready = rootLine !== undefined && page !== undefined;
 
-  const fresh: NewLine =
-    rootLine === undefined || page === undefined
-      ? null
-      : newLineOf({
-          root: threadLineMessage(rootLine.message, readerId),
-          replies: lines,
-          unread: thread?.unread ?? false,
-          readThrough: thread?.readThrough ?? null,
-        });
+  // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
+  const delivered = [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map((reply) =>
+    threadLineMessage(reply, readerId),
+  );
+
+  const fresh: NewLine = ready
+    ? paneNewLineOf([lines, delivered], {
+        unread: thread?.unread ?? false,
+        readThrough: thread?.readThrough ?? null,
+      })
+    : null;
 
   // Note that coming to the front takes the line from the page as last drawn, before the look that coming to the front sends moves the mark.
   const latest = useRef({ ready, fresh });
