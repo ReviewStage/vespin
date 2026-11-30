@@ -3,6 +3,7 @@ import { defineRule } from "@oxlint/plugins";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 import {
+  asksToLog,
   FAILING,
   HANDED_THE_FAILURE,
   handlerLogs,
@@ -61,6 +62,12 @@ function dataFirstArity(name: string): number {
   return RECOVERIES.get(name) ?? Number.POSITIVE_INFINITY;
 }
 
+/** Whether a recovery's call is its curried form, a pipe step: fewer arguments than data-first, or `Effect.ignore` handed only its options. */
+function isCurried(name: string, args: readonly Node[]): boolean {
+  if (LOGGING_OPTION.has(name) && args.length === 1) return args[0]?.type === "ObjectExpression";
+  return args.length < dataFirstArity(name);
+}
+
 /** Whether a handler is written in place and answers by failing again, as `() => Effect.fail(…)` does, which recovers nothing. */
 function failsAgain(handler: Node, effects: ReadonlySet<string>): boolean {
   if (handler.type !== "ArrowFunctionExpression" || handler.body.type !== "CallExpression") {
@@ -77,9 +84,7 @@ function failsAgain(handler: Node, effects: ReadonlySet<string>): boolean {
  * it is handed. A named handler, such as a refusal mapper, is not judged.
  */
 function passesOver(name: string, args: readonly Node[], effects: ReadonlySet<string>): boolean {
-  if (LOGGING_OPTION.has(name)) {
-    return !args.some((argument) => argument.type === "ObjectExpression");
-  }
+  if (LOGGING_OPTION.has(name)) return !args.some((argument) => asksToLog(argument));
   const handler = args.at(-1);
   // Note that `orElseSucceed`'s thunk answers a value whatever it is named, so it always recovers.
   if (dataFirstArity(name) === 1 || name === "orElseSucceed" || handler === undefined) return true;
@@ -179,7 +184,7 @@ export const storeFailureLoggedRule = defineRule({
           passesOver(step.name, step.args, effects)
         ) {
           const [input] = step.args;
-          if (input !== undefined && step.args.length >= dataFirstArity(step.name)) {
+          if (input !== undefined && !isCurried(step.name, step.args)) {
             const read = unloggedRead(input);
             if (read !== undefined) report(node, step.name, read);
           }
@@ -194,7 +199,7 @@ export const storeFailureLoggedRule = defineRule({
           if (isLoggingTap(argument)) return;
           const piped = combinatorOf(argument, effects);
           if (piped === undefined) continue;
-          if (RECOVERIES.has(piped.name) && piped.args.length < dataFirstArity(piped.name)) {
+          if (RECOVERIES.has(piped.name) && isCurried(piped.name, piped.args)) {
             if (!passesOver(piped.name, piped.args, effects)) return;
             report(argument, piped.name, read);
             return;

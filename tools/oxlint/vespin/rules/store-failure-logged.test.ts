@@ -70,6 +70,14 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
       "orElseSucceed",
     ),
     unlogged("readAgentContext(u, a).pipe(Effect.ignore);", "ignore"),
+    // Effect's options log only where `log` is truthy.
+    unlogged('Effect.ignore(readAgentContext(u, a), { message: "lost" });', "ignore"),
+    unlogged("readAgentContext(u, a).pipe(Effect.ignore({ log: false }));", "ignore"),
+    // `tapCause` hands its handler a Cause, which a store logger passes over.
+    unlogged(
+      "readAgentContext(u, a).pipe(Effect.tapCause(logStoreFailureAmong), Effect.ignore);",
+      "ignore",
+    ),
     unlogged("readAgentContext(u, a).pipe(Effect.orElseSucceed(constNone));", "orElseSucceed"),
     unlogged("Effect.option(readAgentContext(u, a).pipe(Effect.map(f)));", "option"),
     // A tap after the recovery is too late: the failure is gone by then.

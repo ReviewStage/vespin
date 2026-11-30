@@ -27,8 +27,8 @@ export const LOGGING_OPTION: ReadonlySet<string> = new Set(["ignore", "ignoreCau
 /** The constructors a handler fails again with, which recovers nothing. */
 export const FAILING: ReadonlySet<string> = new Set(["die", "fail", "failCause", "failSync"]);
 
-/** The taps that, handed a store logger, write the failure down before it goes on. */
-export const LOGGING_TAPS: ReadonlySet<string> = new Set(["tapError", "tapCause"]);
+/** The taps that, handed a store logger, write the failure down before it goes on: `tapError` alone, since `tapCause` hands its handler a `Cause`, which no store logger reads. */
+export const LOGGING_TAPS: ReadonlySet<string> = new Set(["tapError"]);
 
 /** The combinators that change the failure or answer it themselves, after which it is no store read's left to recover from. */
 export const SEALING: ReadonlySet<string> = new Set([
@@ -62,6 +62,22 @@ const STORE_MODEL_MODULE = /^@repo\/database\/models\//u;
 /** Whether a module is one of the store's models. */
 export function isStoreModelModule(source: string): boolean {
   return STORE_MODEL_MODULE.test(source);
+}
+
+/** Whether a recovery's options ask it to log: an object whose `log` is anything but a literal `false`, as Effect logs only where it is truthy. */
+export function asksToLog(options: ESTree.Node): boolean {
+  if (options.type !== "ObjectExpression") return false;
+  return options.properties.some(
+    (property) =>
+      property.type === "Property" &&
+      !property.computed &&
+      property.key.type === "Identifier" &&
+      property.key.name === "log" &&
+      !(
+        property.value.type === "Literal" &&
+        (property.value.value === false || property.value.value === null)
+      ),
+  );
 }
 
 /** The recoveries whose handler is handed the failure, and so may write it down itself. */
