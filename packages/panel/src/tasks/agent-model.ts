@@ -55,7 +55,7 @@ import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/gl
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { type OfferedModel, readModelChoice } from "@repo/features/model-search";
+import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -1055,27 +1055,11 @@ export { agentName, modelLabel, providerOf };
 /** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
-/** What the Fast row says where the service withholds the model's fast version because Anthropic never granted the organization of the key the account's agents run on fast mode. */
-const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
-
 /** Where an organization asks Anthropic for fast mode, which it grants organization by organization. */
 export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 
 /** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
-
-/** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
-}
 
 /**
  * What a choice says after its model's name: the effort, Fast or Ultrafast

@@ -79,7 +79,7 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { choiceAtModel } from "@repo/features/model-effort";
 import { agentName } from "@repo/features/model-label";
-import { pickedModelId, readModelChoice } from "@repo/features/model-search";
+import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -120,6 +120,8 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  SpeedRow,
+  type SpeedRowChoice,
   ToggleRow,
   useAsyncAction,
   useColors,
@@ -392,7 +394,7 @@ function ScheduleRows({
   );
 }
 
-/** The model and effort a new agent runs on, from the catalog, the account's default until one is picked. */
+/** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
   choice,
   onChoice,
@@ -408,6 +410,22 @@ function ModelRows({
   if (catalog === undefined || shown === undefined) {
     return <LoadingRow words={AUTOMATION_EDITOR_WORDS.DEFAULT_MODEL} />;
   }
+
+  const speeds = speedRead(catalog, shown.model);
+
+  // Note that a move between speeds keeps the effort and window where the version lists them, as a pick of a model does.
+  const speed: SpeedRowChoice | undefined =
+    speeds === undefined || "resting" in speeds
+      ? speeds
+      : {
+          speeds: speeds.speeds,
+          picked: speeds.speed,
+          onPick: (picked) => {
+            const next = choiceAtModel(catalog, speeds.idAt(picked), shown);
+
+            if (next !== undefined && next.model !== shown.model) onChoice(next);
+          },
+        };
 
   return (
     <>
@@ -427,6 +445,7 @@ function ModelRows({
         picked={shown.effort}
         onPick={(effort) => onChoice({ model: shown.model, effort })}
       />
+      {speed === undefined ? null : <SpeedRow speed={speed} />}
     </>
   );
 }
