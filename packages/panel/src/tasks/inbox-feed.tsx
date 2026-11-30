@@ -1644,7 +1644,10 @@ function ManagerThreadCard({
 
   // Note that the card keeps the replies it drew while the feed stays open, those the read lets go as a reply lands among them, so a reply landing adds under them rather than folding the oldest away.
   // Note that only the latest replies are held, those its asks are keyed by standing apart as the read carries them.
-  const shown = useShownReplies(entry.key, near, read.replies, true);
+  const kept = useShownReplies(entry.key, near, read.replies, true);
+  // Note that a held reply the latest let go into the replies its asks are keyed by is drawn from that newest copy, so an edit to it is drawn.
+  const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
+  const shown = kept.map((reply) => newest.get(reply.id) ?? reply);
   const shownIds = new Set(shown.map((reply) => reply.id));
 
   const thread: ManagerThreadView = {

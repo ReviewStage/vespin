@@ -515,9 +515,24 @@ function TaskThreadCard({
     [entry.due, doors.remind, item],
   );
 
+  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
+  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
+  const [rootMessage, ...threadReplies] = thread;
+
+  // Note that the card keeps the replies it drew while the feed stays in front, held as the tail's own messages and drawn afresh each time, so a reply the tail lets go still wears the reminder, menu and media the item gives it now.
+  const keptReplies = doors.shownReplies.shown(entry.key, true, whole ? threadReplies : thread, {
+    count: FEED_REPLIES_SHOWN,
+    partial: !whole,
+  });
+
+  const drawnMessages = useMemo(
+    () => (whole && rootMessage !== undefined ? [rootMessage, ...keptReplies] : keptReplies),
+    [whole, rootMessage, keptReplies],
+  );
+
   const messages = useMemo(
     () =>
-      itemCardMessages(item, thread, { name: agentName, harness }, doors, {
+      itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
         markUnread: () => inboxActs.mark(item, true),
         reminds: true,
         dueAt: entry.dueAt,
@@ -532,7 +547,7 @@ function TaskThreadCard({
     [
       item,
       entry.dueAt,
-      thread,
+      drawnMessages,
       agentName,
       harness,
       doors,
@@ -549,15 +564,14 @@ function TaskThreadCard({
   const words = useMemo(() => messages.map((message) => message.words), [messages]);
   const drawing = useCardDrawing(doors.drawing, words, feedThreadPlace(entry, undefined));
 
-  // Note that a tail shorter than the most a row carries is the whole thread, so its first message is the root; a longer thread's root is not read until it opens.
-  const whole = item.digest.tail.length < INBOX_PREVIEW_TAIL;
   const weighed = messages.map((message) => ({ ...message, own: ownMessage(message, readerId) }));
   const [first, ...rest] = weighed;
 
   const drawnThread = {
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
-    replyCount: whole ? rest.length : undefined,
+    // Note that the fold counts every reply of the whole thread, those the card draws among them.
+    replyCount: whole ? threadReplies.length : undefined,
     // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
     unread: isUnread(item),
   };
@@ -565,10 +579,7 @@ function TaskThreadCard({
   const body = feedCardBody(
     drawnThread,
     doors.newLines.line(entry.key, true, newLineOf(drawnThread)),
-    doors.shownReplies.shown(entry.key, true, drawnThread.replies, {
-      count: FEED_REPLIES_SHOWN,
-      partial: !whole,
-    }),
+    drawnThread.replies,
   );
 
   const openPlace = () =>
@@ -768,11 +779,17 @@ function ManagerThreadCard({
   });
 
   const thread = useMemo(() => {
-    const shownIds = new Set(heldReplies.map((reply) => reply.id));
+    // Note that a held reply the latest let go into the replies its asks are keyed by is drawn from that newest copy, so an edit to it is drawn.
+    const newest = new Map(
+      [...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]),
+    );
+
+    const shown = heldReplies.map((reply) => newest.get(reply.id) ?? reply);
+    const shownIds = new Set(shown.map((reply) => reply.id));
 
     return {
       ...read,
-      replies: heldReplies,
+      replies: shown,
       askedEarlier: read.askedEarlier.filter((reply) => !shownIds.has(reply.id)),
     };
   }, [read, heldReplies]);
