@@ -603,19 +603,22 @@ export type OptionKeys = () => boolean;
 
 /**
  * The place that gives the number keys to the open asks drawn under it,
- * which draws their options numbered: a feed card the keyboard stands on,
- * or a thread's tab while it has the keyboard. None where no place gives
- * them, whose options are drawn unnumbered, since no key would pick them.
+ * which draws their options numbered: the classic Inbox's pane, a feed card
+ * the keyboard stands on, or a thread standing in the column of its page
+ * that holds the keys (`useColumnFocus`). None where no place gives them,
+ * whose options are drawn unnumbered, since no key would pick them.
  */
 export const OptionKeysContext = createContext<OptionKeys | undefined>(undefined);
 
-/** The number keys given to whatever stands inside `place` while the keyboard is in it, as a thread's tab holds them. */
-export function useOptionKeysWithin(place: React.RefObject<HTMLElement | null>): OptionKeys {
+/** The number keys heard while nothing holds the keyboard or what does stands inside `page`, so a focused row outside it, as a sidebar row, keeps its own keys. */
+export function useOptionKeysIn(page: React.RefObject<HTMLElement | null>): OptionKeys {
   return useCallback(() => {
     const focused = document.activeElement;
 
-    return focused !== null && place.current?.contains(focused) === true;
-  }, [place]);
+    return (
+      focused === null || focused === document.body || page.current?.contains(focused) === true
+    );
+  }, [page]);
 }
 
 /**

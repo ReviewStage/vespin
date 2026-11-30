@@ -42,7 +42,7 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -58,6 +58,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useNamedTask, useTaskListCollections, useTaskNames } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
+import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import {
   INBOX_COLUMNS,
   INBOX_VIEW,
@@ -266,6 +267,19 @@ function FeedInbox({
   const views = useTabViews();
   // The panel holds the keys while the focus went into it last, or while it fills the window over the feed.
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  // Note that the number keys pick an open ask's options in the column that holds the keys alone: the feed's card the keyboard stands on, or the thread beside it.
+  const area = useRef<HTMLDivElement | null>(null);
+  const optionKeys = useOptionKeysIn(area);
+
+  const placeArea = useCallback(
+    (element: HTMLDivElement | null) => {
+      area.current = element;
+      onArea(element);
+    },
+    [onArea],
+  );
+
+  const sideOptionKeys = sideFocused ? optionKeys : undefined;
   // Whether each Inbox thread opened beside the feed was unread as it opened, which its New stands by, since opening it reads it.
   const openedUnread = useRef(new Map<string, boolean>());
   // Each Manager thread opened beside the feed's mark as it opened, by its Manager and then its root, which its New stands by, since opening it reads it.
@@ -327,7 +341,7 @@ function FeedInbox({
         {/* Note that a card and its thread beside the feed write through its item's one controller, so an item's replies queue as one. */}
         <FeedThreadsProvider readerId={tasks.me} agents={named} tasks={tasks}>
           <div
-            ref={onArea}
+            ref={placeArea}
             className="desktop-task relative flex min-h-0 flex-1"
             data-panel-open={String(sidePanel.open)}
             data-page="inbox"
@@ -354,6 +368,7 @@ function FeedInbox({
                   head={head}
                   phone={phone}
                   onViewThread={viewThread}
+                  keysAside={sideFocused}
                 />
               </Fill>
             </PageFind>
@@ -379,25 +394,29 @@ function FeedInbox({
                 phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
                 taskOfTab={tasks}
                 thread={(tab) => (
-                  <FeedManagerThreadTab
-                    key={tab.thread}
-                    tab={tab}
-                    tasks={tasks}
-                    agents={named}
-                    opened={openingOf(tab)}
-                  />
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <FeedManagerThreadTab
+                      key={tab.thread}
+                      tab={tab}
+                      tasks={tasks}
+                      agents={named}
+                      opened={openingOf(tab)}
+                    />
+                  </OptionKeysContext.Provider>
                 )}
                 inboxThread={(tab) => (
-                  <InboxThreadTab
-                    key={tab.inboxThread}
-                    itemId={tab.inboxThread}
-                    groups={shownGroups}
-                    whole={shownWhole}
-                    unread={openedUnread.current.get(tab.inboxThread) ?? false}
-                    tasks={tasks}
-                    agents={named}
-                    marks={marks}
-                  />
+                  <OptionKeysContext.Provider value={sideOptionKeys}>
+                    <InboxThreadTab
+                      key={tab.inboxThread}
+                      itemId={tab.inboxThread}
+                      groups={shownGroups}
+                      whole={shownWhole}
+                      unread={openedUnread.current.get(tab.inboxThread) ?? false}
+                      tasks={tasks}
+                      agents={named}
+                      marks={marks}
+                    />
+                  </OptionKeysContext.Provider>
                 )}
               />
             ) : null}

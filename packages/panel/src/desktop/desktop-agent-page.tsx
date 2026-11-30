@@ -125,6 +125,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
@@ -680,6 +681,8 @@ function OwnAgentPage({
   const drawing = useSidePanelDrawing(sidePanel);
   // The panel holds the keys while the focus went into it last, or while it fills the window over the page.
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+  // Note that the number keys pick an open ask's options in the place that holds the keys alone: a thread in the panel, or the thread beside the chat while the reader is in it.
+  const optionKeys = useOptionKeysIn(area);
 
   const openPullRequest = useSteadyDoor((pullRequest: NumberedAddress) =>
     showPullRequest(
@@ -889,21 +892,25 @@ function OwnAgentPage({
             </Tooltip>
           }
         />
-        <ManagerThreadTab
-          key={besideThread}
-          agent={summary}
-          control={agents}
-          // Note that a panel filling the window covers the thread, so the thread is not shown beneath it.
-          shown={tasks.shown && !sidePanel.fullScreen}
-          root={besideThread}
-          onOpenTarget={openTarget}
-          cards={cards.agent(agent.id)}
-          // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone, unless another was opened over it since, as a link to a reply opens its own.
-          onGone={() => closeGone(besideThread)}
-          // Note that the thread opens where it was left scrolled, as the chat beside it does.
-          place={held.threadPlace(besideThread)}
-          takesFocus={besideThread !== reopened.current || split.alone}
-        />
+        <OptionKeysContext.Provider
+          value={tasks.shown && !sideFocused && split.sideHeld ? optionKeys : undefined}
+        >
+          <ManagerThreadTab
+            key={besideThread}
+            agent={summary}
+            control={agents}
+            // Note that a panel filling the window covers the thread, so the thread is not shown beneath it.
+            shown={tasks.shown && !sidePanel.fullScreen}
+            root={besideThread}
+            onOpenTarget={openTarget}
+            cards={cards.agent(agent.id)}
+            // Note that a thread whose root is gone, as a rewind or a delete while the page was away leaves it, shuts quietly, the chat standing alone, unless another was opened over it since, as a link to a reply opens its own.
+            onGone={() => closeGone(besideThread)}
+            // Note that the thread opens where it was left scrolled, as the chat beside it does.
+            place={held.threadPlace(besideThread)}
+            takesFocus={besideThread !== reopened.current || split.alone}
+          />
+        </OptionKeysContext.Provider>
       </FindScope>
     );
 
@@ -911,15 +918,17 @@ function OwnAgentPage({
     summary === undefined || !manager
       ? undefined
       : (tab: ThreadStripTab) => (
-          <ManagerThreadTab
-            key={tab.thread}
-            agent={summary}
-            control={agents}
-            shown={tasks.shown}
-            root={tab.thread}
-            onOpenTarget={openTarget}
-            cards={cards.agent(agent.id)}
-          />
+          <OptionKeysContext.Provider value={sideFocused ? optionKeys : undefined}>
+            <ManagerThreadTab
+              key={tab.thread}
+              agent={summary}
+              control={agents}
+              shown={tasks.shown}
+              root={tab.thread}
+              onOpenTarget={openTarget}
+              cards={cards.agent(agent.id)}
+            />
+          </OptionKeysContext.Provider>
         );
 
   return (
@@ -975,6 +984,7 @@ function OwnAgentPage({
                       workspaceId={agent.workspaceId}
                       shown={tasks.shown && !sidePanel.fullScreen}
                       focus={chosenThread}
+                      keysAside={sideFocused}
                     />
                   ) : (
                     <AgentThreadsView

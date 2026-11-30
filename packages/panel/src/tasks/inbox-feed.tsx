@@ -237,7 +237,7 @@ import {
   useReaderAuthor,
 } from "./held-reply.js";
 import { answerKeywords } from "./inbox-answer-box.js";
-import { HeldControls, OptionKeysContext, useOptionKeysWithin } from "./inbox-ask-controls.js";
+import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
@@ -1267,42 +1267,36 @@ export function InboxThreadTab({
     marks,
   });
 
-  // Note that the tab holds the number keys while it has the keyboard, so a feed card beside it keeps its own.
-  const tab = useRef<HTMLElement>(null);
-  const optionKeys = useOptionKeysWithin(tab);
-
   return (
-    <AgentTabFrame label={TAB_WORDS.THREAD} ref={tab}>
+    <AgentTabFrame label={TAB_WORDS.THREAD}>
       {found === undefined ? (
         <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
           {THREAD_WORDS.GONE}
         </EmptyState>
       ) : (
-        <OptionKeysContext.Provider value={optionKeys}>
-          <TaskThread
-            holder={found.holder}
-            row={found.row}
-            unread={shownUnread}
-            whole={whole.get(itemId)}
-            tasks={tasks}
-            agents={agents}
-            marks={marks}
-            allReplies
-            onView={undefined}
-            boxed
-            frame={(messages, box, keys) => (
-              <>
-                <Conversation keys={keys}>
-                  <ConversationContent>
-                    <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
-                  </ConversationContent>
-                  <ConversationScrollButton />
-                </Conversation>
-                <AgentTabFoot>{box}</AgentTabFoot>
-              </>
-            )}
-          />
-        </OptionKeysContext.Provider>
+        <TaskThread
+          holder={found.holder}
+          row={found.row}
+          unread={shownUnread}
+          whole={whole.get(itemId)}
+          tasks={tasks}
+          agents={agents}
+          marks={marks}
+          allReplies
+          onView={undefined}
+          boxed
+          frame={(messages, box, keys) => (
+            <>
+              <Conversation keys={keys}>
+                <ConversationContent>
+                  <div className="flex min-w-0 flex-col gap-tight-gap">{messages}</div>
+                </ConversationContent>
+                <ConversationScrollButton />
+              </Conversation>
+              <AgentTabFoot>{box}</AgentTabFoot>
+            </>
+          )}
+        />
       )}
     </AgentTabFrame>
   );
@@ -1959,6 +1953,9 @@ const NO_CURRENT_CARD: CurrentCard = {
 
 const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
 
+/** Whether the column beside the feed holds the page's keys, so no card takes the number keys (`InboxFeedProps.keysAside`). */
+const KeysAsideContext = createContext(false);
+
 /** Whether the keyboard stands on the card of `key`. */
 function useCurrentCard(key: string): boolean {
   const current = useContext(CurrentCardContext);
@@ -1968,8 +1965,8 @@ function useCurrentCard(key: string): boolean {
 
 /**
  * The number keys given to the open ask of the card the keyboard stands on,
- * while the feed holds the keys, and to no other card's, whose options are
- * drawn unnumbered.
+ * while the feed holds the keys and its page's column beside it does not,
+ * and to no other card's, whose options are drawn unnumbered.
  */
 function CardOptionKeys({
   current,
@@ -1979,9 +1976,10 @@ function CardOptionKeys({
   children: ReactNode;
 }): React.JSX.Element {
   const { holds } = useContext(CurrentCardContext);
+  const aside = useContext(KeysAsideContext);
 
   return (
-    <OptionKeysContext.Provider value={current ? holds : undefined}>
+    <OptionKeysContext.Provider value={current && !aside ? holds : undefined}>
       {children}
     </OptionKeysContext.Provider>
   );
@@ -2251,6 +2249,8 @@ export interface InboxFeedProps {
   phone?: boolean | undefined;
   /** Opens a thread beside the feed, in the window's side panel; none opens it where its card's place opens. */
   onViewThread?: ((viewed: ViewedThread) => void) | undefined;
+  /** Whether the column beside the feed holds the page's keys (`useColumnFocus`), whose threads then take the number keys rather than the card the keyboard stands on. */
+  keysAside?: boolean | undefined;
 }
 
 /** The feed, a fresh order each time it is opened (`useOpenings`); see the module's head. */
@@ -2277,6 +2277,7 @@ function OpenedFeed({
   phone = false,
   onViewThread,
   shown,
+  keysAside = false,
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
@@ -2559,21 +2560,23 @@ function OpenedFeed({
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
                   <CurrentCardContext.Provider value={triage.current}>
-                    <FeedCards>
-                      {drawn.map((entry, at) => (
-                        <FeedSlot
-                          key={entry.key}
-                          entry={entry}
-                          whole={whole}
-                          doors={doors}
-                          onNear={
-                            at === drawn.length - 1 && drawn.length < cards.length
-                              ? nextPage
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </FeedCards>
+                    <KeysAsideContext.Provider value={keysAside}>
+                      <FeedCards>
+                        {drawn.map((entry, at) => (
+                          <FeedSlot
+                            key={entry.key}
+                            entry={entry}
+                            whole={whole}
+                            doors={doors}
+                            onNear={
+                              at === drawn.length - 1 && drawn.length < cards.length
+                                ? nextPage
+                                : undefined
+                            }
+                          />
+                        ))}
+                      </FeedCards>
+                    </KeysAsideContext.Provider>
                   </CurrentCardContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
@@ -2600,11 +2603,14 @@ export function ManagerInboxFeed({
   workspaceId,
   shown,
   focus,
+  keysAside,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
   /** The Manager's item the page asked for, whose card the feed brings into view; none asks for none. */
   focus?: string | undefined;
+  /** Whether the column beside the feed holds the page's keys (`InboxFeedProps.keysAside`). */
+  keysAside: boolean;
   /** The Manager's items as its page reads them. */
   inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
   /** The Manager as the holder of its items. */
@@ -2635,6 +2641,7 @@ export function ManagerInboxFeed({
       shown={shown}
       managerId={managerId}
       focus={focus}
+      keysAside={keysAside}
     />
   );
 }
