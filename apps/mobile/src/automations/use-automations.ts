@@ -246,14 +246,19 @@ function heldMembers(workspaceId: string) {
 }
 
 /**
- * Who made `automation`, read from the members the tabs follow for the
- * workspace the phone works in (`useMemberPicturesFollow`): a member by
- * their name, or someone who left by the name the read keeps of them.
+ * Who made `automation`, read from the members of `workspaceId`, held
+ * followed while the caller stands, since an automation opened by a link may
+ * stand in another workspace than the one the phone works in, whose members
+ * the tabs follow (`useMemberPicturesFollow`): a member by their name, or
+ * someone who left by the name the read keeps of them.
  */
 export function useAutomationMaker(
   automation: AutomationSummary,
   workspaceId: string,
 ): AutomationMaker | undefined {
+  const acts = useHostActs();
+  useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
+
   const { data: rows } = useQuery({
     ...appStateQuery,
     select: useMemo(() => heldMembers(workspaceId), [workspaceId]),
