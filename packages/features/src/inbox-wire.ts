@@ -9,7 +9,7 @@ import {
   THREAD_LINE_EVENT,
   type ThreadLineMetadata,
 } from "@repo/wire";
-import { Schema as EffectSchema, Predicate } from "effect";
+import { Record as EffectRecord, Schema as EffectSchema, Predicate } from "effect";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -385,8 +385,7 @@ export const INBOX_ASK_STATUS_MOVES = {
 export function statusesMovingTo<Status extends string>(
   moves: Readonly<Record<Status, readonly Status[]>>,
   to: Status,
-  // SAFETY: a moves table is keyed by every status it lists, and by nothing else.
-  from: readonly Status[] = Object.keys(moves) as Status[],
+  from: readonly Status[] = EffectRecord.keys(moves),
 ): Status[] {
   return from.filter((status) => moves[status].includes(to));
 }

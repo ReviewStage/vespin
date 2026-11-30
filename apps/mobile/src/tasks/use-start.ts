@@ -10,7 +10,8 @@
  * panel's attachments do, and in the relation picked, as New task's rows
  * start one. Fast, the panel's switch, or Speed in its place for a model
  * with an Ultrafast version, moves the pick among its model's versions,
- * offered only where the catalog lists more than one (`speedOffer`), and a
+ * offered where the catalog lists more than one and grayed out with why
+ * where it lists one alone (`speedRead`), and a
  * pick of another model keeps the speed where that model has it
  * (`pickedModelId`), as the panel's menu reads them. A start names a model only
  * where one was picked, so an untouched sheet starts on the account's
@@ -36,7 +37,7 @@ import {
   modelSearchRows,
   pickedModelId,
   readModelChoice,
-  speedOffer,
+  speedRead,
 } from "@repo/features/model-search";
 import type { CatalogModel, MacOffer, ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
@@ -63,7 +64,7 @@ import {
   CHOICE_MARK,
   type ModelOption,
   type PickOption,
-  type SpeedChoice,
+  type SpeedRowChoice,
   useServiceReached,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -118,8 +119,8 @@ export interface ModelPick {
   readonly model: string | undefined;
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
-  /** The speeds the shown model runs at, the one picked, and the pick; none where the catalog lists it at one speed alone. */
-  readonly speed: SpeedChoice | undefined;
+  /** The speeds the shown model runs at, the one picked, and the pick, or Fast resting where the catalog lists it at one speed alone (`speedRead`); none before the default and the catalog are read. */
+  readonly speed: SpeedRowChoice | undefined;
   /** The devices that may run an agent, where the account may run one on its own device; none otherwise. */
   readonly devices: readonly MacOffer[];
   /** Why the models could not be read, where they listed nothing; none while they read or were read. */
@@ -220,7 +221,7 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
-  const speeds = shown === undefined ? undefined : speedOffer(catalog, shown.model);
+  const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   // Note that a move between models or speeds keeps the effort where the new one lists it, else the nearest it lists, as the panel's menu does.
   const pickAt = (id: string) => {
@@ -240,8 +241,8 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
       if (shown !== undefined) setPicked({ ...shown, effort });
     },
     speed:
-      speeds === undefined
-        ? undefined
+      speeds === undefined || "resting" in speeds
+        ? speeds
         : {
             speeds: speeds.speeds,
             picked: speeds.speed,

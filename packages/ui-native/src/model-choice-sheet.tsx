@@ -1,4 +1,4 @@
-// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: the system's search field in its bar, Effort and Fast (or Speed, for a model with an Ultrafast version) first, as labeled rows, then the models the search finds under their harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
+// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: the system's search field in its bar, Effort and Fast (or Speed, for a model with an Ultrafast version, and Fast grayed out for one with no fast version, the row a form draws too) first, as labeled rows, then the models the search finds under their harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
 
 import {
   BottomSheet,
@@ -96,6 +96,14 @@ export type SpeedChoice = {
   readonly onPick: (speed: ModelSpeed) => void;
 };
 
+/** A model with no fast version, as the panel's menu grays out its Fast row: the switch off and dimmed, with why under its name. */
+type FastResting = {
+  readonly resting: string;
+};
+
+/** What a model's speed row stands on: its speeds to pick among, or Fast resting where it has none but standard. */
+export type SpeedRowChoice = SpeedChoice | FastResting;
+
 /** What the choices hold: the models, efforts, speeds and permission mode, and what a pick changes. */
 export type ModelChoices = {
   readonly models: readonly ModelOption[];
@@ -105,8 +113,8 @@ export type ModelChoices = {
   readonly efforts: readonly PickOption[];
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
-  /** The chosen model's speeds, where it runs at more than one the agent may run; none otherwise. */
-  readonly speed?: SpeedChoice | undefined;
+  /** The chosen model's speeds, where it runs at more than one the agent may run, or Fast resting where the agent runs fast versions but the model has none; none where the agent runs no fast version. */
+  readonly speed?: SpeedRowChoice | undefined;
   readonly mode?: ModeChoice | undefined;
   /** Why the last pick did not take, under the Effort and Fast section; none while none failed. */
   readonly note?: string | undefined;
@@ -155,8 +163,27 @@ function chosenHint(
   return words.length === 0 ? undefined : words.join(CHOICE_WORDS.JOINED);
 }
 
-/** The Fast switch for a model with a fast version alone beside its standard one, else Speed's picker among its speeds, as the panel's menu stands Speed in Fast's place for a model with an Ultrafast version. */
-function SpeedRow({ speed }: { readonly speed: SpeedChoice }) {
+/**
+ * The Fast switch for a model with a fast version alone beside its standard
+ * one, else Speed's picker among its speeds, as the panel's menu stands
+ * Speed in Fast's place for a model with an Ultrafast version; and for a
+ * model with no fast version, the switch off and dimmed with why under its
+ * name, as the panel grays its Fast row out rather than leave it out.
+ */
+export function SpeedRow({ speed }: { readonly speed: SpeedRowChoice }) {
+  if ("resting" in speed) {
+    return (
+      <ToggleRow
+        label={FAST_WORD}
+        detail={speed.resting}
+        on={false}
+        disabled
+        onChange={() => undefined}
+        testId="options-fast"
+      />
+    );
+  }
+
   if (!speed.speeds.includes(MODEL_SPEED.ULTRAFAST)) {
     return (
       <ToggleRow
@@ -280,7 +307,13 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const field = useNativeState("");
   const [query, setQuery] = useState("");
   const choosesEffort = efforts.length > 1;
-  const hint = chosenHint(efforts, effort, props.speed?.picked);
+
+  const hint = chosenHint(
+    efforts,
+    effort,
+    props.speed === undefined || "resting" in props.speed ? undefined : props.speed.picked,
+  );
+
   const groups = byHarness(models, query);
 
   return (

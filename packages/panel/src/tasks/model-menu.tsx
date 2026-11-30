@@ -13,6 +13,7 @@ import {
 } from "@repo/features/model-effort";
 import {
   choiceModelId,
+  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   type ModelChoiceRead,
@@ -56,7 +57,6 @@ import {
   CONTEXT_WORD,
   type ConnectFailure,
   choiceWords,
-  fastRestingNote,
   longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,

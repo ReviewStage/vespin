@@ -565,6 +565,15 @@ function drawnByHost(drawn: (item: InboxItem) => InboxItem | undefined): void {
     if (world.main.isHeld(scope)) world.main.push(scope, { items: next });
   }
 
+  // Note that an agent's own items, on no task, are held in the account's feed alone, as a Manager's are.
+  for (const [id, items] of world.tasklessInboxes) {
+    if (!items.some((item) => drawn(item) !== undefined)) continue;
+    world.tasklessInboxes.set(
+      id,
+      items.map((item) => drawn(item) ?? item),
+    );
+  }
+
   deliverFeed();
 }
 

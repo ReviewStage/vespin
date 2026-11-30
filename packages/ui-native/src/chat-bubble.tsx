@@ -2,28 +2,13 @@
 //
 // Note that it is drawn of plain React Native views, its tail included, rather than a system piece, because neither iOS, SwiftUI, nor the Expo SDK offers a message bubble: a chat's bubble is the app's own content, as Messages' is Apple's.
 
+import { CHAT_RUN, CHAT_SIDE, type ChatRun, type ChatSide } from "@repo/features/chat-place";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useColors } from "./tokens/colors.js";
 import { RADIUS } from "./tokens/space.js";
 
-/** Which side of the chat sent the message: the reader, at the column's trailing side, or anyone else, at its leading side. */
-export const CHAT_SIDE = {
-  SENT: "sent",
-  RECEIVED: "received",
-} as const;
-
-type ChatSide = (typeof CHAT_SIDE)[keyof typeof CHAT_SIDE];
-
-/** Where a message stands in its sender's run: alone, or its first, a middle one, or its last. */
-export const CHAT_RUN = {
-  ALONE: "alone",
-  FIRST: "first",
-  MIDDLE: "middle",
-  LAST: "last",
-} as const;
-
-type ChatRun = (typeof CHAT_RUN)[keyof typeof CHAT_RUN];
+export { CHAT_RUN, CHAT_SIDE };
 
 /** The most of its row a bubble spans, as Messages leaves the far side open. */
 export const BUBBLE_SHARE = 0.75;

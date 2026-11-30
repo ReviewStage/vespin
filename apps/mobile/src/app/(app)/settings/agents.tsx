@@ -2,21 +2,9 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
-import {
-  choiceAtModel,
-  effortFor,
-  effortsOf,
-  FAST_WORD,
-  SPEED_LABEL,
-  SPEED_WORD,
-} from "@repo/features/model-effort";
-import { pickedModelId, readModelChoice, speedOffer } from "@repo/features/model-search";
-import {
-  type CatalogModel,
-  MODEL_SPEED,
-  type ModelChoice,
-  type ModelSpeed,
-} from "@repo/features/models-wire";
+import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
+import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
+import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -50,6 +38,8 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  SpeedRow,
+  type SpeedRowChoice,
   ToggleRow,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
@@ -126,9 +116,6 @@ export default function AgentsScreen() {
     useState<ReadonlyMap<AppSettingField, number>>(NO_ROUNDS);
 
   const standard = current === undefined ? undefined : readModelChoice(catalog, current.model).base;
-  const offer = current === undefined ? undefined : speedOffer(catalog, current.model);
-  const speeds = offer?.speeds ?? [];
-  const speed = offer?.speed ?? MODEL_SPEED.STANDARD;
 
   const view: SettingsRowsInput | undefined =
     settings === undefined
@@ -171,6 +158,14 @@ export default function AgentsScreen() {
     if (now === undefined || nowOffer === undefined || nowOffer.speed === next) return;
     choose(choiceAtModel(catalog, nowOffer.idAt(next), now));
   };
+
+  // Note that a model with no fast version stands Fast grayed out with why, as the panel's Fast row rests.
+  const read = current === undefined ? undefined : speedRead(catalog, current.model);
+
+  const speedRow: SpeedRowChoice | undefined =
+    read === undefined || "resting" in read
+      ? read
+      : { speeds: read.speeds, picked: read.speed, onPick: atSpeed };
 
   const store = (field: AppSettingField, token: string) => {
     if (view === undefined) return;
@@ -297,25 +292,7 @@ export default function AgentsScreen() {
                       }}
                     />
                   )}
-                  {/* Note that a model with only a fast version beside its standard one is switched, as the panel's Fast row is, and one with more speeds is picked among them. */}
-                  {speeds.length > 0 && !speeds.includes(MODEL_SPEED.ULTRAFAST) ? (
-                    <ToggleRow
-                      label={FAST_WORD}
-                      on={speed === MODEL_SPEED.FAST}
-                      onChange={(on) => atSpeed(on ? MODEL_SPEED.FAST : MODEL_SPEED.STANDARD)}
-                    />
-                  ) : speeds.length > 0 ? (
-                    <MenuPickRow
-                      label={SPEED_LABEL}
-                      options={speeds.map((each) => ({ id: each, label: SPEED_WORD[each] }))}
-                      picked={speed}
-                      onPick={(picked) => {
-                        const next = speeds.find((each) => each === picked);
-
-                        if (next !== undefined) atSpeed(next);
-                      }}
-                    />
-                  ) : null}
+                  {speedRow === undefined ? null : <SpeedRow speed={speedRow} />}
                 </Fragment>
               )}
               {newAgentRows.map(pickRow)}

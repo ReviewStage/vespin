@@ -275,6 +275,46 @@ export function speedOffer(
   };
 }
 
+/** What the Fast row says where the service withholds the model's fast version because Anthropic never granted the organization of the key the account's agents run on fast mode. */
+const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
+
+/** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
+export function fastRestingNote(
+  baseId: string,
+  offered: OfferedModel | undefined,
+  models: readonly CatalogModel[],
+): string | undefined {
+  if (offered?.fast !== undefined) return undefined;
+
+  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
+
+  return `No fast version of ${modelLabel(baseId, models)}`;
+}
+
+/** A model's speed row as every picker reads it: its speeds to pick among (`speedOffer`), or why Fast rests where it runs at one speed alone. */
+type SpeedRead = SpeedOffer | { readonly resting: string };
+
+/**
+ * A stored id's speed row, as the panel's menu draws it: the speeds its
+ * model runs at where there is more than one, else Fast grayed out with why
+ * (`fastRestingNote`); none before the catalog is read, as the menu stands
+ * no foot rows before it, so Fast never rests on a model not yet read.
+ */
+export function speedRead(models: readonly CatalogModel[], modelId: string): SpeedRead | undefined {
+  if (models.length === 0) return undefined;
+  const offer = speedOffer(models, modelId);
+
+  if (offer !== undefined) return offer;
+
+  const resting = fastRestingNote(
+    readModelChoice(models, modelId).base,
+    offeredModelOf(models, modelId),
+    models,
+  );
+
+  return resting === undefined ? undefined : { resting };
+}
+
 /**
  * The base models a menu lists before anything is searched: the newest of
  * each lead family the catalog offers, every Cursor model, and the one

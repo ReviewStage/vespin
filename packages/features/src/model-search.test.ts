@@ -8,6 +8,7 @@ import {
   pickedModelId,
   readModelChoice,
   speedOffer,
+  speedRead,
   unsearchedModels,
 } from "./model-search.js";
 import { MODEL_PROVIDER, MODEL_SPEED, type ModelProvider } from "./models-wire.js";
@@ -175,4 +176,15 @@ test("a fast or Ultrafast version is folded into its base model by its id, read 
     "openai/gpt-6.1-sol",
     "a suffixed id with no base runs at standard speed",
   );
+
+  // Fast rests, said why, only where the model runs at one speed alone.
+  assert.deepEqual(speedRead(models, "anthropic/claude-fable-5"), {
+    resting: "No fast version of Fable 5",
+  });
+  const opusRead = speedRead(models, "anthropic/claude-opus-5.5");
+  assert.ok(
+    opusRead !== undefined && "speeds" in opusRead,
+    "a model with a fast version offers it",
+  );
+  assert.equal(speedRead([], "anthropic/claude-fable-5"), undefined, "no catalog read yet");
 });

@@ -14,19 +14,19 @@
  * where the model has a version at it (`pickedModelId`). Fast, the menu's
  * switch, or Speed in its place for a model with an Ultrafast version,
  * moves the agent among its model's versions, offered only where the
- * harness runs more than one and the catalog lists them beside the model
- * (`speedOffer`).
+ * harness runs fast versions, and grayed out with why where the catalog
+ * lists none beside the model (`speedRead`).
  */
 
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import { runtimeModels } from "@repo/features/agent-runtime-models";
+import { runtimeModelRule, runtimeModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
-import { pickedModelId, readModelChoice, speedOffer } from "@repo/features/model-search";
+import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { ModelOption, PickOption, SpeedChoice } from "@repo/ui-native";
+import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
@@ -47,8 +47,8 @@ export interface AgentModelPick {
   readonly note: string | undefined;
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
-  /** The speeds the agent's model runs at, the one it runs at, and the pick; none where it may run at one speed alone. */
-  readonly speed: SpeedChoice | undefined;
+  /** The speeds the agent's model runs at, the one it runs at, and the pick, or Fast resting where the model runs at one speed alone; none where its harness runs no fast version. */
+  readonly speed: SpeedRowChoice | undefined;
 }
 
 /**
@@ -117,7 +117,11 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
     });
   };
 
-  const speeds = agent === undefined ? undefined : speedOffer(offered, agent.model);
+  // Note that a harness that runs no fast version offers no Fast row at all, as the panel's chip pins none for it.
+  const speeds =
+    agent === undefined || !runtimeModelRule(runtime).fast
+      ? undefined
+      : speedRead(offered, agent.model);
 
   // Note that a move between models or speeds keeps the effort and window where the new one lists them, as the panel's menu does.
   const chooseAt = (id: string) => {
@@ -151,8 +155,8 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
       });
     },
     speed:
-      speeds === undefined
-        ? undefined
+      speeds === undefined || "resting" in speeds
+        ? speeds
         : {
             speeds: speeds.speeds,
             picked: speeds.speed,

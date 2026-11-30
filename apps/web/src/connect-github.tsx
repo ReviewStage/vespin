@@ -6,7 +6,7 @@ import {
   LINK_FAILED,
   linkErrorWords,
 } from "@repo/features/connect-github-step";
-import { browserClient, browserRefusal } from "@repo/features/contract/browser-client";
+import { browserRefusal } from "@repo/features/contract/browser-client";
 import {
   GITHUB_CONNECT_CLAIM,
   GITHUB_CONNECT_PAGE,
@@ -35,6 +35,7 @@ import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { landingDescription, useConnectReturn } from "./connect-return";
 import { useSocialSignIn } from "./sign-in-choices";
+import { browserClient } from "./web-browser-client";
 import "./styles.css";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { UNREPORTED } from "@repo/ui/reported-failure";

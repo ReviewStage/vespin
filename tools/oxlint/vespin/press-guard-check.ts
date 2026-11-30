@@ -22,6 +22,7 @@ import { LIVE_REGION_GUARD_RULE } from "./shared/live-region-guard.ts";
 import { LUCIDE_GUARD_RULE } from "./shared/lucide-guard.ts";
 import { MESSAGE_BOX_GUARD_RULE, namesBoxPart } from "./shared/message-box-guard.ts";
 import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-press-guard.ts";
+import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
 import {
@@ -84,7 +85,9 @@ import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
  * its helpers, `no-direct-view-storage`, whose baselines are the only way past
  * them, on any TypeScript file that names a placeholder and words ending in
  * an ellipsis and holds one that would silence `no-placeholder-ellipsis`,
- * which has no way past it, on any of the panel's or the design system's own
+ * which has no way past it, on any TypeScript file that calls `Object.keys`
+ * and holds one that would silence `no-object-keys-cast`, which has no way
+ * past it, on any of the panel's or the design system's own
  * TypeScript files
  * holding one that would silence `no-follow-outside-host-read`, which has no
  * way past it, or `write-through-mutation`, whose baseline is the only way
@@ -313,6 +316,17 @@ const GUARDS = [
       namesEllipsisPlaceholder(readFileSync(absolute, "utf8")),
     remedy:
       "Drop the trailing ellipsis, so the placeholder ends on its last word; a value's shape such as `ghp_…` keeps its own",
+  },
+  {
+    rule: OBJECT_KEYS_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    // A file that never calls `Object.keys` has nothing to silence; the lint plugins' own sources, vendored rules among them, are no app code.
+    watches: (absolute: string) =>
+      !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/") &&
+      existsSync(absolute) &&
+      namesObjectKeys(readFileSync(absolute, "utf8")),
+    remedy:
+      "Read the keys through Effect's `Record.keys` (a record) or `Struct.keys` (a struct), which answer them typed",
   },
   {
     rule: PRESS_LISTENER_GUARD_RULE,
