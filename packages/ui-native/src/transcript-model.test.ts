@@ -17,6 +17,7 @@ import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE, START_LINE_BRIEF } from 
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { describe, expect, it } from "vitest";
 import {
+  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
   chatCardPictures,
@@ -1561,6 +1562,67 @@ describe("what the agent thought", () => {
       expect(openCuts(items)).toEqual(asks ? [CUT] : []);
     },
   );
+});
+
+describe("a step's card", () => {
+  const READING = { writing: false, readerId: undefined, now: 2, pullRequests: [] };
+
+  const LOOK = {
+    type: "tool-lookup",
+    toolCallId: "look",
+    state: "output-available",
+    input: { q: "x" },
+    output: "found",
+  };
+
+  // A thought alone before the agent's words, a run of calls with a thought between them, then words and one call alone.
+  const WORK = {
+    id: "work",
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      { type: "reasoning", text: "Plan the read." },
+      { type: "text", text: "Looking." },
+      LOOK,
+      { type: "reasoning", text: "The schema has no expiry column." },
+      { ...LOOK, toolCallId: "look-again" },
+      { type: "text", text: "Found it." },
+      { ...LOOK, toolCallId: "look-last" },
+    ],
+    finishedAt: 1,
+  } as const;
+
+  /** Each item's kind and where it stands in its card. */
+  const carded = (items: readonly TranscriptItem[]) =>
+    items.map((item) => [item.kind, item.group?.place, item.group?.depth]);
+
+  it("holds each step's calls and what its open fold holds, never a thought alone or the agent's words", () => {
+    const closed = transcriptItems([WORK], { ...READING, toggles: NO_TOGGLES });
+
+    expect(carded(closed)).toEqual([
+      [TRANSCRIPT_ITEM.THOUGHT, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.ALONE, 0],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 0],
+    ]);
+
+    const opened = transcriptItems([WORK], {
+      ...READING,
+      toggles: pressed(NO_TOGGLES, closed, TRANSCRIPT_ITEM.FOLD),
+    });
+
+    // Note that the rows the fold holds stand in its card, a step further in than the card itself.
+    expect(carded(opened)).toEqual([
+      [TRANSCRIPT_ITEM.THOUGHT, undefined, undefined],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.FOLD, CALL_GROUP_PLACE.FIRST, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.THOUGHT, CALL_GROUP_PLACE.MIDDLE, 0],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.LAST, 0],
+      [TRANSCRIPT_ITEM.WORDS, undefined, undefined],
+      [TRANSCRIPT_ITEM.CALL, CALL_GROUP_PLACE.ALONE, 0],
+    ]);
+  });
 });
 
 describe("rowsNear", () => {

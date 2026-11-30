@@ -14,6 +14,8 @@ export const SPACE = {
   SECTION: 22,
   /** Above a message that opens a writer's run (`MessageRow`), as Slack parts one writer's messages from the next. */
   MESSAGE: 28,
+  /** Inside a card, between its hairline and what it holds, as round 4 pads its cards, such as the one a step's calls stand in (`CallGroup`). */
+  CARD: 16,
 } as const;
 
 /**

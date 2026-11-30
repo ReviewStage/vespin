@@ -355,6 +355,22 @@ const CHAT_WORK_PLACE = {
 
 type ChatWorkPlace = (typeof CHAT_WORK_PLACE)[keyof typeof CHAT_WORK_PLACE];
 
+/** Where a row stands in the card its step's calls stand in (`CallGroup`): opening it, inside it, closing it, or the card's one row. */
+export const CALL_GROUP_PLACE = {
+  FIRST: "first",
+  MIDDLE: "middle",
+  LAST: "last",
+  ALONE: "alone",
+} as const;
+
+export type CallGroupPlace = (typeof CALL_GROUP_PLACE)[keyof typeof CALL_GROUP_PLACE];
+
+/** A row's part in its step's card: where it stands in it, and the steps the card itself is held in, which the row stands in past. */
+interface CallGroupMark {
+  readonly place: CallGroupPlace;
+  readonly depth: number;
+}
+
 /** Where a call stands, as its line's end mark says it. */
 export const CALL_STANDING = {
   RUNNING: "running",
@@ -498,6 +514,8 @@ export type TranscriptItem = {
   readonly underWriter?: boolean | undefined;
   /** On the first of an agent's rows that stand under its head, the head its turn opens under; none on every other row. */
   readonly opensTurn?: TurnHead | undefined;
+  /** Its part in the card its step's calls stand in (`inCallGroups`); none for a row no card holds. */
+  readonly group?: CallGroupMark | undefined;
 } & (
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
@@ -2176,6 +2194,84 @@ function inRuns(
   });
 }
 
+/** The rows a step's card opens for: an agent's calls, its workers, its to-do lists, and a fold of calls. */
+const CALL_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  TRANSCRIPT_ITEM.CALL,
+  TRANSCRIPT_ITEM.WORKER,
+  TRANSCRIPT_ITEM.TODOS,
+  TRANSCRIPT_ITEM.FOLD,
+]);
+
+/** The rows a step's card holds beside them: its calls' rows and the thoughts between them. */
+const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  ...CALL_ROWS,
+  TRANSCRIPT_ITEM.THOUGHT,
+]);
+
+/** Whether `next` stands in the step `first` opens: in the same turn's same work, held deeper in one of its folds, or one more of its rows beside it; never past the last row. */
+function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
+  if (next === undefined) return false;
+
+  if (next.place.message !== first.place.message || next.place.work !== first.place.work)
+    return false;
+
+  return next.depth > first.depth || (next.depth === first.depth && STEP_ROWS.has(next.kind));
+}
+
+/** Where the row at `at` of a card of `count` rows stands in it. */
+function groupPlaceAt(at: number, count: number): CallGroupPlace {
+  if (count === 1) return CALL_GROUP_PLACE.ALONE;
+
+  if (at === 0) return CALL_GROUP_PLACE.FIRST;
+
+  return at === count - 1 ? CALL_GROUP_PLACE.LAST : CALL_GROUP_PLACE.MIDDLE;
+}
+
+/** Where the step the row at `at` opens ends: past its last row, or past the row alone where it opens none. */
+function stepEnd(items: readonly TranscriptItem[], at: number): number {
+  const first = items[at];
+
+  if (first === undefined || !STEP_ROWS.has(first.kind)) return at + 1;
+
+  let end = at + 1;
+
+  while (inStep(first, items[end])) end += 1;
+
+  return end;
+}
+
+/**
+ * The items with each step's calls in one card, as round 4 stands an
+ * agent's work (`CallGroup`): a run of its calls, workers, to-do lists and
+ * folds, the thoughts between them, and whatever an open fold among them
+ * holds, each row marked with where it stands in the card. Note that each
+ * row stays an item of its own, so the list still draws, recycles and lazily
+ * reads them one by one, the card drawn slice by slice; and that a run of
+ * thoughts alone opens no card.
+ */
+function inCallGroups(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+  const grouped: TranscriptItem[] = [];
+
+  for (let at = 0; at < items.length; ) {
+    const end = stepEnd(items, at);
+    const step = items.slice(at, end);
+    const depth = step[0]?.depth ?? 0;
+
+    grouped.push(
+      ...(step.some((item) => CALL_ROWS.has(item.kind))
+        ? step.map((item, index) => ({
+            ...item,
+            group: { place: groupPlaceAt(index, step.length), depth },
+          }))
+        : step),
+    );
+
+    at = end;
+  }
+
+  return grouped;
+}
+
 /**
  * The transcript with the member's messages on their way at its end, each
  * as their own line under the id its row lands under, so the row takes its
@@ -2412,9 +2508,9 @@ export function transcriptItems(
   const last = placed.at(-1)?.message.id;
   const runs = inRuns(items, reading.now, undefined);
 
-  if (!reading.writing || last === undefined) return runs;
+  if (!reading.writing || last === undefined) return inCallGroups(runs);
 
-  return [
+  return inCallGroups([
     ...runs,
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
@@ -2422,7 +2518,7 @@ export function transcriptItems(
       kind: TRANSCRIPT_ITEM.WORKING,
       words: WORKING_LINE,
     },
-  ];
+  ]);
 }
 
 /** No thread's reason, for a chat read with none. */
@@ -2866,7 +2962,7 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return drawn;
+  if (!reading.writing) return inCallGroups(drawn);
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
@@ -2877,7 +2973,7 @@ export function managerChatItems(
   });
 
   // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), a fold once the turn has done work, whose work stands below it, still moving, while it is open.
-  return [
+  return inCallGroups([
     ...drawn,
     {
       place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
@@ -2888,7 +2984,7 @@ export function managerChatItems(
       workShown: view.live.length === 0 ? undefined : liveShown,
     },
     ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
-  ];
+  ]);
 }
 
 /**
@@ -3010,10 +3106,8 @@ export function managerThreadItems(
           },
         ];
 
-  return inRuns(
-    [...head, ...rule, ...lines, ...sending.map(({ item }) => item)],
-    reading.now,
-    runs,
+  return inCallGroups(
+    inRuns([...head, ...rule, ...lines, ...sending.map(({ item }) => item)], reading.now, runs),
   );
 }
 
