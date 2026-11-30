@@ -1,7 +1,7 @@
 import { type ReactNode, type Ref, useState } from "react";
 import { CARD_CORNER, CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { EDGE_CLIP_ELEMENT, EDGE_CLIP_LAYOUT, EdgeClip } from "../edge-clip/edge-clip.js";
-import { VideoStill } from "../video-player/video-player.js";
+import { VideoStill } from "../video-player/video-still.js";
 
 /**
  * page-thumb.tsx -- a small, inert preview of a page or a picture in a frame of a page's shape.

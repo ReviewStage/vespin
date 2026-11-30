@@ -21,7 +21,8 @@ import { PictureTile } from "../picture-tile/picture-tile.js";
 import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { isVideoDataUrl, VideoStill } from "../video-player/video-player.js";
+import { isVideoDataUrl } from "../video-player/video-player.js";
+import { VideoStill } from "../video-player/video-still.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
 /**
