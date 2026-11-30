@@ -429,6 +429,8 @@ export function goalControlLines(
   const byId = new Map(messages.map((message) => [message.id, message]));
 
   for (const [at, message] of messages.entries()) {
+    // Note that only a line is read, since reading a turn's parts decodes each of its calls.
+    if (message.role !== MESSAGE_ROLE.USER) continue;
     const ask = goalAskOf(lineText(message));
     const move = ask === undefined ? undefined : CONTROL_MOVES[ask.kind];
 
