@@ -17,8 +17,10 @@
  * every window.
  *
  * Each entry wears its key as `data-place-key` on the box that stands it in
- * the list, which is all the feed reads of it, so what a card draws is its
- * own. An entry counts as new where it stands above the held entry and did
+ * the list, or is a row of a run read from its top (`VirtualRows`, whose
+ * rows wear their keys and which keeps its own place as rows land above it,
+ * so the feed finds nothing to put back there), which is all the feed reads
+ * of it, so what a card draws is its own. An entry counts as new where it stands above the held entry and did
  * not on the entries' last change, whether it is new to the feed or moved up
  * past the reader, and the count is kept until the reader reaches the top,
  * or goes there through the pill (`NewItemsPill`). A change of
@@ -26,7 +28,15 @@
  * and starts the count over.
  */
 
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "../../icons/lucide-glyphs.js";
 import {
   BUTTON_CORNERS,
@@ -37,8 +47,13 @@ import {
 } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-/** Where an entry's key stands on the box that holds it in the list. */
-const PLACE_KEY_SELECTOR = "[data-place-key]";
+/** Where an entry's key stands on the box that holds it in the list: its own mark, or the key a row of a run read from its top wears (`VirtualRows`), whose rows are the list's entries as they stand drawn. */
+const PLACE_KEY_SELECTOR = '[data-place-key], [data-run-anchor="start"] > [data-row-key]';
+
+/** The key the box of an entry wears. */
+function placeKeyOf(place: HTMLElement): string | undefined {
+  return place.dataset.placeKey ?? place.dataset.rowKey;
+}
 
 /** How near its top, in pixels, a scroller stands at it, as a fractional scroll on a zoomed screen does. */
 const AT_TOP = 1;
@@ -89,7 +104,7 @@ function heldAt(box: HTMLElement): Held | undefined {
   }
 
   const place = places[low];
-  const key = place?.dataset.placeKey;
+  const key = place === undefined ? undefined : placeKeyOf(place);
 
   if (place === undefined || key === undefined) return undefined;
 
@@ -135,7 +150,7 @@ export function useNewAbove({
 
     if (box === null || at === undefined || holding?.current === true) return;
 
-    const place = placesIn(box).find((each) => each.dataset.placeKey === at.key);
+    const place = placesIn(box).find((each) => placeKeyOf(each) === at.key);
 
     // Note that an entry gone from the feed holds nothing, so the entry now at the top is held from here.
     if (place === undefined) {
@@ -200,8 +215,10 @@ export function useNewAbove({
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
     } else if (at !== undefined) {
-      const stood = new Set(keysBefore(was.keys, at.key));
-      const landed = keysBefore(keys, at.key).filter((key) => !stood.has(key));
+      // Note that an entry held that the list never named, as a row of a section under it does, stands below every entry it names, so each new one landed above it.
+      const named = was.keys.includes(at.key) || keys.includes(at.key);
+      const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
+      const landed = (named ? keysBefore(keys, at.key) : keys).filter((key) => !stood.has(key));
 
       setCounted((count) => {
         const kept = [...count].filter((key) => listed.has(key));
@@ -322,6 +339,52 @@ export function NewItemsPill({
           onClick={onShow}
         />
       </Tooltip>
+    </div>
+  );
+}
+
+/** No scroller, for a frame whose rows land nowhere above the reader, which keeps no place. */
+const NO_SCROLLER = { current: null };
+
+/** No rows. */
+const NO_KEYS: readonly string[] = [];
+
+/** What a list whose rows land above the reader says of them: their keys, first to last, and what narrows them, a change of which counts nothing (`useNewAbove`). */
+export interface ListNewAbove {
+  readonly keys: readonly string[];
+  readonly narrowing: unknown;
+}
+
+/**
+ * The frame around a list's scroller whose rows land at its top while the
+ * reader reads further down, as a page of runs or an Inbox's list does: it
+ * keeps the reader where they read (`useNewAbove`) and floats "↑ N new" over
+ * the scroller's top until they go up (`NewItemsPill`). A frame handed no
+ * rows (`newAbove`) keeps nothing and draws no pill, so a page that may list
+ * them draws one frame either way.
+ */
+export function NewAboveFrame({
+  scroller,
+  newAbove,
+  children,
+}: {
+  /** The list's scroller, which the frame holds. */
+  scroller: RefObject<HTMLElement | null>;
+  newAbove: ListNewAbove | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  const landed = useNewAbove({
+    scroller: newAbove === undefined ? NO_SCROLLER : scroller,
+    keys: newAbove?.keys ?? NO_KEYS,
+    narrowing: newAbove?.narrowing,
+  });
+
+  return (
+    <div className="ui-new-above-frame relative flex min-h-0 flex-1 flex-col">
+      {newAbove === undefined ? null : (
+        <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={landed.count} onShow={landed.onShow} />
+      )}
+      {children}
     </div>
   );
 }

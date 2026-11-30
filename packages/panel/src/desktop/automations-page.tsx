@@ -22,6 +22,7 @@ import {
   finishedAutomations,
   RUNS_SHOWN,
   type RunsShown,
+  shownRuns,
 } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
@@ -35,6 +36,7 @@ import {
   type AutomationListGroup,
   type AutomationScope,
   type AutomationSummary,
+  type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_FINISHED,
@@ -117,7 +119,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon, ZapIcon } from "lucide-react";
-import { Fragment, useCallback, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor-ref.js";
@@ -208,6 +210,9 @@ import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
 
 /** No Manager read yet, or none listed, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
+
+/** No runs read yet, the same array every render. */
+const NO_RUNS: readonly AutomationWorkspaceRun[] = [];
 
 /** What a phone's row's menu says before its Manager's name, opening the Manager's page. */
 const OPEN_MANAGER = "Open";
@@ -1397,11 +1402,19 @@ function RunsPage({
     listed.find((automation) => automation.id === automationId)?.mine !== false;
 
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
+  const runs = read !== undefined && "runs" in read ? read.runs : NO_RUNS;
+
+  // Note that a run that starts stands at the top, so the page keeps a reader scrolled down where they read and says how many started (`newAbove`), a change of which runs it shows counting none.
+  const newAbove = useMemo(
+    () => ({ keys: shownRuns(runs, shown).map((run) => run.id), narrowing: shown }),
+    [runs, shown],
+  );
 
   return (
     <ReplayUnmask>
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
+        newAbove={newAbove}
         label={AUTOMATIONS}
         toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
         filters={

@@ -327,9 +327,22 @@ export function DesktopHome({
   const read = useWaitingItems(tasks);
   // Note that the clock moves with the minute, so an item whose reminder comes due joins the section without a read.
   const now = useMinute();
-  const waiting = read.items.filter(({ item }) => waitsOnReaderNow(item, tasks.me, now));
+
+  const waiting = useMemo(
+    () => read.items.filter(({ item }) => waitsOnReaderNow(item, tasks.me, now)),
+    [read.items, tasks.me, now],
+  );
+
   // Note that an account that turned its Inbox off is shown no Inbox section, its agents asking in their replies.
   const inboxOn = useInboxOn();
+
+  // Note that an item landing in the Inbox above a reader scrolled down the page leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed; Recent's tasks, under it, are moved by none.
+  const newAbove = useMemo(
+    () =>
+      inboxOn ? { keys: waiting.map(({ item }) => item.id), narrowing: undefined } : undefined,
+    [inboxOn, waiting],
+  );
+
   const arriving = useArriving(tasks, read, waiting.length, inboxOn);
   const fresh = welcomed(tasks, useListsTask(undefined));
 
@@ -337,7 +350,7 @@ export function DesktopHome({
     // Note that the rows' links are written under the listed workspace, so their menus offer Copy link.
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
       {/* Note that the greeting welcomes the reader back while the list is read, because an account is new but once. */}
-      <DetailPage frame={PAGE_FRAME.PAGE} title={greeting(accountName, fresh)}>
+      <DetailPage frame={PAGE_FRAME.PAGE} title={greeting(accountName, fresh)} newAbove={newAbove}>
         <HomeComposer tasks={tasks} takesFocus={takesFocus} />
         {/* Note that the box lays nothing out: it only hears the arrows its rows walk by. */}
         <div className="home-rows contents" {...roving} ref={rowsRef}>

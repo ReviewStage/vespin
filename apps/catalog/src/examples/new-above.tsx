@@ -10,8 +10,12 @@ import {
   Button,
   ChannelMessage,
   FeedCard,
+  List,
+  ListRow,
   NEW_ITEMS_TOWARD,
+  NewAboveFrame,
   NewItemsPill,
+  ScrollArea,
   Text,
   useNewAbove,
 } from "@repo/ui";
@@ -72,6 +76,45 @@ function Feed(): React.JSX.Element {
   );
 }
 
+/** A list's first rows, first to last, many enough that it scrolls. */
+const ROWS = Array.from({ length: 40 }, (_, at) => `Thread ${String(40 - at)}`);
+
+/** A long list read from its top, drawing only the rows near the view, in a short scroller its frame floats "↑ N new" over, and a press that lands a row at its top. */
+function Rows(): React.JSX.Element {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [rows, setRows] = useState(ROWS);
+
+  const land = () =>
+    setRows((was) => [`New thread ${String(was.length - ROWS.length + 1)}`, ...was]);
+
+  return (
+    <div className="catalog-stack">
+      <div>
+        <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} onClick={land}>
+          Land a row above
+        </Button>
+      </div>
+      <div className="catalog-new-above-frame">
+        <NewAboveFrame scroller={scroller} newAbove={{ keys: rows, narrowing: false }}>
+          <ScrollArea ref={scroller}>
+            <List
+              label="Threads"
+              run={{
+                scroller,
+                keys: rows,
+                estimate: 44,
+                row: (index, place) => (
+                  <ListRow key={rows[index]} place={place} title={rows[index] ?? ""} />
+                ),
+              }}
+            />
+          </ScrollArea>
+        </NewAboveFrame>
+      </div>
+    </div>
+  );
+}
+
 function NewAbove(): React.JSX.Element {
   return (
     <>
@@ -81,6 +124,14 @@ function NewAbove(): React.JSX.Element {
       >
         <div className="catalog-frame">
           <Feed />
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="new-above-rows"
+        title="A long list scrolled down, a row landing above leaves the row read where it stood, and its frame's pill says so"
+      >
+        <div className="catalog-frame">
+          <Rows />
         </div>
       </CatalogSection>
       <CatalogSection id="new-above-pill" title="The pill, three cards landed above">
