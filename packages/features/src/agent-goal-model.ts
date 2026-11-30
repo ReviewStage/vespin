@@ -3,10 +3,13 @@
  *
  * The harness keeps the goal (Claude Code's `/goal`, Codex's thread goal);
  * the transcript keeps each move of it, so the goal is read back from those
- * moves in order rather than held anywhere of the service's own. Note that
- * Claude Code says a project's own blocking Stop hook in the same shape as
- * its checker's verdict, so a verdict counts only where its condition is a
- * goal's. A `/goal` line the developer sent moves the goal as shown at once,
+ * moves in order rather than held anywhere of the service's own. Claude
+ * Code's moves are read only from what its docs say (`claude-goals.ts`): a
+ * goal set or cleared, never its verdicts or how it ended, so its goal stands
+ * only until a later line opens a turn (`readGoal`). Note that a transcript
+ * kept before then may hold Claude Code's verdicts, which it said in the
+ * same shape as a project's own blocking Stop hook, so a verdict counts only
+ * where its condition is a goal's. A `/goal` line the developer sent moves the goal as shown at once,
  * ahead of the harness's word (`goalAsShown`). Cursor keeps no goal, and
  * the app builds none of its own, so a Cursor agent is offered no `/goal`,
  * draws no goal row, and is refused a `/goal` line (`goalRefusalWords`).
@@ -285,12 +288,14 @@ function moved(
   }
 
   if (goal === undefined) return goal;
+
+  // Note that a clear drops whatever goal stands, since a harness may clear one it cannot name, as Claude Code's restored goal or a Codex thread's lost one.
+  if (notice.event === GOAL_EVENT.CLEARED) return undefined;
   const own = ofGoal(notice, goal.condition);
 
   // A move of another goal than the one standing is a project's own hook or a goal long gone.
   if (own === undefined) return goal;
 
-  if (own.event === GOAL_EVENT.CLEARED) return undefined;
   const at = { ...goal, ...counted, turns: own.turns ?? goal.turns };
 
   switch (own.event) {
@@ -408,9 +413,16 @@ export interface GoalRead {
  * move has answered since. A line steered into a turn is read where it
  * arrived among the turn's steps, as the transcript draws it. `older` says
  * older pages stand unread, where a move the harness said of a goal set on
- * them stands for its setting (`takenUp`).
+ * them stands for its setting (`takenUp`). Note that a harness that only
+ * sets a goal (`GOAL_REACH.SETS`, Claude Code) says no documented word of how
+ * it ended, and runs it within the turn it was set in, so any line that
+ * opens a turn after it lets it go.
  */
-export function readGoal(messages: readonly AgentTranscriptMessage[], older = false): GoalRead {
+export function readGoal(
+  messages: readonly AgentTranscriptMessage[],
+  older = false,
+  reach: GoalReach = GOAL_REACH.PAUSES,
+): GoalRead {
   let goal: AgentGoal | undefined;
   let asked: GoalAsked | undefined;
 
@@ -429,6 +441,7 @@ export function readGoal(messages: readonly AgentTranscriptMessage[], older = fa
 
   for (const { message, arrived } of placedMessages(messages)) {
     if (message.role === MESSAGE_ROLE.USER) {
+      if (reach === GOAL_REACH.SETS) goal = undefined;
       seen(message);
       continue;
     }

@@ -56,7 +56,7 @@ import type {
   SessionStore,
 } from "@anthropic-ai/claude-agent-sdk";
 import { CommandPrefixSchema } from "@repo/wire";
-import { GOAL_ASK, goalAskOf } from "@repo/wire/ui-messages";
+import { GOAL_ASK, GOAL_EVENT, goalAskOf } from "@repo/wire/ui-messages";
 import {
   Cause,
   Deferred,
@@ -84,7 +84,7 @@ import {
 } from "./approvals.js";
 import { CheckoutSnapshots } from "./checkout-snapshot.js";
 import { ClaudeCode, type ClaudeCodeService, type ClaudeCodeSession } from "./claude-code.js";
-import { type GoalWatchedFile, goalWatchedFile, goalWatchedStore } from "./claude-goals.js";
+import { goalClearedBy, goalLineMove } from "./claude-goals.js";
 import { runCodex } from "./codex.js";
 import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
@@ -134,7 +134,6 @@ import {
   RunnerConfigSchema,
   type RunnerEnd,
   type RunnerEndEvent,
-  type RunnerGoal,
   type RunnerWaiting,
   type TurnFilesSummary,
 } from "./protocol.js";
@@ -400,7 +399,6 @@ function queryOptions(
   from: ResumePoint,
   store: SessionStore | undefined,
   approvals: Approvals,
-  goalFile: GoalWatchedFile | undefined,
 ): Options {
   const mode = config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS;
   const background = backgroundServerHooks(mode, listed);
@@ -442,7 +440,6 @@ function queryOptions(
       Stop: [{ hooks: [onStop] }],
       ...memoryWatch.hooks,
       PreToolUse: [...memoryWatch.hooks.PreToolUse, ...background],
-      ...goalFile?.hooks,
     },
   };
 
@@ -512,10 +509,8 @@ interface Launch {
   readonly approvals: Approvals;
   readonly trace: LaunchTrace;
   readonly inFlight: MutableRef.MutableRef<InFlight | undefined>;
-  /** The goals the transcript says settled since the last `result`, posted ahead of the next (`claude-goals.ts`). */
-  readonly goals: MutableRef.MutableRef<readonly RunnerGoal[]>;
-  /** The CLI's own transcript file, read for the goals it settles at each `result`, where the launch keeps no store; none where it does. */
-  readonly goalFile: GoalWatchedFile | undefined;
+  /** The condition of the goal the launch last set, which a clear names (`claude-goals.ts`); none before it set one. */
+  readonly goal: MutableRef.MutableRef<string | undefined>;
   /** Whether the CLI is in a turn: from a message the service sent, or from the CLI's own output, a wakeup's turn included. */
   readonly turnRunning: Ref.Ref<boolean>;
   /** The messages the service sent that no `result` has answered yet, by their uuid. */
@@ -580,13 +575,17 @@ function control<Answer>(step: string, call: () => Promise<Answer>) {
   );
 }
 
+/** A message's words, its text blocks one after another, as a `/goal` line is read. */
+function textOfContent(content: MessageContent): string {
+  return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+}
+
 /** What a launch whose CLI never answered the interrupt a mid-turn `/goal` line needs says it failed of. */
 const GOAL_UNINTERRUPTED = "the CLI never answered the interrupt a goal line needs";
 
 /** Whether a message is a `/goal` line that sets or clears the goal, rather than one that asks where it stands. */
-function movesGoal(content: Extract<InputLine, { type: "message" }>["content"]): boolean {
-  const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-  const ask = goalAskOf(text);
+function movesGoal(content: MessageContent): boolean {
+  const ask = goalAskOf(textOfContent(content));
 
   return ask !== undefined && ask.kind !== GOAL_ASK.NONE;
 }
@@ -615,6 +614,14 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
     uuid,
     ...(snapshot === undefined ? undefined : { snapshot }),
   });
+  // A `/goal` line that sets or clears the goal moves it as the CLI takes it, as Claude Code documents the command, in the turn the line opens.
+  const move = goalLineMove(textOfContent(content), MutableRef.get(launch.goal));
+
+  if (move !== undefined) {
+    MutableRef.set(launch.goal, move.event === GOAL_EVENT.SET ? move.condition : undefined);
+    yield* launch.sink.emit(move);
+  }
+
   yield* Queue.offer(launch.prompts, userMessage(prompt, content, running));
 });
 
@@ -807,13 +814,12 @@ const takeMessage = Effect.fn("agent-runner/takeMessage")(function* (
     );
   }
 
-  // A goal the turn settled is said before the `result` that ends the turn, so it lands in that turn.
-  if (message.type === SDK_MESSAGE.RESULT) {
-    const file = launch.goalFile;
+  // The documented warning of an error that cleared the goal is said ahead of the banner itself.
+  const cleared = goalClearedBy(message, MutableRef.get(launch.goal));
 
-    if (file !== undefined) yield* Effect.promise(() => file.settle());
-
-    for (const goal of MutableRef.getAndSet(launch.goals, [])) yield* launch.sink.emit(goal);
+  if (cleared !== undefined) {
+    MutableRef.set(launch.goal, undefined);
+    yield* launch.sink.emit(cleared);
   }
 
   const annotated = launch.annotate(message);
@@ -1113,7 +1119,6 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
   );
 
   const prompts = yield* Queue.unbounded<SDKUserMessage, Cause.Done>();
-  const goals = MutableRef.make<readonly RunnerGoal[]>([]);
 
   // A resume that neither rewinds nor forks loads its transcript from its latest compaction (`transcripts.ts`).
   const fromLatestCompaction = config.rewindBefore === undefined && config.fork !== true;
@@ -1121,10 +1126,7 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
   const store =
     config.transcriptsUrl === undefined
       ? undefined
-      : goalWatchedStore(
-          transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction }),
-          goals,
-        );
+      : transcriptStore(config.transcriptsUrl, bearer, trace.headers, { fromLatestCompaction });
 
   const resumed = yield* resumePointOf(claudeCode, config, store).pipe(Effect.result);
 
@@ -1139,8 +1141,6 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
   // The CLI is spawned and initialized before the service's lines are taken, which wait in
   // their queue meanwhile, so its first message goes to a CLI ready for it.
   const memoryWatch = claudeCodeMemoryWatch();
-  // Note that a launch keeping no store reads the goals the CLI settles off its own transcript file.
-  const goalFile = store === undefined ? goalWatchedFile(goals) : undefined;
 
   const options = queryOptions(
     config,
@@ -1152,7 +1152,6 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
     from,
     store,
     approvals,
-    goalFile,
   );
 
   const started = yield* trace
@@ -1182,8 +1181,7 @@ const runClaudeCode = Effect.fn("agent-runner/runClaudeCode")(function* (
     approvals,
     trace,
     inFlight,
-    goals,
-    goalFile,
+    goal: MutableRef.make<string | undefined>(undefined),
     turnRunning: yield* Ref.make(false),
     unanswered: yield* Ref.make<ReadonlySet<string>>(new Set()),
     heard: yield* Ref.make(0),

@@ -9,6 +9,7 @@ import {
   AGENT_GOAL_STATE,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
+  GOAL_REACH,
   goalAsShown,
   goalConditions,
   goalControlLine,
@@ -161,6 +162,28 @@ describe("readGoal", () => {
     ];
 
     expect(goalOf(cleared)).toBeUndefined();
+
+    // A clear its harness could not name, as of Claude Code's restored goal or a Codex thread's lost one, drops the goal standing.
+    const unnamed = [
+      turn("t1", [notice(GOAL_EVENT.SET), notice(GOAL_EVENT.CLEARED, { condition: "" })]),
+    ];
+
+    expect(goalOf(unnamed)).toBeUndefined();
+  });
+
+  it("lets a goal whose harness says no end of it (Claude Code) go at the next line that opens a turn, but not at a line steered into its own", () => {
+    const set = [{ ...turn("t1", [notice(GOAL_EVENT.SET)]), finishedAt: 2_000 }];
+    const steered = { ...line("s"), arrivedIn: { journalId: "t1", afterStep: 0 } };
+    const woken = { ...line("w"), sentBy: { kind: AGENT_SENDER.APP, name: "Vespin" } };
+
+    expect(readGoal([...set, steered], false, GOAL_REACH.SETS).goal).toMatchObject({
+      state: AGENT_GOAL_STATE.ACTIVE,
+    });
+    expect(readGoal([...set, woken], false, GOAL_REACH.SETS).goal).toBeUndefined();
+    // A harness that says how its goal ended (Codex) keeps it standing past the line.
+    expect(readGoal([...set, line("l2")], false, GOAL_REACH.PAUSES).goal).toMatchObject({
+      state: AGENT_GOAL_STATE.ACTIVE,
+    });
   });
 });
 

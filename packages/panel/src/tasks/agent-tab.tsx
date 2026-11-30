@@ -3831,6 +3831,7 @@ function AgentTabView({
             going={pendingWords}
             older={transcript.hasOlder}
             working={standing.working}
+            reach={goalReach}
             onClear={
               controlsQueue && boxOpen ? () => composer.sendWords(GOAL_LINE.CLEAR) : undefined
             }
