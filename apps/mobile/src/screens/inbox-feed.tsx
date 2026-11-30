@@ -76,7 +76,7 @@ import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite } from "../use-write.js";
 import { InboxItemBox } from "./inbox-item-box.js";
-import { type RemindMenu, useRemind } from "./inbox-remind.js";
+import type { RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
 /** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
@@ -737,6 +737,7 @@ export function InboxFeedList({
   onRefresh,
   empty,
   unreadsOnly,
+  messageMenu,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
   /** Whether the feed lists its unread threads alone, which brings in no card counted as new as it turns. */
@@ -746,6 +747,8 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
+  /** Remind me about this on a message, from the Remind me its root holds above the layouts, so a picker open across a rotation or a fold stays open (`InboxListScreen`). */
+  readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
@@ -753,7 +756,6 @@ export function InboxFeedList({
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
   const inView = useFeedViewReads(entries);
-  const { messageMenu, sheet } = useRemind();
   const remind = useMemo(() => ({ messageMenu }), [messageMenu]);
 
   const card = useCallback(
@@ -768,16 +770,13 @@ export function InboxFeedList({
   );
 
   return (
-    <>
-      <FeedList
-        entries={entries}
-        keyOf={entryKey}
-        card={card}
-        onRefresh={onRefresh}
-        empty={empty}
-        narrowing={unreadsOnly}
-      />
-      {sheet}
-    </>
+    <FeedList
+      entries={entries}
+      keyOf={entryKey}
+      card={card}
+      onRefresh={onRefresh}
+      empty={empty}
+      narrowing={unreadsOnly}
+    />
   );
 }
