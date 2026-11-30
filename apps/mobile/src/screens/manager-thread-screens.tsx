@@ -57,6 +57,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { useAgentComposer } from "../agents/use-agent-composer.js";
+import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces } from "../agents/use-managers.js";
@@ -291,6 +292,8 @@ export function ManagerThread({
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useManagerChatRetry(id);
+  // The reader's reactions to the thread's messages, each drawn at once over the messages it reads.
+  const reacting = useChatReact(id);
   const older = useOlderChatPages(id, chatPage?.before);
   const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
 
@@ -298,11 +301,11 @@ export function ManagerThread({
     () =>
       chatPage === undefined
         ? undefined
-        : managerChatView(chatPage.messages, messages ?? [], {
+        : managerChatView(reacting.drawn(chatPage.messages), messages ?? [], {
             running,
             sending: chatPage.sending ?? [],
           }),
-    [chatPage, messages, running],
+    [chatPage, reacting, messages, running],
   );
 
   // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
@@ -490,6 +493,7 @@ export function ManagerThread({
           messageLink={messageLink}
           messageMore={messageActs.more}
           channel={chatFaces?.faces}
+          onReact={reacting.react}
           undelivered={undelivered}
         />
       </PicturesProvider>
