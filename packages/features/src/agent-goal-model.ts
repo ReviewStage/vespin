@@ -379,10 +379,12 @@ export function goalControlWords(text: string, reach: GoalReach = GOAL_REACH.PAU
 }
 
 /**
- * Whether a line is the agent's starter's own `/goal` pause, resume, or
- * clear, as the harness takes one. Note that a teammate's line reaches the
- * harness behind their name (`attached-files.ts`), so as words, never as the
- * goal's control; `starterId` is none where the starter is not known.
+ * Whether a line is the developer's own `/goal` pause, resume, or clear, as
+ * the harness takes one. Note that a teammate's line reaches the harness
+ * behind their name (`attached-files.ts`), so Codex, whose command is read
+ * from the line's first words, takes it as words, never as the goal's
+ * control, while Claude Code reads its command from the line's last block
+ * and runs it; `starterId` is none where the starter is not known.
  */
 function goalControlLine(
   message: AgentTranscriptMessage,
@@ -394,7 +396,10 @@ function goalControlLine(
   return (
     message.role === MESSAGE_ROLE.USER &&
     developersLine(message) &&
-    (sender === undefined || starterId === undefined || sender === starterId) &&
+    (reach !== GOAL_REACH.PAUSES ||
+      sender === undefined ||
+      starterId === undefined ||
+      sender === starterId) &&
     goalControlWords(lineText(message), reach)
   );
 }

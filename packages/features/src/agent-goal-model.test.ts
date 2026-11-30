@@ -331,7 +331,7 @@ describe("goalControlLines", () => {
 
     expect([...midTurn]).toEqual([pause.id, resume.id]);
 
-    // A teammate's line reaches the harness behind their name, as words, so the starter's pause answers it not.
+    // A teammate's line reaches Codex behind their name, as words, so the starter's pause answers it not.
     const teammates = { ...pause, id: "theirs", sentBy: { name: "Grace", userId: "grace" } };
     const starters = { ...pause, id: "own", sentBy: { name: "Ada", userId: "ada" } };
 
@@ -342,6 +342,21 @@ describe("goalControlLines", () => {
     );
 
     expect([...shared]).toEqual(["own"]);
+
+    // Claude Code reads a command from the line's last block, behind the name, so a teammate's clear runs as one.
+    const theirClear = {
+      ...own("/goal clear"),
+      id: "their clear",
+      sentBy: { name: "Grace", userId: "grace" },
+    };
+
+    expect(
+      goalControlLines(
+        [theirClear, turn("c", [notice(GOAL_EVENT.CLEARED)])],
+        GOAL_REACH.SETS,
+        "ada",
+      ).has("their clear"),
+    ).toBe(true);
     // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
     expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });
