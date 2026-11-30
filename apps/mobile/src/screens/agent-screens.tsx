@@ -52,7 +52,12 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAgentPinned, selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  selectAgentPinned,
+  selectInboxReader,
+  selectWorkspaces,
+  shareAppState,
+} from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -79,6 +84,7 @@ import {
   type Glyph,
   glyphSymbol,
   HeadNote,
+  keptMembers,
   ListSection,
   MentionSuggestions,
   MenuRow,
@@ -111,6 +117,7 @@ import {
   useAnnounced,
   useChipMarkOf,
   useColors,
+  useKept,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -205,6 +212,7 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
@@ -680,6 +688,7 @@ function AgentComposerArea({
   /** The apps the agent uses on the reader's Mac this turn; none where its turn used none. */
   readonly apps: AppsDock | undefined;
 }) {
+  rigAgentDrawn("composer");
   const threadsLine = useAgentThreadsLine(id);
   const composer = useAgentComposer(id, agent, transcript, status, messageSent, suggested);
   rigBusyRender(composer.words !== "");
@@ -896,6 +905,8 @@ const AgentConversation = memo(function AgentConversation({
   /** The message a link names, which the page lands on once it holds it. */
   readonly message?: string | undefined;
 }) {
+  rigAgentDrawn("page");
+  useRigAgentLoad();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const onTab = useOnTab();
@@ -1162,7 +1173,8 @@ const AgentConversation = memo(function AgentConversation({
     ],
   );
 
-  const items = chatItems ?? transcriptRows ?? NONE_SHOWN;
+  // Note that the rows are built afresh on each move of the document, a working agent's several times a second, so each is kept as the row it stood as where it is built the same, and every read of the rows, and every row the list draws, moves only where the turn moved.
+  const items = useKept(chatItems ?? transcriptRows ?? NONE_SHOWN, shareAppState);
 
   // A call opened on an answer its page carried cut reads it whole.
   const cuts = useMemo(() => openCuts(items), [items]);
@@ -1187,9 +1199,13 @@ const AgentConversation = memo(function AgentConversation({
   const dockIds = useMemo(() => appsDockMediaIds(inUse), [inUse]);
 
   // Note that every picture and recording of the transcript is handed to its row by its id, which it reads where it is drawn, so one landing draws that piece alone and never this page, whose rows may hold an open long-press menu; a sound clip alone is read here, as the file it plays from.
-  const addressed = useMemo(
-    () => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
-    [items],
+  // Note that the ids, and the calls drawn below, are kept while they stand the same, since the rows move on each change of a working turn while these seldom do, and the rows read both through what they key.
+  const addressed = useKept(
+    useMemo(
+      (): ReadonlySet<string> => new Set([...shownPictureIds(items), ...shownRecordingIds(items)]),
+      [items],
+    ),
+    keptMembers,
   );
 
   const mediaIds = useMemo(
@@ -1198,7 +1214,12 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const sentFiles = useSentFiles(useMemo(() => shownFiles(items), [items]));
-  const drawn = useMemo(() => drawnCallIds(items), [items]);
+
+  const drawn = useKept(
+    useMemo(() => drawnCallIds(items), [items]),
+    keptMembers,
+  );
+
   const approvals = useAgentApprovals(agent, id, drawn);
   const waitingWords = approvals.waiting?.words;
   // The rows as the list draws them, the working line saying the agent waits on the member while a call does.
@@ -1515,6 +1536,24 @@ const AgentConversation = memo(function AgentConversation({
   const continueAgent = () =>
     router.push({ pathname: "/start-agent", params: { task: taskId, continueOf: id } });
 
+  // Note that what a row reads is made once for as long as what it reads stands, so a move of the turn draws only the rows it moved (`AgentTranscript`).
+  const mediaSource = useCallback(
+    (mediaId: string) =>
+      addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId),
+    [addressed, pictures.refOf, media.sources],
+  );
+
+  const pullRequestActs = useCallback(
+    (item: { readonly url: string }) => {
+      const key = keyOf(item.url);
+
+      return key === undefined || cardMergeOf(offers(key)) === undefined
+        ? []
+        : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
+    },
+    [keyOf, offers],
+  );
+
   // Note that the transcript ends on the line its stopped or failed turn ends on, with the press that goes on from it, as the panel's does, so Continue stands there rather than over the composer.
   const endLine = useAgentEndLine({
     agentId: id,
@@ -1591,9 +1630,7 @@ const AgentConversation = memo(function AgentConversation({
           onOpenLink={openLink}
           onToggle={(item) => setToggles((held) => toggledAt(held, item))}
           onOpenPage={openPage}
-          mediaSource={(mediaId) =>
-            addressed.has(mediaId) ? pictures.refOf(mediaId) : media.sources.get(mediaId)
-          }
+          mediaSource={mediaSource}
           fileSource={sentFiles.source}
           onRetryFile={sentFiles.retry}
           onRetryMedia={(mediaId) =>
@@ -1615,13 +1652,7 @@ const AgentConversation = memo(function AgentConversation({
           onEndPress={endLine.onPress}
           undelivered={undelivered}
           onOpenPullRequest={(item) => openPullRequest(item.url)}
-          pullRequestActs={(item) => {
-            const key = keyOf(item.url);
-
-            return key === undefined || cardMergeOf(offers(key)) === undefined
-              ? []
-              : [{ label: MERGE_WORD, onPress: () => setMerging(key) }];
-          }}
+          pullRequestActs={pullRequestActs}
           usageLimitReset={resetCredit.reset}
         />
       </ChipMarkProvider>

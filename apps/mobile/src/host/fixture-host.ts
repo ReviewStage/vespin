@@ -80,7 +80,10 @@ import {
   queueAfter,
   queuedAppState,
   type SavedMemoryWords,
+  STREAMED_AGENT_CHANGE,
+  STREAMED_AGENT_ID,
   savedMemoriesAppState,
+  streamedTurnAppState,
   type ThreadReminders,
   type ThreadResolves,
   threadRemindersAppState,
@@ -529,6 +532,39 @@ function keepSend(
   return true;
 }
 
+/** How many changes each run's streamed turn has made, by the store the run stages (`-streamTurn`). */
+const STREAMED_CHANGES = new WeakMap<object, number>();
+
+/**
+ * Starts the release Manager's turn streaming once its page first follows
+ * its transcript, where the launch asks it (`-streamTurn <ms>`, `every`): the
+ * Manager held at work and its turn moved one change every that many
+ * milliseconds, each laid over the document as the host lays a delta, for
+ * the rest of the run (`scripts/working-manager.sh`); nothing for any other
+ * act, or once it streams.
+ */
+function streamTurn(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+  every: number | undefined,
+): void {
+  if (every === undefined || act.kind !== ACT_KIND.AGENTS_TRANSCRIPT || STREAMED_CHANGES.has(state))
+    return;
+  const read = act.payload;
+
+  if (!("agentId" in read) || read.agentId !== STREAMED_AGENT_ID) return;
+  STREAMED_CHANGES.set(state, 0);
+  const held = CHOICES.get(state) ?? NO_CHOICES;
+  // Note that the status is laid over what the run already chose of the Manager, as `keepChoice` lays a change, so its model or face stands.
+  const change = { ...held.get(STREAMED_AGENT_ID), ...STREAMED_AGENT_CHANGE };
+  CHOICES.set(state, new Map(held).set(STREAMED_AGENT_ID, change));
+
+  setInterval(() => {
+    STREAMED_CHANGES.set(state, (STREAMED_CHANGES.get(state) ?? 0) + 1);
+    stageFixture(state);
+  }, every);
+}
+
 /**
  * Lays the fixture profile's data over the host's document; nothing in a
  * live run. Where `updateNeeded`, as `-updateNeeded true` asks, the network
@@ -607,7 +643,10 @@ export function stageFixture(
   const sendsKept = threadRemindersAppState(
     landedThreadsAppState(
       chatSentAppState(
-        sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
+        sendsAppState(
+          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+        ),
         KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
       ),
       LANDED_THREADS.get(state) ?? 0,
@@ -1102,6 +1141,8 @@ function memberAt<Member>(
  * (`keepViewChoice`).
  * Where `refusesWrites`, the writes `REFUSED_WRITES` names are refused
  * before anything else answers them, so a flow sees the failure notice.
+ * Where `streamEvery` is given, the release Manager's turn streams a change
+ * every that many milliseconds once its page follows it (`streamTurn`).
  */
 export function fixtureActs(
   acts: ActPortClient,
@@ -1109,6 +1150,7 @@ export function fixtureActs(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   refusesWrites = false,
   mediaOrigin?: string,
+  streamEvery?: number | undefined,
 ): ActPortClient {
   return new Proxy(acts, {
     get(target, kind) {
@@ -1136,6 +1178,7 @@ export function fixtureActs(
         const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
+        streamTurn(state, act, streamEvery);
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
