@@ -21,7 +21,7 @@ import {
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 
 /**
- * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy link, Mark as unread, Edit on the reader's own, and ⋯), and the menu its ⋯, a right-click, or a long press opens (👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, and Show work).
+ * chat-message-actions.tsx -- what a message of a Manager's chat offers, wherever it is drawn: the bar over its corner under the pointer (👍, 👎, Add reaction, Reply in thread, Copy link, Mark as unread, Edit on the reader's own, and ⋯), and the menu its ⋯, a right-click, or a long press opens (👍, 👎, Add reaction ›, Reply in thread, Copy, Copy link, Edit, Mark as unread, Resolve, and Show work).
  *
  * The chat, a thread's tab, and the Inbox feed's Manager cards draw every
  * message's actions from here, so a message offers the same wherever it
@@ -31,7 +31,9 @@ import { THREAD_WORDS } from "./manager-chat-threads.js";
  * before it stand in the same place on every message, then the ⋯ that
  * opens the whole menu, the same one a right-click opens, so nothing the
  * bar leaves out is out of reach. Mark as unread and Edit stand in the
- * menu too. A message is answered in its thread
+ * menu too, and Resolve, on a message whose Inbox ask stands open, stands
+ * there alone, settling it without an answer as the Inbox's Resolve does
+ * (`inbox-close.tsx`). A message is answered in its thread
  * (Reply in thread), never by a quote of it laid into the box.
  */
 
@@ -67,6 +69,8 @@ export interface ChatMessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   /** Shows or hides the work of the turn the message opens; none on a message that opens no work. */
   readonly work?: ChatWorkToggle | undefined;
+  /** Resolves the open Inbox item the message carries without an answer, as the Inbox's Resolve does (`resolveAction`); none where it carries none open. */
+  readonly resolve?: MenuAction | undefined;
 }
 
 /** A chat message's actions: the bar over its corner (`ChannelMessage`'s `actions`), none where it offers nothing, what its row spreads to open its menu on a right-click, none where it offers nothing, and the menu to draw beside the row. */
@@ -86,8 +90,8 @@ export interface ChatMessageActions {
  * where the message hands them down (`useMessageCopy`), then Copy link to the message
  * and Open in new tab, as Slack's menu offers it, where the surface hands
  * down a workspace to write it under; then apart Edit on the reader's own,
- * Mark as unread, and Show work or Hide work where the message opens a turn
- * that did work.
+ * Mark as unread, Resolve where the message carries an open ask, and Show
+ * work or Hide work where the message opens a turn that did work.
  */
 export function useChatMessageActions({
   message,
@@ -97,6 +101,7 @@ export function useChatMessageActions({
   onEdit,
   onMarkUnread,
   work,
+  resolve,
 }: ChatMessageOffers): ChatMessageActions {
   const copy = useCopyToast();
   const menuCopy = useMenuCopy();
@@ -145,6 +150,7 @@ export function useChatMessageActions({
 
   const editItems = editItem === undefined ? [] : [editItem];
   const readItems = readItem === undefined ? [] : [readItem];
+  const resolveItems = resolve === undefined ? [] : [resolve];
 
   const workItems =
     work === undefined
@@ -157,7 +163,7 @@ export function useChatMessageActions({
           },
         ];
 
-  const groups = [reactionItems, items, editItems, readItems, workItems].filter(
+  const groups = [reactionItems, items, editItems, readItems, resolveItems, workItems].filter(
     (group) => group.length > 0,
   );
 

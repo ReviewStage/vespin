@@ -55,7 +55,6 @@ import {
   BackButton,
   Badge,
   Breadcrumbs,
-  BUTTON_SIZE,
   CARD_LOOK,
   CARD_PADDING,
   Card,
@@ -63,7 +62,6 @@ import {
   type Crumb,
   Fill,
   GAP,
-  IconButton,
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   InlineRef,
@@ -138,12 +136,13 @@ import {
   INBOX_ASK_STANDING,
   OPTION_NUMBER,
   optionRows,
+  QuestionResolve,
   sendFromPane,
   takesTyping,
   WaitingMarker,
   WithdrawnWhy,
 } from "./inbox-ask-controls.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
+import type { InboxResolver } from "./inbox-close.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { INBOX_VIEW_ITEMS } from "./inbox-columns.js";
 import { COMMENT, INBOX_THREAD, InboxComment } from "./inbox-comment.js";
@@ -1181,35 +1180,6 @@ function InboxItemMenu({
         />
       )}
     </>
-  );
-}
-
-/**
- * The open question's ×, at its card's top end: Resolve, as the item's ⋯
- * offers it, resolving at once with Undo (`inbox-close.tsx`), so Send only
- * ever sends an answer. Note that it wears ×, not Resolve's circle-check,
- * because on the card it turns down the very question it sits on, which
- * reads clearest as ×, and it takes no room from the options; its name and
- * tooltip say Resolve.
- */
-function QuestionResolve({
-  item,
-  resolver,
-}: {
-  item: InboxItem;
-  resolver: InboxResolver | undefined;
-}): React.JSX.Element | null {
-  const resolve = resolveAction([item], resolver);
-
-  return resolve === undefined ? null : (
-    <Tooltip label={resolve.label}>
-      <IconButton
-        icon={<GLYPH.CLOSE />}
-        label={resolve.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={resolve.onSelect}
-      />
-    </Tooltip>
   );
 }
 
