@@ -349,34 +349,47 @@ export function ItemReplyBox({
   // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
   const keys = useContext(OptionKeysContext);
 
-  // Which of the ask's controls holds the keyboard, by its place among them; none once the keyboard leaves them.
-  const focused = useRef<number | undefined>(undefined);
+  // The control of the ask last focused, and its place among them.
+  const held = useRef<{ element: HTMLElement; at: number } | undefined>(undefined);
+  // Where the controls stood as last drawn, and the place of the control that held the keyboard as they moved from there.
+  const drawnAt = useRef(askAt);
+  const carried = useRef<number | undefined>(undefined);
 
-  // Note that a control drawn anew as the ask moves into the log, or back, takes the keyboard its twin held, since the move drops the element that had it.
+  // Note that the move is read as it is drawn, before the controls it moves are dropped, so a control the reader left, by Escape or otherwise, is never focused again.
+  if (drawnAt.current !== askAt) {
+    drawnAt.current = askAt;
+    const was = held.current;
+
+    // Note that a move through the moment the log's place is not yet drawn keeps the control it carries until one lands.
+    if (
+      carried.current === undefined &&
+      was !== undefined &&
+      was.element === document.activeElement
+    ) {
+      carried.current = was.at;
+    }
+  }
+
+  // Note that a control drawn anew as the ask moves into the log, or back, takes the keyboard its twin held as the move began, where nothing took it meanwhile.
   useLayoutEffect(() => {
-    const at = focused.current;
+    const at = carried.current;
+    const twin = at === undefined ? undefined : askFocusables(options.current)[at];
+
+    if (twin === undefined) return;
+    carried.current = undefined;
     const holder = document.activeElement;
 
     // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
-    if (at === undefined || (holder !== null && holder !== document.body && holder.isConnected)) {
-      return;
-    }
-
-    askFocusables(options.current)[at]?.focus();
+    if (holder !== null && holder !== document.body && holder.isConnected) return;
+    twin.focus();
   }, [options]);
 
   const onFocusCapture = (event: React.FocusEvent) => {
     const { target } = event;
 
-    const index =
-      target instanceof HTMLElement ? askFocusables(options.current).indexOf(target) : -1;
+    const at = target instanceof HTMLElement ? askFocusables(options.current).indexOf(target) : -1;
 
-    focused.current = index === -1 ? undefined : index;
-  };
-
-  // Note that a blur with nowhere to go is the move dropping the element, which keeps the place; a blur to anything else lets it go, and a control of the ask takes it back.
-  const onBlurCapture = (event: React.FocusEvent) => {
-    if (event.relatedTarget !== null) focused.current = undefined;
+    held.current = target instanceof HTMLElement && at !== -1 ? { element: target, at } : undefined;
   };
 
   useOptionNumbers({
@@ -432,12 +445,7 @@ export function ItemReplyBox({
           );
 
   return (
-    <div
-      ref={pane}
-      className="min-w-0"
-      onFocusCapture={onFocusCapture}
-      onBlurCapture={onBlurCapture}
-    >
+    <div ref={pane} className="min-w-0" onFocusCapture={onFocusCapture}>
       <InboxAnswerBox
         item={item}
         readerId={readerId}
