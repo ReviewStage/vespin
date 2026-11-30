@@ -1565,6 +1565,32 @@ test("start_agent leaves an unassigned backlog task's assignee and status as the
   assert.deepEqual([stored.task.status, stored.task.assignee], [TASK_STATUS.BACKLOG, undefined]);
 });
 
+test("start_agent naming no prompt on a task whose description is still empty hands the agent the task's brief", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const brief = "Bill by seat, not by workspace.";
+
+  const filed = await database.run(
+    createTask(agents.caller.userId, {
+      organizationId: workspaceId,
+      name: "Metered billing",
+      repository: RELAY_FULL_NAME,
+      status: TASK_STATUS.TODO,
+      brief,
+    }),
+  );
+
+  const started = await call(
+    AGENT_TOOL.START_AGENT,
+    { ...CHOSEN, taskId: filed.id, branch: DEFAULT_BRANCH, runsOn: IN_THE_CLOUD },
+    "call-start-briefed",
+  );
+
+  assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).startsWith(brief));
+});
+
 test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);

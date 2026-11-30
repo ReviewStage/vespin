@@ -648,7 +648,11 @@ const landingOf = Effect.fnUntraced(function* (
     };
   }
 
-  const handed = yield* handedOf(brief ?? descriptionMarkdown(task), place, fitter, noteFiles);
+  // Note that a task with no description yet hands its saved brief in its place, so a start that names no prompt still hands the assignment.
+  const words =
+    brief ?? (task.description.body.trim() === "" ? (read.value.brief ?? undefined) : undefined);
+
+  const handed = yield* handedOf(words ?? descriptionMarkdown(task), place, fitter, noteFiles);
 
   return {
     startedFrom: handed.startedFrom,
@@ -658,7 +662,7 @@ const landingOf = Effect.fnUntraced(function* (
     task,
     mover,
     place:
-      brief === undefined
+      words === undefined
         ? { taskId: place.taskId, descriptionSnapshot: handed.text, prompt: null }
         : { taskId: place.taskId, descriptionSnapshot: null, prompt: handed.text },
   };

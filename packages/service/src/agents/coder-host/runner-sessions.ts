@@ -1639,13 +1639,16 @@ export const runnerSessions = <
           route !== COMMAND_ROUTE.COMPACT &&
           route !== COMMAND_ROUTE.GOAL;
 
-        const kept =
-          fresh && Option.isNone(pending) ? experiments : (handed.experiments ?? experiments);
+        const reopened = fresh && Option.isNone(pending);
+        const kept = reopened ? experiments : (handed.experiments ?? experiments);
+
+        // Note that a session kept keeps a stored false, so its next idle message still opens it afresh; a fresh one writes true, which the service a deploy replaces still reads as required.
+        const descriptionsOn =
+          reopened || !("descriptionsOn" in kept) ? true : (kept.descriptionsOn ?? true);
 
         const next: TurnHanded = {
           ...(read ? opened.handed : handed),
-          // Note that the service a deploy replaces still reads `descriptionsOn` as required, so a session's record keeps it true until no such instance serves.
-          experiments: { ...kept, descriptionsOn: true },
+          experiments: { ...kept, descriptionsOn },
         };
 
         return {
