@@ -110,7 +110,7 @@ function viewerFile(picture: WalkedPicture, url: string): FileChip {
  * first comes near the screen, and away from it stands as a box of the
  * height it last stood. Nothing is drawn outside `InboxPictures`.
  */
-function InboxPicture({
+export function InboxPicture({
   attachmentId,
   alt,
   caption,
@@ -182,8 +182,9 @@ function InboxPicture({
  * and drawn only while it stands near it, as `InboxPicture` is, so a long
  * thread holds a few screens' worth of pictures at once; counted among the
  * item's pictures where its tile stands, under the file's own name, so a
- * press opens the one viewer over them all at it, full size, its player for
- * a recording; nothing outside `InboxPictures`.
+ * press opens the one viewer over them all at it, full size; a recording is
+ * no tile but plays where it stands (`InboxPicture`); nothing outside
+ * `InboxPictures`.
  */
 export function InboxPictureTile({
   attachmentId,
