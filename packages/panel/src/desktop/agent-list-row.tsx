@@ -59,6 +59,7 @@ import { agentMenuGroups, FACE_IN, rowDoors, useAgentActions } from "./agent-act
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { useRowPlace, withRowMoves } from "./row-moves.js";
 import { moveToSectionEntry, type SectionDialogs, useSectionDialogs } from "./sidebar-sections.js";
+import { useFocusedRowKeys } from "./task-actions.js";
 import { SIDEBAR_ROW_TIME } from "./task-card.js";
 import { WaitingCount } from "./task-row-parts.js";
 import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
@@ -265,6 +266,8 @@ export function AgentListRow({
   // Note that the developer's machines' asks for the agent count as needing them beside its threads.
   const asked = machineAsksByAgent(useMachineAsks()).get(agent.id) ?? 0;
   const press = useRef<HTMLButtonElement | null>(null);
+  // The sidebar row's item, its press's parent, whose keys it hears while focused; none in a list's columns, whose row offers no keys of its own, as a task list's does not.
+  const item = useRef<HTMLElement | null>(null);
   const { rename } = actions;
   const editing = rename?.editing === true;
   const endedByKey = useRefocusAfterEdit(editing, press);
@@ -272,7 +275,19 @@ export function AgentListRow({
   // Note that a sidebar row's press is handed by a callback, its item instead while it is renamed.
   const holdPress = useCallback((held: HTMLElement | null) => {
     press.current = held instanceof HTMLButtonElement ? held : null;
+    item.current = held?.parentElement ?? null;
   }, []);
+
+  // P on a focused sidebar row pins it, as on a task's row; an archived agent's row offers no Pin, and none offers U or S, having no read mark or Status of its own to change.
+  const rowSubject = useFocusedRowKeys(
+    item,
+    actions.subject,
+    undefined,
+    agent.archivedAt === undefined ? () => onPin(agent.id, !pinned) : undefined,
+  );
+
+  // Note that the sidebar row's menu prints the keys reaching the row, as a sidebar task's does, and a list's prints those reaching the agent wherever it is drawn.
+  const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
 
   const { face } = actions;
   const edit = useRef<InlineEditHandle | null>(null);
@@ -364,8 +379,8 @@ export function AgentListRow({
           AGENT_THING,
           withRowMoves(
             [
-              ...pinGroups(agent, pinned, onPin, actions.subject, { dialogs: sections, name }),
-              ...agentMenuGroups(rowDoors(actions.doors)),
+              ...pinGroups(agent, pinned, onPin, menuSubject, { dialogs: sections, name }),
+              ...agentMenuGroups({ ...rowDoors(actions.doors), subject: menuSubject }),
             ],
             rowPlace,
           ),

@@ -471,7 +471,8 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
  * U, P, and S on a sidebar row: offered while the keyboard is on the row,
  * each answering over what the open thing offers (`useAppCommand`'s `over`),
  * so the letter marks, pins, or opens the Status of the row focused rather
- * than the task or agent open; Pin none where the row offers none, as an
+ * than the task or agent open; U none where the row has no read mark to
+ * toggle, as an agent's, Pin none where the row offers none, as an
  * archived agent's, and S none where it has no Status, as an agent's.
  * Answers `subject` as the row draws it, which its menu acts on and the
  * keys reach (`SHORTCUT_PLACE.SIDEBAR_ROW`), so the row's menu prints them.
@@ -479,7 +480,7 @@ function useFocusWithin(element: RefObject<HTMLElement | null>): boolean {
 export function useFocusedRowKeys(
   item: RefObject<HTMLElement | null>,
   subject: ShortcutSubject,
-  onToggleRead: () => void,
+  onToggleRead: (() => void) | undefined,
   onTogglePin: (() => void) | undefined,
   onOpenStatus?: (() => void) | undefined,
 ): ShortcutSubject {
