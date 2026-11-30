@@ -664,6 +664,18 @@ function sameInboxRow(
 ): boolean {
   const keys = Struct.keys(one);
 
+  // Rig-only probe, never merged: which props a row is handed anew, and whether its item came back a new object reading the same.
+  const probe = (globalThis as { __vespinCountProbe?: (name: string, n: number) => void })
+    .__vespinCountProbe;
+
+  for (const key of keys) {
+    if (one[key] === other[key]) continue;
+    const same = READ_FOR_WHAT_IT_HOLDS.has(key) && Equal.equals(one[key], other[key]);
+    probe?.(`inboxRow:${same ? "sameAnew" : "moved"}:${key}`, 1);
+  }
+
+  probe?.("inboxRow:compared", 1);
+
   return (
     keys.length === Struct.keys(other).length &&
     keys.every(

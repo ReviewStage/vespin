@@ -23,7 +23,16 @@ import {
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
-import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
+import { Equal } from "effect";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
 
@@ -62,6 +71,11 @@ function useStanding(source: InboxRowsSource) {
   return useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
 }
 
+/** A row's own fields, TanStack's virtual ones (`$…`) left out, for the probe's compare. */
+function ownFields(row: object): object {
+  return Object.fromEntries(Object.entries(row).filter(([name]) => !name.startsWith("$")));
+}
+
 /**
  * The Inbox's items as far as `reach` reads, each a write stands over as it
  * draws it; none while nothing reads (`reach` none) or the query has not
@@ -87,6 +101,51 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
 
   // Note that only a settled read's rows stand here for now, never the last read's held over, since the thread's screen reads them as answered (`@repo/host/inbox-thread-standing`); the Inbox's screens take the window itself next.
   const keptRows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+
+  // Rig-only probe, never merged: of the kept rows a delivery hands back, how many are the very object, a new object reading the same, or moved.
+  const probeLast = useRef(new Map<string, object>());
+
+  useEffect(() => {
+    if (keptRows === undefined) return;
+    const last = probeLast.current;
+    const next = new Map<string, object>();
+    let same = 0;
+    let rewritten = 0;
+    let moved = 0;
+    let fresh = 0;
+
+    for (const row of keptRows) {
+      const was = last.get(row.id);
+      next.set(row.id, row);
+
+      if (was === undefined) fresh += 1;
+      else if (was === row) same += 1;
+      else if (Equal.equals(ownFields(was), ownFields(row))) rewritten += 1;
+      else moved += 1;
+    }
+
+    probeLast.current = next;
+    (globalThis as { __vespinCountProbe?: (name: string, n: number) => void }).__vespinCountProbe?.(
+      "keptRows:sameObject",
+      same,
+    );
+    (globalThis as { __vespinCountProbe?: (name: string, n: number) => void }).__vespinCountProbe?.(
+      "keptRows:rewrittenSame",
+      rewritten,
+    );
+    (globalThis as { __vespinCountProbe?: (name: string, n: number) => void }).__vespinCountProbe?.(
+      "keptRows:moved",
+      moved,
+    );
+    (globalThis as { __vespinCountProbe?: (name: string, n: number) => void }).__vespinCountProbe?.(
+      "keptRows:fresh",
+      fresh,
+    );
+    (globalThis as { __vespinCountProbe?: (name: string, n: number) => void }).__vespinCountProbe?.(
+      "keptRows:answers",
+      1,
+    );
+  }, [keptRows]);
 
   return useMemo(
     () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),
