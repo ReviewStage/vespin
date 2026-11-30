@@ -151,6 +151,45 @@ test.each([
   },
 );
 
+test("an automation deleted under its agent is named no more, the readers drawn once the list landed", async () => {
+  const automationId = "automation-nightly";
+
+  // A run's agent, as the list followed live holds it, naming the automation that started it.
+  const started = {
+    id: "7c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+    taskId: INVITES.id,
+    title: "Nightly triage",
+    model: "openai/gpt-6.1-sol",
+    effort: "high",
+    status: AGENT_STATUS.RUNNING,
+    createdAt: AT,
+    turnId: null,
+    workspaceId: INVITES.workspaceId,
+    repository: INVITES.repository,
+    automationId,
+    automationName: "Nightly triage",
+  };
+
+  const listing = (
+    agent: typeof started | Omit<typeof started, "automationId">,
+    version: number,
+  ) => {
+    const held = holding([INVITES], version);
+
+    return { ...held, tasks: { ...held.tasks, taskAgents: [agent] } };
+  };
+
+  const { seen, deliver } = await twoReaders(listing(started, 1), true);
+  await vi.waitFor(() =>
+    expect(seen.get("one")?.automations.get(automationId)).toBe("Nightly triage"),
+  );
+
+  // The automation is deleted: its agents keep the name their run saved, and name it no more.
+  const { automationId: _deleted, ...kept } = started;
+  await deliver(listing(kept, 2));
+  await vi.waitFor(() => expect(seen.get("one")?.automations.has(automationId)).toBe(false));
+});
+
 test("a task added hands every reader new names that name it", async () => {
   const { seen, deliver } = await twoReaders(holding([INVITES], 1));
   await deliver(holding([INVITES, BILLING], 2));

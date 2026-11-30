@@ -262,7 +262,7 @@ function taskNamesOf(tasks: Collection<TaskSummary, string>) {
   );
 }
 
-/** Every listed agent's names, moved only by an agent added, gone, or named anew, or one an automation not yet named started. */
+/** Every listed agent's names, moved only by an agent added, gone, or named anew, one an automation not yet named started, or one whose automation moved. */
 function agentNamesOf(agents: Collection<ListedAgent, string>) {
   return sharedOf(agentNames, agents, (collection) =>
     derivationOf(
@@ -286,10 +286,15 @@ function agentNamesOf(agents: Collection<ListedAgent, string>) {
       (held, change) => {
         if (change.type === "delete") return held.agents.has(change.key);
         const agent = change.value;
+        const was = change.previousValue;
 
+        // Note that an agent whose automation is deleted keeps the name its run saved but names the automation no more, which moves the automations named.
         return (
           held.agents.get(change.key) !== agentName(agent) ||
           held.agentModels.get(change.key) !== agent.model ||
+          (was !== undefined &&
+            (was.automationId !== agent.automationId ||
+              was.automationName !== agent.automationName)) ||
           (agent.automationId !== undefined &&
             agent.automationName !== undefined &&
             !held.automations.has(agent.automationId))
