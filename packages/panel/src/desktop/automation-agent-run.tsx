@@ -42,9 +42,9 @@ import { useAutomationRuns } from "./use-automation-runs.js";
  * automation's editor), each wearing its glyph, the automation the glyph of
  * what fires it as its row in the Automations list does, so the two are
  * drawn alike, the task's own name last. After the name, in the same row,
- * quiet words say what fired its run, as the automation's runs panel says
- * it (the firing's glyph and words), when it fired, and where the agent
- * stands, whose hint is the run's line as that panel reads it, so the run
+ * quiet words say where the agent stands, whose hint is the run's line as
+ * the automation's runs panel reads it, when the run fired, and what fired
+ * it, as that panel says it (the firing's glyph and words), so the run
  * adds no row of its own under the head; on a phone, whose
  * title row is hidden, they stand on their own bar over the column. At the bar's end two arrows step to the agents of the automation's runs
  * either side, older to the left and newer to the right, with "Run 3 of 5"
@@ -245,42 +245,50 @@ export function TaskRunWords({
   );
 }
 
-/** When the run fired, its hint the moment, and where its agent stands, its hint the run's line as the automation's runs panel reads it. */
-function RunStanding({ place, status }: RunShown): React.JSX.Element {
+/** When the run fired, its hint the moment. */
+function RunSince({ place }: Pick<RunShown, "place">): React.JSX.Element {
   const now = useMinute();
-  const { run } = place;
+  const { firedAt } = place.run;
 
   return (
-    <>
-      <Tooltip label={momentText(run.firedAt)}>
-        <span>
-          <ReplayUnmask>{sinceText(run.firedAt, now)}</ReplayUnmask>
-        </span>
-      </Tooltip>
-      {RUN_SEPARATOR}
-      <Tooltip label={automationRunLine(run)}>
-        <span>
-          <ReplayUnmask>{AGENT_STATUS_WORDS[status]}</ReplayUnmask>
-        </span>
-      </Tooltip>
-    </>
+    <Tooltip label={momentText(firedAt)}>
+      <span>
+        <ReplayUnmask>{sinceText(firedAt, now)}</ReplayUnmask>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Where the run's agent stands, its hint the run's line as the automation's runs panel reads it. */
+function RunStatus({ place, status }: RunShown): React.JSX.Element {
+  return (
+    <Tooltip label={automationRunLine(place.run)}>
+      <span>
+        <ReplayUnmask>{AGENT_STATUS_WORDS[status]}</ReplayUnmask>
+      </span>
+    </Tooltip>
   );
 }
 
 /**
  * The run's words after the task's name in its title row (the toolbar's
  * `detail`), quiet and on one line that gives way before the name does:
- * what fired the run, as the automation's runs panel says it (the firing's
- * glyph and words), then when, and where its agent stands.
+ * the firing's glyph, where its agent stands, and when it fired first, since
+ * they are what the head says nowhere else, then what fired it, as the
+ * automation's runs panel says it, last, so it is what fades out once the
+ * row runs short (a pull request's title, which its agent's tab under it
+ * names too).
  */
 function AutomationRunDetail({ place, status }: RunShown): React.JSX.Element {
   const { firing } = place.run;
 
   return (
     <>
-      <FiringGlyph of={firing} /> {automationFiringTitle(firing)}
+      <FiringGlyph of={firing} /> <RunStatus place={place} status={status} />
       {RUN_SEPARATOR}
-      <RunStanding place={place} status={status} />
+      <RunSince place={place} />
+      {RUN_SEPARATOR}
+      {automationFiringTitle(firing)}
     </>
   );
 }
@@ -295,7 +303,9 @@ function AutomationRunStrip({ place, status }: RunShown): React.JSX.Element {
       title={automationFiringTitle(firing)}
       detail={
         <QuietWords>
-          <RunStanding place={place} status={status} />
+          <RunSince place={place} />
+          {RUN_SEPARATOR}
+          <RunStatus place={place} status={status} />
         </QuietWords>
       }
     />
