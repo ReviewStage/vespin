@@ -294,15 +294,15 @@ export function useManagerChatLooks(
  * Moves the reader's own mark of one thread of a Manager's chat, the one
  * rooted at `root`, while its page stands in front, as the panel's thread
  * tab does (`manager-chat-looks.ts`): read through as it comes to the front,
- * which takes back a mark of it as unread; seen each time a message of it
- * lands while it stands there (`newestAt` moving); and seen as it leaves the
- * front or closes. Nothing while `agentId` names none, as before the
- * thread's root is read. Note that a page pushed over the thread leaves its
- * effects running beneath (`tab-stack.tsx`), so the front is heard through
- * its focus, and a reply landing while it is covered is read only once the
- * reader comes back to it; on an iPad's inspector, which stands under no
- * page of its own, its chat closes the thread as it leaves the front
- * (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
+ * which takes back a mark of it as unread, and seen each time a message of
+ * it lands while it stands there (`newestAt` moving), so what it showed the
+ * reader, and nothing after, is read. Nothing while `agentId` names none,
+ * as before the thread's root is read. Note that a page pushed over the
+ * thread leaves its effects running beneath (`tab-stack.tsx`), so the front
+ * is heard through its focus, and a reply landing while it is covered is
+ * read only once the reader comes back to it; on an iPad's inspector, which
+ * stands under no page of its own, its chat closes the thread as it leaves
+ * the front (`thread-panel.tsx`). Note too that a thread's own mark, once it holds
  * one, is what the Inbox reads it by over the whole chat's, so only a look
  * at the thread itself reads it, and that each look goes quietly, since no
  * person pressed for it.
@@ -320,16 +320,14 @@ export function useManagerThreadLooks(
     useCallback(() => {
       if (agentId === undefined) return undefined;
 
-      const look = (readMark: ReadMark) => {
-        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark, thread: root }).catch(lookRefused);
-      };
-
       focused.current = true;
-      look(READ_MARK.READ);
+      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ, thread: root }).catch(
+        lookRefused,
+      );
 
+      // Note that leaving sends no look, because a look reads through the service's own clock, past a reply on its way that the reader never saw; each message that landed while it stood in front was seen as it landed.
       return () => {
         focused.current = false;
-        look(READ_MARK.SEEN);
       };
     }, [acts, agentId, root]),
   );
