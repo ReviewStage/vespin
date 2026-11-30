@@ -64,7 +64,7 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
   FEED_ENTRY,
@@ -301,20 +301,43 @@ const READ_BY = {
 
 type ReadBy = (typeof READ_BY)[keyof typeof READ_BY];
 
+/** Whether an item's box holds words or files the reader has not sent; none where the card holds no box to say, as one drawn away from the window's Inbox. */
+type ItemDrafted = ((item: InboxRow) => boolean) | undefined;
+
+/** Whether a draft holds anything the reader would lose, as opening a thread in the Inbox weighs it (`useNodOnOpen`). */
+function holdsDraft(draft: InboxDraft): boolean {
+  return draft.note.trim() !== "" || draft.attachments.length > 0;
+}
+
 /**
- * Reads items as `by` reads them: by view, each unread one marked read
- * alone; by hand, each unread one marked read and each notice of the
- * reader's acknowledged whether it was read or not (`onMarkEach`), since
- * viewing its card may have read it without acknowledging it.
+ * Reads items as `by` reads them. By view, each unread one is marked read
+ * alone. By hand, each is marked read and the reader's notices among them
+ * acknowledged (`onMarkEach`), an already read one too, since viewing its
+ * card may have read it without acknowledging it; but a notice whose box
+ * holds a draft stays open, as opening it in the Inbox leaves it, marked
+ * read alone. Where drafts are not known (`drafted`), only the unread are
+ * settled, as before reading by view.
  */
-function readItems(items: readonly InboxRow[], by: ReadBy, acts: FeedActs): void {
-  if (by === READ_BY.HAND) {
-    acts.marks.onMarkEach(items);
+function readItems(
+  items: readonly InboxRow[],
+  by: ReadBy,
+  acts: FeedActs,
+  drafted: ItemDrafted,
+): void {
+  if (by === READ_BY.VIEW) {
+    for (const item of items) if (isUnread(item)) void acts.marks.onOpenRead(item, false);
 
     return;
   }
 
-  for (const item of items) if (isUnread(item)) void acts.marks.onOpenRead(item, false);
+  const keeps = (item: InboxRow) => (drafted === undefined ? !isUnread(item) : drafted(item));
+  const settling = items.filter((item) => !keeps(item));
+
+  if (settling.length > 0) acts.marks.onMarkEach(settling);
+
+  for (const item of items) {
+    if (keeps(item) && isUnread(item)) void acts.marks.onOpenRead(item, false);
+  }
 }
 
 /**
@@ -327,10 +350,11 @@ function readSeen(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   by: ReadBy,
   acts: FeedActs,
+  drafted: ItemDrafted,
 ): void {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
-      readItems([entry.item], by, acts);
+      readItems([entry.item], by, acts, drafted);
 
       return;
     case FEED_ENTRY.MANAGER_THREAD: {
@@ -349,6 +373,7 @@ function readSeen(
         entry.asks.map(({ item }) => item),
         by,
         acts,
+        drafted,
       );
 
       return;
@@ -363,9 +388,13 @@ function readSeen(
   }
 }
 
-/** Reads an entry as opening its place or Mark all as read does (`readSeen`), and lets a reminder come due go, since an item keeps no mark to read it past. */
-function readEntry(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>, acts: FeedActs): void {
-  readSeen(entry, READ_BY.HAND, acts);
+/** Reads an entry as opening its place or Mark all as read does (`readSeen`), a notice whose box holds a draft kept open (`drafted`), and lets a reminder come due go, since an item keeps no mark to read it past. */
+function readEntry(
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
+  acts: FeedActs,
+  drafted?: ItemDrafted,
+): void {
+  readSeen(entry, READ_BY.HAND, acts, drafted);
 
   if (entry.kind === FEED_ENTRY.TASK_THREAD && entry.due) {
     void acts.marks.onRemind(entry.item, null, { quiet: true });
@@ -1096,9 +1125,20 @@ function TaskThreadCard({
   const { holder } = entry;
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
+  const inboxes = useContext(ItemInboxesContext);
+
+  // Note that the item's draft is its controller's, where the window's Inbox holds one; a card with no controller standing keeps an already read notice open, since its draft cannot be weighed.
+  const drafted: ItemDrafted =
+    inboxes === undefined
+      ? undefined
+      : (item) => {
+          const control = inboxes.get(item.id);
+
+          return control === undefined || holdsDraft(control.draftOf(item));
+        };
 
   const openPlace = () => {
-    readEntry(entry, acts);
+    readEntry(entry, acts, drafted);
 
     if (task === undefined) tasks.agentView.onOpen(entry.item.agentId);
     else tasks.onShowTask(task.id);
@@ -1113,7 +1153,7 @@ function TaskThreadCard({
             tab: inboxThreadTab(entry.item.id, entry.item.agentId),
             unread: entry.unread,
           });
-          readEntry(entry, acts);
+          readEntry(entry, acts, drafted);
         };
 
   return (
@@ -1517,16 +1557,20 @@ function ManagerThreadCard({
   const pictures = useAgentPictureDoor(thread.agentId);
   const react = useChatReact(thread.agentId);
 
+  // Note that the asks' drafts are the Manager's own items' controller's, as its chat's box holds them.
+  const drafted: ItemDrafted =
+    asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
+
   // Note that the thread opens beside the feed where the feed's holder takes it; else the Manager's page opens first, since a reveal lands on a chat already drawn, as a row of its ask opens it (`useOpenManagerAsk`).
   const viewThread = () => {
     if (onViewThread !== undefined) {
       onViewThread({ tab: threadTab(thread.rootId, thread.agentId), unread: entry.unread });
-      readEntry(entry, acts);
+      readEntry(entry, acts, drafted);
 
       return;
     }
 
-    readEntry(entry, acts);
+    readEntry(entry, acts, drafted);
     tasks.agentView.onOpen(thread.agentId);
     tasks.onRevealMessage(
       { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: thread.rootId },
@@ -1535,7 +1579,7 @@ function ManagerThreadCard({
   };
 
   const openManager = () => {
-    readEntry(entry, acts);
+    readEntry(entry, acts, drafted);
     tasks.agentView.onOpen(thread.agentId);
   };
 
@@ -2018,7 +2062,7 @@ function OpenedFeed({
     onView: (key) => {
       const entry = byKey.get(key);
 
-      if (entry?.unread === true) readSeen(entry, READ_BY.VIEW, acts);
+      if (entry?.unread === true) readSeen(entry, READ_BY.VIEW, acts, undefined);
     },
   });
 

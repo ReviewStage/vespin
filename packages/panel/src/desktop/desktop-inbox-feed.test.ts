@@ -1098,29 +1098,43 @@ test("viewing a Manager thread's card whose reminder came due leaves the thread'
   assert.deepEqual(marksSent, [], "the thread's mark stays behind its reminder");
 });
 
-test("opening a notice's thread from its card acknowledges it, though viewing the card had already read it", async () => {
-  // Note that the reader's own notice was read by viewing its card, which acknowledges nothing.
-  const notice = { ...noticeOf(EXPIRY), needsReply: false, unread: false, startedBy: READER };
-  world.inboxes = new Map([[INVITES.id, [notice]]]);
-  const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
-  const nods: AnyAct[] = [];
-  const previous = fakeActsAnswer();
+/** A notice's card's box as the reader leaves it before opening its thread, and whether opening acknowledges the notice. */
+const NOTICE_OPENINGS = [
+  { box: "left empty", words: "", acknowledged: true },
+  { box: "holding a draft", words: "Half a thought", acknowledged: false },
+] as const;
 
-  fakeActs({
-    ...appBridge(),
-    act: (request: AnyAct) => {
-      if (request.kind === ACT_KIND.AGENTS_INBOX_ANSWER) nods.push(request);
+test.each(NOTICE_OPENINGS)(
+  "opening a notice's thread from its card, its box $box, acknowledges it though viewing had read it: $acknowledged",
+  async ({ words, acknowledged }) => {
+    // Note that the reader's own notice was read by viewing its card, which acknowledges nothing.
+    const notice = { ...noticeOf(EXPIRY), needsReply: false, unread: false, startedBy: READER };
+    world.inboxes = new Map([[INVITES.id, [notice]]]);
+    const { page } = mount({ drawnWhileOpen: true, room: SHELL_ROOM.WIDE });
+    const nods: string[] = [];
+    const previous = fakeActsAnswer();
 
-      return previous(request);
-    },
-  });
+    fakeActs({
+      ...appBridge(),
+      act: (request: AnyAct) => {
+        if (request.kind === ACT_KIND.AGENTS_INBOX_ANSWER) nods.push(request.payload.itemId);
 
-  await settle();
-  press(cardNamed(page, INVITES.name), CHAT_THREAD_WORDS.REPLY);
-  await settle();
+        return previous(request);
+      },
+    });
 
-  assert.deepEqual(
-    nods.map((nod) => (nod.kind === ACT_KIND.AGENTS_INBOX_ANSWER ? nod.payload.itemId : "")),
-    [notice.id],
-  );
-});
+    await settle();
+    const card = cardNamed(page, INVITES.name);
+
+    if (words !== "") {
+      await vi.waitFor(() => composerEditor(card));
+      typeInComposer(card, words);
+      await settle();
+    }
+
+    press(card, CHAT_THREAD_WORDS.REPLY);
+    await settle();
+
+    assert.deepEqual(nods, acknowledged ? [notice.id] : []);
+  },
+);
