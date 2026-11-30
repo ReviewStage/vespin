@@ -158,11 +158,11 @@ env:
 - assertVisible: "You and Grace Hopper reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
-# Its long press offers Add reaction, 👍 and 👎 first, then More emoji…,
-# which opens the app's one icon picker over every emoji, Quick reactions
-# leading, searched by an emoji's Unicode name or a name Slack gives it.
+# Its long press leads with a row of small elements, 👍 and 👎, then More
+# emoji…, which opens the app's one icon picker over every emoji, Quick
+# reactions leading, searched by an emoji's Unicode name or a name Slack
+# gives it. Note that the screenshot keeps its name, so it pairs with main's.
 - longPressOn: "On it. The invitations agent has its pull request open.*"
-- tapOn: "Add reaction"
 - assertVisible: "Thumbs down"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-add-reaction
