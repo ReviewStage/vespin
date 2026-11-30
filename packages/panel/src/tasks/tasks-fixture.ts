@@ -123,7 +123,6 @@ const FIXTURE_FIRST: Workspace = {
   // Every workspace experiment the account turned on in its own workspace, so the captures draw each feature.
   experiments: [
     chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
-    chosen(EXPERIMENT.MANAGERS, true, FIXTURE_PERSON.ADA, "2026-09-01T09:00:00Z"),
   ],
 };
 

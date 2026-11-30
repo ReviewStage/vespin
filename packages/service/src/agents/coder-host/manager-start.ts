@@ -11,9 +11,7 @@
  * (`managerInstructions`) have it introduce itself in that first reply. It
  * wears the face the request picks, or else the store's pick
  * (`manager-faces.ts`). A workspace the
- * account is not in reads as none before its experiments are read, so no
- * outsider learns whether one has Managers on; one with the experiment off
- * is refused as not permitted. Everything else, the retry under its key
+ * account is not in reads as none. Everything else, the retry under its key
  * among it, refuses and answers as any Start does (`startAgent`).
  */
 
@@ -21,7 +19,6 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -30,7 +27,6 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
 import { type RequestedStart, type StartServices, startAgent } from "./start.js";
 import { summaryOf } from "./stop.js";
 
@@ -48,10 +44,6 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!(yield* hostedStoreOrUnavailable(isWorkspaceMember(userId, workspaceId)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.MANAGERS))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 
   const [repository, ...extraRepositories] = request.repositories;

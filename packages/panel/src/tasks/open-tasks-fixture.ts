@@ -39,7 +39,6 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASK_PRIORITY, TASK_STATUS, type Task, type TaskSummary } from "@repo/features/task-wire";
 import type { ListedTasksView, TasksView } from "@repo/features/tasks-view";
-import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppStateSnapshot,
@@ -49,7 +48,6 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { fixtureMoved } from "./fixture-moves.js";
 
@@ -469,41 +467,6 @@ function largeAgentOf(task: TaskSummary, index: number, at: number): ListedAgent
   };
 }
 
-/** The workspaces staged with the large stage, Managers on in the fixture's own so its Manager's page draws its overview, one array for each list's. */
-const MANAGED_WORKSPACES = new WeakMap<readonly Workspace[], readonly Workspace[]>();
-
-/** `workspaces` with Managers turned on in the fixture's own, as its owner would turn it on. */
-function managedWorkspaces(workspaces: readonly Workspace[]): readonly Workspace[] {
-  const kept = MANAGED_WORKSPACES.get(workspaces);
-
-  if (kept !== undefined) return kept;
-
-  const managers = {
-    experiment: EXPERIMENT.MANAGERS,
-    on: true,
-    changedBy: { id: ADA.userId, name: ADA.name },
-    changedAt: LANDED - 30 * 24 * HOUR,
-  };
-
-  const laid = workspaces.map((workspace) =>
-    workspace.id === FIXTURE_IDS.WORKSPACE
-      ? {
-          ...workspace,
-          experiments: [
-            ...(workspace.experiments ?? []).filter(
-              (each) => each.experiment !== EXPERIMENT.MANAGERS,
-            ),
-            managers,
-          ],
-        }
-      : workspace,
-  );
-
-  MANAGED_WORKSPACES.set(workspaces, laid);
-
-  return laid;
-}
-
 /** The large stage as it stands: its rows and the profile's own agents, moved in place by each step, and how many steps it took. */
 interface LargeStage {
   readonly tasks: TaskSummary[];
@@ -646,7 +609,6 @@ export function openTasksView(profile: string, list: ListedTasksView): ListedTas
 
   const laid: ListedTasksView = {
     ...rest,
-    ...(stage === undefined ? undefined : { workspaces: managedWorkspaces(list.workspaces) }),
     tasks: [...TASK_ROWS, ...(stage?.tasks ?? []), ...list.tasks],
     taskAgents: [...(stage?.own ?? AGENTS), ...(stage?.agents ?? []), ...(list.taskAgents ?? [])],
     ...(opened === undefined ? undefined : { activeTaskId: opened }),

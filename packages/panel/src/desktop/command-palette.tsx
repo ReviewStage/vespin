@@ -2571,13 +2571,10 @@ export function CommandPalette({
   const agentsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them, while its Managers experiment is on.
-  const managersListed =
-    useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them.
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && (pageEmpty || agentsAsked),
+    tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
   );
 

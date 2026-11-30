@@ -1535,7 +1535,6 @@ test("create_manager makes the Manager in its caller's workspace as the member w
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const asker = agents.teammates.userId;
-  await turnExperiment(workspaceId, owner, EXPERIMENT.MANAGERS, true);
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);

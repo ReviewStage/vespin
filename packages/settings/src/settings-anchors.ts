@@ -94,6 +94,5 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.COMPUTER_USE]: "experiment-computer-use",
   [EXPERIMENT.GOALS]: "experiment-goals",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
-  [EXPERIMENT.MANAGERS]: "experiment-managers",
   [EXPERIMENT.INBOX_FEED]: "experiment-inbox-feed",
 } as const satisfies Record<Experiment, string>;

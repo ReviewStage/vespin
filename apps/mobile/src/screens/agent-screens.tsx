@@ -57,7 +57,6 @@ import {
   selectExperiment,
   selectInboxReader,
   selectWorkspaces,
-  workspaceExperimentOnIn,
 } from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -188,7 +187,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatFaces, useManagerChatLooks, useManagersListed } from "../agents/use-managers.js";
+import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
@@ -405,11 +404,7 @@ function agentFirstBar(
       : {
           more: FIRST_MORE,
           hideThread: undefined,
-          overview:
-            agent.kind === AGENT_KIND.MANAGER &&
-            workspaceExperimentOnIn(state, agent.workspaceId, EXPERIMENT.MANAGERS)
-              ? NO_PRESS
-              : undefined,
+          overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
           archive: reads.regular
             ? { archived: agent.archivedAt !== undefined, onPress: NO_PRESS }
             : undefined,
@@ -1398,8 +1393,8 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : () => router.push(onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId })));
 
-  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar, where the workspace lists its Managers.
-  const overviewShown = useManagersListed(shown?.workspaceId) && chat;
+  // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
+  const overviewShown = shown !== undefined && chat;
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 

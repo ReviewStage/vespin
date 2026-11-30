@@ -20,7 +20,6 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
@@ -169,9 +168,8 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The sidebar over the workspace, the experiment as given, the live list carrying both Managers among agents that are not, a Manager's page opened as `opened` hears it, and `openId`'s page standing open where one is named; the account signed in where `choices` are given, holding them, or with them not yet read where they are null. */
+/** The sidebar over the workspace, the live list carrying both Managers among agents that are not, a Manager's page opened as `opened` hears it, and `openId`'s page standing open where one is named; the account signed in where `choices` are given, holding them, or with them not yet read where they are null. */
 async function mountSidebar(
-  on: boolean,
   opened: string[],
   openId?: string,
   pinned: readonly string[] = [],
@@ -184,7 +182,7 @@ async function mountSidebar(
   const account = signedInAs({ id: ACCOUNT_ID, email: "ada@example.com", name: "Ada" }).account;
 
   handState(
-    { [EXPERIMENT.MANAGERS]: on },
+    {},
     choices === undefined
       ? {}
       : choices === null
@@ -251,7 +249,7 @@ async function mountSidebar(
 
 test("Managers lists the workspace's unarchived Managers of the live list alone, newest first, and a row opens its Manager's page", async () => {
   const opened: string[] = [];
-  const sidebar = await mountSidebar(true, opened);
+  const sidebar = await mountSidebar(opened);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   assert.ok(list, "the Managers section is drawn");
@@ -314,7 +312,7 @@ test("a Manager's row hangs the Manager's card: where it stands, how many of the
   });
 
   // Note that one agent it started works and one has ended, and one of their pull requests is open and one merged, so the card counts one of each.
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], [], {
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
     agents: [running, ended],
     pullRequests: [
       pullRequest(running, 7, PULL_REQUEST_STATE.OPEN),
@@ -338,7 +336,7 @@ test("a Manager's row hangs the Manager's card: where it stands, how many of the
 });
 
 test("View options' Sort by keeps the sort on the account, whose sort lists the Manager that moved last first", async () => {
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   const written = hearViewChoices();
   const list = sidebar.querySelector('nav[aria-label="Managers"]') ?? assert.fail("Managers");
   const order = () => list.textContent?.indexOf("Frontend Manager") ?? -1;
@@ -375,7 +373,7 @@ test("View options' Sort by keeps the sort on the account, whose sort lists the 
     for (const root of roots.splice(0)) root.unmount();
   });
 
-  const sorted = await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, [
+  const sorted = await mountSidebar([], undefined, [], [], [], [], NO_WORK, [
     sortChoice(MANAGER_SORT.RECENT_ACTIVITY),
   ]);
 
@@ -394,7 +392,7 @@ test("a Managers sort this Mac kept itself moves up to the account once, and lea
     JSON.stringify({ [WORKSPACE.id]: MANAGER_SORT.NAME }),
   );
   const written = hearViewChoices();
-  await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   await settleQueries();
 
   assert.deepEqual(
@@ -413,7 +411,7 @@ test("a Managers sort the account refused to keep stays on this Mac, for the nex
     ...fakeActPortCalls(),
     [ACT_KIND.VIEW_CHOICE_WRITE]: () => Promise.reject(refusedOnPort("Not kept.")),
   });
-  await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   await settleQueries();
 
   assert.equal(
@@ -424,7 +422,7 @@ test("a Managers sort the account refused to keep stays on this Mac, for the nex
 
 test("a Manager the reader pinned stands under Pinned alone, leaving Managers, and opens its page from there", async () => {
   const opened: string[] = [];
-  const sidebar = await mountSidebar(true, opened, undefined, [FRONTEND]);
+  const sidebar = await mountSidebar(opened, undefined, [FRONTEND]);
   const pins = sidebar.querySelector('nav[aria-label="Pinned"]');
   const managers = sidebar.querySelector('nav[aria-label="Managers"]');
 
@@ -443,14 +441,8 @@ test("a Manager the reader pinned stands under Pinned alone, leaving Managers, a
   assert.deepEqual(opened, [FRONTEND]);
 });
 
-test("Managers stands nowhere while the workspace has the experiment off", async () => {
-  const sidebar = await mountSidebar(false, []);
-
-  assert.equal(sidebar.querySelector('nav[aria-label="Managers"]'), null);
-});
-
 test("Managers folded leaves the open Manager's row standing and folds the rest away", async () => {
-  const sidebar = await mountSidebar(true, [], FRONTEND);
+  const sidebar = await mountSidebar([], FRONTEND);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   assert.ok(list, "the Managers section is drawn");
@@ -470,7 +462,7 @@ test("Managers folded leaves the open Manager's row standing and folds the rest 
 
 test("a face picked before the account's choices are read is kept first among the faces the account picked last, though its picker was put away", async () => {
   const faced: { agentId: string; face: ManagerFace }[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], faced, NO_WORK, null);
+  const sidebar = await mountSidebar([], undefined, [], [], [], faced, NO_WORK, null);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -539,7 +531,7 @@ test("a face picked before the account's choices are read is kept first among th
 test("a Manager's row's Change face opens its name's field with the face's picker open, a face picked there is changed and hands the focus back to the name, and Escape ends the edit", async () => {
   const faced: { agentId: string; face: ManagerFace }[] = [];
   const renamed: AgentRenameAsk[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], renamed, [], faced);
+  const sidebar = await mountSidebar([], undefined, [], renamed, [], faced);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -608,7 +600,7 @@ test("a Manager's row's Change face opens its name's field with the face's picke
 test("a Manager's row's Settings… opens its settings, whose name renames it in place and whose model chip changes its model as picked", async () => {
   const renamed: AgentRenameAsk[] = [];
   const chosen: { agentId: string; model: string }[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], renamed, chosen);
+  const sidebar = await mountSidebar([], undefined, [], renamed, chosen);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -701,7 +693,7 @@ function newManagerTask({
  * button by its name, and type the Manager's name.
  */
 async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnRequest) {
-  handState({ [EXPERIMENT.MANAGERS]: true });
+  handState({});
   handHostReads({
     models: {
       rows: {

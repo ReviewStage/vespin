@@ -24,8 +24,6 @@ export const EXPERIMENT = {
   GOALS: "goals",
   /** Cursor: Cursor as a third harness, its models in the picker and its API key in Settings › Agents, while it is being built. */
   CURSOR: "cursor",
-  /** Managers: long-lived agents on no task that delegate work across the workspace, starting and following the agents that do it. */
-  MANAGERS: "managers",
   /** Inbox feed: the Inbox as one feed of cards, every thread the reader is in, a Manager's chat threads among them, each read and answered in place. */
   INBOX_FEED: "inbox-feed",
 } as const;
@@ -127,16 +125,6 @@ export const EXPERIMENTS = [
       "See every thread you're in as one feed of cards, newest first, and read, answer, or reply in place.",
     owner: "Dean",
     since: "2026-11-28",
-  },
-  {
-    key: EXPERIMENT.MANAGERS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Managers",
-    detail:
-      "A long-lived agent that delegates work across your workspace to agents it starts and follows.",
-    owner: "Charles",
-    since: "2026-11-18",
   },
   {
     key: EXPERIMENT.CURSOR,

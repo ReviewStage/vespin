@@ -1786,14 +1786,7 @@ const FIXTURE_WORKSPACE: Workspace = {
   personal: true,
   memberCount: 1,
   pictureUrl: PICTURE.ADA,
-  experiments: [
-    {
-      experiment: EXPERIMENT.MANAGERS,
-      on: true,
-      changedBy: { id: ADA.userId, name: ADA.name },
-      changedAt: LANDED - 30 * DAY,
-    },
-  ],
+  experiments: [],
 };
 
 /** The fixture workspace's people, as Settings › Workspace lists them: the account, its owner, an admin, and a member. */

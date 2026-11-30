@@ -249,11 +249,7 @@ import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/fac
 import { useManagerSort } from "../agents/manager-sort.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
-import {
-  useManagersListed,
-  usePlacedManagers,
-  useWorkspaceManagers,
-} from "../agents/use-managers.js";
+import { usePlacedManagers, useWorkspaceManagers } from "../agents/use-managers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -1736,7 +1732,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(listing.workspace?.id);
-  const managersListed = useManagersListed(listing.workspace?.id);
 
   // Note that a Manager's row opens its page over the list in either window, as an agent's row on a task's page does, since the split view's detail stands a task alone.
   const open = (id: string) => {
@@ -1779,12 +1774,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   return (
     <RowList look={look} selected={selected} onSelect={open} onRefresh={onRefresh}>
-      <TreeSections
-        listing={listing}
-        hold={hold}
-        managers={managers}
-        managersListed={managersListed}
-      />
+      <TreeSections listing={listing} hold={hold} managers={managers} />
     </RowList>
   );
 }
@@ -1798,13 +1788,10 @@ function TreeSections({
   listing,
   hold,
   managers,
-  managersListed,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
   readonly managers: readonly ListedAgent[];
-  /** Whether the workspace has the Managers experiment on. */
-  readonly managersListed: boolean;
 }) {
   const { tree } = listing;
   const placed = usePlacedManagers(managers, listing.workspace?.id);
@@ -1829,17 +1816,9 @@ function TreeSections({
     return task === undefined ? undefined : { position: task.pinPosition, at: task.pinnedAt ?? 0 };
   };
 
-  // Note that Managers is handed in only while it is listed, so the first group drawn is the one its groups leave unparted.
   return (
     <PartedSections>
-      {managersListed ? (
-        <ManagersSection
-          workspaceId={listing.workspace?.id}
-          listed={managersListed}
-          managers={placed.rest}
-          hold={hold}
-        />
-      ) : null}
+      <ManagersSection workspaceId={listing.workspace?.id} managers={placed.rest} hold={hold} />
       {pinned === undefined ? null : (
         <GroupSection
           group={pinned}
@@ -1898,27 +1877,21 @@ const NEW_MANAGER_ROUTE = "/new-manager";
  * on its header offers Sort by, as the sidebar's View options does, the
  * account's sort for the workspace, so every device lists them alike
  * (`manager-sort.ts`). It folds under
- * its header and count as the other groups do, and stands nowhere while the
- * workspace has the Managers experiment off.
+ * its header and count as the other groups do.
  */
 function ManagersSection({
   workspaceId,
-  listed,
   managers,
   hold,
 }: {
   /** The workspace whose Managers these are, whose sort the header chooses. */
   readonly workspaceId: string | undefined;
-  /** Whether the workspace has the Managers experiment on. */
-  readonly listed: boolean;
   readonly managers: readonly ListedAgent[];
   readonly hold: TreeHold;
 }) {
   const router = useRouter();
   const asking = useAgentRowAsk();
-  const sorting = useManagerSort(listed ? workspaceId : undefined);
-
-  if (!listed) return null;
+  const sorting = useManagerSort(workspaceId);
 
   const sortBy: RowSubmenu = {
     label: MANAGERS_WORDS.SORT_BY,
@@ -4311,18 +4284,10 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
   const hold = useTreeHold();
   const workspaceId = screen.listing.workspace?.id;
   const managers = useWorkspaceManagers(workspaceId);
-  const managersListed = useManagersListed(workspaceId);
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
 
   const tasks = {
-    sections: (
-      <TreeSections
-        listing={screen.listing}
-        hold={hold}
-        managers={managers}
-        managersListed={managersListed}
-      />
-    ),
+    sections: <TreeSections listing={screen.listing} hold={hold} managers={managers} />,
     opens: (id: string) => {
       if (!managers.some((agent) => agent.id === id)) return false;
 
