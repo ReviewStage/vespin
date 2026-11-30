@@ -175,6 +175,9 @@ const CALL_STANDING_HEARD = {
   [CALL_STANDING.DONE]: "Done",
 } as const satisfies Record<CallStanding, string>;
 
+/** What a call that ended with no outcome known is heard as, in Done's place, as its line wears no check (`endStanding`). */
+const ENDED_HEARD = "Ended";
+
 /** What a call held for the reader's answer is heard as, in its standing's place. */
 const HELD_HEARD = "Waiting for your answer";
 
@@ -770,6 +773,16 @@ function endStanding(item: {
   return item.standing === CALL_STANDING.DONE && !item.checked ? undefined : item.standing;
 }
 
+/** Where a call stands, as VoiceOver hears it, saying what its line's end mark says: Done only for one that ended well. */
+function standingHeard(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): string {
+  const standing = endStanding(item);
+
+  return standing === undefined ? ENDED_HEARD : CALL_STANDING_HEARD[standing];
+}
+
 /** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and the check once it ended well; nothing where `standing` says none, as a fold that finished or a call held for the reader's answer; heard in its row's value rather than apart. */
 function StandingMark({ standing }: { readonly standing: CallStanding | undefined }) {
   const colors = useColors();
@@ -977,7 +990,7 @@ function CallRow({
   const subject = line.subject === undefined || line.subject === "" ? undefined : line.subject;
   // Note that the integration's mark is hidden from VoiceOver, so its name is heard in the mark's place.
   const mark = item.provider === undefined ? undefined : INTEGRATION_NAME[item.provider];
-  const standing = held?.waiting === true ? HELD_HEARD : CALL_STANDING_HEARD[item.standing];
+  const standing = held?.waiting === true ? HELD_HEARD : standingHeard(item);
 
   return (
     <View style={[styles.row, rowInset(item, drawing)]}>
@@ -1186,7 +1199,7 @@ function TodosRow({
   const large = useAccessibilitySize();
   const lines = large ? undefined : 1;
   const words = CALL_WORDS[CALL_KIND.TODOS];
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
     <View style={[styles.row, rowInset(item, drawing)]}>
@@ -2053,7 +2066,7 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
   const running = item.standing === CALL_STANDING.RUNNING;
   const { onOpenWorker, onToggle } = drawing;
   const opens = onOpenWorker !== undefined && !item.native;
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
     <View style={[styles.row, rowInset(item, drawing)]}>
