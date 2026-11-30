@@ -1471,7 +1471,7 @@ test("start_agent from a Manager starts the agent as the member whose line opene
   assert.deepEqual(await start("call-keyless"), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason:
-      "Not started: an agent you start is Test User's, who asked for this turn, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
+      "Not started: an agent you start is Test User's, who asked for this work, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
   });
 });
 

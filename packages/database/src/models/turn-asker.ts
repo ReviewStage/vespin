@@ -1,5 +1,5 @@
 import { MESSAGE_ROLE } from "@repo/wire";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -7,7 +7,7 @@ import { Database, type DatabaseServices, type StoreFailure } from "../core/quer
 import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation } from "../schemas/automation.js";
-import { conversations, messages, turns } from "../schemas/storage.js";
+import { conversations, messages, standingLine, turns } from "../schemas/storage.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import type { ConversationTarget } from "./writer.js";
 
@@ -27,6 +27,12 @@ import type { ConversationTarget } from "./writer.js";
  * account that since left the workspace have no asker, so the agent's
  * starter, its owner, stands in. Every place that acts for whoever asked
  * reads this one read, so "who asked" means one thing everywhere.
+ *
+ * A Manager's start in a turn no one asked for is made for the member who
+ * last wrote to that Manager (`startAsker`), rather than its owner, so an
+ * agent it starts on a wakeup or a GitHub event belongs to the member whose
+ * work it carries on; its owner stands in only where no member ever wrote.
+ * Note that a wakeup's line is the agent's own, which asks nothing.
  */
 
 /** The conversation a worker was delegated from, through which its own agent is read. */
@@ -38,9 +44,16 @@ const opener = alias(messages, "opener");
 /** The agent that sent the opening line, where another agent did. */
 const sendingAgent = alias(agentTable, "sending_agent");
 
+/** The membership of the member who last wrote to the agent, read for `startAsker`. */
+const lastMember = alias(member, "last_member");
+
 const findAsker = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ starter: Schema.String, asker: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({
+    starter: Schema.String,
+    asker: Schema.NullOr(Schema.String),
+    lastMember: Schema.NullOr(Schema.String),
+  }),
   execute: ({ userId, conversationId }) =>
     Database.use((db) => {
       const newestTurn = db
@@ -63,9 +76,36 @@ const findAsker = SqlSchema.findOneOption({
         .orderBy(asc(messages.seq))
         .limit(1);
 
+      // The member who wrote to the agent last, while still a member of its workspace.
+      const lastMemberLine = db
+        .select({ userId: lastMember.userId })
+        .from(messages)
+        .innerJoin(
+          lastMember,
+          and(
+            eq(lastMember.userId, messages.senderUserId),
+            eq(lastMember.organizationId, agentTable.organizationId),
+          ),
+        )
+        .where(
+          and(
+            eq(messages.conversationId, agentTable.conversationId),
+            eq(messages.role, MESSAGE_ROLE.USER),
+            eq(messages.sender, MESSAGE_SENDER.MEMBER),
+            // A line its hand-over withdrew was never sent, so it asks nothing.
+            standingLine(messages),
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(1);
+
       return (
         db
-          .select({ starter: agentTable.userId, asker: member.userId })
+          .select({
+            starter: agentTable.userId,
+            asker: member.userId,
+            lastMember: sql<string | null>`(${lastMemberLine})`,
+          })
           .from(conversations)
           .leftJoin(parent, eq(parent.id, conversations.parentConversationId))
           .innerJoin(
@@ -82,7 +122,12 @@ const findAsker = SqlSchema.findOneOption({
           )
           .leftJoin(
             sendingAgent,
-            and(eq(opener.sender, MESSAGE_SENDER.AGENT), eq(sendingAgent.id, opener.senderAgentId)),
+            and(
+              eq(opener.sender, MESSAGE_SENDER.AGENT),
+              eq(sendingAgent.id, opener.senderAgentId),
+              // A wakeup's line is the agent's own, which asks nothing.
+              ne(sendingAgent.id, agentTable.id),
+            ),
           )
           // Note that a former member asks nothing, so their line hands the turn to the starter rather than to an account outside the workspace.
           .leftJoin(
@@ -119,6 +164,23 @@ export function turnAsker(
     Option.match({
       onNone: () => target.userId,
       onSome: ({ starter, asker }) => asker ?? starter,
+    }),
+  );
+}
+
+/**
+ * Who a Manager's start in the turn under way is for, as the module says:
+ * the turn's asker, else the member who last wrote to the agent, else its
+ * starter; the conversation's own account where it is no agent's.
+ */
+export function startAsker(
+  target: ConversationTarget,
+): Effect.Effect<string, StoreFailure, DatabaseServices> {
+  return Effect.map(
+    findAsker(target),
+    Option.match({
+      onNone: () => target.userId,
+      onSome: ({ starter, asker, lastMember }) => asker ?? lastMember ?? starter,
     }),
   );
 }
