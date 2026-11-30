@@ -53,6 +53,7 @@ import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../../../tasks/use-start.js";
 import { useLatestWrites } from "../../../use-write.js";
+import { useCallStands } from "../../../voice-call.js";
 import { useVoiceSample } from "../../../voice-sample.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -74,6 +75,7 @@ const DEFAULT_WORDS = {
 const SAMPLE_WORDS = {
   PLAY: "Play the voice",
   STOP: "Stop the voice",
+  ON_CALL: "Not while you're on a call.",
 } as const;
 
 /** What parts the picked voice's language and region from how it presents in the Voice row's footer. */
@@ -118,6 +120,8 @@ export default function AgentsScreen() {
   const acts = useHostActs();
   const removal = useAgentKeyRemoval();
   const sample = useVoiceSample();
+  // Note that Play stands disabled while a call stands, since a clip's end lets the phone's audio session go, the call's audio with it.
+  const calling = useCallStands();
   const catalog = useModelCatalog()?.models ?? NO_MODELS;
   const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
@@ -290,6 +294,8 @@ export default function AgentsScreen() {
               <ActionRow
                 label={sample.playing ? SAMPLE_WORDS.STOP : SAMPLE_WORDS.PLAY}
                 symbol={sample.playing ? GLYPH.STOP : GLYPH.PLAY}
+                disabled={calling && !sample.playing}
+                detail={calling && !sample.playing ? SAMPLE_WORDS.ON_CALL : undefined}
                 onPress={() => (sample.playing ? sample.stop() : sample.play(voice))}
               />
             </ListSection>

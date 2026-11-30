@@ -3,19 +3,24 @@
  *
  * The clips are the panel's own, which the web build serves beside the
  * panel (`PANEL_ASSET_BASE`), so the phone streams them from the service it
- * talks to rather than carrying them. A new clip stops the one before it,
- * a second press stops it, one that ends or fails leaves the row as though
- * it never played, and the page going away lets the player go with it
- * (`useAudioPlayer`). Nothing is recorded, kept, or counted.
+ * talks to rather than carrying them. A press stands the row playing at
+ * once, through the clip's load, so a second press stops it there too; a
+ * new clip stops the one before it; one that ends or fails leaves the row
+ * as though it never played; and the page going away lets the player go
+ * with it (`useAudioPlayer`). A clip plays with the ringer off, as a press
+ * to hear it asks, and never while a call stands, whose audio session a
+ * clip's end would let go of (the Voice row stands disabled then). Nothing
+ * is recorded, kept, or counted.
  */
 
 import { PANEL_ASSET_BASE } from "@repo/features/link-home";
 import type { LiveVoice } from "@repo/features/voices";
 import { voiceSamplePath } from "@repo/settings";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { useEffect, useRef, useState } from "react";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 
-/** What the Voice row reads and presses: whether a clip plays, and the two presses. */
+/** What the Voice row reads and presses: whether a clip plays or loads to, and the two presses. */
 interface VoiceSample {
   readonly playing: boolean;
   readonly play: (voice: LiveVoice) => void;
@@ -30,14 +35,35 @@ function sampleAddress(voice: LiveVoice): string {
 /** The page's one player of voice clips. */
 export function useVoiceSample(): VoiceSample {
   const player = useAudioPlayer();
-  const { playing } = useAudioPlayerStatus(player);
+  const { didJustFinish, error } = useAudioPlayerStatus(player);
+  const [asked, setAsked] = useState(false);
+  // Note that each press is counted, so a press made since, Stop or another Play, wins over one still setting the session up.
+  const presses = useRef(0);
+
+  // A clip that ended or failed leaves the row as though it never played.
+  useEffect(() => {
+    if (didJustFinish || error !== null) setAsked(false);
+  }, [didJustFinish, error]);
 
   return {
-    playing,
+    playing: asked,
     play: (voice) => {
-      player.replace({ uri: sampleAddress(voice) });
-      player.play();
+      const press = ++presses.current;
+      setAsked(true);
+
+      // Note that the session is set to play with the ringer off first, since the system's default session plays nothing in Silent Mode.
+      void setAudioModeAsync({ playsInSilentMode: true })
+        .catch((cause: unknown) => console.warn("The audio session was not set to play.", cause))
+        .then(() => {
+          if (presses.current !== press) return;
+          player.replace({ uri: sampleAddress(voice) });
+          player.play();
+        });
     },
-    stop: () => player.pause(),
+    stop: () => {
+      presses.current += 1;
+      setAsked(false);
+      player.pause();
+    },
   };
 }
