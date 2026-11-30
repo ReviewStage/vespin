@@ -273,6 +273,21 @@ describe("a stylesheet", () => {
     ).toEqual([STYLE_RULE.FOLD_MOTION]);
   });
 
+  it("refuses a working mark that moves or wears a mask outside the window's one lap, and passes the lap's holder, its size, and its neighbors' motion", () => {
+    const sheet = `@container style(--ui-loop-motion: running) { .ui-working-mark { mask: var(--ui-working-lap-frames) center / 100% 100% no-repeat; } }
+      @container style(--ui-loop-motion: running) { .ui-working-mark[data-lap] { mask: var(--ui-working-lap-frames) center / 100% 100% no-repeat; } }
+      .ui-working-mark[data-lap] > * { visibility: hidden; }
+      .row .ui-working-mark-dot { animation: lap var(--ui-duration-pane) var(--ui-motion-pane); }
+      .ui-working-mark > .ui-working-mark-track { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }
+      .glyph > .ui-working-mark { scale: calc(16 / 13); }
+      .glyph > svg:not(.ui-working-mark) { transition: opacity var(--ui-duration-hover) var(--ui-motion-exit); }`;
+    expect(sheetRules(sheet, "packages/ui/src/components/working-mark/working-mark.css")).toEqual([
+      STYLE_RULE.STILL_MARK,
+      STYLE_RULE.STILL_MARK,
+      STYLE_RULE.STILL_MARK,
+    ]);
+  });
+
   it("refuses a box that rounds, draws a border, and clips, and passes one missing any of them", () => {
     const sheet = `.frame { border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); overflow: clip; }
       .edge { border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); }
@@ -401,6 +416,14 @@ describe("a module's class strings", () => {
       const SPLIT = "rounded-menu hover:border data-[open=true]:overflow-clip";
       const BARE = "overflow-hidden rounded-menu border-0";`;
     expect(classRules(source)).toEqual([STYLE_RULE.EDGE_CLIP, STYLE_RULE.EDGE_CLIP]);
+  });
+
+  it("refuses a motion or mask utility on the working mark's own class list", () => {
+    const source = `const MARK = "ui-working-mark relative inline-block hover:transition-opacity";
+      const DOT = "ui-working-mark-dot absolute mask-[url(lap.png)]";
+      const STILL = "ui-working-mark relative inline-block size-working-mark";
+      const OTHER = "ui-chip transition-opacity";`;
+    expect(classRules(source)).toEqual([STYLE_RULE.STILL_MARK, STYLE_RULE.STILL_MARK]);
   });
 
   it("refuses a radius beside a bar's own class", () => {
