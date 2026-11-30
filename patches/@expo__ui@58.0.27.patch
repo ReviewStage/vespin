@@ -1,3 +1,105 @@
+diff --git a/build/recycling/useRecycledRows.js b/build/recycling/useRecycledRows.js
+index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..f83295d6cb63f366e3aeef3b8d9e77cce06f6524 100644
+--- a/build/recycling/useRecycledRows.js
++++ b/build/recycling/useRecycledRows.js
+@@ -1,6 +1,6 @@
+ import { jsx as _jsx } from "react/jsx-runtime";
+ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+-import { getSlotIndices, getWindow } from './window';
++import { getKeyedSlotIndices, getWindow } from './window';
+ // Skip unchanged rows when the window moves.
+ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index, itemKey, revision, renderItem }) {
+     return /*#__PURE__*/ _jsx(Slot, {
+@@ -31,8 +31,9 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+ }
+ /**
+  * Keeps a fixed pool of rows centered on the range the native list asks for.
+- * Item `index` always renders in slot `index % capacity`, so moving the window
+- * only re-renders the slots whose item changed.
++ * Each item keeps its slot while it stays in the window (patched), so moving the
++ * window or shifting the data only re-renders the slots whose item changed; the
++ * slots reach native ordered by `index % capacity`, as native reads them.
+  */ export function useRecycledRows({ componentName, Slot, data, keyExtractor, renderItem, overscanCount = 10, estimatedItemSize = 64 }) {
+     if (!Number.isSafeInteger(overscanCount) || overscanCount < 0) {
+         throw new Error(`${componentName} overscanCount must be a non-negative integer.`);
+@@ -76,7 +77,19 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+     }, [
+         current.revision
+     ]);
+-    const rows = getSlotIndices(start, capacity).map((index, slot)=>{
++    // Each slot keeps the item it held while that item stays in the window (patched), so an item that
++    // only shifts, as another lands above it, re-renders nothing below its slot; the slots are handed
++    // to native in `index % capacity` order, where native looks a row's slot up.
++    const slotKeysRef = useRef([]);
++    const { indices } = getKeyedSlotIndices(slotKeysRef.current, start, capacity, itemKeys);
++    useLayoutEffect(()=>{
++        slotKeysRef.current = indices.map((index)=>itemKeys[index]);
++    });
++    const placed = indices.map((index, slot)=>({
++            index,
++            slot
++        })).sort((one, other)=>one.index % capacity - other.index % capacity);
++    const rows = placed.map(({ index, slot })=>{
+         const item = data[index];
+         const itemKey = itemKeys[index];
+         if (item === undefined || itemKey === undefined) {
+diff --git a/build/recycling/window.d.ts b/build/recycling/window.d.ts
+index 488e6ad9bae69e51fdf0938b2fa56fee4b707113..d3b682fd29bd63577db2bfdb80741867e84ef89e 100644
+--- a/build/recycling/window.d.ts
++++ b/build/recycling/window.d.ts
+@@ -3,3 +3,7 @@ export declare function getWindow(count: number, first: number, last: number, ov
+     capacity: number;
+ };
+ export declare function getSlotIndices(start: number, capacity: number): number[];
++export declare function getKeyedSlotIndices(previousSlotKeys: readonly (string | undefined)[], start: number, capacity: number, itemKeys: readonly string[]): {
++    indices: number[];
++    slotKeys: string[];
++};
+diff --git a/build/recycling/window.js b/build/recycling/window.js
+index 173f95d2a8728b66d82702d2bafed393dcb9b5d8..ec006adb3dceea35a8b598776fc1cbc9b55e0d86 100644
+--- a/build/recycling/window.js
++++ b/build/recycling/window.js
+@@ -25,4 +25,40 @@ export function getSlotIndices(start, capacity) {
+     }, (_, slot)=>start + (slot - start % capacity + capacity) % capacity);
+ }
+ 
++/**
++ * The item index each pooled slot renders, keyed by item rather than by
++ * position: an item that stays in the window keeps the slot it held, so one
++ * that only shifts, as an item lands above it, renders in the same row
++ * component with the same item, and only the items entering the window take
++ * the slots of those that left, in order. `previousSlotKeys` is each slot's
++ * item key as last committed. (Patched in by the app; see the patch's note.)
++ */ export function getKeyedSlotIndices(previousSlotKeys, start, capacity, itemKeys) {
++    if (capacity === 0) return {
++        indices: [],
++        slotKeys: []
++    };
++    const indexOf = new Map();
++    for(let index = start; index < start + capacity; index++)indexOf.set(itemKeys[index], index);
++    const slotKeys = new Array(capacity);
++    const placed = new Set();
++    for(let slot = 0; slot < capacity && slot < previousSlotKeys.length; slot++){
++        const key = previousSlotKeys[slot];
++        if (key === undefined || !indexOf.has(key) || placed.has(key)) continue;
++        slotKeys[slot] = key;
++        placed.add(key);
++    }
++    let next = start;
++    for(let slot = 0; slot < capacity; slot++){
++        if (slotKeys[slot] !== undefined) continue;
++        while(placed.has(itemKeys[next]))next++;
++        slotKeys[slot] = itemKeys[next];
++        placed.add(itemKeys[next]);
++        next++;
++    }
++    return {
++        indices: slotKeys.map((key)=>indexOf.get(key)),
++        slotKeys
++    };
++}
++
+ //# sourceMappingURL=window.js.map
 diff --git a/build/swift-ui/ContentUnavailableView/index.d.ts b/build/swift-ui/ContentUnavailableView/index.d.ts
 index b542a50431f0a501a81c96d06d8705e745364a81..25de3ea1f08148cf00abb15c275fc2299279821c 100644
 --- a/build/swift-ui/ContentUnavailableView/index.d.ts
