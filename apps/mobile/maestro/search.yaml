@@ -37,8 +37,8 @@ env:
             TAB: Search
 - assertVisible: "Search Vespin"
 - takeScreenshot: search-empty
-# The field is focused as the tab opens; it is pressed anyway, which a
-# focused field takes as nothing. Words nothing answers say so.
+# The tab leaves its field as it was, unfocused at first, as the system's
+# search tabs do, so the field is pressed to type. Words nothing answers say so.
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
 - assertVisible: "No results for “zzqx”"
