@@ -291,8 +291,6 @@
     "./task-wire": "./src/task-wire.js",
     "./task-writes-drawn": "./src/task-writes-drawn.js",
     "./tasks-view": "./src/tasks-view.js",
-    "./merge-queue-model": "./src/merge-queue-model.js",
-    "./merge-queue-wire": "./src/merge-queue-wire.js",
     "./pull-request-model": "./src/pull-request-model.js",
     "./pull-request-view": "./src/pull-request-view.js",
     "./pull-request-write-wire": "./src/pull-request-write-wire.js",

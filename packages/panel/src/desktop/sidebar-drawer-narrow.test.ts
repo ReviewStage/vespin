@@ -114,7 +114,7 @@ function pinnedStands(sidebar: HTMLElement): boolean {
   return sidebar.querySelector('nav[aria-label="Pinned"]') !== null;
 }
 
-test("on a phone under a finger the Tasks page draws no pages' rows over its tasks, its bar holding Automations and Search the Merge queue, and an empty Pinned stands nowhere", async () => {
+test("on a phone under a finger the Tasks page draws no pages' rows over its tasks, its bar holding Automations, and an empty Pinned stands nowhere", async () => {
   pointer(true);
   const sidebar = await mountIn(SHELL_ROOM.NARROW);
 

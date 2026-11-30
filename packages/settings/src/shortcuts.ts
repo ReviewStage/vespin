@@ -101,7 +101,6 @@ export const APP_COMMAND = {
   SET_STATUS: "set-status",
   AUTOMATIONS: "automations",
   ADMIN: "admin",
-  MERGE_QUEUE: "merge-queue",
   BACK: "back",
   FORWARD: "forward",
   SEND_FEEDBACK: "send-feedback",
@@ -149,7 +148,6 @@ export type MenuCommand = keyof typeof MENU_COMMAND_LABELS;
  */
 const PALETTE_COMMAND_LABELS = {
   [APP_COMMAND.ADMIN]: "Admin",
-  [APP_COMMAND.MERGE_QUEUE]: "Merge queue",
   [APP_COMMAND.GROUP_TASKS_BY_REPOSITORY]: "Group tasks by repository",
   [APP_COMMAND.LIST_TASKS_UNGROUPED]: "Show tasks in one list",
   [APP_COMMAND.SHOW_FINISHED_SUB_TASKS]: "Show completed sub-tasks",

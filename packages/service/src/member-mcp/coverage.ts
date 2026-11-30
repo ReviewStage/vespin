@@ -484,7 +484,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
   installedSkills: { importFolder: SCREEN_ONLY },
   workspaceGithub: { connect: NEEDS_BROWSER, disconnect: RETIRED },
   workspaceInvitations: { offer: NEEDS_BROWSER },
-  workspaceMergeQueue: { read: NOT_YET_BUILT },
   // Note that a size is a cost the workspace pays for every agent, so it is chosen in Settings until a member asks an agent to.
   workspaceSandboxSize: { read: NOT_YET_BUILT, put: NOT_YET_BUILT },
   // A workspace owns no machine; these answer only a released build's Settings, until the floor reaches 11.
