@@ -4,8 +4,9 @@
  * An `OpenAPILink` over `hostedContract` whose transport is the page's own
  * `fetch`, read when each call is made, sending the session cookie
  * (`credentials: "include"`) and nothing of `accountCall`: a page has no
- * bearer to read, renew, or hold. A body is JSON, which the link sends as
- * `application/json`.
+ * bearer to read, renew, or hold. Every call names the page's build, as
+ * every other call to the service does (`client-identity.ts`). A body is
+ * JSON, which the link sends as `application/json`.
  *
  * The link reads the wire as the service writes it (`contract/errors.ts`): a
  * success whose procedure declares its wire schema is decoded with that
@@ -27,6 +28,7 @@ import type { InferSchemaInput, ProcedureContract } from "@orpc/contract";
 import { OpenAPILink } from "@orpc/openapi/fetch";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Result, Schema } from "effect";
+import { type ClientIdentity, clientHeaders } from "../client-identity.js";
 import { readServiceAnswer } from "../service-wire.js";
 import { hostedContract } from "./index.js";
 import { outputWireSchema } from "./output-schema.js";
@@ -75,10 +77,19 @@ export type BrowserClient = BrowserLinkClient<typeof hostedContract>;
 
 const isRefusalBody = Schema.is(Schema.Struct({ error: Schema.String }));
 
-/** One request on the page's own `fetch`, with its cookies, a redirect followed and refused. */
-async function sent(url: string, init: RequestInit): Promise<Response> {
+/** One request on the page's own `fetch`, with its cookies and the headers naming its build, a redirect followed and refused. */
+async function sent(
+  url: string,
+  init: RequestInit,
+  named: Readonly<Record<string, string>>,
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+
+  for (const [name, value] of Object.entries(named)) headers.set(name, value);
+
   const response = await globalThis.fetch(url, {
     ...init,
+    headers,
     credentials: "include",
     redirect: "follow",
   });
@@ -88,33 +99,37 @@ async function sent(url: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
-const link = new OpenAPILink<Record<never, never>>(hostedContract, {
-  fetch: (url, init) => sent(url, init),
-  customErrorResponseBodyDecoder: (body, response) =>
-    new ORPCError("REFUSED", {
-      cause: new BrowserRefused({
-        status: response.status,
-        error: isRefusalBody(body) ? body.error : undefined,
+/** The hosted contract's client for a page, naming the page's build on every call. */
+export function browserClientNamed(identity: ClientIdentity): BrowserClient {
+  const named = clientHeaders(identity);
+
+  const link = new OpenAPILink<Record<never, never>>(hostedContract, {
+    fetch: (url, init) => sent(url, init, named),
+    customErrorResponseBodyDecoder: (body, response) =>
+      new ORPCError("REFUSED", {
+        cause: new BrowserRefused({
+          status: response.status,
+          error: isRefusalBody(body) ? body.error : undefined,
+        }),
       }),
-    }),
-  interceptors: [
-    async ({ next, path }) => {
-      const output = await next();
-      const wire = outputWireSchema(path);
+    interceptors: [
+      async ({ next, path }) => {
+        const output = await next();
+        const wire = outputWireSchema(path);
 
-      if (wire === undefined) return output;
-      // SAFETY: the link's serializer read the output out of the response's JSON text.
-      const read = readServiceAnswer(wire)(output as UnparsedWireValue);
+        if (wire === undefined) return output;
+        // SAFETY: the link's serializer read the output out of the response's JSON text.
+        const read = readServiceAnswer(wire)(output as UnparsedWireValue);
 
-      if (Result.isFailure(read)) throw new BrowserAnswerUnread("The answer did not read");
+        if (Result.isFailure(read)) throw new BrowserAnswerUnread("The answer did not read");
 
-      return read.success;
-    },
-  ],
-});
+        return read.success;
+      },
+    ],
+  });
 
-/** The hosted contract's client for this page. */
-export const browserClient: BrowserClient = createORPCClient<BrowserClient>(link);
+  return createORPCClient<BrowserClient>(link);
+}
 
 /** The refusal a call failed with, or nothing where it failed before any status. */
 export function browserRefusal(cause: unknown): BrowserRefusal | undefined {
